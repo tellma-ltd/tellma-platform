@@ -76,8 +76,8 @@ const INVOICE: TmJsonObject = {
 
 /** The rows the read relates to the invoice: its customer, the lines' center and the attachment's blob. */
 const RELATED: Readonly<Record<string, readonly TmJsonObject[]>> = {
-  'acme.Customer': [{ id: 1, code: 'C-001', name: 'Al Noor Trading', isActive: true }],
-  'gl.Center': [{ id: 4, code: 'C-4', name: 'Sales', isActive: true }],
+  'acme.Customer': [{ id: 1, code: 'C-001', name1: 'Al Noor Trading', isActive: true }],
+  'gl.Center': [{ id: 4, code: 'C-4', name1: 'Sales', isActive: true }],
   'core.Blob': [{ id: 501, kind: 'invoice-attachment', fileName: 'signed-copy.pdf', contentType: 'application/pdf', size: '2048', variants: '' }],
 };
 

@@ -5,9 +5,8 @@
 
 import { TestBed } from '@angular/core/testing';
 import { TmEntities, tmRowsToObjects, type TmColumnInput, type TmJson, type TmQueryRowSet, type TmSelectPlan } from '@tellma/core';
-import { tmTestEntities } from '@tellma/core-testing';
 
-import { tmEntityRig, tmNumberedSlots, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSelectPlan, type TmSelectPlanOptions } from './tm-select-plan';
 
 // Select plans over the recorded entity model: each column kind's terms,
@@ -98,14 +97,14 @@ describe('tmSelectPlan', () => {
     it('selects a group in every admitted slot and orders by the first slot in its language', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
       const { select, columns } = plan('acme.Customer', ['Name']);
-      expect(select).toBe('Id,Name,Name2');
+      expect(select).toBe('Id,Name1,Name2');
       expect(columns[0]!.kind).toBe('text');
       expect(columns[0]!.filter).toBe('text');
-      expect(columns[0]!.orderBy('asc')).toBe('Name');
+      expect(columns[0]!.orderBy('asc')).toBe('Name1');
     });
 
     it('keys a group by its name, apart from each slot’s own column', async () => {
-      await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar', chunk: tmNumberedSlots(tmTestEntities().chunk) });
+      await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar' });
       const { select, columns } = plan('acme.Customer', ['name', 'Name1', 'CreatedBy.Name']);
       expect(select).toBe('Id,Name1,Name2,CreatedBy.Name1,CreatedBy.Name2');
       expect(columns.map((column) => [column.key, column.kind])).toEqual([
@@ -119,21 +118,21 @@ describe('tmSelectPlan', () => {
     it('orders a group by its active slot, falling back to the first', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar' });
       const { columns } = plan('acme.Customer', ['Name']);
-      expect(columns[0]!.orderBy('asc')).toBe('coalesce(Name2, Name)');
-      expect(columns[0]!.orderBy('desc')).toBe('coalesce(Name2, Name) desc');
+      expect(columns[0]!.orderBy('asc')).toBe('coalesce(Name2, Name1)');
+      expect(columns[0]!.orderBy('desc')).toBe('coalesce(Name2, Name1) desc');
     });
 
     it('selects only the shape’s slots in a one-language tenant', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 1, language: 'ar' });
       const { select, columns } = plan('acme.Customer', ['Name']);
-      expect(select).toBe('Id,Name');
-      expect(columns[0]!.orderBy('asc')).toBe('Name');
+      expect(select).toBe('Id,Name1');
+      expect(columns[0]!.orderBy('asc')).toBe('Name1');
     });
 
     it('shows a group’s active slot, else its first', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar' });
       const { columns, rows } = plan('acme.Customer', ['Name']);
-      const [named, unnamed] = rows(rowSet(['Id', 'Name', 'Name2'], [[1, 'Acme', 'أكمي'], [2, 'Beta', null]]));
+      const [named, unnamed] = rows(rowSet(['Id', 'Name1', 'Name2'], [[1, 'Acme', 'أكمي'], [2, 'Beta', null]]));
       expect(columns[0]!.value(named!)).toBe('أكمي');
       expect(columns[0]!.value(unnamed!)).toBe('Beta');
     });
@@ -141,22 +140,22 @@ describe('tmSelectPlan', () => {
     it('selects a navigation’s id and its display name, and orders by the name', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
       const { select, columns } = plan('test.Center', ['Code', 'Parent', 'Manager']);
-      expect(select).toBe('Id,Code,Parent.Id,Parent.Code,Manager.Id,Manager.Name,Manager.Name2');
+      expect(select).toBe('Id,Code,Parent.Id,Parent.Code,Manager.Id,Manager.Name1,Manager.Name2');
       expect(columns.map((column) => [column.kind, column.filter, column.descriptor?.target])).toEqual([
         ['value', 'text', undefined],
         ['navigation', 'navigation', 'test.Center'],
         ['navigation', 'navigation', 'core.User'],
       ]);
       expect(columns[1]!.orderBy('asc')).toBe('Parent.Code');
-      expect(columns[2]!.orderBy('desc')).toBe('Manager.Name desc');
+      expect(columns[2]!.orderBy('desc')).toBe('Manager.Name1 desc');
     });
 
     it('orders a navigation by its prefix, then its name in the active slot', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2, language: 'ar' });
       const { select, columns } = plan('acme.CustomerContact', ['Customer']);
-      expect(select).toBe('Id,Customer.Id,Customer.Name,Customer.Name2,Customer.Code');
-      expect(columns[0]!.orderBy('asc')).toBe('Customer.Code, coalesce(Customer.Name2, Customer.Name)');
-      expect(columns[0]!.orderBy('desc')).toBe('Customer.Code desc, coalesce(Customer.Name2, Customer.Name) desc');
+      expect(select).toBe('Id,Customer.Id,Customer.Name1,Customer.Name2,Customer.Code');
+      expect(columns[0]!.orderBy('asc')).toBe('Customer.Code, coalesce(Customer.Name2, Customer.Name1)');
+      expect(columns[0]!.orderBy('desc')).toBe('Customer.Code desc, coalesce(Customer.Name2, Customer.Name1) desc');
     });
 
     it('reads a navigation’s value as the related row’s id', async () => {
@@ -223,7 +222,7 @@ describe('tmSelectPlan', () => {
     it('selects the extra paths and a custom cell’s paths, never as columns', async () => {
       await tmEntityRig({ ...SYSTEM, languages: 2 });
       const { select, columns } = plan('acme.Customer', [{ path: 'Code', select: ['Rank'] }], ['Image', 'Name']);
-      expect(select).toBe('Id,Code,Rank,ImageId,Image.Variants,Name,Name2');
+      expect(select).toBe('Id,Code,Rank,ImageId,Image.Variants,Name1,Name2');
       expect(columns.map((column) => column.key)).toEqual(['Code']);
       expect(columns[0]!.input).toEqual({ path: 'Code', select: ['Rank'] });
     });

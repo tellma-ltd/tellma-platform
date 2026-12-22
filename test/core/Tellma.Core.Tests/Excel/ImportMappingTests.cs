@@ -9,10 +9,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
+using System.IO.Compression;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Excel;
+using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Excel.Corpus;
 using Tellma.Core.Tests.Localization;
 using Tellma.Testing.Entities;
@@ -47,7 +49,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal([2L, 2L, 2L, 0L], plan.Sheets.Select(static sheet => sheet.Rows));
 
             ImportPlanSheet parent = plan.Sheets[0];
-            Assert.Equal(["Id", "Stamp", "Code", "Kind", "Name", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], parent.Columns.Select(static column => column.Path));
+            Assert.Equal(["Id", "Stamp", "Code", "Kind", "Name1", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], parent.Columns.Select(static column => column.Path));
             Assert.Equal([null, null, null, null, "en", "ar", null, null, null, null], parent.Columns.Select(static column => column.Language));
             Assert.All(plan.Sheets.SelectMany(static sheet => sheet.Columns), static column => Assert.Equal(ImportColumnStatus.Mapped, column.Status));
             Assert.Equal(["Widget.Id", "Id", "Ordinal", "Notes"], plan.Sheets[1].Columns.Select(static column => column.Path));
@@ -73,7 +75,7 @@ namespace Tellma.Core.Tests.Excel
             ImportPlanColumn english = parent.Columns[4];
             ImportPlanColumn arabic = parent.Columns[5];
             Assert.Equal(("Name2", "en", ImportColumnStatus.Mapped), (english.Path, english.Language, english.Status));
-            Assert.Equal(("Name", "ar", ImportColumnStatus.Mapped), (arabic.Path, arabic.Language, arabic.Status));
+            Assert.Equal(("Name1", "ar", ImportColumnStatus.Mapped), (arabic.Path, arabic.Language, arabic.Status));
             Assert.Empty(plan.Warnings);
         }
 
@@ -106,6 +108,78 @@ namespace Tellma.Core.Tests.Excel
             ImportError warning = Assert.Single(plan.Warnings);
             Assert.Equal((ExcelErrorCodes.ImportUnconfiguredLanguageColumn, "Contraptions", 1, "G"), (warning.Code, warning.Sheet, warning.Row, warning.Column));
             Assert.Equal("am", warning.Arguments["language"]);
+        }
+
+        [Theory]
+        [InlineData("ar")]
+        [InlineData("en")]
+        public async Task A_display_exports_name_is_the_text_its_reader_saw_and_writes_no_slot_unless_an_override_names_one(string reader)
+        {
+            using ExportScope scope = new(composition.Services, reader, "en", "ar");
+            byte[] workbook = await _kit.DisplayAsync(scope, Text("Code"), Text("Name"), Text("CreatedBy", "Name"), Text("Name2"));
+
+            // --- The name and the reference's are server-owned under the path the file gives them; a slot maps ---
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            ImportPlanSheet sheet = plan.Sheets[0];
+            Assert.Equal(
+                [("Code", ImportColumnStatus.Mapped), ("Name", ImportColumnStatus.ServerOwned), ("CreatedBy.Name", ImportColumnStatus.ServerOwned), ("Name2", ImportColumnStatus.Mapped)],
+                sheet.Columns.Select(static column => (column.Path!, column.Status)));
+            Assert.Equal([null, null, null, "ar"], sheet.Columns.Select(static column => column.Language));
+
+            // --- The plan sent back changes nothing, and an override that names a slot is the user's choice ---
+            ImportColumnMapping[] echoed = [.. sheet.Columns.Select(column => new ImportColumnMapping(sheet.Sheet, column.Column, column.Path))];
+            ImportPlan again = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = echoed });
+            Assert.Equal(sheet.Columns.Select(static column => (column.Path, column.Status)), again.Sheets[0].Columns.Select(static column => (column.Path, column.Status)));
+            ImportPlan chosen = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name1")] });
+            Assert.Equal(("Name1", ImportColumnStatus.Mapped), (chosen.Sheets[0].Columns[1].Path, chosen.Sheets[0].Columns[1].Status));
+        }
+
+        [Theory]
+        [InlineData("header")]
+        [InlineData("sheet")]
+        [InlineData("expression")]
+        public async Task A_display_exports_column_that_only_its_header_names_the_group_still_writes_no_slot(string edited)
+        {
+            // An Arabic reader's file whose column the manifest no longer finds, or records with no path:
+            // the header alone gives the group's own name.
+            using ExportScope scope = new(composition.Services, "ar", "en", "ar");
+            ExcelColumnSpec name = edited switch
+            {
+                "header" => new ExcelColumnSpec("النص", QueryexType.QxString, Scale: null, ["Name"]),
+                "expression" => new ExcelColumnSpec("Name", QueryexType.QxString, Scale: null, Path: null),
+                _ => Text("Name"),
+            };
+            byte[] workbook = await _kit.DisplayAsync(scope, Text("Code"), name);
+            ImportPlan untouched = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            workbook = edited switch
+            {
+                "header" => Edited(workbook, "xl/worksheets/", ">النص<", ">Name<"),
+                "sheet" => Edited(workbook, "xl/workbook.xml", $"\"{untouched.Sheets[0].Sheet}\"", "\"Contraptions\""),
+                _ => workbook,
+            };
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+            ImportPlanSheet sheet = plan.Sheets[0];
+            Assert.Equal(edited == "sheet", sheet.Sheet != untouched.Sheets[0].Sheet);
+            Assert.Equal("Name", sheet.Columns[1].Header);
+            Assert.Equal(("Name", ImportColumnStatus.ServerOwned, null), (sheet.Columns[1].Path, sheet.Columns[1].Status, sheet.Columns[1].Language));
+
+            // --- The plan sent back changes nothing, and an override that names a slot still maps it ---
+            ImportPlan again = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name")] });
+            Assert.Equal(("Name", ImportColumnStatus.ServerOwned), (again.Sheets[0].Columns[1].Path, again.Sheets[0].Columns[1].Status));
+            ImportPlan chosen = await _kit.InspectAsync<Widget>(workbook, scope.Context, new InspectImportRequest { FileId = 1, ColumnMappings = [new(sheet.Sheet, sheet.Columns[1].Column, "Name2")] });
+            Assert.Equal(("Name2", ImportColumnStatus.Mapped), (chosen.Sheets[0].Columns[1].Path, chosen.Sheets[0].Columns[1].Status));
+        }
+
+        [Fact]
+        public async Task A_hand_made_files_name_is_the_first_slot()
+        {
+            using ExportScope scope = new(composition.Services, "ar", "en", "ar");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, RawSheet.OfText("Data", ["Code", "Name"], ["W-1", "One"])).Build();
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+
+            Assert.Equal(("Name1", "en", ImportColumnStatus.Mapped), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language, plan.Sheets[0].Columns[1].Status));
         }
 
         [Fact]
@@ -165,7 +239,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal([ImportSheetStatus.Ignored, ImportSheetStatus.Parent], plan.Sheets.Select(static sheet => sheet.Status));
             ImportPlanSheet data = plan.Sheets[1];
             Assert.Equal(1, data.Rows);
-            Assert.Equal(["Id", "Code", "Name", "Name2", "Name2", "Price", "DueOn"], data.Columns.Select(static column => column.Path));
+            Assert.Equal(["Id", "Code", "Name1", "Name2", "Name2", "Price", "DueOn"], data.Columns.Select(static column => column.Path));
             Assert.Equal([null, null, "en", "ar", "ar", null, null], data.Columns.Select(static column => column.Language));
 
             // The Arabic title and the technical twin write one slot.
@@ -202,7 +276,7 @@ namespace Tellma.Core.Tests.Excel
             ImportPlan plan = await _kit.InspectAsync<Widget>(stripped.Build(), englishScope.Context);
             ImportPlan full = await _kit.InspectAsync<Widget>(workbook, englishScope.Context);
 
-            Assert.Equal(("Name", "en"), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language));
+            Assert.Equal(("Name1", "en"), (plan.Sheets[0].Columns[1].Path, plan.Sheets[0].Columns[1].Language));
             Assert.All(full.Sheets[0].Columns, static column => Assert.Equal(ImportColumnStatus.Mapped, column.Status));
         }
 
@@ -398,7 +472,7 @@ namespace Tellma.Core.Tests.Excel
         {
             // The fixture model has no multilingual natural key, so the widget is described again with its title as one.
             EntityMetadata widget = _kit.Entity<Widget>();
-            PropertyMetadata name = Assert.Single(widget.Properties, static property => property.Name == "Name");
+            PropertyMetadata name = Assert.Single(widget.Properties, static property => property.Name == "Name1");
             EntityMetadata keyed = new(
                 widget.ClrType,
                 widget.Name,
@@ -428,8 +502,8 @@ namespace Tellma.Core.Tests.Excel
             ImportPlan unkeyed = await _kit.InspectAsync(widget, workbook, scope.Context);
 
             Assert.Equal(("Name2", "ar"), (plan.Sheets[0].Columns[0].Path, plan.Sheets[0].Columns[0].Language));
-            Assert.Equal(["Name"], plan.RowKeyCandidates);
-            Assert.Equal("Name", plan.DefaultRowKey);
+            Assert.Equal(["Name1"], plan.RowKeyCandidates);
+            Assert.Equal("Name1", plan.DefaultRowKey);
             Assert.Empty(unkeyed.RowKeyCandidates);
         }
 
@@ -470,6 +544,47 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(LogLevel.Information, record.Level);
             string? bytes = Assert.Single(record.StructuredState!, static pair => pair.Key == "Bytes").Value;
             Assert.True(long.Parse(bytes!, CultureInfo.InvariantCulture) > lowered.MaxInMemorySharedStringBytes);
+        }
+
+        /// <summary>A workbook with a text of its one part that holds it replaced, as a user's edit in a spreadsheet program leaves it.</summary>
+        /// <param name="workbook">The workbook's bytes.</param>
+        /// <param name="part">What the part's name starts with.</param>
+        /// <param name="from">The text.</param>
+        /// <param name="to">Its replacement.</param>
+        /// <returns>The new workbook's bytes.</returns>
+        private static byte[] Edited(byte[] workbook, string part, string from, string to)
+        {
+            using MemoryStream stream = new();
+            stream.Write(workbook);
+            using (ZipArchive zip = new(stream, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                List<(string Name, string Text)> holding = [];
+                foreach (ZipArchiveEntry entry in zip.Entries.Where(entry => entry.FullName.StartsWith(part, StringComparison.Ordinal)))
+                {
+                    using StreamReader reader = new(entry.Open());
+                    string text = reader.ReadToEnd();
+                    if (text.Contains(from, StringComparison.Ordinal))
+                    {
+                        holding.Add((entry.FullName, text));
+                    }
+                }
+
+                // The data sheet comes first; the manifest, a later sheet, keeps the header it recorded.
+                (string name, string held) = holding[0];
+                zip.GetEntry(name)!.Delete();
+                using StreamWriter writer = new(zip.CreateEntry(name, CompressionLevel.Fastest).Open());
+                writer.Write(held.Replace(from, to, StringComparison.Ordinal));
+            }
+
+            return stream.ToArray();
+        }
+
+        /// <summary>A display export's text column of a path, headed by its path.</summary>
+        /// <param name="path">The path's segments.</param>
+        /// <returns>The column.</returns>
+        private static ExcelColumnSpec Text(params string[] path)
+        {
+            return new ExcelColumnSpec(string.Join('.', path), QueryexType.QxString, Scale: null, path);
         }
 
         /// <inheritdoc />

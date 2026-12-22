@@ -12,7 +12,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Kind">What the term reads: a value, a text, a navigation, an image, a file, or an expression.</param>
     /// <param name="Type">The term's query language type; a navigation's, an image's and a file's is its key's.</param>
     /// <param name="Scale">A numeric value's or expression's scale; null otherwise.</param>
-    /// <param name="Label">The label in content slot 1, as stored; all labels null to derive one from the path, else the expression.</param>
+    /// <param name="Label1">The label in content slot 1, as stored; all labels null to derive one from the path, else the expression.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
@@ -39,7 +39,7 @@ namespace Tellma.Core.Abstractions.Reports
         ReportColumnKind Kind,
         QueryexType Type,
         int? Scale,
-        string? Label,
+        string? Label1,
         string? Label2,
         string? Label3,
         string? LabelKey,

@@ -59,7 +59,7 @@ function customer(): TmJsonObject {
   return {
     id: 5,
     code: 'C-005',
-    name: 'Al Noor Trading',
+    name1: 'Al Noor Trading',
     customerType: 'Retail',
     creditLimit: '1500.00',
     imageId: 71,
@@ -92,7 +92,7 @@ describe('the details model rules', () => {
     it('holds null for every other member the client writes, so each has a form field, and leaves out what the server writes', () => {
       const model = tmDetailsCreateModel(rig.entities.get('acme.Customer'));
 
-      expect(model).toEqual(expect.objectContaining({ code: null, name: null, customerType: null, creditLimit: null, currencyId: null, imageId: null }));
+      expect(model).toEqual(expect.objectContaining({ code: null, name1: null, customerType: null, creditLimit: null, currencyId: null, imageId: null }));
       expect(Object.keys(model)).not.toContain('id');
       expect(Object.keys(model)).not.toContain('isActive');
       expect(Object.keys(model)).not.toContain('createdAt');
@@ -115,14 +115,14 @@ describe('the details model rules', () => {
   describe("a record's completion", () => {
     it('adds null for each member the client writes and the read omitted, in the record and its loaded child rows, never for the key to the parent', () => {
       const descriptor = rig.entities.get('acme.Customer');
-      const read = { id: 5, name: 'Al Noor', contacts: [{ id: 11, name: 'Huda' }] };
+      const read = { id: 5, name1: 'Al Noor', contacts: [{ id: 11, name: 'Huda' }] };
       const completed = tmDetailsComplete(read, descriptor, (entity) => rig.entities.get(entity));
 
-      expect(completed).toEqual(expect.objectContaining({ id: 5, name: 'Al Noor', code: null, currencyId: null }));
+      expect(completed).toEqual(expect.objectContaining({ id: 5, name1: 'Al Noor', code: null, currencyId: null }));
       expect(Object.keys(completed)).not.toContain('isActive');
       // The row's own members, exactly: the server writes the contact's customerId, so a null there is refused.
       expect(completed['contacts']).toStrictEqual([{ id: 11, name: 'Huda', email: null }]);
-      expect(read).toEqual({ id: 5, name: 'Al Noor', contacts: [{ id: 11, name: 'Huda' }] });
+      expect(read).toEqual({ id: 5, name1: 'Al Noor', contacts: [{ id: 11, name: 'Huda' }] });
     });
 
     it('adds null for a member that is not nullable and that the server fills when it is omitted, so the user may fill it', () => {
@@ -199,7 +199,7 @@ describe('the details model rules', () => {
 
       expect(copy).toEqual({
         code: 'C-005',
-        name: 'Al Noor Trading',
+        name1: 'Al Noor Trading',
         customerType: 'Retail',
         creditLimit: '1500.00',
         imageId: null,
@@ -220,20 +220,20 @@ describe('the details model rules', () => {
     });
 
     it("gives the declaration's clone the stripped copy and the untouched source, and takes what it returns", () => {
-      const clone = vi.fn((copy: TmJsonObject, source: TmJsonObject) => ({ ...copy, code: null, name: `${String(source['name'])} (copy)` }));
+      const clone = vi.fn((copy: TmJsonObject, source: TmJsonObject) => ({ ...copy, code: null, name1: `${String(source['name1'])} (copy)` }));
       const descriptor = declaring(rig.entities.get('acme.Customer'), { clone });
 
       const copy = tmDetailsCloneStrip(customer(), descriptor, (name) => rig.entities.get(name));
 
       expect(clone).toHaveBeenCalledWith(expect.objectContaining({ code: 'C-005', imageId: null }), customer());
-      expect(copy).toMatchObject({ code: null, name: 'Al Noor Trading (copy)' });
+      expect(copy).toMatchObject({ code: null, name1: 'Al Noor Trading (copy)' });
     });
 
     it('numbers child rows across every collection of the record, as new rows are numbered', () => {
       const user: TmJsonObject = {
         id: 9,
         kind: 'Individual',
-        name: 'Farah',
+        name1: 'Farah',
         imageId: 4,
         signatureId: 5,
         state: 'Joined',
@@ -248,7 +248,7 @@ describe('the details model rules', () => {
       // Kind is write-once and stays; State is the database's and goes.
       expect(copy).toEqual({
         kind: 'Individual',
-        name: 'Farah',
+        name1: 'Farah',
         imageId: null,
         signatureId: null,
         roleMemberships: [
@@ -307,7 +307,7 @@ describe('the details model rules', () => {
       v: 1,
       mode,
       contract: 'c1',
-      model: { name: 'Draft' },
+      model: { name1: 'Draft' },
       baseModifiedAt: null,
       ...(clonedFrom !== undefined && { clonedFrom }),
     });

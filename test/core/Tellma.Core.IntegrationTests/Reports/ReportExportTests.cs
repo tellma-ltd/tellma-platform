@@ -78,9 +78,9 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await CallerAsync("List layout", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "list": {
-                    "columns": [ { "path": "Code", "label": "Code" }, { "path": "Image", "label": "Image" }, { "path": "Price", "label": "Price" }, { "path": "CreatedBy", "label": "By" } ],
+                    "columns": [ { "path": "Code", "label1": "Code" }, { "path": "Image", "label1": "Image" }, { "path": "Price", "label1": "Price" }, { "path": "CreatedBy", "label1": "By" } ],
                     "orderBy": [ { "term": 0 } ]
                   }
                 }
@@ -105,7 +105,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Summary layout", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" } ], "totals": true } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.Summary, Document), ReportSheetShape.Compact);
@@ -121,7 +121,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Chart layout", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label": "Code" } ], "measure": { "expr": "count()", "label": "Count" } } }
+                { "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label1": "Code" } ], "measure": { "expr": "count()", "label1": "Count" } } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.Chart, Document), ReportSheetShape.Compact);
@@ -182,7 +182,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Tree pivot", ReadLinks, ReadNodes);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "label": "Node" } ], "columns": [], "measures": [ { "expr": "count()", "label": "Count" } ], "rowTotals": true, "columnTotals": true } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node", "label1": "Node" } ], "columns": [], "measures": [ { "expr": "count()", "label1": "Count" } ], "rowTotals": true, "columnTotals": true } }
                 """;
             ReportRunRequest request = Run(ReportKind.Pivot, Document, ReportRunDatabase.Links);
 
@@ -240,9 +240,9 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await CallerAsync("Totals across pages", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "summary": {
-                    "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" }, { "expr": "count()", "label": "Count" }, { "expr": "sum(Price) / count()", "label": "Mean" } ],
+                    "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" }, { "expr": "count()", "label1": "Count" }, { "expr": "sum(Price) / count()", "label1": "Mean" } ],
                     "totals": true
                   }
                 }
@@ -276,7 +276,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 services.PostConfigure<ExcelOptions>(static options => options.MaxSynchronousExportRows = 2));
 
             LimitExceededException refused = await Assert.ThrowsAsync<LimitExceededException>(
-                () => ExportAsync(subject, Export(ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }"""), instance));
+                () => ExportAsync(subject, Export(ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }"""), instance));
 
             Assert.Equal((ExcelErrorCodes.ExportRowLimitExceeded, 2, "export/start"), (refused.Limit, refused.Maximum, refused.Remedy));
             Assert.True(refused.Actual > 2, refused.Actual.ToString(CultureInfo.InvariantCulture));
@@ -358,7 +358,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await CallerAsync("Explicit omission", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "MinId", "type": "Numeric", "default": "3" } ],
                   "filter": "Id >= @MinId",
                   "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
@@ -450,7 +450,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string subject = await CallerAsync("Background progress", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code", "label": "Code" }, { "expr": "sum(Price)", "label": "Sum" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Code", "label1": "Code" }, { "expr": "sum(Price)", "label1": "Sum" } ], "totals": true } }
                 """;
 
             // --- The job's run, on an instance whose page holds two rows: three pages of five groups ---
@@ -481,7 +481,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 // --- A stored report titled in both languages, and a reader with no stored language: the job scope negotiates English ---
                 string subject = await fixture.SeedSecondTenantCallerAsync("Job language", ReadWidgets);
                 int id = await fixture.NextReportIdAsync();
-                await fixture.SeedStandardAsync(ConnectDatabase.TenantB, id, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
+                await fixture.SeedStandardAsync(ConnectDatabase.TenantB, id, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""");
                 await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantB, Invariant($"UPDATE [core].[Reports] SET [Title2] = N'تقرير {id}' WHERE [Id] = {id};"));
                 await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, tenantId: ConnectDatabase.TenantB, services: bilingual);
                 IRequestContextAccessor accessor = scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>();
@@ -515,7 +515,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             await using ServiceProvider instance = fixture.Connect.CreateInstance(configure: static services =>
                 services.PostConfigure<ExcelOptions>(static options => options.MaxSynchronousExportRows = 1));
             const string Chart = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label": "Code" } ], "measure": { "expr": "count()", "label": "Count" } } }
+                { "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Code", "label1": "Code" } ], "measure": { "expr": "count()", "label1": "Count" } } }
                 """;
 
             await using ExportOutcome outcome = await ExportAsync(subject, Export(ReportKind.Chart, Chart), instance);
@@ -530,7 +530,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await CallerAsync("Start arguments", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Kind", "type": "String", "required": true }, { "key": "From", "type": "Date" } ],
                   "filter": "Kind = @Kind and (DueOn >= @From or @From = null)",
                   "list": { "columns": [ { "path": "Code" } ] }
@@ -555,7 +555,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         public async Task An_export_by_a_filtered_viewer_writes_only_their_rows_and_a_path_they_may_not_read_is_refused()
         {
             string filtered = await CallerAsync("Filtered exporter", (Widgets, AccessActions.Read, "Kind = 'Plain'"));
-            const string Codes = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""";
+            const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""";
 
             await using (ExportOutcome outcome = await ExportAsync(filtered, Export(ReportKind.List, Codes)))
             {
@@ -565,7 +565,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             // --- A filter through a user's email, which a widget reader may not read ---
             string restricted = await CallerAsync("Restricted exporter", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "filter": "CreatedBy.Email != ''", "list": { "columns": [ { "path": "Code" } ] } }
+                { "formatVersion": 2, "filter": "CreatedBy.Email != ''", "list": { "columns": [ { "path": "Code" } ] } }
                 """;
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => ExportAsync(restricted, Export(ReportKind.List, Document)));
             Assert.Equal((ForbiddenReason.RestrictedPath, CoreResources.User, "CreatedBy.Email"), (refused.Reason, refused.Resource, refused.Path));
@@ -583,7 +583,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 """));
             await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, DataQueryDatabase.Stamped("[fixture].[BlobOwners]", "[Id], [Name], [FileId]", Invariant($"(1, N'Owner', {blob})")));
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "Name" }, { "path": "File", "label": "File" } ] } }
+                { "formatVersion": 2, "list": { "columns": [ { "path": "Name", "label1": "Name" }, { "path": "File", "label1": "File" } ] } }
                 """;
 
             (ReportSheet sheet, List<ReportSheetRow> rows) = await LayoutAsync(subject, Run(ReportKind.List, Document, BlobOwners), ReportSheetShape.Compact);
@@ -595,11 +595,11 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>Widgets by kind down and the year they are due across, counted.</summary>
         private const string KindsByYear = /*lang=json,strict*/ """
             {
-              "formatVersion": 1,
+              "formatVersion": 2,
               "pivot": {
-                "rows": [ { "path": "Kind", "label": "Kind" } ],
-                "columns": [ { "expr": "year(DueOn)", "label": "Year" } ],
-                "measures": [ { "expr": "count()", "label": "Count" } ],
+                "rows": [ { "path": "Kind", "label1": "Kind" } ],
+                "columns": [ { "expr": "year(DueOn)", "label1": "Year" } ],
+                "measures": [ { "expr": "count()", "label1": "Count" } ],
                 "rowTotals": true,
                 "columnTotals": true
               }
@@ -735,7 +735,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             CubeMember total = new(0, null, 0, CubeMemberKind.Total, 0, 0, null, null, null);
             CubeMember[] columns = [total, .. Enumerable.Range(1, members).Select(static id => new CubeMember(id, null, 1, CubeMemberKind.Member, 0, 0, JsonSerializer.SerializeToElement(id), null, null))];
             ReportCube cube = new([], [new CubeLevel(0, 0)], [total], columns, []);
-            return new ReportResult(null, ReportKind.Pivot, Widgets, "Wide", [], [dimension, measure], null, cube, null, null, DateTimeOffset.UnixEpoch);
+            return new ReportResult(null, ReportKind.Pivot, Widgets, "Wide", [], [dimension, measure], null, cube, null, null, Localized: false, DateTimeOffset.UnixEpoch);
         }
 
         /// <summary>A result as the one page of a layout.</summary>
@@ -878,7 +878,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The widgets of a kind, by code.</summary>
         private const string OfKind = /*lang=json,strict*/ """
             {
-              "formatVersion": 1,
+              "formatVersion": 2,
               "parameters": [ { "key": "Kind", "type": "String", "required": true } ],
               "filter": "Kind = @Kind",
               "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
@@ -888,7 +888,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The widgets up to an id, by code.</summary>
         private const string UpTo = /*lang=json,strict*/ """
             {
-              "formatVersion": 1,
+              "formatVersion": 2,
               "parameters": [ { "key": "MaxId", "type": "Numeric" } ],
               "filter": "Id <= @MaxId",
               "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] }
@@ -897,7 +897,7 @@ namespace Tellma.Core.IntegrationTests.Reports
 
         /// <summary>Every widget, by code.</summary>
         private const string Every = /*lang=json,strict*/ """
-            { "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }
+            { "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }
             """;
 
         /// <summary>The widgets of a kind; the platform exports it.</summary>

@@ -177,7 +177,7 @@ namespace Tellma.Core.IntegrationTests.Crud.Conformance
             {
                 Code = Invariant($"WI-{ordinal}"),
                 Kind = WidgetKind.Plain,
-                Name = Invariant($"Instrumented {ordinal}"),
+                Name1 = Invariant($"Instrumented {ordinal}"),
                 Subject = Invariant($"wi-{ordinal}"),
                 Parts = [new WidgetPart { Ordinal = 1, PartNotes = notes ? [new WidgetPartNote { Text = "Noted" }] : null }],
             };

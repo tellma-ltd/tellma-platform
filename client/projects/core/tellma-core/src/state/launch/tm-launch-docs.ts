@@ -57,7 +57,7 @@ export interface TmUserProfileView {
   /** Where the user is in joining the tenant. */
   readonly state: 'New' | 'Invited' | 'Joined';
   /** The user's name in the tenant's primary language. */
-  readonly name: string;
+  readonly name1: string;
   /** The user's name in the tenant's second language, if any. */
   readonly name2?: string;
   /** The user's name in the tenant's third language, if any. */

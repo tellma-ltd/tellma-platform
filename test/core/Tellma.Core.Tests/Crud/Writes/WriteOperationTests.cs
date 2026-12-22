@@ -140,7 +140,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             DeleteSpec<PwNode>.WithDescendants spec = Assert.IsType<DeleteSpec<PwNode>.WithDescendants>(Assert.Single(persist.Of(ScriptedKind.Delete)).Statement);
             Assert.Equal([4], spec.Ids.Cast<int>());
             Assert.Contains("Id != 7", QueryRig.Render(spec.ReadFilter), StringComparison.Ordinal);
-            Assert.Equal("or(Id != 8)", QueryRig.Render(spec.Filter));
+            Assert.Equal("neutral(or(Id != 8))", QueryRig.Render(spec.Filter));
         }
 
         [Fact]
@@ -264,7 +264,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             ScriptedStatement count = Assert.Single(persist.Of(ScriptedKind.Count));
             DeleteSpec<PwLabel>.ByQuery spec = Assert.IsType<DeleteSpec<PwLabel>.ByQuery>(Assert.Single(persist.Of(ScriptedKind.Delete)).Statement);
             Assert.Equal((10, 10, 2), (count.Cap, spec.Cap, spec.ExpectedCount));
-            Assert.Equal("and(Name = 'x' | or(Name != 'locked'))", QueryRig.Render(spec.Filter));
+            Assert.Equal("and(Name = 'x' | neutral(or(Name != 'locked')))", QueryRig.Render(spec.Filter));
             Assert.Equal(QueryRig.Render(spec.Filter), QueryRig.Render(count.Spec.Filter));
         }
 

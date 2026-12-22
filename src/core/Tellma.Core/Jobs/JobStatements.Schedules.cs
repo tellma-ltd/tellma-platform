@@ -118,7 +118,7 @@ namespace Tellma.Core.Jobs
                     .Append(CultureInfo.InvariantCulture, $"UPDATE [d] SET [LeaseToken] = {lease}, [LeaseExpiresAt] = {expiry}\n")
                     .Append(CultureInfo.InvariantCulture, $"OUTPUT [inserted].[ScheduleId] INTO {due};\n")
                     .Append("SELECT [s].[Id], [s].[HandlerKey], [s].[ArgumentsJson], [s].[CronExpression], [s].[TimeZoneId], [s].[MissedPolicy],\n")
-                    .Append("       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name], [s].[Name2], [s].[Name3],\n")
+                    .Append("       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name1], [s].[Name2], [s].[Name3],\n")
                     .Append(CultureInfo.InvariantCulture, $"       [st].[NextDueAt], [st].[LastScheduledFor], [u].[IsActive] AS [OwnerIsActive], {now} AS [Now]\n")
                     .Append(CultureInfo.InvariantCulture, $"FROM {due} AS [d]\n")
                     .Append(CultureInfo.InvariantCulture, $"INNER JOIN {Schedules.Delimited} AS [s] ON [s].[Id] = [d].[ScheduleId]\n")

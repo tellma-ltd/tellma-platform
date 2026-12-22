@@ -91,7 +91,7 @@ namespace Tellma.Core.Tests.Reports
             JsonNode term = list["columns"]!["items"]!["properties"]!;
             JsonNode format = term["format"]!["properties"]!;
 
-            Assert.Equal(1, Bound(schema["properties"]!["formatVersion"], "const"));
+            Assert.Equal(2, Bound(schema["properties"]!["formatVersion"], "const"));
             Assert.Equal((null, 20), Items(schema["properties"]!["parameters"]));
             Assert.Equal((null, 50), Items(schema["properties"]!["drillColumns"]));
             Assert.Equal((1, 100), Items(list["columns"]));
@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Reports
             Assert.Equal((1, 1_000), (Bound(chart["top"], "minimum"), Bound(chart["top"], "maximum")));
             Assert.Equal((0, 6), (Bound(format["decimals"], "minimum"), Bound(format["decimals"], "maximum")));
             Assert.Equal(0, Bound(list["orderBy"]!["items"]!["properties"]!["term"], "minimum"));
-            Assert.All(["label", "label2", "label3"], name => Assert.Equal(255, Bound(term[name], "maxLength")));
+            Assert.All(["label1", "label2", "label3"], name => Assert.Equal(255, Bound(term[name], "maxLength")));
             Assert.Equal(255, Bound(Member(schema, "parameters")["items"]!["properties"]!["label3"], "maxLength"));
             Assert.Contains("cannot state", schema["$comment"]!.GetValue<string>(), StringComparison.Ordinal);
         }

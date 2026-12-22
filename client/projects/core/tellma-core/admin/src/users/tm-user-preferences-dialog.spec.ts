@@ -87,8 +87,8 @@ describe("another user's Preferences dialog", () => {
   async function start(options: TmEntityRigOptions = {}): Promise<void> {
     rig = await tmEntityRig({ access: { isSystem: true }, ...options });
     rig.names.remember('core.User', [
-      { id: 7, name: 'Huda' },
-      { id: 9, name: 'Billing bot' },
+      { id: 7, name1: 'Huda' },
+      { id: 9, name1: 'Billing bot' },
     ]);
     rig.api.respond('users/preferences/get', { preferences: { 'notifications.toasts': 'false' } });
     rig.api.respond('users/notification-preferences/get', []);

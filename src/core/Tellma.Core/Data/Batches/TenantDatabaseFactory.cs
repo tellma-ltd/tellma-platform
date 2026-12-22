@@ -91,6 +91,9 @@ namespace Tellma.Core.Data.Batches
         public MultilingualShape Shape => throw NoRequestContext(nameof(Shape));
 
         /// <inheritdoc />
+        public int ContentSlot => throw NoRequestContext(nameof(ContentSlot));
+
+        /// <inheritdoc />
         public IDataBatch CreateBatch(BatchPurpose purpose)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);

@@ -271,7 +271,7 @@ namespace Tellma.Core.Tests.Data.Batches
 
             ConcurrencyConflictException conflict = Assert.IsType<ConcurrencyConflictException>(
                 DataErrors.Translate([Error(TellmaSqlErrors.Concurrency, line: FirstLine)], Provider, Assembly, withConflicts, TenantId));
-            Assert.Equal([(7L, false, "Alice"), (9L, true, null)], conflict.Conflicts.Select(static row => (row.Id, row.IsMissing, row.Name)));
+            Assert.Equal([(7L, false, "Alice"), (9L, true, null)], conflict.Conflicts.Select(static row => (row.Id, row.IsMissing, row.Name1)));
             Assert.Equal(0, conflict.StatementOrdinal);
 
             // --- The missing ids, read before the THROW ---
@@ -326,7 +326,7 @@ namespace Tellma.Core.Tests.Data.Batches
             _ = table.Columns.Add("Reason", typeof(string));
             _ = table.Columns.Add("ModifiedAt", typeof(DateTimeOffset));
             _ = table.Columns.Add("ModifiedById", typeof(int));
-            _ = table.Columns.Add("Name", typeof(string));
+            _ = table.Columns.Add("Name1", typeof(string));
             _ = table.Columns.Add("Name2", typeof(string));
             _ = table.Columns.Add("Name3", typeof(string));
             foreach ((long id, string reason, string? name) in rows)

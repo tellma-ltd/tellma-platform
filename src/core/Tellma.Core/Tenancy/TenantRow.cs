@@ -13,7 +13,7 @@ namespace Tellma.Core.Tenancy
     ///     statement, in its order, with the category and state still as stored.
     /// </summary>
     /// <param name="Id">The tenant id.</param>
-    /// <param name="Name">The first name.</param>
+    /// <param name="Name1">The first name.</param>
     /// <param name="Name2">The second name.</param>
     /// <param name="Name3">The third name.</param>
     /// <param name="Language1">The first content-language code.</param>
@@ -29,7 +29,7 @@ namespace Tellma.Core.Tenancy
     /// <param name="Version">The row version.</param>
     internal sealed record TenantRow(
         int Id,
-        string Name,
+        string Name1,
         string? Name2,
         string? Name3,
         string Language1,
@@ -74,7 +74,7 @@ namespace Tellma.Core.Tenancy
                 }
             }
 
-            return new TenantDescriptor(Id, Name, name2, name3, languages, category, state, LiveTenantId);
+            return new TenantDescriptor(Id, Name1, name2, name3, languages, category, state, LiveTenantId);
         }
 
         /// <summary>Reads the row at the reader's current position, in the reload statement's column order.</summary>

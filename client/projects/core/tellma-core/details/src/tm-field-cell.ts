@@ -17,6 +17,8 @@ import type { ɵTmFieldEditorEditing } from '@tellma/core/entity-editing';
 export interface ɵTmFieldCell {
   /** The path the cell registers: the property's PascalCase name (`Name2`, `CurrencyId`), or a dotted path. */
   readonly key: string;
+  /** How the page marks the cell, in `data-tm-field`: the key, or the group's name for a group's first slot. */
+  readonly mark: string;
   /** The label's key. */
   readonly labelKey: string;
   /** The label, in the active language. */

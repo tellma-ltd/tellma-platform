@@ -43,7 +43,7 @@ export interface TmFakeSettingsDetailsOptions {
 const GENERAL: TmJsonObject = {
   id: 1,
   tenantId: 17,
-  name: 'Acme Trading',
+  name1: 'Acme Trading',
   name2: null,
   name3: null,
   primaryLanguage: 'en',

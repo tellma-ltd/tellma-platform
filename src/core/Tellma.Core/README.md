@@ -208,9 +208,12 @@ unsound model.
   reach the class); else as `[ServerOwned]`, `[WriteOnce]` or `[Derived]` says; else editable.
   `ResetServerOwned` and `ResetDerived` copy those members from a fresh instance.
 - **Natural keys**: the declared ones by `Order`, then the ones inferred over strings backed by a
-  single-column unique index (on a child, one scoped to the parent): the multilingual `Name`, then
+  single-column unique index (on a child, one scoped to the parent): the multilingual group `Name`'s first slot (`Name1`), then
   `Code`, then the required ones and the nullable ones in declaration order.
-- **Display name**: `[DisplayNameSource]`, else the multilingual `Name` group, else the first
+- **Multilingual groups**: `[Multilingual]` on the first slot, `Name1`, declares the group `Name`,
+  whose twins are `Name2` and `Name3`. The group's name is not a column: it stands for the text in the
+  reader's language, so no member and no navigation takes it.
+- **Display name**: `[DisplayNameSource]`, which names a group or a property, else the multilingual `Name` group, else the first
   natural key, else the key.
 - **References** are every many-to-one foreign key, named by the model's navigation or the
   property's name without `Id`; **children** pair each `[NotMapped]` list with the child's
@@ -229,7 +232,8 @@ leaf declares; one class per table, no replaced default or derived type in the m
 two leaves share, unique entity names; children pair with exactly one parent key, belong to a
 top-level root and are temporal only under a temporal one; top-level and child entities have a
 table type that holds every capability column and no shadow column; trees are 2 to 32 deep and
-keep `UX_<Table>_Node`; multilingual twins exist and match their anchor; display-name sources,
+keep `UX_<Table>_Node`; a multilingual anchor is its group's name and a `1`, its twins exist, match
+it and keep no white space, and nothing else has the group's name; display-name sources,
 prefixes and `[RelatedSelect]` projections render; unique and natural keys sit on a backed scalar
 that is not JSON or binary, natural keys on a key-list type; navigation names collide with nothing;
 blob references are `int?` with a valid kind declared once; enums are stored by name in a sized
@@ -455,7 +459,12 @@ the schema of the tenant's multilingual shape. `QueryexSchemaProvider` (also
 model: every entity under its metadata name, each mapped scalar with its store type, references
 and parent keys as navigations, a sibling as an optional navigation on the owner's id (a left
 join), and a tree's node; JSON, period and platform-secret columns are withheld, and only the
-group twins the shape admits are properties. A column's own `[Collation]` rides on its property,
+group slots the shape admits are properties. Each multilingual group adds a localized field under
+its own name (`Name`) over those slots, which a statement compiles for the batch's content slot: the
+reader's language, else slot 1 where that one is null. The batch reads the slot once
+(`ContentSlots`: the flow's localization scope, else the request, slot 1 with no reader). An
+`EntityQuery` refuses the group's own name, since its class has a property for each slot only, and
+no query projection, related select or grant filter may read one. A column's own `[Collation]` rides on its property,
 so a key-set restriction converts the table's keys to it, and the language refuses text of two
 collations in one operation; the attribute is the only source, since the runtime model keeps no
 collation, so `CollationConvention` refuses a fluent `UseCollation` on a tenant column. A table
@@ -931,11 +940,11 @@ the conventional keys walk too), the first declared key wins, then falls back to
 |---|---|
 | Entity | `P_Plural`, `P` (plural); `P` (singular); a missing plural reads the singular label |
 | Create | `P_New`, `Entity_New` |
-| Property | `P_<property>`, `<property>`; a multilingual twin reads its primary's |
+| Property | `P_<property>`, `<property>`; a multilingual group, and each of its slots, read `P_<group>`, then `<group>` |
 | Navigation | `P_<navigation>`, `P_<foreign key>`, `<foreign key>`, `<navigation>`; a sibling has no foreign key of its own |
 | Collection | `P_<collection>`, the child's `P_Plural`, the child's `P` |
 | Action | `P_Action_<Action>`, `Action_<Action>` |
-| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual twin reads its anchor's |
+| Action field | `P_Action_<Action>_<field>`, `P_<field>`, `<field>`; an `[EntityRef]` field drops its `Id` (`AssigneeId` reads `Assignee`), and a multilingual slot reads its group's |
 | Enum value | `S_<enum>_<value>` over every schema whose entities, setting keys or action arguments carry the enum, in that order |
 | Setting | the setting's label key |
 | Value-set value | the value's literal label, else its label key, else the value |
@@ -948,13 +957,13 @@ a platform action riding another feature's stack (the import's `ImportMode`) eve
 are labelled under every schema that carries it, the home schema's key first. The client metadata,
 the setting descriptors and the labels all use that name.
 
-A multilingual twin (`Name2`, `Name3`) reads its primary's label: alone when the tenant has one
+A multilingual slot (`Name1`, `Name2`, `Name3`) reads its group's label: alone when the tenant has one
 content language, followed by the language's symbol in parentheses (`Name (ع)`) when it has more,
-and the twin's humanized name beyond the tenant's shape. The key-resolving twins
-(`PropertyLabelKey`, …) return the first key of the chain that English declares, a twin's being its
-primary's, and null when none is. An action's arguments form a group as an entity's properties do: a
-`[property: Multilingual]` anchor and its `P2`/`P3` twins, found by name, which must be nullable
-strings the wire carries (`MeSaveRequest`'s `Name`). Each member of the group carries its slot in the
+and the slot's humanized name beyond the tenant's shape. The key-resolving twins
+(`PropertyLabelKey`, …) return the first key of the chain that English declares, a slot's being its
+group's, and null when none is. An action's arguments form a group as an entity's properties do: a
+`[property: Multilingual]` anchor `P1` and its `P2`/`P3` twins, found by name, which must be nullable
+strings the wire carries (`MeSaveRequest`'s `Name1`). Each member of the group carries its slot in the
 client metadata, and the twins take the anchor's key, so no twin has a key of its own.
 
 `ConventionalStringKeys.Of(services)` lists every key a composed model derives by convention
@@ -1599,7 +1608,11 @@ authoring bug (`InvalidOperationException`).
    (`ForbiddenException` with `RestrictedPath`, the entity and the dotted path, or the step-up of a
    sensitive entity a path reads beyond its projection), the select-type rule (a geography column,
    `Query.GeographyNotSelectable` at `Select[i]`), and the one row read with its count capped at
-   `CountCap` and its ancestors under the access filter alone.
+   `CountCap` and its ancestors under the access filter alone. The page is marked `Localized` when a
+   clause reads a group's own name (the caller's, a named filter's, a custom search's or the default
+   order's; an access filter never does), so its rows, order or values follow the reader's
+   language. A path to such a name beyond the caller's grant needs all its admitted slots in the
+   target's related select.
 4. **The re-check**: a path refused by a denial or a filter is re-checked once through
    `AccessEvaluator.RecheckAsync`. A restriction from a set older than `FastDenyWindow` costs one
    prologue-only round trip, at most once per scope, because a refusal raised in the composition
@@ -1622,7 +1635,8 @@ text binds.
 
 `QueryOperation` also reads the rows of a tree by parent (`get_by_parent_ids`): the type-level
 check, then more than `MaxIds` parents refused before any round trip, then one guarded read with the
-query's admission and planning. Without parents it reads the roots (a `ParentId = null` conjunct);
+query's admission and planning, answering a `RowPage` marked `Localized` by the same rule. Without
+parents it reads the roots (a `ParentId = null` conjunct);
 with parents, the rows whose parent key the distinct parents restrict; and with `IncludeRoots` too,
 the rows whose key a batch-local key table holds, filled from both seeks in the same batch. It reads
 `MaxTake + 1` rows from row 0 in the declared ordering, else `Id`, with no count and no ancestors,
@@ -2167,7 +2181,8 @@ and hands back the confirmed set the paths are decided from.
   save runs (the length, then the validation of a predicate over the root with a user and no
   parameters under the stored filter's ceilings) over the text trimmed as the save stores it, with
   every span moved back into the text as sent: `Permissions.FilterTooLong` at the part past the
-  maximum, else the engine's diagnostics at `filters[0]`, QX3007 kept. A stored filter is the
+  maximum, else the engine's diagnostics at `filters[0]`, QX3007 kept and a localized field, such as
+  `Name`, as the save's `Permissions.FilterLocalized`. A stored filter is the
   platform's text when a query runs, so every path is reachable.
 - **The answer.** Each parameter with its sites, its confirmed type, else the type its uses agree
   on (null when nothing constrains it or they conflict), its conflicting types, the path it is
@@ -2185,8 +2200,14 @@ shape, content slot, Queryex version).
 - **Terms to items.** A value term selects its path; a text term every twin the shape admits; a
   navigation its key and its display-name columns (`max()` of them in a grouping kind, so the key
   alone groups); an image its key and `Variants`; a file its key and `FileName`; an expression as
-  written. A list opens with the root's key, then a child's top-level owner's key, and for a
-  grandchild its parent's key too, so each row can link to the record that owns it. A pivot's flat
+  written. An expression that names a multilingual group (`Name`) reads the text the reader sees, so
+  a grouping by it groups by that text, and the result is marked `Localized`. A path marks it only
+  as the order of a list, a summary or a chart, the default one included, when its text or its
+  navigation's name has several languages: a text term holds every language, but the rows have one
+  order, which a page or a top cuts by. A pivot's reader sorts its members, and ties break by the
+  numbered columns, the same for every reader. A list opens with the root's key, then a child's
+  top-level owner's key, and for a grandchild its parent's key too, so each row can link to the
+  record that owns it. A pivot's flat
   row reads each attribute as `max()` beside its key, so an attribute whose values have no order (an
   identifier) is refused there as `Report.AttributeNotOrderable`; a tree row's members carry its
   attributes, which the statement never selects but discovery still reads.
@@ -2201,7 +2222,7 @@ shape, content slot, Queryex version).
   row and attribute, in the leaf rows or in a member statement's. Save compiles each member
   statement too, so a ceiling only the members cross is the document's problem at the attribute that
   crosses it.
-- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name)`), a navigation
+- **Ordering and pages.** A text orders by its active slot (`coalesce(NameN, Name1)`), a navigation
   by its prefix and then its name. With no ordering a list takes its root's default and a summary its
   first grouping key, ordered as that term orders: a navigation by its name and a text by its twin in
   the active slot. A page never reads past the report's `top`; a summary with totals carries its
@@ -2525,7 +2546,7 @@ classified by `PermissionClassifier`, in the drift table's order, the first fail
 | `UnknownAction` | names an action the resource does not register; with the resource `*`, an action no resource registers |
 | `FilterUnsupported` | carries a filter where none binds: the securable has no filter root, the resource is `*`, or the resource's securables that take a filter do not share one root (a filter on any action also reaches `Read`, so it must bind against the same entity there) |
 | `VersionUnsupported` | carries a filter without a Queryex version, or with one this engine does not compile |
-| `FilterInvalid` | carries a filter the engine does not validate against the tenant's schema, as a predicate over the root with a user, no parameters and the `QueryexProfiles.AccessLimits` |
+| `FilterInvalid` | carries a filter the engine does not validate against the tenant's schema, as a predicate over the root with a user, no parameters and the `QueryexProfiles.AccessLimits`, or one that reads a localized field, whose text follows the reader's language |
 
 A grant carries its pair as registered, its filter text and role name interned across sets, and its
 window; a public role's grant has none, and a membership that has ended by the build grants nothing.
@@ -2730,6 +2751,7 @@ built-in actions as well as saves.
 | `Permissions.FilterNotSupported` | a filter on `*` or on a securable without a filter root |
 | `Permissions.FilterTooLong` | a filter beyond `MaxFilterLength` (`maxLength`) |
 | `Permissions.FilterVersionUnsupported` | an unchanged filter whose stored stamp this engine does not compile (`version`, `minimum`) |
+| `Permissions.FilterLocalized` | a filter that reads a localized field, such as `Name`, in any tenant: what the role grants would follow each user's language (`field`, and `slots`, the numbered fields to name instead) |
 | `Permissions.FilterInvalid` | a blank filter, or one the engine does not validate against the tenant's current schema as a predicate over the root: one error per diagnostic, each with its `code` and arguments |
 | `Permissions.WildcardResourceOnPublicRole` | a permission on `*` of a public role |
 | `Roles.PublicRoleHasMembers` | a role saved as public that has members |
@@ -3420,9 +3442,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   stem cut so the name fits 255 characters.
 - **The planner.** `ExportPlanner` plans the two entity workbooks. The display plan is one sheet of
   the columns `DisplayColumns` expanded: a navigation reads its target's display-name columns
-  (`IDisplayNames`) and writes the display name in the reader's content slot, the slot whose tenant
-  language is the request culture's language or one of its parents', else the first; a group anchor
-  reads the content slot's twin with the first slot behind a blank one; any other path or expression
+  (`IDisplayNames`) and writes the display name in the reader's content slot (`ContentSlots`, the one
+  the queries read in); a multilingual group by its name (`Name`) is that localized field, one term
+  the query answers in the reader's language; any other path or expression, a numbered slot included,
   is typed by `QueryexEngine.Validate` and written as itself; every select term is read once, and
   `FoldingRowSource` folds each row back to one value per column. A header the request leaves blank
   is the labels of the path joined by ` / `, or the expression as sent; a derived header that
@@ -3431,8 +3453,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   sheet is `Id`, `Stamp` (from `ModifiedAt`, when the entity has it), then every property the import
   writes in declaration order (never one the server owns or derives, a blob reference, a JSON
   document, a binary, a hierarchy path or one excluded from Excel): a multilingual group as one
-  column per tenant language, a foreign key as one reference column in the requested key, else the
-  target's natural key, else its surrogate `Id`. Each selected collection, at every depth, is a sheet
+  column per tenant language, its path the slot (`Name2`) and its language beside it, a foreign key
+  as one reference column in the requested key, else the target's natural key, else its surrogate
+  `Id`. Each selected collection, at every depth, is a sheet
   of its own led by the reference to its owner row, named by the parent's and the collections' labels
   joined by ` · ` with leading segments dropped while the name is longer than 31 characters, its
   query riding its owner's. A columns subset keeps the natural key's columns; an unknown column,
@@ -3558,7 +3581,7 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
 | `Crud/ExcelRows/` | Internally: [the Excel row source](#the-excel-row-source): the operation, the admitted query tree, one round trip's composition and its chunks, and the row source with its pages and lookups. |
 | `Crud/Details/` | Internally: the details reads of [Entity stacks](#the-entity-pipeline-and-the-query-path): the projections, the planner and its composition with the extras' name rules and the record permissions, and the details operation with the cached list. |
 | `Crud/Checks/` | The stack checks of [Entity stacks](#entity-stacks). |
-| `Api/` | `IRouteContracts` and `RouteContract`; internally the route model, the contract describer and fingerprint, and the contracts chunk's client-asset contributor ([The route model](#the-route-model)), and the Queryex discovery service with its admission ([Queryex discovery](#queryex-discovery)). |
+| `Api/` | `IRouteContracts` and `RouteContract`; internally the route model, the contract describer and fingerprint, the refusal of a payload that names a multilingual group instead of its slots (`LocalizedMembers`), and the contracts chunk's client-asset contributor ([The route model](#the-route-model)), and the Queryex discovery service with its admission ([Queryex discovery](#queryex-discovery)). |
 | `Crud/Validation/` | Internally: the validation stage of [Entity stacks](#the-validation-stage): the context loader, the scheduler, the confirmations, the attribute walker, the save shape and their instruments. |
 | `Crud/Save/` | Internally: [the save pipeline](#the-save-pipeline) up to its persist step: the operation, one save's run (its steps, its rounds and its ordered checks), the per-entity row rules, the payload's rows, the uniqueness probes the write host, and the run every write shares. |
 | `Crud/Delete/` | Internally: [the deletes](#the-delete-and-action-pipelines): the operation and one delete's run (its round trip 1, its rounds and its persist). |

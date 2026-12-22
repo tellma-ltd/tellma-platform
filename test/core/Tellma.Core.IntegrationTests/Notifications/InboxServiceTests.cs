@@ -148,7 +148,7 @@ namespace Tellma.Core.IntegrationTests.Notifications
             // --- The actors of the newest rows, and nobody else ---
             RelatedEntitySet users = Assert.Single(summary.Related.Sets).Value;
             Assert.Equal([CyId, DeeId], users.Entities.Cast<User>().Select(static user => user.Id).Order());
-            Assert.Contains(nameof(User.Name), users.Projection);
+            Assert.Contains(nameof(User.Name1), users.Projection);
         }
 
         [Fact]

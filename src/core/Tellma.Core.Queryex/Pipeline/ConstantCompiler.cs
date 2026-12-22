@@ -176,7 +176,9 @@ namespace Tellma.Core.Queryex.Pipeline
             CompilationBudget budget,
             DiagnosticSink sink)
         {
-            Lowerer lowerer = new(null, schema, batchOrdinal, budget, sink);
+
+            // No row is read, so no localized field either, and the slot is never looked at.
+            Lowerer lowerer = new(null, schema, batchOrdinal, contentSlot: 1, budget, sink);
             ImmutableArray<PlanSelectItem>.Builder select = ImmutableArray.CreateBuilder<PlanSelectItem>(items.Length);
             List<PlanNode> fragments = new(items.Length);
 

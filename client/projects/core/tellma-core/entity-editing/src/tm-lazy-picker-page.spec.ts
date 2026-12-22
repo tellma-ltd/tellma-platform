@@ -48,7 +48,7 @@ class TmStubPage {
 
   /** Closes with a pick, as a search page does. */
   pick(): void {
-    this.#ref.close({ id: 7, label: '1101 - Cash', item: { id: 7, code: '1101', name: 'Cash' } });
+    this.#ref.close({ id: 7, label: '1101 - Cash', item: { id: 7, code: '1101', name1: 'Cash' } });
   }
 }
 
@@ -219,7 +219,7 @@ describe('TmLazyPickerPage', () => {
     await closeModal();
 
     // Edit, offered once a value is chosen.
-    rig.names.remember('acme.Customer', [{ id: 7, code: '1101', name: 'Cash' }]);
+    rig.names.remember('acme.Customer', [{ id: 7, code: '1101', name1: 'Cash' }]);
     fixture.componentInstance.customerId.set(7);
     await settle(fixture);
     await picker.open();

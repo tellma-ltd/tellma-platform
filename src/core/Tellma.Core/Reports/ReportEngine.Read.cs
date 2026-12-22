@@ -95,9 +95,9 @@ namespace Tellma.Core.Reports
                 int slots = ReportTitles.Slots(Settings);
                 string titles = slots switch
                 {
-                    1 => nameof(Report.Title),
-                    2 => $"{nameof(Report.Title)}, {nameof(Report.Title2)}",
-                    _ => $"{nameof(Report.Title)}, {nameof(Report.Title2)}, {nameof(Report.Title3)}",
+                    1 => nameof(Report.Title1),
+                    2 => $"{nameof(Report.Title1)}, {nameof(Report.Title2)}",
+                    _ => $"{nameof(Report.Title1)}, {nameof(Report.Title2)}, {nameof(Report.Title3)}",
                 };
                 return batch.Query(new EntityQuery<Report>
                 {
@@ -229,6 +229,7 @@ namespace Tellma.Core.Reports
                 {
                     Schema = schema,
                     QueryexVersion = Plan.QueryexVersion,
+                    ContentSlot = Plan.ContentSlot,
                     Parameters = arguments?.Declarations ?? [],
                     OmittedParameters = arguments?.Omitted ?? [],
                     HasUser = engine._database.Context.UserId is not null,
@@ -268,6 +269,7 @@ namespace Tellma.Core.Reports
                     {
                         Schema = schema,
                         QueryexVersion = Plan.QueryexVersion,
+                        ContentSlot = Plan.ContentSlot,
                         Parameters = arguments?.Declarations ?? [],
                         OmittedParameters = arguments?.Omitted ?? [],
                         HasUser = engine._database.Context.UserId is not null,

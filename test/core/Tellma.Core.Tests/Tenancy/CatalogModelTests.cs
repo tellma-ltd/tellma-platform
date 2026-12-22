@@ -46,7 +46,7 @@ namespace Tellma.Core.Tests.Tenancy
 
             string[] expected =
             [
-                "Id", "Name", "Name2", "Name3", "Language1", "Language2", "Language3", "Category", "LiveTenantId", "State",
+                "Id", "Name1", "Name2", "Name3", "Language1", "Language2", "Language3", "Category", "LiveTenantId", "State",
                 "StateReason", "StateChangedAt", "StateChangedBy", "Server", "Database", "CredentialProfile", "Properties",
                 "Version", "CreatedAt", "ModifiedAt",
             ];
@@ -84,7 +84,7 @@ namespace Tellma.Core.Tests.Tenancy
             Assert.Equal(DatabaseCollations.Binary, Table("Sessions").FindColumn("Key")!.Collation);
             Assert.Equal(DatabaseCollations.Binary, Table("Sessions").FindColumn("Handle")!.Collation);
             Assert.Equal(DatabaseCollations.Binary, Table("Sessions").FindColumn("Subject")!.Collation);
-            Assert.Null(Table("Tenants").FindColumn("Name")!.Collation);
+            Assert.Null(Table("Tenants").FindColumn("Name1")!.Collation);
         }
 
         [Fact]

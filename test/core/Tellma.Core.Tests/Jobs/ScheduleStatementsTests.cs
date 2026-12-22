@@ -60,7 +60,7 @@ namespace Tellma.Core.Tests.Jobs
                 UPDATE [d] SET [LeaseToken] = @tb0_p0, [LeaseExpiresAt] = DATEADD(second, 30, @tb0_now)
                 OUTPUT [inserted].[ScheduleId] INTO @tb0_due;
                 SELECT [s].[Id], [s].[HandlerKey], [s].[ArgumentsJson], [s].[CronExpression], [s].[TimeZoneId], [s].[MissedPolicy],
-                       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name], [s].[Name2], [s].[Name3],
+                       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name1], [s].[Name2], [s].[Name3],
                        [st].[NextDueAt], [st].[LastScheduledFor], [u].[IsActive] AS [OwnerIsActive], @tb0_now AS [Now]
                 FROM @tb0_due AS [d]
                 INNER JOIN [core].[Schedules] AS [s] ON [s].[Id] = [d].[ScheduleId]
@@ -112,7 +112,7 @@ namespace Tellma.Core.Tests.Jobs
                 UPDATE [d] SET [LeaseToken] = @tb0_p0, [LeaseExpiresAt] = DATEADD(second, 30, @tb0_now)
                 OUTPUT [inserted].[ScheduleId] INTO @tb0_due;
                 SELECT [s].[Id], [s].[HandlerKey], [s].[ArgumentsJson], [s].[CronExpression], [s].[TimeZoneId], [s].[MissedPolicy],
-                       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name], [s].[Name2], [s].[Name3],
+                       [s].[OverlapPolicy], [s].[CatchUpWindowMinutes], [s].[RunAsUserId], [s].[Name1], [s].[Name2], [s].[Name3],
                        [st].[NextDueAt], [st].[LastScheduledFor], [u].[IsActive] AS [OwnerIsActive], @tb0_now AS [Now]
                 FROM @tb0_due AS [d]
                 INNER JOIN [core].[Schedules] AS [s] ON [s].[Id] = [d].[ScheduleId]

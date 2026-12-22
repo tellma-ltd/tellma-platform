@@ -30,6 +30,8 @@ export interface TmSearchReadKey {
   readonly request: TmSearchRequest;
   /** The refresh generation the read was started under. */
   readonly generation: number;
+  /** The content slot of the language the read asks in. */
+  readonly slot: number;
   /** What started the read. */
   readonly source: TmSearchReadSource;
 }
@@ -44,6 +46,8 @@ export interface TmSearchWire {
   readonly countCapped?: boolean;
   /** In a search tree, the ancestors of the matched rows. */
   readonly ancestors?: TmQueryRowSet;
+  /** Whether a filter, an order or an expression read a name in the reader's language, so another language may answer other rows; absent when none did. */
+  readonly localized?: boolean;
 }
 
 /** A read that answered. */
@@ -60,6 +64,8 @@ export interface TmSearchResult {
   readonly total: number | null;
   /** Whether `total` is a lower bound. */
   readonly capped: boolean;
+  /** Whether the rows answer the language of the key's slot alone. */
+  readonly localized: boolean;
 }
 
 /** A read that failed. */
@@ -90,7 +96,9 @@ const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take'
  * route, order, filters, search, paging or flags differ from the held
  * result's request, or its select gained a term. A select that only lost
  * terms reads nothing, since the held rows carry every term it still names,
- * and neither does a browse tree's request that names other parents.
+ * and neither does a browse tree's request that names other parents. Rows
+ * the server marked localized need a read under another slot whatever this
+ * says, which their holder checks.
  *
  * @param held - The held result's request.
  * @param next - The rebuilt request.
@@ -98,7 +106,7 @@ const COMPARED = ['search', 'filters', 'namedFilters', 'orderBy', 'skip', 'take'
  *
  * @example
  * ```ts
- * tmSearchRereads(held, next); // true after a switch to Arabic under a text order, `coalesce(Name2, Name)`
+ * tmSearchRereads(held, next); // true after a switch to Arabic under a text order, `coalesce(Name2, Name1)`
  * ```
  */
 export function tmSearchRereads(held: TmSearchRequest, next: TmSearchRequest): boolean {

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
 
@@ -51,6 +52,9 @@ namespace Tellma.Core.Data.Batches
 
         /// <inheritdoc />
         public MultilingualShape Shape => Settings().Shape;
+
+        /// <inheritdoc />
+        public int ContentSlot => ContentSlots.Of(accessor.Current);
 
         /// <inheritdoc />
         public int TenantId => accessor.Current.RequireTenant().Id;

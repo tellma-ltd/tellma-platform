@@ -58,7 +58,7 @@ namespace Tellma.Core.Users
         {
             ArgumentNullException.ThrowIfNull(user);
             return new UserProfileView(
-                user.Id, user.Kind, user.State, user.Name, user.Name2, user.Name3, user.Email, user.ContactEmail, user.ContactMobile,
+                user.Id, user.Kind, user.State, user.Name1, user.Name2, user.Name3, user.Email, user.ContactEmail, user.ContactMobile,
                 user.ImageId, user.SignatureId, user.PreferredLanguage, user.PreferredCalendar, user.PreferredTimeZone, user.PreferredRegion,
                 user.PreferredDigits, user.Gender, user.ModifiedAt);
         }
@@ -71,7 +71,7 @@ namespace Tellma.Core.Users
             ArgumentNullException.ThrowIfNull(caller);
             UserProfile profile = caller.Profile;
             return new UserProfileView(
-                caller.UserId, caller.Kind, caller.State, profile.Name, profile.Name2, profile.Name3, profile.Email, profile.ContactEmail, profile.ContactMobile,
+                caller.UserId, caller.Kind, caller.State, profile.Name1, profile.Name2, profile.Name3, profile.Email, profile.ContactEmail, profile.ContactMobile,
                 profile.ImageId, profile.SignatureId, profile.PreferredLanguage, profile.PreferredCalendar, profile.PreferredTimeZone, profile.PreferredRegion,
                 profile.PreferredDigits, profile.Gender, profile.ModifiedAt);
         }

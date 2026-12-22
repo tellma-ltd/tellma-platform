@@ -65,7 +65,7 @@ import {
 @Component({
   selector: 'tm-test-actions-layout',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<p class="tm-test-layout__value">{{ details.entity()?.['name'] ?? '' }} {{ details.entity()?.['creditLimit'] ?? '' }}</p>`,
+  template: `<p class="tm-test-layout__value">{{ details.entity()?.['name1'] ?? '' }} {{ details.entity()?.['creditLimit'] ?? '' }}</p>`,
 })
 class TmTestActionsLayout {
   /** The latest instance. */
@@ -191,7 +191,7 @@ function customer(id: number, patch: TmJsonObject = {}, refused?: Readonly<Recor
       {
         id,
         code: `C-00${id}`,
-        name: `Customer ${id}`,
+        name1: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: true,
@@ -1105,8 +1105,8 @@ describe("the details page's record actions", () => {
         TestBed.tick();
         expect(scrim()).toBe(true);
 
-        answers[0]!(invoice({ name: 'March retainer (closed)' }));
-        await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['name'] === 'March retainer (closed)', 'the read-back lands');
+        answers[0]!(invoice({ name1: 'March retainer (closed)' }));
+        await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['name1'] === 'March retainer (closed)', 'the read-back lands');
       });
       expect(calls('sales-invoices/close').map((call) => call.body)).toEqual([{ ids: [7], returnEntities: true, include: [] }]);
       expect(calls('sales-invoices/get')).toHaveLength(1);
@@ -1262,7 +1262,7 @@ describe("the details page's record actions", () => {
     it('enter edit mode on F2 and save on Mod+S, which does nothing in view mode', async () => {
       await start();
       const page = await openCustomer(5);
-      rig.api.respond('customers/save', () => customer(5, { name: 'Renamed' }));
+      rig.api.respond('customers/save', () => customer(5, { name1: 'Renamed' }));
 
       press(modS());
       await tmSettle();
@@ -1271,12 +1271,12 @@ describe("the details page's record actions", () => {
 
       press({ key: 'F2', code: 'F2' });
       await tmSettleUntil(() => TmTestActionsLayout.latest!.details.mode() === 'edit', 'F2 enters edit mode');
-      TmTestActionsLayout.latest!.details.update((model) => ({ ...model, name: 'Renamed' }));
+      TmTestActionsLayout.latest!.details.update((model) => ({ ...model, name1: 'Renamed' }));
       press(modS());
       await tmSettleUntil(() => TmTestActionsLayout.latest!.details.mode() === 'view', 'Mod+S saves');
 
       expect(calls('customers/save')).toHaveLength(1);
-      expect(TmTestActionsLayout.latest!.details.entity()?.['name']).toBe('Renamed');
+      expect(TmTestActionsLayout.latest!.details.entity()?.['name1']).toBe('Renamed');
     });
   });
 });

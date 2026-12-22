@@ -115,7 +115,7 @@ describe("the details page's platform schema", () => {
       const { tree } = customerForm({ rank: null });
 
       expect(kinds(tree.at('code'))).toContain('required');
-      expect(kinds(tree.at('name'))).toContain('required');
+      expect(kinds(tree.at('name1'))).toContain('required');
       expect(kinds(tree.at('customerType'))).toContain('required');
       expect(kinds(tree.at('name2'))).toEqual([]);
       expect(kinds(tree.at('currencyId'))).toEqual([]);
@@ -132,11 +132,11 @@ describe("the details page's platform schema", () => {
     });
 
     it('requires a member the read omitted, which the working copy holds as null', () => {
-      const { tree, model } = customerForm({ id: 5, name: 'Al Noor' });
+      const { tree, model } = customerForm({ id: 5, name1: 'Al Noor' });
 
       expect(model()['code']).toBeNull();
       expect(kinds(tree.at('code'))).toEqual(['required']);
-      expect(kinds(tree.at('name'))).toEqual([]);
+      expect(kinds(tree.at('name1'))).toEqual([]);
     });
   });
 
@@ -191,7 +191,7 @@ describe("the details page's platform schema", () => {
     it('keeps a blob member pending while its upload runs, and settles it when the upload leaves', () => {
       const descriptor = rig.entities.get('acme.Customer');
       const running = signal<ReadonlySet<string>>(new Set());
-      const { tree } = customerForm({ code: 'C-1', name: 'Al Noor', customerType: 'Retail', creditLimit: '1' }, { uploads: { running } }, descriptor);
+      const { tree } = customerForm({ code: 'C-1', name1: 'Al Noor', customerType: 'Retail', creditLimit: '1' }, { uploads: { running } }, descriptor);
       const image = tree.at('imageId');
 
       expect(descriptor.property('ImageId')?.blob).toBeDefined();
@@ -209,7 +209,7 @@ describe("the details page's platform schema", () => {
 
     it('lets the application settle once an upload that spanned a render leaves the running set', async () => {
       const running = signal<ReadonlySet<string>>(new Set());
-      const { tree } = customerForm({ code: 'C-1', name: 'Al Noor', customerType: 'Retail', creditLimit: '1' }, { uploads: { running } });
+      const { tree } = customerForm({ code: 'C-1', name1: 'Al Noor', customerType: 'Retail', creditLimit: '1' }, { uploads: { running } });
       const image = tree.at('imageId');
       const application = TestBed.inject(ApplicationRef);
 

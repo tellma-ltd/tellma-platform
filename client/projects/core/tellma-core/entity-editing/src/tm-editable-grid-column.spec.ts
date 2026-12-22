@@ -129,7 +129,7 @@ describe('tmEditableGridColumnFor', () => {
 
   it('draws a prefixed display name’s prefix and name each in its own isolate', async () => {
     const rig = await tmEntityRig(SYSTEM);
-    rig.names.remember('acme.Customer', [{ id: 7, code: '1101', name: 'Cash' }]);
+    rig.names.remember('acme.Customer', [{ id: 7, code: '1101', name1: 'Cash' }]);
     expect(gridColumn('acme.CustomerContact', 'Customer').formatParts!(7, {})).toEqual(['1101', 'Cash']);
 
     const fixture = TestBed.createComponent(TmContactsHost);
@@ -162,10 +162,10 @@ describe('tmEditableGridColumnFor', () => {
 
   it('edits slot 1 of a group in a child grid in the first language, and in a one-language tenant', async () => {
     await tmEntityRig({ ...SYSTEM, languages: 2 });
-    expect(gridColumn('acme.Customer', 'Name')).toMatchObject({ key: 'name', type: 'text', readonly: false });
+    expect(gridColumn('acme.Customer', 'Name')).toMatchObject({ key: 'name1', type: 'text', readonly: false });
     TestBed.resetTestingModule();
     await tmEntityRig(SYSTEM);
-    expect(gridColumn('acme.Customer', 'Name')).toMatchObject({ key: 'name', type: 'text', readonly: false });
+    expect(gridColumn('acme.Customer', 'Name')).toMatchObject({ key: 'name1', type: 'text', readonly: false });
   });
 
   it('makes a group’s column again for the new slot after a language switch, when made in a computed', async () => {
@@ -173,7 +173,7 @@ describe('tmEditableGridColumnFor', () => {
     const column = plan('acme.Customer', ['Name']).columns[0]!;
     const injector = TestBed.inject(Injector);
     const config = computed(() => tmEditableGridColumnFor(column, { injector }));
-    expect(config().key).toBe('name');
+    expect(config().key).toBe('name1');
     const l10n = TestBed.inject(TmLocalization);
     l10n.setLanguage('ar');
     // The switch lands once its loads have, the locale write's chunk among them.

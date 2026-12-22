@@ -56,7 +56,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Restricted path", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "filter": "CreatedBy.Email != ''", "list": { "columns": [ { "path": "Code" } ] } }
+                { "formatVersion": 2, "filter": "CreatedBy.Email != ''", "list": { "columns": [ { "path": "Code" } ] } }
                 """;
 
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => fixture.RunAsync(subject, Inline(ReportKind.List, Document)));
@@ -69,10 +69,10 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Filtered", (Widgets, AccessActions.Read, "Kind = 'Plain'"));
             const string Summary = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "count()" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "count()" } ], "totals": true } }
                 """;
             const string Chart = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "pie", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "sum(Price)" } } }
+                { "formatVersion": 2, "chart": { "type": "pie", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "sum(Price)" } } }
                 """;
 
             ReportResult list = await fixture.RunAsync(subject, Inline(ReportKind.List, Codes, includeCount: true));
@@ -188,14 +188,14 @@ namespace Tellma.Core.IntegrationTests.Reports
             await using ServiceProvider instance = fixture.Connect.CreateInstance();
             ReportPlanCache plans = instance.GetRequiredService<ReportPlanCache>();
             (_, string subject) = await fixture.SeedCallerAsync("Plan cache", ReadWidgets);
-            const string Compact = /*lang=json,strict*/ """{"formatVersion":1,"list":{"columns":[{"path":"Code"},{"path":"Name"}],"top":10}}""";
+            const string Compact = /*lang=json,strict*/ """{"formatVersion":2,"list":{"columns":[{"path":"Code"},{"path":"Name"}],"top":10}}""";
             const string Reordered = /*lang=json,strict*/ """
                 {
                   "list": {
                     "top": 10,
                     "columns": [ { "path": "Code" }, { "path": "Name" } ]
                   },
-                  "formatVersion": 1
+                  "formatVersion": 2
                 }
                 """;
 
@@ -232,7 +232,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 static services => services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], []))));
             ReportPlanCache plans = instance.GetRequiredService<ReportPlanCache>();
             int id = await fixture.NextReportIdAsync();
-            await fixture.SeedStandardAsync(ConnectDatabase.TenantB, id, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""");
+            await fixture.SeedStandardAsync(ConnectDatabase.TenantB, id, ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""");
             string english = await fixture.SeedSecondTenantCallerAsync("Cache English", ReadWidgets);
             string arabic = await fixture.SeedSecondTenantCallerAsync("Cache Arabic", "ar", ReadWidgets);
             ReportRunRequest request = new(id, null, null);
@@ -275,9 +275,9 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             // A pivot of links by their two trees reads each tree's member statement beside its leaf statement.
             (ReportKind kind, string root, string document) = trees
-                ? (ReportKind.Pivot, ReportRunDatabase.Links, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": [ { "expr": "count()" } ] } }""")
+                ? (ReportKind.Pivot, ReportRunDatabase.Links, /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": [ { "expr": "count()" } ] } }""")
                 : (ReportKind.List, Widgets, defaults
-                    ? /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "From", "type": "Date", "default": "startOfYear(today())" } ], "filter": "DueOn >= @From or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }"""
+                    ? /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "From", "type": "Date", "default": "startOfYear(today())" } ], "filter": "DueOn >= @From or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }"""
                     : Codes);
             ReportRunRequest request = stored
                 ? new ReportRunRequest(await fixture.SaveAsync(subject, kind, document, root), null, null)

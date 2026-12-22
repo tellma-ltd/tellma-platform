@@ -36,7 +36,7 @@ namespace Tellma.Core.Tests.Data.Queries
             QueryRowSet rows = Rows(
                 [
                     Column("Id", QueryexType.QxNumeric, typeof(int), "Id"),
-                    Column("Name", QueryexType.QxString, typeof(string), "Name"),
+                    Column("Name1", QueryexType.QxString, typeof(string), "Name1"),
                     Column("Kind", QueryexType.QxString, typeof(string), "Kind"),
                     Column("OptionalKind", QueryexType.QxString, typeof(string), "OptionalKind"),
                     Column("Price", QueryexType.QxNumeric, typeof(decimal), "Price"),
@@ -59,7 +59,7 @@ namespace Tellma.Core.Tests.Data.Queries
 
             // Code was not read: the property keeps what a fresh instance has.
             Assert.Null(gadgets[0].Code);
-            Assert.Equal(["DueOn", "Id", "Kind", "Name", "OptionalKind", "Price", "Settings"], read.Carried.Order(StringComparer.Ordinal));
+            Assert.Equal(["DueOn", "Id", "Kind", "Name1", "OptionalKind", "Price", "Settings"], read.Carried.Order(StringComparer.Ordinal));
         }
 
         [Fact]
@@ -70,7 +70,7 @@ namespace Tellma.Core.Tests.Data.Queries
                     Column("Id", QueryexType.QxNumeric, typeof(int), "Id"),
                     Column("ZoneId", QueryexType.QxNumeric, typeof(int), "ZoneId"),
                     Column("Zone.Id", QueryexType.QxNumeric, typeof(int), "Zone", "Id"),
-                    Column("Zone.Name", QueryexType.QxString, typeof(string), "Zone", "Name"),
+                    Column("Zone.Name1", QueryexType.QxString, typeof(string), "Zone", "Name1"),
                     Column("Extra.Id", QueryexType.QxNumeric, typeof(int), "Extra", "Id"),
                     Column("Extra.Note", QueryexType.QxString, typeof(string), "Extra", "Note"),
                 ],
@@ -84,14 +84,14 @@ namespace Tellma.Core.Tests.Data.Queries
 
             // The root keeps its foreign key and never a navigation.
             Assert.Equal([10, 10, null, 12], read.Instances.Cast<Gadget>().Select(static gadget => gadget.ZoneId));
-            Assert.DoesNotContain("Zone.Name", read.Carried);
+            Assert.DoesNotContain("Zone.Name1", read.Carried);
 
             // A second statement brings a zone already held, with a column more, and a new one; zone 12
             // never gets the column, so the set's projection leaves it out.
             QueryRowSet ancestors = Rows(
                 [
                     Column("Id", QueryexType.QxNumeric, typeof(int), "Id"),
-                    Column("Name", QueryexType.QxString, typeof(string), "Name"),
+                    Column("Name1", QueryexType.QxString, typeof(string), "Name1"),
                     Column("Code", QueryexType.QxString, typeof(string), "Code"),
                 ],
                 [10, "North", "N"],
@@ -104,7 +104,7 @@ namespace Tellma.Core.Tests.Data.Queries
             Assert.Equal(typeof(Zone), zoneSet.EntityType);
             Assert.Equal([10, 12, 11], zoneSet.Entities.Cast<Zone>().Select(static zone => zone.Id));
             Assert.Equal("N", zoneSet.Entities.Cast<Zone>().First().Code);
-            Assert.Equal(["Id", "Name"], zoneSet.Projection.Order(StringComparer.Ordinal));
+            Assert.Equal(["Id", "Name1"], zoneSet.Projection.Order(StringComparer.Ordinal));
 
             // An optional step that found nothing adds no instance; one found with a null column still counts.
             RelatedEntitySet extras = sets.Sets["qx.GadgetExtra"];
@@ -171,7 +171,7 @@ namespace Tellma.Core.Tests.Data.Queries
             _ = Assert.Throws<InvalidOperationException>(() => Materializer.Read(
                 Map, Metadata<Gadget>(), Rows([Column("Unknown", QueryexType.QxString, typeof(string))], ["x"]), related));
             _ = Assert.Throws<InvalidOperationException>(() => Materializer.Read(
-                Map, Metadata<Gadget>(), Rows([Column("Zone.Name", QueryexType.QxString, typeof(string), "Zone", "Name")], ["x"]), related));
+                Map, Metadata<Gadget>(), Rows([Column("Zone.Name1", QueryexType.QxString, typeof(string), "Zone", "Name1")], ["x"]), related));
             _ = Assert.Throws<InvalidOperationException>(() => Materializer.Read(
                 Map, Metadata<Gadget>(), Rows([Column("Nope.Id", QueryexType.QxNumeric, typeof(int), "Nope", "Id")], [1]), related));
         }

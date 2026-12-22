@@ -42,8 +42,8 @@ namespace Tellma.Core.Access
                 .IsUnique()
                 .HasFilter("[Subject] IS NOT NULL")
                 .IncludeProperties(static user => new { user.Kind, user.IsActive, user.State });
-            _ = builder.HasIndex(static user => new { user.IsActive, user.Name })
-                .HasDatabaseName("IX_Users_IsActive_Name");
+            _ = builder.HasIndex(static user => new { user.IsActive, user.Name1 })
+                .HasDatabaseName("IX_Users_IsActive_Name1");
 
             // --- Checks: the email and the evidence agree with the kind ---
             string individual = nameof(UserKind.Individual);
@@ -77,7 +77,7 @@ namespace Tellma.Core.Access
             {
                 Id = WellKnownIds.SystemUserId,
                 Kind = UserKind.System,
-                Name = AccessSeeds.SystemUserName,
+                Name1 = AccessSeeds.SystemUserName,
                 JoinedAt = (DateTimeOffset?)AccessSeeds.SeededAt,
                 IsActive = true,
                 CreatedAt = AccessSeeds.SeededAt,

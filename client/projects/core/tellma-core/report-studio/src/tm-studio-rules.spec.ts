@@ -55,7 +55,7 @@ const SCHEMA: ɵTmStudioSchema = {
  * @returns The document.
  */
 function doc(members: Readonly<Record<string, unknown>>): TmReportDocument {
-  return { formatVersion: 1, ...members } as unknown as TmReportDocument;
+  return { formatVersion: 2, ...members } as unknown as TmReportDocument;
 }
 
 describe('the studio rules', () => {
@@ -199,9 +199,9 @@ describe('the studio rules', () => {
     const result = tmReportResultFixture('List', { columns: [{ path: 'Name' }, { path: 'Amount', type: 'Numeric', format: { decimals: 2, grouping: true } }] });
 
     it("lays a label or a format over the run's result, the run's format completed", () => {
-      const current = doc({ list: { columns: [{ path: 'Name', label: 'Customer' }, { path: 'Amount', format: { decimals: 0 } }] } });
+      const current = doc({ list: { columns: [{ path: 'Name', label1: 'Customer' }, { path: 'Amount', format: { decimals: 0 } }] } });
       expect(ɵtmStudioQuery(current, 'List')).toBe(ɵtmStudioQuery(ran, 'List'));
-      expect(ɵtmStudioOverlay(current, ran, 'List', result)).toEqual({ terms: [{ label: 'Customer' }, { format: { decimals: 0, grouping: true } }] });
+      expect(ɵtmStudioOverlay(current, ran, 'List', result)).toEqual({ terms: [{ label1: 'Customer' }, { format: { decimals: 0, grouping: true } }] });
     });
 
     it('runs again for a query edit, or for a presentation member cleared since the run', () => {

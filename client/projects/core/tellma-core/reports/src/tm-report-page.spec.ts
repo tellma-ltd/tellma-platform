@@ -43,13 +43,13 @@ import { TmReportHost } from './tm-report-host';
 // its securable).
 
 /** A stored summary's document: one dimension, no parameters. */
-const DOCUMENT = { formatVersion: 1, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
+const DOCUMENT = { formatVersion: 2, parameters: [], summary: { rows: [{ path: 'Name' }], measures: [] } } as unknown as TmReportDocument;
 
 /** The stored report: Ahmad's summary of customers. */
 const REPORT: TmJsonObject = {
   id: 5,
-  title: 'Sales by region',
-  description: 'Sales by region this year.',
+  title1: 'Sales by region',
+  description1: 'Sales by region this year.',
   kind: 'Summary',
   root: 'acme.Customer',
   ownerId: 1,
@@ -89,14 +89,14 @@ const LABELS = {
 function read(record: TmJsonObject = {}, refused: Readonly<Record<string, string>> = {}): TmJsonObject {
   return {
     entities: [{ ...REPORT, ...record }],
-    related: { 'core.User': [{ id: 1, name: 'Ahmad' }] },
+    related: { 'core.User': [{ id: 1, name1: 'Ahmad' }] },
     extras: { shares: [{ id: 5, grants: [] }], permissions: [{ id: 5, refused }] },
   } as unknown as TmJsonObject;
 }
 
 /** A run's answer: one row. */
 function ran(): unknown {
-  return tmReportResultFixture('Summary', { id: 5, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme']] });
+  return tmReportResultFixture('Summary', { id: 5, root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme']] });
 }
 
 /**
@@ -110,8 +110,8 @@ function charted(type = 'column'): unknown {
     id: 5,
     root: 'acme.Customer',
     columns: [
-      { path: 'Region', label: 'Region' },
-      { role: 'Measure', type: 'Numeric', label: 'Credit', scale: 0 },
+      { path: 'Region', label1: 'Region' },
+      { role: 'Measure', type: 'Numeric', label1: 'Credit', scale: 0 },
     ],
     rows: [
       ['East', '1200'],
@@ -182,8 +182,8 @@ function pivoted(): unknown {
     root: 'test.Center',
     title: 'Centers',
     columns: [
-      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label: 'Parent', dimension: 0, axis: 0 },
-      { role: 'Measure', type: 'Numeric', label: 'Count', scale: 0 },
+      { kind: 'Navigation', path: 'Parent', entity: 'test.Center', label1: 'Parent', dimension: 0, axis: 0 },
+      { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
     ],
     cube: {
       rowLevels: [

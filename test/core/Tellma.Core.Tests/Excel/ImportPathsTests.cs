@@ -27,10 +27,11 @@ namespace Tellma.Core.Tests.Excel
         [InlineData("Id", null, "Id", nameof(ImportPathKind.Id), null)]
         [InlineData("Stamp", null, "Stamp", nameof(ImportPathKind.Stamp), null)]
         [InlineData("Code", null, "Code", nameof(ImportPathKind.Property), null)]
-        [InlineData("Name", null, "Name", nameof(ImportPathKind.Property), "ar")]
-        [InlineData("Name", "ar", "Name", nameof(ImportPathKind.Property), "ar")]
+        [InlineData("Name", null, "Name1", nameof(ImportPathKind.Property), "ar")]
+        [InlineData("Name", "ar", "Name1", nameof(ImportPathKind.Property), "ar")]
         [InlineData("Name", "EN", "Name2", nameof(ImportPathKind.Property), "en")]
-        [InlineData("Name2", "ar", "Name2", nameof(ImportPathKind.Property), "en")]
+        [InlineData("Name2", null, "Name2", nameof(ImportPathKind.Property), "en")]
+        [InlineData("Name2", "ar", "Name1", nameof(ImportPathKind.Property), "ar")]
         [InlineData("Name3", null, "Name3", nameof(ImportPathKind.Property), null)]
         public void A_parent_sheets_path_resolves_through_the_tenants_slots(string path, string? language, string text, string kind, string? slotLanguage)
         {
@@ -39,12 +40,31 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal((text, kind, slotLanguage), (resolved.Text, resolved.Kind.ToString(), resolved.Language));
         }
 
-        [Fact]
-        public void A_column_in_a_language_the_tenant_lacks_resolves_to_that_language_alone()
+        [Theory]
+        [InlineData("Name")]
+        [InlineData("Name1")]
+        [InlineData("Name2")]
+        [InlineData("Name3")]
+        [InlineData("CreatedBy.Name")]
+        [InlineData("CreatedBy.Name1")]
+        public void A_column_in_a_language_the_tenant_lacks_resolves_to_that_language_alone(string path)
         {
-            ImportPathResolution resolution = ImportPaths.Resolve(_kit.Entity<Widget>(), collection: null, "Name", "am", ["en", "ar"]);
+            ImportPathResolution resolution = ImportPaths.Resolve(_kit.Entity<Widget>(), collection: null, path, "am", ["en", "ar"]);
 
             Assert.Equal((null, "am", false), (resolution.Path, resolution.UnconfiguredLanguage, resolution.IsUnknown));
+        }
+
+        [Theory]
+        [InlineData("Name", true)]
+        [InlineData("CreatedBy.Name", true)]
+        [InlineData("Name1", false)]
+        [InlineData("CreatedBy.Name2", false)]
+        [InlineData("Code", false)]
+        [InlineData("Nope.Name", false)]
+        [InlineData("CreatedBy.CreatedBy.Name", false)]
+        public void A_path_names_a_group_where_it_ends_at_the_groups_own_name(string path, bool names)
+        {
+            Assert.Equal(names, ImportPaths.NamesGroup(_kit.Entity<Widget>(), path));
         }
 
         [Theory]
@@ -122,7 +142,7 @@ namespace Tellma.Core.Tests.Excel
             EntityMetadata widget = _kit.Entity<Widget>();
 
             Assert.Equal(3, ImportPaths.Slot(widget, "Name3")!.Value.Slot);
-            Assert.Equal("Name", ImportPaths.Slot(widget, "Name2")!.Value.Group.Primary.Name);
+            Assert.Equal(("Name", "Name1"), (ImportPaths.Slot(widget, "Name2")!.Value.Group.Name, ImportPaths.Slot(widget, "Name2")!.Value.Group.Primary.Name));
             Assert.Null(ImportPaths.Slot(widget, "Code"));
         }
 

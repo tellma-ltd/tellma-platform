@@ -67,7 +67,7 @@ namespace Tellma.Module.Gl.Tests.Samples
             Assert.Equal(
                 [(-1, null, CenterType.Abstract, "ROOT"), (50, -1, CenterType.BusinessUnit, "UNIT"), (-3, 50, CenterType.Sale, "SALES")],
                 rows.Select(static row => (row.Id, row.ParentId, row.CenterType, row.Code)));
-            Assert.Equal([("Root", "الجذر"), ("Unit", "الوحدة"), ("Sales", "المبيعات")], rows.Select(static row => (row.Name, row.Name2)));
+            Assert.Equal([("Root", "الجذر"), ("Unit", "الوحدة"), ("Sales", "المبيعات")], rows.Select(static row => (row.Name1, row.Name2)));
             Assert.All(rows, static row => Assert.Null(row.Name3));
 
             // --- The event, with the tenant and the count ---

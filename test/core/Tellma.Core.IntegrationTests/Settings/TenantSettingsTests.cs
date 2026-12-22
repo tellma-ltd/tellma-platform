@@ -39,7 +39,7 @@ namespace Tellma.Core.IntegrationTests.Settings
         private const string ResetSettingsText = """
             DELETE FROM [core].[SettingEntries];
             UPDATE [core].[Settings]
-               SET [TenantId] = 0, [Name] = N'', [Name2] = NULL, [Name3] = NULL, [PrimaryLanguage] = 'en', [SecondaryLanguage] = NULL,
+               SET [TenantId] = 0, [Name1] = N'', [Name2] = NULL, [Name3] = NULL, [PrimaryLanguage] = 'en', [SecondaryLanguage] = NULL,
                    [TertiaryLanguage] = NULL, [PrimaryCalendar] = 'gc', [SecondaryCalendar] = NULL, [TimeZone] = 'UTC', [Region] = NULL, [Digits] = NULL;
             """;
 
@@ -203,7 +203,7 @@ namespace Tellma.Core.IntegrationTests.Settings
             await step.RunAsync(new TenantProvisioningContext(tenant, scope.ServiceProvider, IsNew: true, null, null));
 
             TypedSettings row = await ReadRowAsync(scope.ServiceProvider.GetRequiredService<ITenantDatabase>());
-            Assert.Equal((FixtureTenant.TenantId, "Fixture"), (row.TenantId, row.Name));
+            Assert.Equal((FixtureTenant.TenantId, "Fixture"), (row.TenantId, row.Name1));
 
             // The fixture offers English alone, so the shape has no Name2 to query and the step writes none.
             Assert.Equal(0, await CountAsync("[core].[Settings] WHERE [Name2] IS NOT NULL"));
@@ -295,7 +295,7 @@ namespace Tellma.Core.IntegrationTests.Settings
         {
             string text = string.Create(
                 CultureInfo.InvariantCulture,
-                $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name] = N'Fixture'{(assignments is null ? string.Empty : ", " + assignments)};");
+                $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name1] = N'Fixture'{(assignments is null ? string.Empty : ", " + assignments)};");
             if (entries is not null)
             {
                 text += string.Create(
@@ -314,7 +314,7 @@ namespace Tellma.Core.IntegrationTests.Settings
             IDataBatch read = database.CreateBatch(BatchPurpose.Read);
             BatchResult<EntityQueryResult<TypedSettings>> result = read.Query(new EntityQuery<TypedSettings>
             {
-                Select = "Id,TenantId,Name,PrimaryLanguage,PrimaryCalendar,SecondaryCalendar,TimeZone,ModifiedAt",
+                Select = "Id,TenantId,Name1,PrimaryLanguage,PrimaryCalendar,SecondaryCalendar,TimeZone,ModifiedAt",
             });
             _ = await read.ExecuteAsync(Token);
             return Assert.Single(result.Value.Entities);

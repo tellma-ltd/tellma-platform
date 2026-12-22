@@ -131,6 +131,10 @@ namespace Tellma.Core.Queryex.Pipeline
         /// <param name="Location">Which input the node is.</param>
         private sealed record ReducedExists(FilterTree.ExistsNode Node, Reduced Inner, DiagnosticLocation Location) : Reduced;
 
+        /// <summary>A criterion that may read no localized field, and what is left of it.</summary>
+        /// <param name="Inner">What is left.</param>
+        private sealed record ReducedNeutral(Reduced Inner) : Reduced;
+
         /// <summary>A leaf whose text could not be read.</summary>
         private sealed record ReducedFailure : Reduced;
 
@@ -209,6 +213,11 @@ namespace Tellma.Core.Queryex.Pipeline
                     case FilterTree.ExistsNode exists:
                         Reduced searched = Reduce(exists.Inner, location.Exists(exists.Entity), negated);
                         return searched is ReducedConstant or ReducedFailure ? searched : new ReducedExists(exists, searched, location);
+
+                    // Transparent to folding: the criterion folds as it would without the node.
+                    case FilterTree.LanguageNeutralNode neutral:
+                        Reduced inner = Reduce(neutral.Inner, location, negated);
+                        return inner is ReducedConstant or ReducedFailure ? inner : new ReducedNeutral(inner);
 
                     // Never read as nothing left to hold, which would filter nothing.
                     default:
@@ -337,6 +346,12 @@ namespace Tellma.Core.Queryex.Pipeline
             CompilationBudget budget,
             NullityMap nullity)
         {
+            /// <summary>
+            ///     Whether the node being bound sits under one that may read no localized field, however
+            ///     deep.
+            /// </summary>
+            private bool _neutral;
+
             /// <summary>Binds one node of the tree, by its kind.</summary>
             /// <param name="tree">The node.</param>
             /// <param name="context">What its leaves depend on besides their own text.</param>
@@ -362,6 +377,7 @@ namespace Tellma.Core.Queryex.Pipeline
                         location),
                     FilterTree.ViaNode via => BindVia(via, context, location, (inside, at) => Bind(via.Inner, inside, at)),
                     FilterTree.ExistsNode exists => BindExists(exists, context, location, (inside, at) => Bind(exists.Inner, inside, at)),
+                    FilterTree.LanguageNeutralNode neutral => Neutral(() => Bind(neutral.Inner, context, location)),
                     _ => null,
                 };
             }
@@ -389,8 +405,21 @@ namespace Tellma.Core.Queryex.Pipeline
                     ReducedJunction junction => Join(junction, context),
                     ReducedVia via => BindVia(via.Node, context, via.Location, (inside, _) => Bind(via.Inner, inside)),
                     ReducedExists exists => BindExists(exists.Node, context, exists.Location, (inside, _) => Bind(exists.Inner, inside)),
+                    ReducedNeutral neutral => Neutral(() => Bind(neutral.Inner, context)),
                     _ => null,
                 };
+            }
+
+            /// <summary>Binds a criterion that may read no localized field.</summary>
+            /// <param name="bind">What binds it.</param>
+            /// <returns>The criterion's own predicate, or null when a leaf failed or was refused.</returns>
+            private TypedExpr? Neutral(Func<TypedExpr?> bind)
+            {
+                bool outer = _neutral;
+                _neutral = true;
+                TypedExpr? bound = bind();
+                _neutral = outer;
+                return bound;
             }
 
             /// <summary>Binds a negation.</summary>
@@ -486,6 +515,16 @@ namespace Tellma.Core.Queryex.Pipeline
                     sink,
                     location,
                     folding);
+
+                if (_neutral)
+                {
+                    // Judged at the leaf's place rather than while it binds: its binding is shared with
+                    // every place this text sits, and only some of them ask for this.
+                    foreach (BoundItem item in bound.Items)
+                    {
+                        LocalizedCheck.Refuse(item.Expression, sink.Scope(location));
+                    }
+                }
 
                 if (sink.Count != before || bound.Items.Length != 1)
                 {

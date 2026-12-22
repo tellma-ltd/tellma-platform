@@ -332,15 +332,21 @@ function segmentsOf(descriptor: TmEntityDescriptor, path: string, entities: TmEn
 }
 
 /**
- * The property a member name names: the scalar itself, or a navigation's key.
+ * The property a member name names: the scalar itself, a navigation's key,
+ * or the first slot of a multilingual group.
  *
  * @param entity - The entity.
- * @param name - The member's name, such as `Amount` or `Currency`.
+ * @param name - The member's name, such as `Amount`, `Currency` or the group `Name`.
  * @returns The property, or `undefined`.
  */
 function propertyOf(entity: TmEntityDescriptor, name: string): TmPropertyDescriptor | undefined {
   const navigation = entity.navigation(name);
-  return entity.property(name) ?? (navigation === undefined ? undefined : entity.property(navigation.foreignKey));
+  return (
+    entity.property(name) ??
+    (navigation === undefined
+      ? entity.properties.find(({ multilingual }) => multilingual?.group === name && multilingual.slot === 1)
+      : entity.property(navigation.foreignKey))
+  );
 }
 
 /**

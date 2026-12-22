@@ -25,7 +25,7 @@ export interface TmReportExpansion {
 /** The presentation edits a studio lays over a held result without a run. */
 export interface TmReportOverlay {
   /** One entry per term, in document order. */
-  readonly terms: readonly Partial<Pick<TmReportDimension, 'label' | 'label2' | 'label3' | 'labelKey' | 'display' | 'format' | 'expand'>>[];
+  readonly terms: readonly Partial<Pick<TmReportDimension, 'label1' | 'label2' | 'label3' | 'labelKey' | 'display' | 'format' | 'expand'>>[];
   /** The chart's type and options. */
   readonly chart?: { readonly type: TmReportChartType; readonly options?: TmReportChartOptions };
 }

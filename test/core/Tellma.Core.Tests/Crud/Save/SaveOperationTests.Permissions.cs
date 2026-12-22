@@ -57,8 +57,8 @@ namespace Tellma.Core.Tests.Crud.Save
             // --- The Save filter stays: it implies reading its own rows, and the moved Read grant the others ---
             Store(5);
             _saveCount = 1;
-            Grant(categories: null, read: "CategoryId = 3", save: "Name != 'locked'");
-            RecomposeOnFirstContribution(Grants(categories: null, read: "CategoryId = 4", save: "Name != 'locked'"));
+            Grant(categories: null, read: "CategoryId = 3", save: "Name1 != 'locked'");
+            RecomposeOnFirstContribution(Grants(categories: null, read: "CategoryId = 4", save: "Name1 != 'locked'"));
 
             _ = await Assert.ThrowsAsync<StaleContextException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
 
@@ -71,8 +71,8 @@ namespace Tellma.Core.Tests.Crud.Save
             // --- A second role grants the same filter, and an unrelated grant goes: the set moved, no decision did ---
             Store(5);
             _saveCount = 1;
-            Grant(categories: null, read: "Name != 'secret'", save: "CategoryId = 3");
-            RecomposeOnFirstContribution(Grants("Name != 'x'", read: "Name != 'secret'", save: "CategoryId = 3"));
+            Grant(categories: null, read: "Name1 != 'secret'", save: "CategoryId = 3");
+            RecomposeOnFirstContribution(Grants("Name != 'x'", read: "Name1 != 'secret'", save: "CategoryId = 3"));
 
             EntitiesResult<PsDocument> saved = await SaveAsync(IdsOnly(), Update(5, "A"));
 
@@ -243,14 +243,14 @@ namespace Tellma.Core.Tests.Crud.Save
                 await context.Loader.LoadAsync();
                 if (again)
                 {
-                    context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name)), ValidationCodes.Required);
+                    context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name1)), ValidationCodes.Required);
                 }
             };
             _rig.GrantOnRecompose(Grants(categories: null));
 
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(IdsOnly(), New(-1, "A")));
 
-            Assert.Equal(["[0].Name Required"], Lines(refused));
+            Assert.Equal(["[0].Name1 Required"], Lines(refused));
             AssertNothingCommitted();
         }
 

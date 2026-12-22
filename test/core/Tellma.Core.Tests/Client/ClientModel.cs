@@ -109,7 +109,7 @@ namespace Tellma.Core.Tests.Client
     /// <summary>A customer: every member kind the client entity model describes.</summary>
     [Table("Customers", Schema = "acme")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     public class Customer : TopLevelEntity, IActivatable
     {
         /// <summary>The customer's code.</summary>
@@ -121,7 +121,7 @@ namespace Tellma.Core.Tests.Client
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second content language.</summary>
         public string? Name2 { get; set; }

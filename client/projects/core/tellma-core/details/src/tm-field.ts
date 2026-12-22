@@ -343,7 +343,7 @@ const TWIN = /^(.+?)([23])$/;
         [class.tm-field__cell--sm]="size() === 'sm'"
         [class.tm-field__cell--lg]="size() === 'lg'"
         [class.tm-field__cell--wide]="cell.wide"
-        [attr.data-tm-field]="cell.key"
+        [attr.data-tm-field]="cell.mark"
         [style.--tm-details-image-size]="cell.image && imageSize() ? imageSize()!.height + 'px' : null"
       >
         @if (loading()) {
@@ -704,7 +704,7 @@ export class TmField {
     const attempt = (retry: boolean): void => {
       afterNextRender(
         () => {
-          const box = this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.key)}"]`);
+          const box = this.#element.querySelector<HTMLElement>(`[data-tm-field="${CSS.escape(cell.mark)}"]`);
           const control = box?.querySelector<HTMLElement>(
             'input:not([type="hidden"]), textarea, select, button:not([disabled]):not(.tm-field__retry), [tabindex]:not([tabindex="-1"])',
           );
@@ -782,7 +782,8 @@ export class TmField {
         const groupLabel = resolution.label;
         return end.slots.map((slot) => {
           const own = custom === undefined ? slot.label : computed(() => relabel(slot.label(), groupLabel(), this.#l10n.ɵtext(custom)()));
-          return this.#propertyCell(slot, own, slot);
+          const { group, slot: at } = slot.multilingual!;
+          return { ...this.#propertyCell(slot, own, slot), mark: at === 1 ? group : slot.name };
         });
       }
 
@@ -834,7 +835,7 @@ export class TmField {
    * @returns The members.
    */
   #base(key: string, labelKey: string, label: Signal<string>): Omit<ɵTmFieldCell, 'view' | 'json' | 'edits'> {
-    return { key, labelKey, label, ownership: 'derived', multiline: false, wide: this.span() === 2, image: false };
+    return { key, mark: key, labelKey, label, ownership: 'derived', multiline: false, wide: this.span() === 2, image: false };
   }
 
   /**

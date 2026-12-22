@@ -720,7 +720,7 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         /// <returns>The user.</returns>
         private static User Person(string name)
         {
-            return new User { Name = name, Email = $"{name.ToLowerInvariant()}@example.com" };
+            return new User { Name1 = name, Email = $"{name.ToLowerInvariant()}@example.com" };
         }
 
         /// <summary>The ordinal of the one raw statement of a batch with a text.</summary>

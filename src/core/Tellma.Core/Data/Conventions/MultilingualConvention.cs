@@ -12,7 +12,7 @@ namespace Tellma.Core.Data.Conventions
 {
     /// <summary>
     ///     Gives the twins <c>P2</c> and <c>P3</c> of every <see cref="MultilingualAttribute" /> anchor
-    ///     <c>P</c> the anchor's maximum length and unicode, and makes them nullable: a tenant with fewer
+    ///     <c>P1</c> the anchor's maximum length and unicode, and makes them nullable: a tenant with fewer
     ///     content languages leaves them empty.
     /// </summary>
     /// <remarks>
@@ -30,6 +30,7 @@ namespace Tellma.Core.Data.Conventions
                 {
                     if (anchor.ClrType != typeof(string)
                         || anchor.PropertyInfo is null
+                        || !MultilingualSlots.IsAnchor(anchor.Name)
                         || EntityShapes.GetAttribute<MultilingualAttribute>(anchor.PropertyInfo) is null)
                     {
                         continue;

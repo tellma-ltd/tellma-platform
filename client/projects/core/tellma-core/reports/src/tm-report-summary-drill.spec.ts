@@ -89,8 +89,8 @@ function byCurrency(drill: Partial<TmReportDrill> = {}): TmReportResult {
     root: 'acme.Customer',
     title: 'Exposure',
     columns: [
-      { kind: 'Navigation', path: 'Currency', entity: 'acme.Currency', label: 'Currency' },
-      { role: 'Measure', type: 'Numeric', label: 'Amount' },
+      { kind: 'Navigation', path: 'Currency', entity: 'acme.Currency', label1: 'Currency' },
+      { role: 'Measure', type: 'Numeric', label1: 'Amount' },
     ],
     rows: [
       [3, 'USD', '10'],
@@ -272,8 +272,8 @@ describe('a summary row drill-through', () => {
       root: 'acme.Customer',
       title: 'By code',
       columns: [
-        { path: 'Code', label: 'Code' },
-        { role: 'Measure', type: 'Numeric', label: 'Amount' },
+        { path: 'Code', label1: 'Code' },
+        { role: 'Measure', type: 'Numeric', label1: 'Amount' },
       ],
       rows: [[value, '10']],
       drill: { segment: 'customers', terms: [null, 'CreditLimit > 0'], columns: [], leavesOnly: false },

@@ -308,17 +308,17 @@ namespace Tellma.Core.IntegrationTests.Data
             _ = await CreateAsync(existing);
 
             // --- Update: before images, the grant count's stand-in and the reservation of a new child ride round trip 1; the persist is 2 ---
-            existing.Name = "edited";
+            existing.Name1 = "edited";
             existing.Parts!.Add(new WidgetPart { Ordinal = 2, Notes = "b" });
             Assert.Equal((2, 2L), await SaveInTwoAsync([existing], validationRounds: 1));
 
             // --- Import chunk: new and existing roots alike ---
-            existing.Name = "imported";
+            existing.Name1 = "imported";
             Widget[] chunk = [existing, NewWidget("i1", new WidgetPart { Ordinal = 1 }), NewWidget("i2")];
             Assert.Equal((2, 2L), await SaveInTwoAsync(chunk, validationRounds: 1));
 
             // --- A second, dependent validation round is one more ---
-            existing.Name = "revalidated";
+            existing.Name1 = "revalidated";
             Assert.Equal((3, 3L), await SaveInTwoAsync([existing], validationRounds: 2));
             Assert.Equal(3, await QueryAsync<int>("SELECT COUNT(*) FROM [fixture].[Widgets];"));
         }
@@ -329,7 +329,7 @@ namespace Tellma.Core.IntegrationTests.Data
         /// <returns>The widget.</returns>
         private static Widget NewWidget(string subject, params WidgetPart[] parts)
         {
-            return new Widget { Subject = subject, Name = subject, Parts = [.. parts] };
+            return new Widget { Subject = subject, Name1 = subject, Parts = [.. parts] };
         }
 
         /// <summary>The scope's allocator.</summary>
@@ -448,7 +448,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 fixture.ConnectionString,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"INSERT INTO [fixture].[Widgets] ([Id], [Kind], [Name], [Subject], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({id}, 'Plain', N'out-of-band', N'oob-{id}', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);"));
+                    $"INSERT INTO [fixture].[Widgets] ([Id], [Kind], [Name1], [Subject], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ({id}, 'Plain', N'out-of-band', N'oob-{id}', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);"));
         }
 
         /// <summary>Inserts a widget out of band some ids beyond the sequence's position, so the sequence falls behind its table.</summary>
@@ -604,6 +604,9 @@ namespace Tellma.Core.IntegrationTests.Data
 
             /// <inheritdoc />
             public MultilingualShape Shape => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they read no tenant settings.");
+
+            /// <inheritdoc />
+            public int ContentSlot => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they read no text in a reader's language.");
 
             /// <inheritdoc />
             public QueryexContextValues Context => throw new InvalidOperationException("The counted batches compose saves and raw statements only, so they bind no context values.");

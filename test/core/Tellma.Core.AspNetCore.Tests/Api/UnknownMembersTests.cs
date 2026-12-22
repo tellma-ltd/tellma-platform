@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Tellma.Core.Abstractions.Api;
+using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.AspNetCore.Api;
 using Tellma.Testing.WebHost;
 
@@ -20,7 +21,8 @@ namespace Tellma.Core.AspNetCore.Tests.Api
 {
     /// <summary>
     ///     A request body member no property of its type declares is skipped as before and counted
-    ///     by its type, at any depth, and the counting member is never written.
+    ///     by its type, at any depth, and the counting member is never written; one with the name of
+    ///     a multilingual group refuses the body.
     /// </summary>
     public sealed class UnknownMembersTests
     {
@@ -63,6 +65,38 @@ namespace Tellma.Core.AspNetCore.Tests.Api
             Assert.Empty(unknown.GetMeasurementSnapshot());
         }
 
+        [Theory]
+        [InlineData(/*lang=json,strict*/ """{"title":"a"}""", "title")]
+        [InlineData(/*lang=json,strict*/ """{"title1":"a","rows":[{"name1":"b"},{"Name":"c"}]}""", "rows[1].Name")]
+        public async Task A_body_that_names_a_multilingual_group_is_refused_at_its_path(string json, string path)
+        {
+            await using TellmaTestHost host = await StartAsync();
+
+            using HttpRequestMessage request = TellmaTestHost.SpaRequest(HttpMethod.Post, "/1/api/web/echo-titled", host.Cookie(), json);
+            using HttpResponseMessage response = await host.Client.SendAsync(request, Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Token));
+            JsonElement arguments = problem.RootElement.GetProperty("arguments");
+            Assert.Equal(("bad-request", "localized-member", path), (
+                problem.RootElement.GetProperty("code").GetString(),
+                arguments.GetProperty("reason").GetString(),
+                arguments.GetProperty("path").GetString()));
+        }
+
+        [Fact]
+        public async Task A_body_that_names_a_groups_slots_round_trips()
+        {
+            await using TellmaTestHost host = await StartAsync();
+
+            const string Json = /*lang=json,strict*/ """{"title1":"a","title2":"b","rows":[{"name1":"c"}]}""";
+            using HttpRequestMessage request = TellmaTestHost.SpaRequest(HttpMethod.Post, "/1/api/web/echo-titled", host.Cookie(), Json);
+            using HttpResponseMessage response = await host.Client.SendAsync(request, Token);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(Json, await response.Content.ReadAsStringAsync(Token));
+        }
+
         [Fact]
         public void A_type_that_refuses_unknown_members_or_keeps_its_own_is_left_alone()
         {
@@ -75,14 +109,15 @@ namespace Tellma.Core.AspNetCore.Tests.Api
             _ = Assert.Single(options.GetTypeInfo(typeof(SampleBody)).Properties, static property => property.IsExtensionData);
         }
 
-        /// <summary>Starts a host with an endpoint that echoes its body.</summary>
+        /// <summary>Starts a host with two endpoints that echo their bodies.</summary>
         /// <returns>The host.</returns>
         private static Task<TellmaTestHost> StartAsync()
         {
-            return TellmaTestHost.StartAsync(static options => options.Map = static (_, endpoints) =>
-                endpoints.Web.MapPost("/echo-sample", static (SampleBody body) => Results.Json(body))
-                    .WithMutation(true)
-                    .AllowMember());
+            return TellmaTestHost.StartAsync(static options => options.Map = static (app, endpoints) =>
+            {
+                _ = endpoints.Web.MapPost("/echo-sample", static (SampleBody body) => Results.Json(body)).WithMutation(true).AllowMember();
+                _ = endpoints.Web.MapPost("/echo-titled", static (TitledBody body) => Results.Json(body)).WithMutation(true).AllowMember();
+            });
         }
     }
 
@@ -94,6 +129,16 @@ namespace Tellma.Core.AspNetCore.Tests.Api
     /// <summary>The nested object.</summary>
     /// <param name="Value">A value.</param>
     public sealed record SampleInner(int Value);
+
+    /// <summary>A body with a multilingual group and rows that have one.</summary>
+    /// <param name="Title1">The title in the first language.</param>
+    /// <param name="Title2">The title in the second language.</param>
+    /// <param name="Rows">The rows.</param>
+    public sealed record TitledBody([property: Multilingual] string? Title1, string? Title2, IReadOnlyList<TitledRow>? Rows);
+
+    /// <summary>A row with a multilingual group.</summary>
+    /// <param name="Name1">The name in the first language.</param>
+    public sealed record TitledRow([property: Multilingual] string? Name1);
 
     /// <summary>A body that refuses unknown members itself.</summary>
     /// <param name="Name">A name.</param>

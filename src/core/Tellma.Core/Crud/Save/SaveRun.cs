@@ -436,7 +436,7 @@ namespace Tellma.Core.Crud.Save
                 {
                     if (property.Getter(row.Row) is null or "")
                     {
-                        _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", property.Name)));
+                        _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", PropertyArguments.NameOf(property))));
                     }
                 }
 
@@ -445,7 +445,7 @@ namespace Tellma.Core.Crud.Save
                 {
                     if (property.Getter(row.Row) is null && (row.IsNew || property.Ownership != PropertyOwnership.WriteOnce))
                     {
-                        _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", property.Name)));
+                        _errors.Add(row.At(property.Name), ValidationCodes.Required, Arguments(("property", PropertyArguments.NameOf(property))));
                     }
                 }
             }

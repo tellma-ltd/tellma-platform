@@ -3,7 +3,7 @@
   "kind": "Pivot",
   "expected": [],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "pivot": {
       "rows": [
         {

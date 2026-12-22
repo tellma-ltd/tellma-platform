@@ -3,7 +3,7 @@
   "kind": "Chart",
   "expected": [],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "chart": {
       "type": "line",
       "dimensions": [

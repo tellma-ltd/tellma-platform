@@ -28,7 +28,7 @@ const PREFIX_STAMP = '2026-11-01T08:00:00.0000000+00:00';
 
 /** A server copy: English, Riyadh, the prefix stored as `SI-`, every other key at its default. */
 const BASE: TmSettingsModel = {
-  name: 'Acme Trading',
+  name1: 'Acme Trading',
   name2: null,
   primaryLanguage: 'en',
   secondaryLanguage: null,
@@ -182,7 +182,7 @@ describe("the settings save's telemetry facts", () => {
     expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.invoicing.padding': 6 }))).toEqual({ categories: '1', typed: false, languages: false });
     expect(facts(edit({}, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3 }))).toEqual({ categories: '2-3', typed: false, languages: false });
     expect(
-      facts(edit({ name: 'Acme' }, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3, 'acme.integration.marminApiKey': 'k' })),
+      facts(edit({ name1: 'Acme' }, { 'acme.invoicing.prefix': 'X-', 'acme.sales.defaultCurrencyId': 3, 'acme.integration.marminApiKey': 'k' })),
     ).toEqual({ categories: '4+', typed: true, languages: false });
   });
 });

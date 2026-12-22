@@ -134,6 +134,7 @@ namespace Tellma.Queryex.Testing.Semantics
                 ["Account"] = Accounts(),
                 ["Invoice"] = Invoices(),
                 ["InvoiceLine"] = Lines(),
+                ["Item"] = Items(),
             };
 
             return tables.ToFrozenDictionary(StringComparer.Ordinal);
@@ -403,6 +404,47 @@ namespace Tellma.Queryex.Testing.Semantics
                 ("CreatedById", QxValue.Number(createdBy)));
         }
 
+        /// <summary>The items: names shared in one language and not in another, and slots left empty.</summary>
+        /// <returns>The rows.</returns>
+        private static IReadOnlyList<LedgerRow> Items()
+        {
+            return
+            [
+                Item(1, ["Anvil", "Enclume", null], ["Tool", null], "Heavy", 5, null),
+                Item(2, ["Bolt", null, "Perno"], [null, "Fixation"], null, 10, 1),
+                Item(3, ["Clamp", "Enclume", "Sargento"], ["Tool", "Outil"], "Firm", 3, 1),
+                Item(4, ["Anvil", "Bolt", null], [null, null], null, 7, 2),
+            ];
+        }
+
+        /// <summary>One item.</summary>
+        /// <param name="id">Its key.</param>
+        /// <param name="names">Its name in each slot.</param>
+        /// <param name="titles">Its title in each slot.</param>
+        /// <param name="motto">Its motto.</param>
+        /// <param name="quantity">Its quantity.</param>
+        /// <param name="parent">Its parent, when it has one.</param>
+        /// <returns>The row.</returns>
+        private static LedgerRow Item(int id, string?[] names, string?[] titles, string? motto, int quantity, int? parent)
+        {
+            static QxValue Text(string? text)
+            {
+                return text is null ? QxValue.Absent(QueryexType.QxString) : QxValue.Text(text);
+            }
+
+            return Row(
+                LedgerFixture.Item,
+                ("Id", QxValue.Number(id)),
+                ("Name1", Text(names[0])),
+                ("Name2", Text(names[1])),
+                ("Name3", Text(names[2])),
+                ("Title1", Text(titles[0])),
+                ("Title2", Text(titles[1])),
+                ("Motto1", Text(motto)),
+                ("Quantity", QxValue.Number(quantity)),
+                ("ParentId", parent is int key ? QxValue.Number(key) : QxValue.Absent(QueryexType.QxNumeric)));
+        }
+
         /// <summary>A stable identifier for a row, so a run produces the same values as the last.</summary>
         /// <param name="seed">The row's number.</param>
         /// <returns>The identifier.</returns>
@@ -449,7 +491,7 @@ namespace Tellma.Queryex.Testing.Semantics
             // declares them.
             List<string> columns = [];
             List<string> values = [];
-            foreach (PropertyDescriptor property in entity.Properties)
+            foreach (PropertyDescriptor property in LedgerFixture.Columns(entity))
             {
                 columns.Add("[" + property.Column + "]");
                 values.Add(Rendered(row[property.Name]));

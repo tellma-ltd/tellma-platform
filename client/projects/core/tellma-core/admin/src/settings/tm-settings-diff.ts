@@ -16,7 +16,7 @@ import { tmSettingEquals } from './tm-settings-keys';
 
 /** The typed row's members a save may set, as the working copy names them, in the patch's order. */
 export const TM_SETTINGS_TYPED_MEMBERS = [
-  'name',
+  'name1',
   'name2',
   'name3',
   'primaryLanguage',
@@ -43,7 +43,7 @@ export const TM_SETTINGS_ENTRY_PREFIX = 'entries.';
  */
 export interface TmSettingsModel {
   /** The tenant's name in its primary language. */
-  readonly name?: string | null;
+  readonly name1?: string | null;
   /** The tenant's name in its secondary language. */
   readonly name2?: string | null;
   /** The tenant's name in its tertiary language. */

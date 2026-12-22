@@ -12,6 +12,7 @@ import {
   tmCodedReport,
   tmFeature,
   tmInlineReport,
+  TmLocalization,
   type TmCodedReportRun,
   type TmInlineReport,
   type TmJson,
@@ -46,13 +47,13 @@ import { TmReportHost } from './tm-report-host';
 // Cancel and for the bar's hold run on a fake clock.
 
 /** A list's document. */
-const LIST_DOCUMENT: TmReportDocument = { formatVersion: 1, list: { columns: [{ path: 'Name' }] } };
+const LIST_DOCUMENT: TmReportDocument = { formatVersion: 2, list: { columns: [{ path: 'Name' }] } };
 
 /** A summary's document, with a ratio measure the calculation errors name. */
 const SUMMARY_DOCUMENT: TmReportDocument = {
-  formatVersion: 1,
-  parameters: [{ key: 'From', type: 'Date', label: 'From date', required: true }],
-  summary: { columns: [{ path: 'Name' }, { expr: 'sum(Amount) / sum(Qty)', label: 'Unit price' }], totals: true },
+  formatVersion: 2,
+  parameters: [{ key: 'From', type: 'Date', label1: 'From date', required: true }],
+  summary: { columns: [{ path: 'Name' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Unit price' }], totals: true },
 };
 
 /** A named inline summary. */
@@ -62,7 +63,7 @@ const SALES = tmInlineReport('acme.sales', { root: 'acme.Customer', kind: 'Summa
 const LIST = tmReportResultFixture('List', {
   id: 42,
   root: 'acme.Customer',
-  columns: [{ path: 'Name', label: 'Name' }],
+  columns: [{ path: 'Name', label1: 'Name' }],
   rows: [['Acme'], ['Zeta']],
 });
 
@@ -70,7 +71,7 @@ const LIST = tmReportResultFixture('List', {
 const LIST_2 = tmReportResultFixture('List', {
   id: 42,
   root: 'acme.Customer',
-  columns: [{ path: 'Name', label: 'Name' }],
+  columns: [{ path: 'Name', label1: 'Name' }],
   rows: [['Beta']],
   executedAt: '2026-11-26T07:00:00Z',
 });
@@ -227,7 +228,7 @@ function ownComponent(): TmEntityRigOptions {
  * @returns The reference; a new object, with a new document, each call.
  */
 function inlineList(path: string): { readonly inline: TmInlineReport } {
-  return { inline: { root: 'acme.Customer', kind: 'List', document: { formatVersion: 1, list: { columns: [{ path }] } } } };
+  return { inline: { root: 'acme.Customer', kind: 'List', document: { formatVersion: 2, list: { columns: [{ path }] } } } };
 }
 
 /**
@@ -455,7 +456,7 @@ describe('TmReportHost', () => {
     });
 
     it("calls a coded report's route with its arguments in camelCase, and shows its one page whole with the count and no pager", async () => {
-      const coded = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme'], ['Zeta']], count: 2 });
+      const coded = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme'], ['Zeta']], count: 2 });
       const { calls, harness: harnessOf } = await mount(
         (page, rig) => {
           rig.api.respond('acme-reports/credit-exposure', coded);
@@ -496,8 +497,8 @@ describe('TmReportHost', () => {
     it("runs a stored report whose kind is unknown with a summary's page and the count, so its totals show, then pages a list by its own size once an argument changes", async () => {
       const summary = tmReportResultFixture('Summary', {
         columns: [
-          { path: 'Region', label: 'Region' },
-          { role: 'Measure', type: 'Numeric', scale: 0, label: 'Amount' },
+          { path: 'Region', label1: 'Region' },
+          { role: 'Measure', type: 'Numeric', scale: 0, label1: 'Amount' },
         ],
         rows: [
           ['East', '200'],
@@ -526,7 +527,7 @@ describe('TmReportHost', () => {
 
     it("counts a list's first run of an unknown kind, shows its range and pages by the size it showed", async () => {
       const first = tmReportResultFixture('List', {
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: Array.from({ length: 1000 }, (_, index): TmJson[] => [`Row ${index}`]),
         count: 1214,
       });
@@ -549,7 +550,7 @@ describe('TmReportHost', () => {
     });
 
     it('refreshes a first run of an unknown kind at the page it shows, its size held until an argument changes', async () => {
-      const first = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A'], ['B']], count: 1214 });
+      const first = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A'], ['B']], count: 1214 });
       const { calls, page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', first);
         page.document.set(undefined);
@@ -572,7 +573,7 @@ describe('TmReportHost', () => {
       const { calls, page } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
         page.mode.set('card');
-        page.declarations.set([{ key: 'CustomerId', type: 'Numeric', label: 'Customer', required: true }]);
+        page.declarations.set([{ key: 'CustomerId', type: 'Numeric', label1: 'Customer', required: true }]);
         page.parameters.set({ customerId: 7 });
       });
       expect(page.host().status()).toBe('ready');
@@ -587,7 +588,7 @@ describe('TmReportHost', () => {
       const shown = tmReportResultFixture('List', {
         id: 42,
         root: 'acme.Customer',
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: [['Acme']],
         arguments: [
           { key: 'From', value: '2026-01-01', source: 'Supplied' },
@@ -891,11 +892,159 @@ describe('TmReportHost', () => {
     });
   });
 
+  describe('a language switch', () => {
+    const LOCALIZED: TmReportResult = { ...LIST, localized: true };
+    const PAGED: TmReportResult = {
+      ...tmReportResultFixture('List', {
+        columns: [{ path: 'Name', label1: 'Name' }],
+        rows: Array.from({ length: 200 }, (_, index): TmJson[] => [`Row ${index}`]),
+        count: 500,
+      }),
+      localized: true,
+    };
+    const languages = { rig: { languages: 2 } } as const;
+
+    it('runs nothing over a result that answers every language', async () => {
+      const { calls } = await mount((page, rig) => rig.api.respond('reports/run', () => Promise.resolve(LIST)), [], languages);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+    });
+
+    it('runs again in the foreground, over the same arguments and page, for a result that answers its own language', async () => {
+      const answers: (() => void)[] = [];
+      const { calls, page, peek, rig } = await mount(
+        (page, rig) => {
+          rig.api.respond('reports/run', () => new Promise<TmReportResult>((resolve) => answers.push(() => resolve({ ...LOCALIZED }))));
+          page.refresh.set('silent');
+        },
+        [],
+        languages,
+      );
+      answers[0]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
+      expect(optionsOf(calls()[1]).background).not.toBe(true);
+      expect(peek().reloading).toBe(true);
+      answers[1]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(page.host().status()).toBe('ready');
+      expect(runTimings(rig).map((timing) => timing['trigger'])).toEqual(['open', 'language']);
+    });
+
+    it('runs again when the language moved while the run was on its way', async () => {
+      const answers: (() => void)[] = [];
+      const { calls } = await mount(
+        (_, rig) => rig.api.respond('reports/run', () => new Promise<TmReportResult>((resolve) => answers.push(() => resolve({ ...LOCALIZED })))),
+        [],
+        languages,
+      );
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+      answers[0]!();
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+    });
+
+    it('starts at the first page, since another language orders the rows its own way', async () => {
+      const { calls, harness: harnessOf } = await mount((_, rig) => rig.api.respond('reports/run', () => Promise.resolve({ ...PAGED })), [], languages);
+      await (await (await harnessOf()).getPager())!.next();
+      await tmSettle();
+      expect(bodyOf(calls()[1])).toEqual(expect.objectContaining({ skip: 200, take: 200 }));
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(3);
+      expect(bodyOf(calls()[2])).toEqual(bodyOf(calls()[0]));
+    });
+
+    it('never gives a run of new arguments the page of the result it replaces', async () => {
+      const answer = pending();
+      let held = false;
+      const { calls, page, harness: harnessOf } = await mount(
+        (_, rig) => rig.api.respond('reports/run', () => (held ? answer.promise : Promise.resolve({ ...PAGED }))),
+        [],
+        languages,
+      );
+      await (await (await harnessOf()).getPager())!.next();
+      await tmSettle();
+
+      // The new arguments are on their way, from the first page, over the second page's rows.
+      held = true;
+      page.host().setArgs({ From: '2026-01-01' });
+      await tmSettle();
+      const asked = bodyOf(calls()[2]);
+      expect(asked).toEqual({ id: 42, arguments: { From: '2026-01-01' }, take: 200, includeCount: true });
+
+      // A switch, and a refresh, ask for the same page of the same arguments.
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(bodyOf(calls()[3])).toEqual(asked);
+      page.host().run();
+      await tmSettle();
+      expect(bodyOf(calls()[4])).toEqual(asked);
+    });
+
+    it.each(['page', 'widget'] as const)('runs a chart again in a %s, and shows its points in the new order', async (mode) => {
+      const chart = (names: readonly string[]): TmReportResult => ({
+        ...tmReportResultFixture('Chart', {
+          columns: [
+            { path: 'Name', label1: 'Name' },
+            { role: 'Measure', type: 'Numeric', label1: 'Count', scale: 0 },
+          ],
+          rows: names.map((name): TmJson[] => [name, '1']),
+          chart: { type: 'column' },
+        }),
+        localized: true,
+      });
+      const { calls, page } = await mount(
+        (page, rig) => {
+          page.mode.set(mode);
+          rig.api.respond('reports/run', () =>
+            Promise.resolve(chart(TestBed.inject(TmLocalization).contentSlot() === 2 ? ['Beta', 'Alpha'] : ['Alpha', 'Beta'])),
+          );
+        },
+        [],
+        languages,
+      );
+      const names = (): unknown => page.host().result()?.table?.rows.rows.map((row) => row[0]);
+      expect(names()).toEqual(['Alpha', 'Beta']);
+
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(2);
+      expect(bodyOf(calls()[1])).toEqual(bodyOf(calls()[0]));
+      expect(names()).toEqual(['Beta', 'Alpha']);
+    });
+
+    it('takes a result handed to it as one of the language it arrives in', async () => {
+      const { calls } = await mount(
+        (page, rig) => {
+          rig.api.respond('reports/run', () => Promise.resolve({ ...LOCALIZED }));
+          page.held.set({ ...LOCALIZED });
+        },
+        [],
+        languages,
+      );
+      expect(calls()).toHaveLength(0);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(calls()).toHaveLength(1);
+    });
+  });
+
   describe('states', () => {
     it('waits for a required parameter with neither a value nor a default, naming it, and sends no run', async () => {
       const { calls, page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date', required: true }, { key: 'To', type: 'Date', required: true, default: 'today()' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date', required: true }, { key: 'To', type: 'Date', required: true, default: 'today()' }]);
       });
       const harness = await harnessOf();
       expect(calls()).toEqual([]);
@@ -916,7 +1065,7 @@ describe('TmReportHost', () => {
     it('waits on a 422 Report.ArgumentRequired, naming the parameter', async () => {
       const { harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', () => Promise.reject(invalid({ code: 'Report.ArgumentRequired', path: 'arguments.From' })));
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
       });
       const harness = await harnessOf();
       expect(await harness.getState()).toBe('waiting');
@@ -931,7 +1080,7 @@ describe('TmReportHost', () => {
           call++ === 0 ? Promise.reject(invalid({ code: 'Report.ArgumentInvalid', path: 'arguments.From' })) : answer.promise,
         );
         page.mode.set('widget');
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
         page.parameters.set({ From: 'soon' });
       });
       expect(await (await harnessOf()).getState()).toBe('waiting');
@@ -1071,7 +1220,7 @@ describe('TmReportHost', () => {
           (page, rig) => {
             rig.api.respond('reports/run', LIST);
             page.mode.set(mode);
-            page.declarations.set([{ key: 'From', type: 'Date', label: 'From date' }]);
+            page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date' }]);
           },
           [],
           { rig: { deferBlocks: DeferBlockBehavior.Manual } },
@@ -1116,7 +1265,7 @@ describe('TmReportHost', () => {
       const { page, harness: harnessOf } = await mount((page, rig) => {
         rig.api.respond('reports/run', LIST);
         page.showParameters.set(false);
-        page.declarations.set([{ key: 'From', type: 'Date', label: 'From date', required: true }]);
+        page.declarations.set([{ key: 'From', type: 'Date', label1: 'From date', required: true }]);
       });
       const harness = await harnessOf();
       const action = (): string | null => document.querySelector('tm-report-host tm-empty-state[data-state] button')?.textContent.trim() ?? null;
@@ -1175,8 +1324,8 @@ describe('TmReportHost', () => {
 
     it("labels a pivot's measure by its pointer into the document's measures", async () => {
       const pivot: TmReportDocument = {
-        formatVersion: 1,
-        pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label: 'Margin' }] },
+        formatVersion: 2,
+        pivot: { rows: [{ path: 'Name' }], columns: [], measures: [{ expr: 'sum(Amount)', label1: 'Sales' }, { expr: 'sum(Amount) / sum(Qty)', label1: 'Margin' }] },
       };
       const harness = await failing({ reason: 'divide-by-zero', pointer: '/pivot/measures/1', row: ['Riyadh'], column: [] }, { id: 42 }, pivot);
       expect(await harness.getStateMessage()).toBe('Margin divides by zero at Riyadh × Total. Guard it with if(…).');
@@ -1184,7 +1333,7 @@ describe('TmReportHost', () => {
 
     it("labels a measure from the held result's columns when no document is at hand", async () => {
       const held = tmReportResultFixture('Summary', {
-        columns: [{ path: 'Name', label: 'Name' }, { role: 'Measure', type: 'Numeric', label: 'Unit price' }],
+        columns: [{ path: 'Name', label1: 'Name' }, { role: 'Measure', type: 'Numeric', label1: 'Unit price' }],
         rows: [['Acme', '3']],
       });
       const { page, harness: harnessOf } = await mount((page, rig) => {
@@ -1208,14 +1357,14 @@ describe('TmReportHost', () => {
   describe('footer', () => {
     it("reads the row range, the time and a summary's omitted totals in a page, and pages without history", async () => {
       const big = tmReportResultFixture('Summary', {
-        columns: [{ path: 'Name', label: 'Name' }],
+        columns: [{ path: 'Name', label1: 'Name' }],
         rows: Array.from({ length: 3 }, (_, index): TmJson[] => [`Row ${index}`]),
         count: 2500,
         totalsOmitted: true,
       });
       const { calls, harness: harnessOf, page } = await mount((page, rig) => {
         rig.api.respond('reports/run', big);
-        page.document.set({ formatVersion: 1, summary: { columns: [{ path: 'Name' }], totals: true } });
+        page.document.set({ formatVersion: 2, summary: { columns: [{ path: 'Name' }], totals: true } });
       });
       const harness = await harnessOf();
       const footer = await harness.getFooter();
@@ -1234,7 +1383,7 @@ describe('TmReportHost', () => {
     });
 
     it("writes '{count}+' for a capped count, only the time in a card, and nothing in a widget", async () => {
-      const capped = tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A']], count: 10000, countCapped: true });
+      const capped = tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A']], count: 10000, countCapped: true });
       const { harness: harnessOf, page } = await mount((_, rig) => rig.api.respond('reports/run', capped));
       const harness = await harnessOf();
       expect((await harness.getFooter())?.rows).toBe('1–1 of 10,000+ rows');
@@ -1268,7 +1417,7 @@ describe('TmReportHost', () => {
         expect(failed.skeleton).toBe(false);
 
         answers[1]!.resolve(tmReportResultFixture('Summary', {
-          columns: [{ path: 'Name', label: 'Name' }],
+          columns: [{ path: 'Name', label1: 'Name' }],
           rows: [['A']],
           count: 2500,
           totalsOmitted: true,
@@ -1293,7 +1442,7 @@ describe('TmReportHost', () => {
       const next = pending();
       const { fixture, page, peek, calls, harness: harnessOf } = await mount((page, rig) => {
         let call = 0;
-        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(tmReportResultFixture('List', { columns: [{ path: 'Name', label: 'Name' }], rows: [['A']], count: 500 })) : next.promise));
+        rig.api.respond('reports/run', () => (call++ === 0 ? Promise.resolve(tmReportResultFixture('List', { columns: [{ path: 'Name', label1: 'Name' }], rows: [['A']], count: 500 })) : next.promise));
       });
       // A click, not the pager's harness, which would wait for the run in flight.
       (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.tm-pager__next')!.click();
@@ -1349,7 +1498,7 @@ describe('TmReportHost', () => {
       expect(calls().length).toBe(3);
       expect(bodyOf(calls()[2])).toEqual(
         expect.objectContaining({
-          inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }),
+          inline: expect.objectContaining({ document: { formatVersion: 2, list: { columns: [{ path: 'Code' }] } } }),
           arguments: { From: '2026-01-01' },
         }),
       );
@@ -1376,7 +1525,7 @@ describe('TmReportHost', () => {
       await tmSettle();
       expect(calls().length).toBe(1);
       expect(bodyOf(calls()[0])).toEqual(
-        expect.objectContaining({ inline: expect.objectContaining({ document: { formatVersion: 1, list: { columns: [{ path: 'Code' }] } } }) }),
+        expect.objectContaining({ inline: expect.objectContaining({ document: { formatVersion: 2, list: { columns: [{ path: 'Code' }] } } }) }),
       );
       expect(peek()).toEqual(expect.objectContaining({ skeleton: false, reloading: true }));
       expect(page.host().result()).toBe(LIST);

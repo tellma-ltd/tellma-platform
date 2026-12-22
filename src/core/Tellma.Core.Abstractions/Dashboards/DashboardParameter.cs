@@ -17,7 +17,7 @@ namespace Tellma.Core.Abstractions.Dashboards
     ///     nothing, so each report it feeds applies its own default.
     /// </remarks>
     /// <param name="Key">The parameter's name: a letter, then up to 63 letters, digits and underscores; unique ignoring case.</param>
-    /// <param name="Label">The label in content slot 1; null for the key.</param>
+    /// <param name="Label1">The label in content slot 1; null for the key.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Dashboards
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record DashboardParameter(
         [property: JsonRequired] string Key,
-        string? Label,
+        string? Label1,
         string? Label2,
         string? Label3,
         string? LabelKey,

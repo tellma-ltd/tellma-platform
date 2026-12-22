@@ -74,7 +74,7 @@ namespace Tellma.Core.Tests.Settings
             return new SettingsRow(
                 Id: 1,
                 TenantId: tenantId,
-                Name: "Acme",
+                Name1: "Acme",
                 Name2: "أكمي",
                 Name3: null,
                 PrimaryLanguage: "en",

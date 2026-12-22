@@ -213,10 +213,10 @@ namespace Tellma.Core.AspNetCore.Tests.Api
         }
 
         /// <inheritdoc />
-        public Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
+        public Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
         {
             Record("get-by-parent-ids", AccessActions.Read, [], request, null);
-            return Task.FromResult(PipelineLog.NoRows());
+            return Task.FromResult(new RowPage(PipelineLog.NoRows(), Count: null, Ancestors: null, CountCap: null));
         }
 
         /// <inheritdoc />

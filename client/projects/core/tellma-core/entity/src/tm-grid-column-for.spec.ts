@@ -66,8 +66,8 @@ describe('tmGridColumnFor', () => {
     const name = gridColumn('acme.Customer', 'Name', { rows: 'model' });
     expect(name).toMatchObject({ type: 'text', readonly: true });
     expect(name.key).toBeUndefined();
-    expect(name.value!({ name: 'Acme', name2: 'أكمي' })).toBe('أكمي');
-    expect(name.value!({ name: 'Beta', name2: null })).toBe('Beta');
+    expect(name.value!({ name1: 'Acme', name2: 'أكمي' })).toBe('أكمي');
+    expect(name.value!({ name1: 'Beta', name2: null })).toBe('Beta');
     const code = gridColumn('acme.Customer', 'Currency.Code', { rows: 'model' });
     expect(code.value!({ currency: { code: 'SAR' } })).toBe('SAR');
   });

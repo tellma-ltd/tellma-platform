@@ -263,10 +263,11 @@ namespace Tellma.Core.Abstractions.Tests.Access
                 FilterTree.Or([]),
                 FilterTree.Exists("fx.Line", "Header", FilterTree.Leaf("Quantity > 1")),
                 FilterTree.Via("Header.Book", FilterTree.Not(FilterTree.Leaf("Code = 'A'"))),
+                FilterTree.LanguageNeutral(FilterTree.Leaf("Amount > 2")),
             ]);
 
             Assert.Equal(
-                "(true) or (false) or (exists(fx.Line, Header, Quantity > 1)) or (via(Header.Book, not (Code = 'A')))",
+                "(true) or (false) or (exists(fx.Line, Header, Quantity > 1)) or (via(Header.Book, not (Code = 'A'))) or (Amount > 2)",
                 FilterTreeText.Render(tree));
         }
 

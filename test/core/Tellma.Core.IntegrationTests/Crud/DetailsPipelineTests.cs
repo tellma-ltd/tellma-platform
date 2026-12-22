@@ -134,10 +134,10 @@ namespace Tellma.Core.IntegrationTests.Crud
             }
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
-            (QueryRowSet rows, int roundTrips) = await MeasureAsync(scope, () => NodeService(scope).GetByParentIdsAsync(request, Token));
+            (RowPage page, int roundTrips) = await MeasureAsync(scope, () => NodeService(scope).GetByParentIdsAsync(request, Token));
 
             Assert.Equal(1, roundTrips);
-            Assert.Equal([1, 2, 4, 5, DetailsPipelineDatabase.CrowdedRoot], (int[])rows.GetBuffer(0));
+            Assert.Equal([1, 2, 4, 5, DetailsPipelineDatabase.CrowdedRoot], (int[])page.Rows.GetBuffer(0));
         }
 
         [Fact]

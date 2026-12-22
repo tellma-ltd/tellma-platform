@@ -103,18 +103,18 @@ namespace Tellma.Core.Abstractions.Tests.Localization
         [Fact]
         public void Names_copies_the_name_group_and_another_group_by_name()
         {
-            Labelled entity = new() { Name = "Acme", Name2 = "أكمي", Name3 = null, Title = "Mr", Title2 = null, Title3 = "M." };
+            Labelled entity = new() { Name1 = "Acme", Name2 = "أكمي", Name3 = null, Title1 = "Mr", Title2 = null, Title3 = "M." };
 
             Assert.Equal(new LocalizedText("Acme", "أكمي", null), LocalizedText.Names(entity));
-            Assert.Equal(new LocalizedText("Mr", null, "M."), LocalizedText.Names(entity, nameof(Labelled.Title)));
+            Assert.Equal(new LocalizedText("Mr", null, "M."), LocalizedText.Names(entity, "Title"));
         }
 
         [Fact]
         public void Names_reads_an_inherited_anchor_and_a_snapshot_of_its_values()
         {
-            DerivedLabelled entity = new() { Name = "First" };
+            DerivedLabelled entity = new() { Name1 = "First" };
             var copy = LocalizedText.Names(entity);
-            entity.Name = "Renamed";
+            entity.Name1 = "Renamed";
 
             Assert.Equal("First", copy.Text);
             Assert.Equal("Renamed", LocalizedText.Names(entity).Text);
@@ -123,15 +123,15 @@ namespace Tellma.Core.Abstractions.Tests.Localization
         [Fact]
         public void Names_refuses_a_property_that_is_not_multilingual()
         {
-            ArgumentException refused = Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Labelled { Name = "a" }, nameof(Labelled.Code)));
-            Assert.Contains("is not declared [Multilingual]", refused.Message, StringComparison.Ordinal);
+            ArgumentException refused = Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Labelled { Name1 = "a" }, nameof(Labelled.Code)));
+            Assert.Contains("declares no multilingual group Code", refused.Message, StringComparison.Ordinal);
         }
 
         [Fact]
         public void Names_refuses_a_missing_property_or_a_missing_twin()
         {
-            Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Labelled { Name = "a" }, "Missing"));
-            Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Twinless { Name = "a" }));
+            Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Labelled { Name1 = "a" }, "Missing"));
+            Assert.Throws<ArgumentException>(static () => LocalizedText.Names(new Twinless { Name1 = "a" }));
         }
 
         [Fact]
@@ -153,7 +153,7 @@ namespace Tellma.Core.Abstractions.Tests.Localization
         {
             /// <summary>The name.</summary>
             [Multilingual]
-            public virtual string? Name { get; set; }
+            public virtual string? Name1 { get; set; }
 
             /// <summary>The name in the second content language.</summary>
             public string? Name2 { get; set; }
@@ -163,7 +163,7 @@ namespace Tellma.Core.Abstractions.Tests.Localization
 
             /// <summary>The title.</summary>
             [Multilingual]
-            public string? Title { get; set; }
+            public string? Title1 { get; set; }
 
             /// <summary>The title in the second content language.</summary>
             public string? Title2 { get; set; }
@@ -179,7 +179,7 @@ namespace Tellma.Core.Abstractions.Tests.Localization
         public sealed class DerivedLabelled : Labelled
         {
             /// <summary>The name, overridden without restating the attribute.</summary>
-            public override string? Name { get; set; }
+            public override string? Name1 { get; set; }
         }
 
         /// <summary>A record whose multilingual name lacks its twins.</summary>
@@ -187,7 +187,7 @@ namespace Tellma.Core.Abstractions.Tests.Localization
         {
             /// <summary>The name.</summary>
             [Multilingual]
-            public string? Name { get; set; }
+            public string? Name1 { get; set; }
         }
     }
 }

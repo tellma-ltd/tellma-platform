@@ -193,7 +193,7 @@ namespace Tellma.Core.Tests.Reports
         public void The_label_keys_are_collected_wherever_the_document_names_one()
         {
             string document = /*lang=json,strict*/ """
-                { "formatVersion": 1,
+                { "formatVersion": 2,
                   "parameters": [ { "key": "Year", "labelKey": "K_Year" } ],
                   "pivot": { "rows": [ { "path": "Center", "attributes": [ { "path": "Code", "labelKey": "K_Code" } ] } ],
                              "measures": [ { "expr": "count()", "labelKey": "K_Lines" } ] } }
@@ -239,13 +239,13 @@ namespace Tellma.Core.Tests.Reports
 
             // --- Three languages: each slot in its own; Amharic has neither text, so it falls back to the neutral one ---
             Report three = step.Row(5, titles, Settings("en", "ar", "am"));
-            Assert.Equal((5, "sm.gadgets", "List", "قائمة", "List"), (three.Id, three.Code, three.Title, three.Title2, three.Title3));
-            Assert.Equal(("Reports", "التقارير", "Reports"), (three.Description, three.Description2, three.Description3));
+            Assert.Equal((5, "sm.gadgets", "List", "قائمة", "List"), (three.Id, three.Code, three.Title1, three.Title2, three.Title3));
+            Assert.Equal(("Reports", "التقارير", "Reports"), (three.Description1, three.Description2, three.Description3));
 
             // --- One language, Arabic: its slot alone, never the current culture's ---
             Report one = step.Row(0, titles, Settings("ar"));
-            Assert.Equal(("قائمة", null, null), (one.Title, one.Title2, one.Title3));
-            Assert.Equal(("التقارير", null, null), (one.Description, one.Description2, one.Description3));
+            Assert.Equal(("قائمة", null, null), (one.Title1, one.Title2, one.Title3));
+            Assert.Equal(("التقارير", null, null), (one.Description1, one.Description2, one.Description3));
 
             // --- A description past its length is cut there, or one short where a pair would split ---
             string plain = new('a', ReportTitles.MaxDescriptionLength + 1);

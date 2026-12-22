@@ -36,16 +36,16 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode savedReport = (await admin.PostAsync(Tenant, "reports/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "Centers on a dashboard",
+                ["title1"] = "Centers on a dashboard",
                 ["root"] = "gl.Center",
                 ["kind"] = "List",
-                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                ["definitionJson"] = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
             }))).Expect(HttpStatusCode.OK);
             int report = Assert.Single(Wire.IdsOf(savedReport));
             JsonNode saved = (await admin.PostAsync(Tenant, "dashboards/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["title"] = "",
+                ["title1"] = "",
                 ["widgets"] = new JsonArray(new JsonObject
                 {
                     ["id"] = 0,
@@ -59,7 +59,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
             JsonObject dashboard = Assert.Single(Wire.Entities(saved));
-            Assert.Equal(("Untitled dashboard", administrator), (dashboard["title"]!.GetValue<string>(), dashboard["ownerId"]!.GetValue<int>()));
+            Assert.Equal(("Untitled dashboard", administrator), (dashboard["title1"]!.GetValue<string>(), dashboard["ownerId"]!.GetValue<int>()));
             string notices = string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[Notifications] WHERE [Type] = N'core.dashboard.shared' AND [DedupKey] = N'core.Dashboard:{id}' AND [UserId] = {editorId};");
 
             // --- Unshared, the editor runs the report through it to no avail ---
@@ -73,7 +73,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             Assert.Equal(1, await deployment.ScalarAsync<int>(Tenant, notices));
             JsonNode read = (await editor.PostAsync(Tenant, "dashboards/get", new JsonObject { ["id"] = id, ["include"] = new JsonArray("view") })).Expect(HttpStatusCode.OK);
             JsonNode tile = Assert.Single(read["extras"]!["view"]!["widgets"]!.AsArray())!;
-            Assert.Equal((report, "Centers on a dashboard", false), (tile["report"]!["id"]!.GetValue<int>(), tile["report"]!["title"]!.GetValue<string>(), tile["report"]!["readable"]!.GetValue<bool>()));
+            Assert.Equal((report, "Centers on a dashboard", false), (tile["report"]!["id"]!.GetValue<int>(), tile["report"]!["title1"]!.GetValue<string>(), tile["report"]!["readable"]!.GetValue<bool>()));
 
             // --- The editor runs the report through the dashboard, though not directly ---
             JsonNode run = (await editor.PostAsync(Tenant, "reports/run", new JsonObject { ["id"] = report, ["dashboardId"] = id })).Expect(HttpStatusCode.OK);

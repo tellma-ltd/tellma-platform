@@ -112,10 +112,12 @@ namespace Tellma.Core.Queryex.Pipeline
         ///     Whether paths are reported at all. They are not inside a semi-join, whose paths resolve
         ///     from another entity's rows and are relative to nothing the query's root can reach.
         /// </param>
+        /// <param name="Neutral">Whether the text may read no localized field.</param>
         private readonly record struct PathScope(
             EntityDescriptor? Root,
             ImmutableArray<string> Prefix,
-            bool Reports);
+            bool Reports,
+            bool Neutral = false);
 
         /// <summary>What one discovery run has learned so far.</summary>
         private sealed class DiscoveryState
@@ -294,6 +296,11 @@ namespace Tellma.Core.Queryex.Pipeline
 
                 for (int index = 0; index < bound.Items.Length; index++)
                 {
+                    if (scope.Neutral)
+                    {
+                        LocalizedCheck.Refuse(bound.Items[index].Expression, _sink.Scope(location));
+                    }
+
                     ReadBound(bound.Items[index].Expression, measures ? location.Item(index) : location, scope);
                 }
 
@@ -378,6 +385,11 @@ namespace Tellma.Core.Queryex.Pipeline
                             false);
                         return;
 
+                    // The criterion restricts exactly the rows it would without the node.
+                    case FilterTree.LanguageNeutralNode neutral:
+                        ReadFilter(neutral.Inner, mode, location, scope with { Neutral = true }, conjunctive);
+                        return;
+
                     default:
                         return;
                 }
@@ -435,7 +447,7 @@ namespace Tellma.Core.Queryex.Pipeline
                     location,
                     SpecParameter);
 
-                return new PathScope(resolved.Entity, [], Reports: false);
+                return new PathScope(resolved.Entity, [], Reports: false, scope.Neutral);
             }
 
             /// <summary>Collects everything learned into a result.</summary>

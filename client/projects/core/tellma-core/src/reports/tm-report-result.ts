@@ -56,7 +56,7 @@ export interface TmReportColumn {
   /** The digits after the point of a numeric column. */
   readonly scale?: number;
   /** The label in the first content language, as stored. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The label in the second content language, as stored. */
   readonly label2?: string;
   /** The label in the third content language, as stored. */
@@ -164,8 +164,8 @@ export interface TmReportCubeMember {
   readonly key?: TmJson;
   /**
    * A navigation's display row: `id`, then its target's display-name
-   * members under their camel-cased names, such as `code` and `name`. A text
-   * term's: its slots under their camel-cased names, such as `name`, `name2`
+   * members under their camel-cased names, such as `code` and `name1`. A text
+   * term's: its slots under their camel-cased names, such as `name1`, `name2`
    * and `name3`, in slot order. Either leaves out a member with no value. A
    * phantom repeats its node's. Absent otherwise.
    */
@@ -244,6 +244,8 @@ export interface TmReportResult {
   readonly chart?: TmReportChartLayout;
   /** What a drill-through needs: summary, pivot and chart. */
   readonly drill?: TmReportDrill;
+  /** Whether the report read a name in the reader's language, or the server ordered the rows of a list, a summary or a chart by one, so another language may answer other rows or another order; `false` or absent when it did not. */
+  readonly localized?: boolean;
   /** When the server ran the report, an instant. */
   readonly executedAt: string;
 }

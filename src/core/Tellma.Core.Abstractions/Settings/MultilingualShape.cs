@@ -7,7 +7,7 @@ namespace Tellma.Core.Abstractions.Settings
 {
     /// <summary>
     ///     How many content languages a tenant has, which decides which twins of a multilingual text
-    ///     group (<c>Name</c>, <c>Name2</c>, <c>Name3</c>) exist for it. It keys the query schema: at
+    ///     group (<c>Name1</c>, <c>Name2</c>, <c>Name3</c>) exist for it. It keys the query schema: at
     ///     most three schemas per process, each shared by every tenant of that shape.
     /// </summary>
     public enum MultilingualShape

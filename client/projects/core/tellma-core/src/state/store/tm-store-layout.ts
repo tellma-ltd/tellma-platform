@@ -121,7 +121,7 @@ export function tmSessionsPrefix(sub: string): string {
 
 /**
  * The stored name of a document: its name and its client format, as in
- * `settings@1` or `entity:acme.Currency@1`. Each build reads and writes only
+ * `settings@1` or `entity:acme.Currency@2`. Each build reads and writes only
  * the stored names of its own formats.
  *
  * @param name - The document's name.

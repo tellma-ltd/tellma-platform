@@ -16,7 +16,8 @@ fixture), so the CI job pays for one SQL Server container and one `migrate`:
   run and no other case uses;
 - rows the suite adds to the live tenant before any host starts: an editor (read and save of the
   centers, no delete); a member whose preferred language is Arabic (read, save and delete of the
-  centers); and a role held by no one with more permissions than a child window shows;
+  centers); another such member under one grant over `Name`, which admits nothing, beside one over
+  a slot; and a role held by no one with more permissions than a child window shows;
 - two Acme web hosts over the same databases, each trusting the test issuer beside its own engine
   (`PostConfigure<JwtBearerOptions>`), sharing one data-protection key ring folder, and issuing and
   checking confirmations over one `FakeTimeProvider`, each with its own record of the tokens it

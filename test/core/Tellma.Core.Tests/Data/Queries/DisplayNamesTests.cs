@@ -72,8 +72,8 @@ namespace Tellma.Core.Tests.Data.Queries
         [Fact]
         public void An_entity_renders_by_its_metadata_rule_under_the_shape_its_values_carry()
         {
-            Assert.Equal(["Id", "Name", "Code"], DisplayNames.Columns("qx.Gadget", MultilingualShape.Primary));
-            Assert.Equal(["Zone.Id", "Zone.Name", "Zone.Name2"], DisplayNames.Columns("qx.Zone", MultilingualShape.PrimaryAndSecondary, "Zone"));
+            Assert.Equal(["Id", "Name1", "Code"], DisplayNames.Columns("qx.Gadget", MultilingualShape.Primary));
+            Assert.Equal(["Zone.Id", "Zone.Name1", "Zone.Name2"], DisplayNames.Columns("qx.Zone", MultilingualShape.PrimaryAndSecondary, "Zone"));
 
             ICalendarSystem calendar = _harness.Services.GetRequiredService<ICalendarRegistry>()["gc"];
             var english = CultureInfo.GetCultureInfo("en");

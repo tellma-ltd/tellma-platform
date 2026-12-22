@@ -64,7 +64,7 @@ export interface TmColumnPlan {
    * The order terms that sort by the column, in the active slot.
    *
    * @param direction - The direction.
-   * @returns The terms, such as `coalesce(Name2, Name) desc`; `null` when the column is not orderable, as one whose input sets `queryable: false` is not.
+   * @returns The terms, such as `coalesce(Name2, Name1) desc`; `null` when the column is not orderable, as one whose input sets `queryable: false` is not.
    */
   orderBy(direction: 'asc' | 'desc'): string | null;
   /**

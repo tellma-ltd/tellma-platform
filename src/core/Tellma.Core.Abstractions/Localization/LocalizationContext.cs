@@ -32,7 +32,7 @@ namespace Tellma.Core.Abstractions.Localization
     /// </param>
     /// <param name="ContentLanguageIndex">
     ///     The position (1 to 3) of the tenant content language that matches the culture's language,
-    ///     else 1: which of a record's <c>Name</c>, <c>Name2</c> and <c>Name3</c> names it for this
+    ///     else 1: which of a record's <c>Name1</c>, <c>Name2</c> and <c>Name3</c> names it for this
     ///     reader.
     /// </param>
     /// <param name="ContentLanguages">

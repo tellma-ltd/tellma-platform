@@ -28,11 +28,11 @@ describe('the Change owner dialog', () => {
       return {
         rows: {
           columns: select.map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name !== 'Id', path: [name], groupingKey: false })),
-          rows: [select.map((column) => (column === 'Id' ? 3 : column === 'Name' ? 'Farah' : null))],
+          rows: [select.map((column) => (column === 'Id' ? 3 : column === 'Name1' ? 'Farah' : null))],
         },
       };
     });
-    rig.api.respond('reports/transfer', { entities: [{ id: 5, title: 'Sales by region', ownerId: 3 }], related: {}, extras: {} });
+    rig.api.respond('reports/transfer', { entities: [{ id: 5, title1: 'Sales by region', ownerId: 3 }], related: {}, extras: {} });
     const outcome = TestBed.inject(TmEntityActions).dialog('core.Report', 'transfer', [5]);
     await tmSettleUntil(() => document.querySelector('tm-transfer-dialog tm-entity-field') !== null, 'the dialog opens');
     await tmSettle();

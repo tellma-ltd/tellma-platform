@@ -144,7 +144,7 @@ namespace Tellma.Core.Tests.Users
 
             UserService<User>.Apply(row, request);
 
-            Assert.Equal(("Ada L.", "آدا", "Ada3", 7, 8, (Gender?)Gender.Female, "ada@contact.example", "+971501234567"), (row.Name, row.Name2, row.Name3, row.ImageId, row.SignatureId, row.Gender, row.ContactEmail, row.ContactMobile));
+            Assert.Equal(("Ada L.", "آدا", "Ada3", 7, 8, (Gender?)Gender.Female, "ada@contact.example", "+971501234567"), (row.Name1, row.Name2, row.Name3, row.ImageId, row.SignatureId, row.Gender, row.ContactEmail, row.ContactMobile));
             Assert.Null(row.RoleMemberships);
             Assert.Equal(("ada@example.com", "ar", "uq", "Asia/Riyadh", "SA", (DigitStyle?)DigitStyle.Native, Stored), (row.Email, row.PreferredLanguage, row.PreferredCalendar, row.PreferredTimeZone, row.PreferredRegion, row.PreferredDigits, row.ModifiedAt));
         }
@@ -154,7 +154,7 @@ namespace Tellma.Core.Tests.Users
         {
             Assert.Equal("ContactEmail", UserService<User>.WithoutRowIndex(ValidationPath.Root.Index(0).Property("ContactEmail")).ToString());
             Assert.Equal("ImageId", UserService<User>.WithoutRowIndex(ValidationPath.Root.Index(0).Property("ImageId")).ToString());
-            Assert.Equal("Name", UserService<User>.WithoutRowIndex(ValidationPath.Root.Property("Name")).ToString());
+            Assert.Equal("Name1", UserService<User>.WithoutRowIndex(ValidationPath.Root.Property("Name1")).ToString());
         }
 
         [Theory]
@@ -208,9 +208,9 @@ namespace Tellma.Core.Tests.Users
 
             (User row, EnlistSaveOptions options) = Assert.Single(_host.Enlisted);
             Assert.Equal(ConcurrencyMode.Override, options.Concurrency);
-            Assert.Equal("Ada L.", row.Name);
+            Assert.Equal("Ada L.", row.Name1);
             Assert.Equal(1, _host.Persists);
-            Assert.Equal("Ada L.", result.User.Name);
+            Assert.Equal("Ada L.", result.User.Name1);
         }
 
         [Fact]
@@ -225,11 +225,11 @@ namespace Tellma.Core.Tests.Users
             (User row, EnlistSaveOptions options) = Assert.Single(_host.Enlisted);
             Assert.Equal(ConcurrencyMode.Check, options.Concurrency);
             Assert.Null(row.RoleMemberships);
-            Assert.Equal(("Ada L.", "ada@example.com", Stored), (row.Name, row.Email, row.ModifiedAt));
+            Assert.Equal(("Ada L.", "ada@example.com", Stored), (row.Name1, row.Email, row.ModifiedAt));
             Assert.Equal("ContactEmail", options.MapPath!(ValidationPath.Root.Index(0).Property("ContactEmail")).ToString());
 
             // --- The envelope: the saved row, the first batch's bag, the persist's tags ---
-            Assert.Equal((UsersKit.CallerId, "Ada L.", "+971501234567"), (result.User.Id, result.User.Name, result.User.ContactMobile));
+            Assert.Equal((UsersKit.CallerId, "Ada L.", "+971501234567"), (result.User.Id, result.User.Name1, result.User.ContactMobile));
             Assert.Equal(new Dictionary<string, string> { ["nav.pinned"] = "[1]", ["theme"] = "dark" }, result.Preferences);
             Assert.Equal(VersionTagWire.Preferences(new VersionTag(RecordingOpenHost.PreferencesAfter)), result.PreferencesTag);
             Assert.Equal(result.PreferencesTag, result.Tags[VersionTagWire.PreferencesItem]);
@@ -299,7 +299,7 @@ namespace Tellma.Core.Tests.Users
                 State = UserState.Joined,
                 IsActive = true,
                 Email = "ada@example.com",
-                Name = "Ada",
+                Name1 = "Ada",
                 PreferredLanguage = "ar",
                 PreferredCalendar = "uq",
                 PreferredTimeZone = "Asia/Riyadh",
@@ -340,7 +340,7 @@ namespace Tellma.Core.Tests.Users
         /// <returns>The read.</returns>
         internal static RawResult Names(params string?[] names)
         {
-            QueryColumn[] columns = [Text("Name"), Text("Name2"), Text("Name3")];
+            QueryColumn[] columns = [Text("Name1"), Text("Name2"), Text("Name3")];
             return new RawResult([Rows(columns, names.Length == 0 ? [] : [[.. names]])]);
         }
 

@@ -66,7 +66,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(ReportKind.Chart, /*lang=json,strict*/ """{ "chart": { "type": "column", "dimensions": [ { "path": "Location" } ], "measure": { "expr": "count()" } } }""", "/chart/dimensions/0/path", "QX3201")]
         public void A_geography_term_is_refused_at_its_member_where_it_would_be_selected_or_grouped(ReportKind kind, string block, string pointer, string code)
         {
-            string json = "{ \"formatVersion\": 1, " + block[1..];
+            string json = "{ \"formatVersion\": 2, " + block[1..];
 
             ReportProblem problem = Assert.Single(Validator.Validate(Sites, kind, json, MultilingualShape.All).Problems);
 
@@ -78,7 +78,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_stored_lists_run_refuses_its_geography_column_with_the_querys_diagnostic_at_the_column()
         {
-            const string Json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "path": "Location" } ] } }""";
+            const string Json = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" }, { "path": "Location" } ] } }""";
 
             // --- Planned and compiled as a run plans and compiles a stored document, which it does not validate again ---
             Assert.True(ReportDocuments.TryParse(Json, out ReportDocument? document, out _));

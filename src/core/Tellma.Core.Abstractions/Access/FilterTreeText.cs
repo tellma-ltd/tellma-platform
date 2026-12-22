@@ -53,6 +53,11 @@ namespace Tellma.Core.Abstractions.Access
                     _ = text.Append(')');
                     break;
 
+                // --- A language-neutral criterion reads as the criterion: the node changes what may be written, not what it says ---
+                case FilterTree.LanguageNeutralNode neutral:
+                    Append(text, neutral.Inner);
+                    break;
+
                 // --- The structural nodes, which have no Queryex syntax ---
                 case FilterTree.ViaNode via:
                     _ = text.Append("via(").Append(via.Navigation).Append(", ");

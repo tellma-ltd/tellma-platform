@@ -60,10 +60,13 @@ namespace Tellma.Core.Users
         /// <summary>The membership's navigation to its user.</summary>
         private const string MembershipUser = "User";
 
+        /// <summary>The user's name in the reader's language, which orders the members.</summary>
+        private const string MemberName = "Name";
+
         /// <summary>The user columns a member row carries when the tenant's schema declares them, in order.</summary>
         private static readonly string[] MemberUserColumns =
         [
-            nameof(User.Name),
+            nameof(User.Name1),
             nameof(User.Name2),
             nameof(User.Name3),
             nameof(User.Email),
@@ -177,7 +180,8 @@ namespace Tellma.Core.Users
                         Root = map.Descriptor(membership),
                         Select = string.Join(", ", columns),
                         Filter = filter,
-                        OrderBy = $"{MembershipUser}.{nameof(User.Name)}, {nameof(RoleMembership.UserId)}, {nameof(RoleMembership.Id)}",
+                        // The members in the order of the names the reader sees.
+                        OrderBy = $"{MembershipUser}.{MemberName}, {nameof(RoleMembership.UserId)}, {nameof(RoleMembership.Id)}",
                         Take = MaxMembers,
                         Restrictions = [new KeySetRestriction(nameof(RoleMembership.RoleId), plan.IdsSource.Name)],
                     },

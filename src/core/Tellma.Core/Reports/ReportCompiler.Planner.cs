@@ -64,6 +64,9 @@ namespace Tellma.Core.Reports
             /// <summary>A list's row identity.</summary>
             private ReportPlanIdentity? _identity;
 
+            /// <summary>Whether the ordering reads a text or a name in one of several languages: the reader's.</summary>
+            private bool _readersOrder;
+
             /// <summary>A pivot's layout among its rows' columns, once laid out.</summary>
             private CubeLayout? _cube;
 
@@ -140,6 +143,7 @@ namespace Tellma.Core.Reports
                     request.Kind,
                     _root,
                     request.QueryexVersion,
+                    request.ContentSlot,
                     select,
                     discovered,
                     Aggregate,
@@ -153,6 +157,7 @@ namespace Tellma.Core.Reports
                     _terms,
                     _identity,
                     discovery,
+                    ReadersOrder: _readersOrder,
                     options.DefaultTake,
                     options.MaxChartPoints + 1,
                     options.MaxPivotRows + 1,
@@ -714,6 +719,11 @@ namespace Tellma.Core.Reports
                     return [(term.Text, ReportSegmentSource.Written)];
                 }
 
+                // Spec 0033 §9.1: the rows' order and what a page or a top cuts by it are the server's,
+                // so one by a text of several languages is one reader's. A pivot orders by its first
+                // key instead (OrderByKey), the same column for every reader.
+                _readersOrder |= path.Kind == ReportTermKind.Text && path.Twins.Count > 1;
+
                 // A grouping kind orders by its keys as they are, and by anything else through an aggregate (QX4005).
                 List<string> items = path.Kind switch
                 {
@@ -743,6 +753,7 @@ namespace Tellma.Core.Reports
                 IReadOnlyList<string> names = rule.Group is MultilingualGroup group && ReportPath.Admitted(target, group) is { Count: > 0 } twins
                     ? twins
                     : [rule.Source.Name];
+                _readersOrder |= names.Count > 1;
                 List<string> items = [];
                 if (rule.Prefix is PropertyMetadata prefix && !names.Contains(prefix.Name, StringComparer.Ordinal))
                 {

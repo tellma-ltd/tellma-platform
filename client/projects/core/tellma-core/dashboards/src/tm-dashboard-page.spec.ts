@@ -68,7 +68,7 @@ import { TmDashboardPage } from './tm-dashboard-page';
 
 /** A stored report's summary, as the `view` extra carries it. */
 function summary(id: number, title: string, parameters: readonly TmJsonObject[] = []): TmJsonObject {
-  return { id, title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
+  return { id, title1: title, kind: 'Summary', root: 'acme.Customer', parameters, isActive: true, readable: true } as unknown as TmJsonObject;
 }
 
 /** A widget row, as `dashboards/get` returns it. */
@@ -98,7 +98,7 @@ function read(script: TmDashboardScript): TmJsonObject {
       {
         id: 3,
         code: null,
-        title: 'Sales overview',
+        title1: 'Sales overview',
         refreshMinutes: null,
         parametersJson: script.parameters === undefined ? null : JSON.stringify(script.parameters),
         ownerId: 1,
@@ -107,7 +107,7 @@ function read(script: TmDashboardScript): TmJsonObject {
         widgets: script.widgets ?? [],
       },
     ],
-    related: { 'core.User': [{ id: 1, name: 'Ahmad' }] },
+    related: { 'core.User': [{ id: 1, name1: 'Ahmad' }] },
     extras: { view: { widgets: script.views ?? [] }, shares: [{ id: 3, grants: [] }], permissions: [{ id: 3, refused: {} }] },
   } as unknown as TmJsonObject;
 }
@@ -121,7 +121,7 @@ function read(script: TmDashboardScript): TmJsonObject {
  */
 function ran(id: number, totalsOmitted = false): unknown {
   return {
-    ...(tmReportResultFixture('Summary', { id, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme']], totalsOmitted }) as object),
+    ...(tmReportResultFixture('Summary', { id, root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme']], totalsOmitted }) as object),
     executedAt: '2026-12-10T08:00:00Z',
   };
 }
@@ -161,7 +161,7 @@ function byCustomer(call: TmFakeApiCall): unknown {
     ...(tmReportResultFixture('Summary', {
       id: body.id,
       root: 'acme.Customer',
-      columns: [{ path: 'Name', label: 'Name' }],
+      columns: [{ path: 'Name', label1: 'Name' }],
       rows: [[`Customer ${customer === undefined ? 'any' : String(customer)}`]],
     }) as object),
     executedAt: '2026-12-10T08:00:00Z',
@@ -997,7 +997,7 @@ describe('the dashboard page', () => {
         const result = tmReportResultFixture('Summary', {
           id,
           root: 'acme.Customer',
-          columns: [{ path: 'Name', label: 'Name' }],
+          columns: [{ path: 'Name', label1: 'Name' }],
           rows: [['Acme']],
           arguments: [
             { key: 'Region', value: 5, source: 'Default' },
@@ -1283,8 +1283,8 @@ describe('the dashboard page', () => {
       id: 9,
       root: 'acme.Customer',
       columns: [
-        { path: 'Region', label: 'Region' },
-        { role: 'Measure', type: 'Numeric', label: 'Credit', scale: 0 },
+        { path: 'Region', label1: 'Region' },
+        { role: 'Measure', type: 'Numeric', label1: 'Credit', scale: 0 },
       ],
       rows: [['East', '1200']],
       chart: { type: 'column' },

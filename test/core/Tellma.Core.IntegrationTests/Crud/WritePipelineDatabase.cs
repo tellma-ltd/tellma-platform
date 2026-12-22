@@ -44,7 +44,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         [
             DataQueryDatabase.Stamped(
                 "fixture.Widgets",
-                "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                 "(1, 'W1', 'Plain', N'Alpha', N's1', 10.5)",
                 "(2, 'W2', 'Fancy', N'Beta', N's2', NULL)",
                 "(3, 'W3', 'Plain', N'Gamma', N's3', 30)",
@@ -217,8 +217,8 @@ namespace Tellma.Core.IntegrationTests.Crud
             // --- The targets load with the first round; the update composes after it, under the
             // probe's condition, skipping or refusing a target that fails it ---
             await context.Loader.LoadAsync();
-            probe.Renamed.AddRange(context.Entities.Select(static widget => widget.Name));
-            Dictionary<string, object?> assignments = new(StringComparer.Ordinal) { [nameof(Widget.Name)] = arguments.Name };
+            probe.Renamed.AddRange(context.Entities.Select(static widget => widget.Name1));
+            Dictionary<string, object?> assignments = new(StringComparer.Ordinal) { [nameof(Widget.Name1)] = arguments.Name };
             if (probe.Condition is not FilterTree condition)
             {
                 context.Update(assignments);

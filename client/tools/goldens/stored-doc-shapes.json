@@ -1,15 +1,15 @@
 {
   "assignments": {
-    "format": 1,
+    "format": 2,
     "shape": [
       ".latestByMe[]: TmJsonObject",
       ".latest[]: TmJsonObject",
       ".new: number",
       ".open: number",
       ".openByMe: number",
+      ".related{}[].name1?: string",
       ".related{}[].name2?: string",
       ".related{}[].name3?: string",
-      ".related{}[].name?: string",
       ".related{}[]: TmJson",
       ".seenAt?: string"
     ]
@@ -38,22 +38,22 @@
     ]
   },
   "entity:": {
-    "format": 1,
-    "serverFormat": 1,
+    "format": 2,
+    "serverFormat": 2,
     "shape": [
+      "[].name1?: string",
       "[].name2?: string",
-      "[].name3?: string",
-      "[].name?: string"
+      "[].name3?: string"
     ]
   },
   "inbox": {
-    "format": 1,
+    "format": 2,
     "shape": [
       ".latest[]: TmJsonObject",
       ".maxUnseenSeverity?: \"Error\" | \"Info\" | \"Success\" | \"Warning\"",
+      ".related{}[].name1?: string",
       ".related{}[].name2?: string",
       ".related{}[].name3?: string",
-      ".related{}[].name?: string",
       ".related{}[]: TmJson",
       ".running[].cancelRequestedAt?: string",
       ".running[].createdAt: string",
@@ -73,8 +73,8 @@
     ]
   },
   "me": {
-    "format": 1,
-    "serverFormat": 1,
+    "format": 2,
+    "serverFormat": 2,
     "shape": [
       ".access.formatVersion: number",
       ".access.isSystem: false | true",
@@ -100,9 +100,9 @@
       ".user.imageId?: number",
       ".user.kind: \"Individual\" | \"Service\" | \"System\"",
       ".user.modifiedAt: string",
+      ".user.name1: string",
       ".user.name2?: string",
       ".user.name3?: string",
-      ".user.name: string",
       ".user.preferredCalendar?: string",
       ".user.preferredDigits?: \"Latin\" | \"Native\"",
       ".user.preferredLanguage?: string",
@@ -148,16 +148,16 @@
     ]
   },
   "tenants": {
-    "format": 1,
+    "format": 2,
     "shape": [
       "[].category: \"Live\" | \"Sandbox\"",
       "[].id: number",
       "[].isActive: false | true",
       "[].languages[]: string",
       "[].liveTenantId: null | number",
+      "[].name1: string",
       "[].name2: null | string",
       "[].name3: null | string",
-      "[].name: string",
       "[].state: \"Active\" | \"Frozen\" | \"Provisioning\" | \"ReadOnly\" | \"Retired\" | \"Suspended\""
     ]
   },

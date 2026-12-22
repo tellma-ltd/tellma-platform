@@ -7,7 +7,7 @@ import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, blockServiceWorkerOffChromium, expect, test } from '../support/acme';
 import { field, firstRow, landed, openTenant } from '../support/details';
-import { queryIds } from '../support/entity';
+import { queryIds, settleSearch } from '../support/entity';
 import { call } from '../support/reports';
 
 // The GL pack's Centers page over the sample centers (spec 0032 §6): Acme
@@ -36,7 +36,8 @@ test.describe('centers', () => {
     cast,
   }) => {
     await signInAs(page, cast.user);
-    await page.goto('/1/centers');
+    // A cold load: the route's chunks can wait for the service worker's install, a while on a busy machine.
+    await settleSearch(page, 'centers', () => page.goto('/1/centers'));
 
     // --- The browse tree: the group alone at the root, collapsed ---
     const grid = page.locator('tm-search-host').getByRole('treegrid');
@@ -60,7 +61,7 @@ test.describe('centers', () => {
     lang,
   }) => {
     const client = await openTenant(page, cast.user);
-    await page.goto('/1/centers');
+    await settleSearch(page, 'centers', () => page.goto('/1/centers'));
     const grid = page.locator('tm-search-host').getByRole('treegrid');
     await expect(
       grid.getByRole('columnheader', { name: new RegExp(`^${MANAGER[lang]}`, 'u') }),
@@ -89,7 +90,7 @@ test.describe('centers', () => {
     try {
       // --- A grouping center under the group with one operating center under it; the grouping one deactivated ---
       const save = async (code: string, type: string, parentId: unknown): Promise<number> => {
-        const entity = { Code: code, Name: `E2E ${code}`, CenterType: type, ParentId: parentId };
+        const entity = { Code: code, Name1: `E2E ${code}`, CenterType: type, ParentId: parentId };
         const answer = await call(page, client, 'centers/save', {
           entities: [entity],
           returnEntities: false,

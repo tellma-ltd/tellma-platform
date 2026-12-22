@@ -93,6 +93,18 @@ namespace Tellma.Core.Abstractions.Tests.Api
                 Write(Read(table, Column("Name", QueryexType.QxString))));
         }
 
+        [Fact]
+        public void A_page_says_that_it_reads_texts_in_the_readers_language_only_when_it_does()
+        {
+            QueryRowSet rows = IdRows(typeof(int), 5);
+
+            using var localized = JsonDocument.Parse(Write(new RowPage(rows, null, Ancestors: null, null) { Localized = true }));
+            using var neutral = JsonDocument.Parse(Write(new RowPage(rows, null, Ancestors: null, null)));
+
+            Assert.True(localized.RootElement.GetProperty("localized").GetBoolean());
+            Assert.False(neutral.RootElement.TryGetProperty("localized", out _));
+        }
+
         [Theory]
         [InlineData(10_001, 10_000, 10_000, true)]
         [InlineData(10_000, 10_000, 10_000, false)]

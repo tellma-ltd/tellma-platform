@@ -139,7 +139,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             {
                 Role role = new()
                 {
-                    Name = "Discovered",
+                    Name1 = "Discovered",
                     Permissions = [new Permission { Resource = Widgets, Action = AccessActions.Read, Filter = Filter }],
                 };
                 ValidationException refused = await Assert.ThrowsAsync<ValidationException>(

@@ -11,7 +11,7 @@ using Tellma.Core.Abstractions.Entities;
 namespace Tellma.Core.Abstractions.Localization
 {
     /// <summary>
-    ///     A text in each of a tenant's three content languages, as an entity's <c>Name</c>,
+    ///     A text in each of a tenant's three content languages, as an entity's <c>Name1</c>,
     ///     <c>Name2</c> and <c>Name3</c> hold it: the value of an argument a bilingual tenant needs in
     ///     each content language, such as the name of the record a notification is about.
     /// </summary>
@@ -42,9 +42,9 @@ namespace Tellma.Core.Abstractions.Localization
         public string Text { get; } = Text ?? throw new ArgumentNullException(nameof(Text));
 
         /// <summary>
-        ///     Copies the multilingual group of an entity's property: the anchor <c>P</c>, declared with
-        ///     <see cref="MultilingualAttribute" />, and its twins <c>P2</c> and <c>P3</c>. The group is
-        ///     read by reflection and cached per type.
+        ///     Copies the multilingual group of an entity's property: the anchor <c>P1</c>, declared
+        ///     with <see cref="MultilingualAttribute" />, and its twins <c>P2</c> and <c>P3</c>. The group
+        ///     is read by reflection and cached per type.
         /// </summary>
         /// <param name="entity">The entity, such as a loaded user or record.</param>
         /// <param name="property">The group's name; <c>Name</c> by default.</param>
@@ -96,16 +96,16 @@ namespace Tellma.Core.Abstractions.Localization
         /// <exception cref="ArgumentException">The anchor or a twin is missing, is not a string, or the anchor is not multilingual.</exception>
         private static PropertyInfo[] ResolveGroup(Type type, string property)
         {
-            PropertyInfo anchor = StringProperty(type, MultilingualSlots.NameOf(property, 1));
+            PropertyInfo? anchor = type.GetProperty(MultilingualSlots.NameOf(property, 1), BindingFlags.Public | BindingFlags.Instance);
 
             // Read through Attribute.GetCustomAttribute, which walks overridden properties.
-            return Attribute.GetCustomAttribute(anchor, typeof(MultilingualAttribute), inherit: true) is null
+            return anchor is null || Attribute.GetCustomAttribute(anchor, typeof(MultilingualAttribute), inherit: true) is null
                 ? throw new ArgumentException(
-                    $"The property {type.Name}.{anchor.Name} is not declared [Multilingual], so it has no group to copy.",
+                    $"The type {type.Name} declares no multilingual group {property}: it has no {MultilingualSlots.NameOf(property, 1)} with [Multilingual], so there is nothing to copy.",
                     nameof(property))
                 :
                 [
-                    anchor,
+                    StringProperty(type, anchor.Name),
                     StringProperty(type, MultilingualSlots.NameOf(property, 2)),
                     StringProperty(type, MultilingualSlots.NameOf(property, 3)),
                 ];

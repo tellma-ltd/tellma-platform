@@ -54,7 +54,7 @@ namespace Tellma.Core.Tests.Access
         [InlineData(typeof(User), nameof(User.InviteStatus), PropertyOwnership.ServerOwned)]
         [InlineData(typeof(User), nameof(User.LastInviteError), PropertyOwnership.ServerOwned)]
         [InlineData(typeof(User), nameof(User.JoinedAt), PropertyOwnership.ServerOwned)]
-        [InlineData(typeof(User), nameof(User.Name), PropertyOwnership.Editable)]
+        [InlineData(typeof(User), nameof(User.Name1), PropertyOwnership.Editable)]
         [InlineData(typeof(User), nameof(User.ImageId), PropertyOwnership.Editable)]
         [InlineData(typeof(User), nameof(User.SignatureId), PropertyOwnership.Editable)]
         [InlineData(typeof(User), nameof(User.PreferredLanguage), PropertyOwnership.Editable)]
@@ -64,7 +64,7 @@ namespace Tellma.Core.Tests.Access
         [InlineData(typeof(User), nameof(User.IsActive), PropertyOwnership.ServerOwned)]
         [InlineData(typeof(User), nameof(User.CreatedById), PropertyOwnership.ServerOwned)]
         [InlineData(typeof(User), nameof(User.ModifiedAt), PropertyOwnership.ServerOwned)]
-        [InlineData(typeof(Role), nameof(Role.Name), PropertyOwnership.Editable)]
+        [InlineData(typeof(Role), nameof(Role.Name1), PropertyOwnership.Editable)]
         [InlineData(typeof(Role), nameof(Role.Code), PropertyOwnership.Editable)]
         [InlineData(typeof(Role), nameof(Role.IsPublic), PropertyOwnership.Editable)]
         [InlineData(typeof(Role), nameof(Role.IsActive), PropertyOwnership.ServerOwned)]
@@ -89,7 +89,7 @@ namespace Tellma.Core.Tests.Access
             Assert.Equal(nameof(User.Email), users.NaturalKey!.Name);
             Assert.True(Property(typeof(User), nameof(User.Email)).IsUnique);
             Assert.True(Property(typeof(User), nameof(User.Subject)).IsUnique);
-            Assert.Equal(nameof(User.Name), Assert.Single(users.MultilingualGroups).Primary.Name);
+            Assert.Equal(nameof(User.Name1), Assert.Single(users.MultilingualGroups).Primary.Name);
         }
 
         [Fact]
@@ -186,8 +186,8 @@ namespace Tellma.Core.Tests.Access
         }
 
         [Theory]
-        [InlineData("Users", new[] { "IX_Users_IsActive_Name", "UX_Users_Email", "UX_Users_ImageId", "UX_Users_SignatureId", "UX_Users_Subject" })]
-        [InlineData("Roles", new[] { "IX_Roles_IsPublic", "UX_Roles_Code", "UX_Roles_Name", "UX_Roles_Name2", "UX_Roles_Name3" })]
+        [InlineData("Users", new[] { "IX_Users_IsActive_Name1", "UX_Users_Email", "UX_Users_ImageId", "UX_Users_SignatureId", "UX_Users_Subject" })]
+        [InlineData("Roles", new[] { "IX_Roles_IsPublic", "UX_Roles_Code", "UX_Roles_Name1", "UX_Roles_Name2", "UX_Roles_Name3" })]
         [InlineData("RoleMemberships", new[] { "IX_RoleMemberships_RoleId_UserId", "IX_RoleMemberships_UserId_RoleId" })]
         [InlineData("Permissions", new[] { "IX_Permissions_RoleId" })]
         [InlineData("UserStamps", new string[0])]
@@ -301,7 +301,7 @@ namespace Tellma.Core.Tests.Access
 
             Assert.Equal(WellKnownIds.SystemUserId, user[nameof(User.Id)]);
             Assert.Equal(UserKind.System, user[nameof(User.Kind)]);
-            Assert.Equal("System", user[nameof(User.Name)]);
+            Assert.Equal("System", user[nameof(User.Name1)]);
             Assert.Equal(true, user[nameof(User.IsActive)]);
             Assert.Equal(seededAt, user[nameof(User.JoinedAt)]);
             Assert.Null(Value(user, nameof(User.Subject)));
@@ -318,7 +318,7 @@ namespace Tellma.Core.Tests.Access
             IDictionary<string, object?> permission = Assert.Single(model.Table("Permissions").GetSeedData());
             IDictionary<string, object?> membership = Assert.Single(model.Table("RoleMemberships").GetSeedData());
 
-            Assert.Equal((WellKnownIds.AdministratorRoleId, "Administrator", "Administrator", false, true), (role["Id"], role["Name"], role["Code"], role["IsPublic"], role["IsActive"]));
+            Assert.Equal((WellKnownIds.AdministratorRoleId, "Administrator", "Administrator", false, true), (role["Id"], role["Name1"], role["Code"], role["IsPublic"], role["IsActive"]));
             Assert.Equal((WellKnownIds.AdministratorPermissionId, WellKnownIds.AdministratorRoleId, "*", "*"), (permission["Id"], permission["RoleId"], permission["Resource"], permission["Action"]));
             Assert.Null(Value(permission, "Filter"));
             Assert.Equal((WellKnownIds.SystemAdministratorMembershipId, WellKnownIds.SystemUserId, WellKnownIds.AdministratorRoleId), (membership["Id"], membership["UserId"], membership["RoleId"]));

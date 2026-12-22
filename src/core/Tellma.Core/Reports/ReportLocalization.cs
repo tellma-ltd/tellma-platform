@@ -29,14 +29,5 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(request);
             return LocalizationScope.Current ?? request.Localization;
         }
-
-        /// <summary>The content slot a report runs in, 1 to 3.</summary>
-        /// <param name="request">The scope's request context.</param>
-        /// <returns>The flow's localization scope's slot, else the request's.</returns>
-        public static int Slot(RequestContext request)
-        {
-            ArgumentNullException.ThrowIfNull(request);
-            return LocalizationScope.Current?.ContentLanguageIndex ?? request.ContentLanguageIndex;
-        }
     }
 }

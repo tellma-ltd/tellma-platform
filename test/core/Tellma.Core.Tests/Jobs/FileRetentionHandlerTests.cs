@@ -89,7 +89,7 @@ namespace Tellma.Core.Tests.Jobs
             IDictionary<string, object?> row = Assert.Single(model.Table("Schedules").GetSeedData(), static row => Equals(row["Id"], FileRetentionHandler.ScheduleId));
             Assert.Equal(
                 ("core.file-retention", "core.file-retention", "core.file-retention", "0 4 * * *"),
-                (row["HandlerKey"], row["Code"], row["Name"], row["CronExpression"]));
+                (row["HandlerKey"], row["Code"], row["Name1"], row["CronExpression"]));
             Assert.Equal(
                 (MissedPolicy.Coalesce, OverlapPolicy.Skip, WellKnownIds.SystemUserId, true),
                 (row["MissedPolicy"], row["OverlapPolicy"], row["RunAsUserId"], row["IsActive"]));

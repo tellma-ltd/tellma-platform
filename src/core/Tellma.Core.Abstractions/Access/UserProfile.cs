@@ -13,7 +13,7 @@ namespace Tellma.Core.Abstractions.Access
     ///     details, the images and the stored locale preferences. Cached per user and valid while the
     ///     user's preferences tag is the one it was read under.
     /// </summary>
-    /// <param name="Name">The user's name in the tenant's primary language.</param>
+    /// <param name="Name1">The user's name in the tenant's primary language.</param>
     /// <param name="Name2">The name in the secondary language.</param>
     /// <param name="Name3">The name in the tertiary language.</param>
     /// <param name="Email">The sign-in email address; null for a service account and the system user.</param>
@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Access
     /// <param name="Gender">The user's grammatical gender, for messages that agree with it.</param>
     /// <param name="ModifiedAt">When the row was last saved: the stamp a self-service save compares.</param>
     public sealed record UserProfile(
-        string Name,
+        string Name1,
         string? Name2,
         string? Name3,
         string? Email,
@@ -46,7 +46,7 @@ namespace Tellma.Core.Abstractions.Access
         DateTimeOffset ModifiedAt)
     {
         /// <inheritdoc cref="UserProfile(string, string?, string?, string?, string?, string?, int?, int?, string?, string?, string?, string?, DigitStyle?, Gender?, DateTimeOffset)" />
-        public string Name { get; init => field = value ?? throw new ArgumentNullException(nameof(Name)); } =
-            Name ?? throw new ArgumentNullException(nameof(Name));
+        public string Name1 { get; init => field = value ?? throw new ArgumentNullException(nameof(Name1)); } =
+            Name1 ?? throw new ArgumentNullException(nameof(Name1));
     }
 }

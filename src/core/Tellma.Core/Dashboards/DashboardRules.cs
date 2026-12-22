@@ -701,7 +701,7 @@ namespace Tellma.Core.Dashboards
                 _ => null,
             };
             return slotted is { Length: > 0 } ? slotted
-                : parameter.Label is { Length: > 0 } label ? label
+                : parameter.Label1 is { Length: > 0 } label ? label
                 : parameter.LabelKey is string key ? facts.Render(key) ?? parameter.Key
                 : parameter.Key;
         }
@@ -713,7 +713,7 @@ namespace Tellma.Core.Dashboards
         {
             return new ReportParameter(
                 parameter.Key,
-                parameter.Label,
+                parameter.Label1,
                 parameter.Label2,
                 parameter.Label3,
                 parameter.LabelKey,

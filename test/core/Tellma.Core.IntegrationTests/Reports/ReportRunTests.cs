@@ -36,7 +36,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         private const string Widgets = ReportRunDatabase.Widgets;
 
         /// <summary>A list of the widgets' codes, the document many runs here use.</summary>
-        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""";
+        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>A grant to read every widget.</summary>
         private static readonly (string, string, string?) ReadWidgets = (Widgets, AccessActions.Read, null);
@@ -52,7 +52,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Url text", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [
                     { "key": "Code", "type": "String" },
                     { "key": "Flag", "type": "Bool" },
@@ -104,7 +104,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Json number", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "parameters": [ { "key": "Most", "type": "Numeric" } ], "filter": "Price <= @Most", "list": { "columns": [ { "path": "Code" } ] } }
+                { "formatVersion": 2, "parameters": [ { "key": "Most", "type": "Numeric" } ], "filter": "Price <= @Most", "list": { "columns": [ { "path": "Code" } ] } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.List, Document, arguments: Arguments(("Most", "10.5"))));
@@ -119,7 +119,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Refusals", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [
                     { "key": "Optional", "type": "Date" },
                     { "key": "SentNull", "type": "Date", "required": true },
@@ -151,7 +151,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Required default", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Before", "type": "Date", "required": true, "default": "today()" } ],
                   "filter": "DueOn < @Before",
                   "list": { "columns": [ { "path": "Code" } ] }
@@ -175,7 +175,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Omitted", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "parameters": [ { "key": "From", "type": "Date" } ], "filter": "DueOn >= @From", "list": { "columns": [ { "path": "Code" } ] } }
+                { "formatVersion": 2, "parameters": [ { "key": "From", "type": "Date" } ], "filter": "DueOn >= @From", "list": { "columns": [ { "path": "Code" } ] } }
                 """;
 
             ReportResult omitted = await fixture.RunAsync(subject, Inline(ReportKind.List, Document));
@@ -196,7 +196,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Measure condition", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "From", "type": "Date" } ],
                   "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price, DueOn >= @From)" } ], "totals": true }
                 }
@@ -221,7 +221,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Defaults", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [
                     { "key": "AsOf", "type": "Date", "default": "today()" },
                     { "key": "Least", "type": "Numeric", "default": "5 * 2" },
@@ -257,7 +257,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Calendar " + calendar, ReadWidgets);
             string document = $$"""
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "filter": "DueOn != null",
                   "summary": { "columns": [ { "expr": "month(DueOn, '{{calendar}}')" }, { "expr": "count()" } ] }
                 }
@@ -289,7 +289,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Totals", ReadWidgets);
             string topMember = top is int value ? string.Create(CultureInfo.InvariantCulture, $", \"top\": {value}") : string.Empty;
             string document = $$"""
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Code" }, { "expr": "sum(Price)" }, { "expr": "count()" } ], "totals": true{{topMember}} } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Code" }, { "expr": "sum(Price)" }, { "expr": "count()" } ], "totals": true{{topMember}} } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Summary, document, skip: skip, take: take));
@@ -314,8 +314,8 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Past the top", ReadWidgets);
             string document = kind == ReportKind.List
-                ? /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "top": 3 } }"""
-                : /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Code" }, { "expr": "sum(Price)" } ], "totals": true, "top": 3 } }""";
+                ? /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "top": 3 } }"""
+                : /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "Code" }, { "expr": "sum(Price)" } ], "totals": true, "top": 3 } }""";
 
             ReportResult result = await fixture.RunAsync(subject, Inline(kind, document, skip: skip, take: 10, includeCount: true));
 
@@ -333,7 +333,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Null keys", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "OptionalKind" }, { "expr": "sum(Price)" }, { "expr": "count()" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "OptionalKind" }, { "expr": "sum(Price)" }, { "expr": "count()" } ], "totals": true } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Summary, Document));
@@ -356,7 +356,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Clock and argument", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Rate", "type": "Numeric" } ],
                   "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price, DueOn < today()) * @Rate" } ], "totals": true }
                 }
@@ -374,7 +374,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Ratio", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / count()" } ], "totals": true } }
+                { "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price) / count()" } ], "totals": true } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Summary, Document));
@@ -397,7 +397,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("List", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Price" }, { "path": "CreatedBy", "label": "Author" } ], "orderBy": [ { "term": 0 } ] } }
+                { "formatVersion": 2, "list": { "columns": [ { "path": "Code" }, { "path": "Price" }, { "path": "CreatedBy", "label1": "Author" } ], "orderBy": [ { "term": 0 } ] } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.List, Document, take: 2, includeCount: true));
@@ -419,7 +419,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                     (ReportColumnRole.Column, ReportColumnKind.Value, QueryexType.QxNumeric, 4, "Price", null, null),
                     (ReportColumnRole.Column, ReportColumnKind.Navigation, QueryexType.QxNumeric, null, "CreatedBy", "core.User", "Author"),
                 ],
-                result.Columns.Select(static column => (column.Role, column.Kind, column.Type, column.Scale, column.Path, column.Entity, column.Label)));
+                result.Columns.Select(static column => (column.Role, column.Kind, column.Type, column.Scale, column.Path, column.Entity, column.Label1)));
             Assert.Null(result.Drill);
             Assert.Null(result.Id);
             Assert.Equal((ReportKind.List, Widgets), (result.Kind, result.Root));
@@ -443,7 +443,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Chart", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "count()" }, "options": { "legend": "top" } } }
+                { "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "count()" }, "options": { "legend": "top" } } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Chart, Document, take: 1, includeCount: true));
@@ -465,7 +465,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 static services => services.PostConfigure<ReportsOptions>(static options => options.MaxChartPoints = 1));
             (_, string subject) = await fixture.SeedCallerAsync("Too many points", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "count()" } } }
+                { "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "Kind" } ], "measure": { "expr": "count()" } } }
                 """;
 
             LimitExceededException refused = await Assert.ThrowsAsync<LimitExceededException>(
@@ -481,7 +481,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Envelope", ReadWidgets);
             int id = await fixture.SaveAsync(subject, ReportKind.Summary, /*lang=json,strict*/ """
-                { "formatVersion": 1, "parameters": [ { "key": "From", "type": "Date" } ], "filter": "DueOn >= @From", "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "totals": true } }
+                { "formatVersion": 2, "parameters": [ { "key": "From", "type": "Date" } ], "filter": "DueOn >= @From", "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "totals": true } }
                 """);
             ReportRunRequest request = new(id, null, Arguments(("From", "\"2026-01-01\"")));
 

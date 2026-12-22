@@ -60,30 +60,31 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "running": true } ] } }""", "/list/columns/0/running", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] }, "colour": "red" }""", "/colour", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "radar", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "gauge", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "Heatmap", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "display": "money" } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "display": 1 } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 0" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [], "columns": [] } }""", "/pivot/measures", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "label": "No key" } ], "list": { "columns": [] } }""", "/parameters/0/key", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [], "measure": { "path": "Id" }, "options": { "thresholds": [ { "value": 1 } ] } } }""", "/chart/options/thresholds/0/tone", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "running": true } ] } }""", "/list/columns/0/running", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] }, "colour": "red" }""", "/colour", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "radar", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "gauge", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "Heatmap", "dimensions": [], "measure": { "path": "Id" } } }""", "/chart/type", ReportValidationCodes.ChartTypeUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "display": "money" } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "display": 1 } ] } }""", "/list/columns/0/display", ReportValidationCodes.DisplayIncompatible)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ], "having": "count() > 0" } }""", "/list/having", ReportValidationCodes.HavingNotAllowed)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [], "columns": [] } }""", "/pivot/measures", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "label1": "No key" } ], "list": { "columns": [] } }""", "/parameters/0/key", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [], "measure": { "path": "Id" }, "options": { "thresholds": [ { "value": 1 } ] } } }""", "/chart/options/thresholds/0/tone", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "list": { "columns": [] } }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": "one" }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1.5 }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
         [InlineData(/*lang=json,strict*/ """{ "formatVersion": 0 }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "anything": true }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "a~b/c", "nope": 1 } ] } }""", "/list/columns/0/nope", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json*/ """{ "formatVersion": 1, "formatVersion": 1 }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
-        [InlineData("""{ "formatVersion": 1, "list": """, "/list", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "FormatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""", "/FormatVersion", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "List": { "columns": [ { "path": "Name" } ] } }""", "/List", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "Columns": [ { "path": "Name" } ] } }""", "/list/Columns", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "PATH": "Code" } ] } }""", "/list/columns/1/PATH", ReportValidationCodes.UnknownMember)]
-        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "format": { "Decimals": 2 } } ] } }""", "/list/columns/0/format/Decimals", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "Name", "label2": "الاسم" } ] } }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 3, "anything": true }""", "/formatVersion", ReportValidationCodes.FormatUnsupported)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "a~b/c", "nope": 1 } ] } }""", "/list/columns/0/nope", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json*/ """{ "formatVersion": 2, "formatVersion": 2 }""", "/formatVersion", ReportValidationCodes.UnknownMember)]
+        [InlineData("""{ "formatVersion": 2, "list": """, "/list", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "FormatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""", "/FormatVersion", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "List": { "columns": [ { "path": "Name" } ] } }""", "/List", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "Columns": [ { "path": "Name" } ] } }""", "/list/Columns", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" }, { "PATH": "Code" } ] } }""", "/list/columns/1/PATH", ReportValidationCodes.UnknownMember)]
+        [InlineData(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "format": { "Decimals": 2 } } ] } }""", "/list/columns/0/format/Decimals", ReportValidationCodes.UnknownMember)]
         [InlineData("null", "", ReportValidationCodes.UnknownMember)]
         [InlineData("[]", "", ReportValidationCodes.UnknownMember)]
         public void A_binding_failure_maps_to_its_code_at_the_members_pointer(string json, string pointer, string code)
@@ -98,7 +99,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_pointer_escapes_tilde_and_slash()
         {
-            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "a/b~c": 1 }""", out _, out ReportProblem? problem));
+            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 2, "a/b~c": 1 }""", out _, out ReportProblem? problem));
 
             Assert.Equal("/a~1b~0c", problem!.Pointer);
         }
@@ -106,8 +107,8 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_reserved_chart_type_and_an_unknown_display_name_the_value_at_fault()
         {
-            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "chart": { "type": "treemap" } }""", out _, out ReportProblem? chart));
-            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "display": "money" } ] } }""", out _, out ReportProblem? display));
+            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 2, "chart": { "type": "treemap" } }""", out _, out ReportProblem? chart));
+            Assert.False(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "display": "money" } ] } }""", out _, out ReportProblem? display));
 
             Assert.Equal("treemap", chart!.Arguments["type"]);
             Assert.Equal("money", display!.Arguments["display"]);
@@ -118,7 +119,7 @@ namespace Tellma.Core.Tests.Reports
         {
             // Two-byte characters: under the limit in characters, over it in bytes.
             string label = new('ع', 130 * 1024);
-            string json = $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Name", "label": "{{label}}" } ] } }""";
+            string json = $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Name", "label1": "{{label}}" } ] } }""";
 
             Assert.False(ReportDocuments.TryParse(json, out _, out ReportProblem? problem));
 
@@ -129,7 +130,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_document_that_binds_has_no_problem()
         {
-            Assert.True(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""", out ReportDocument? document, out ReportProblem? problem));
+            Assert.True(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""", out ReportDocument? document, out ReportProblem? problem));
 
             Assert.Null(problem);
             Assert.Equal("Name", document!.List!.Columns[0].Path);

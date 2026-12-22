@@ -275,7 +275,7 @@ namespace Tellma.Core.AspNetCore.Bff
                     TenantDescriptor tenant = membership.Tenant;
                     writer.WriteStartObject();
                     writer.WriteNumber("id", tenant.Id);
-                    writer.WriteString("name", tenant.Name);
+                    writer.WriteString("name1", tenant.Name1);
                     writer.WriteString("name2", tenant.Name2);
                     writer.WriteString("name3", tenant.Name3);
                     writer.WriteStartArray("languages");

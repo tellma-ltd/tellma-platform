@@ -57,7 +57,7 @@ describe('tmSearchRereads', () => {
   });
 
   it('reads again when the order moves, as a text order does on a language switch', () => {
-    expect(tmSearchRereads(request(), request({ orderBy: 'coalesce(Name2, Name)' }))).toBe(true);
+    expect(tmSearchRereads(request(), request({ orderBy: 'coalesce(Name2, Name1)' }))).toBe(true);
   });
 
   it('reads again when a filter drops, a flag moves or the route changes', () => {

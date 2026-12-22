@@ -64,6 +64,27 @@ namespace Tellma.Core.Tests.Data.Queries
             }
         }
 
+        [Theory]
+        [InlineData(MultilingualShape.Primary, "Name1")]
+        [InlineData(MultilingualShape.PrimaryAndSecondary, "Name1,Name2")]
+        [InlineData(MultilingualShape.All, "Name1,Name2,Name3")]
+        public void A_groups_own_name_reads_the_slots_the_shape_admits(MultilingualShape shape, string slots)
+        {
+            EntityDescriptor gadget = Entity(shape, "qx.Gadget");
+
+            PropertyDescriptor name = Property(gadget, "Name");
+            Assert.Equal(slots.Split(','), name.SlotColumns);
+            Assert.True(name.IsNotNull);
+            Assert.False(name.IsUnique);
+            Assert.Equal(Property(gadget, "Name1").StoreType, name.StoreType);
+            Assert.Empty(Property(gadget, "Name1").SlotColumns);
+            Assert.DoesNotContain(gadget.Properties, static property => property.SlotColumns.Count > 0 && property.Name != "Name");
+
+            // The entity's class has a property for each slot and none for the group, so a row of it never lists one.
+            EntityMetadata metadata = _harness.Services.GetRequiredService<IEntityMetadataProvider>().Get(typeof(Gadget));
+            Assert.DoesNotContain(Provider.Map(shape).Declared(metadata), static property => property.Name == "Name");
+        }
+
         [Fact]
         public void An_entity_is_named_and_sourced_by_its_metadata_and_keyed_by_its_id()
         {
@@ -191,7 +212,7 @@ namespace Tellma.Core.Tests.Data.Queries
 
             Assert.Equal(DatabaseCollations.Binary, Property(gadget, "Serial").Collation);
             Assert.Null(Property(gadget, "Code").Collation);
-            Assert.Null(Property(gadget, "Name").Collation);
+            Assert.Null(Property(gadget, "Name1").Collation);
         }
 
         [Theory]

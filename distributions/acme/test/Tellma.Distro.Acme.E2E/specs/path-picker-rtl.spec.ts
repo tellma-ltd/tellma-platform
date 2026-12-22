@@ -133,7 +133,7 @@ test.describe('path picker rtl', () => {
   }) => {
     await settleSearch(page, 'customers', () => page.goto('/1/customers'));
     const parts = expressionEditor(await openFilters(page));
-    await parts.textarea.fill("Name = 'النور'");
+    await parts.textarea.fill("Name1 = 'النور'");
 
     expect(await parts.textarea.evaluate((element) => getComputedStyle(element).direction)).toBe(
       'ltr',
@@ -178,7 +178,7 @@ test.describe('content direction', () => {
     expect((await record).status()).toBe(200);
     await page.getByRole('button', { name: text.edit, exact: true }).click();
 
-    // Name is the English slot and Name2 the Arabic one: both read in the page's direction.
+    // Name marks the English slot, Name1, and Name2 the Arabic one: both read in the page's direction.
     const pageDirection = lang === 'ar' ? 'rtl' : 'ltr';
     const direction = (field: string): Promise<string> =>
       page

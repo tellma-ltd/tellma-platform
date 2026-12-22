@@ -981,7 +981,7 @@ export class ɵTmShareDialogBody {
     const tiles = new Map<string, string[]>();
     for (const row of [...rows].sort((a, b) => (numberOf(a['id']) ?? 0) - (numberOf(b['id']) ?? 0))) {
       // --- The tile's securable and name: its own title, else its report's ---
-      const own = slotted([row['title'], row['title2'], row['title3']]);
+      const own = slotted([row['title1'], row['title2'], row['title3']]);
       const reportId = numberOf(row['reportId']);
       const reportKey = row['reportKey'];
       let securable: string;
@@ -992,7 +992,7 @@ export class ɵTmShareDialogBody {
           continue;
         }
         securable = dataKey(summary.root, 'Read');
-        name = own ?? slotted([summary.title, summary.title2, summary.title3]) ?? '';
+        name = own ?? slotted([summary.title1, summary.title2, summary.title3]) ?? '';
       } else {
         const coded = typeof reportKey === 'string' ? this.#declarations.reports.find((candidate) => candidate.key === reportKey) : undefined;
         if (coded?.securable === undefined) {

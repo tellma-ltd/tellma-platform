@@ -31,7 +31,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             int id = await CreateAsync(admin, "ops@example.com", "Operations User", deployment.EditorsRoleId);
 
             // --- Read every way: the query, the details with the membership, the details of many ---
-            JsonNode query = (await admin.PostAsync(Tenant, "users/query", Wire.Query("Name,Email", "Email = 'ops@example.com'"))).Expect(HttpStatusCode.OK);
+            JsonNode query = (await admin.PostAsync(Tenant, "users/query", Wire.Query("Name1,Email", "Email = 'ops@example.com'"))).Expect(HttpStatusCode.OK);
             JsonArray row = Assert.Single(Wire.Rows(query));
             Assert.Equal(("Operations User", "ops@example.com"), (row[0]!.GetValue<string>(), row[1]!.GetValue<string>()));
             JsonObject details = Assert.Single(Wire.Entities((await admin.PostAsync(Tenant, "users/get", new JsonObject { ["id"] = id })).Expect(HttpStatusCode.OK)));
@@ -76,9 +76,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
 
             // --- The profile ---
             // The edit is made against the stamp the envelope carried.
-            JsonObject profile = new() { ["name"] = "Self Renamed", ["modifiedAt"] = me["user"]!["modifiedAt"]!.DeepClone() };
+            JsonObject profile = new() { ["name1"] = "Self Renamed", ["modifiedAt"] = me["user"]!["modifiedAt"]!.DeepClone() };
             JsonNode saved = (await client.PostAsync(Tenant, "users/me/save", profile)).Expect(HttpStatusCode.OK);
-            Assert.Equal("Self Renamed", saved["user"]!["name"]!.GetValue<string>());
+            Assert.Equal("Self Renamed", saved["user"]!["name1"]!.GetValue<string>());
 
             // --- The locale ---
             JsonNode locale = (await client.PostAsync(Tenant, "users/me/locale", new JsonObject { ["timeZone"] = "Asia/Riyadh" })).Expect(HttpStatusCode.OK);
@@ -172,7 +172,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             {
                 ["id"] = 0,
                 ["kind"] = "Service",
-                ["name"] = "Suite Integration",
+                ["name1"] = "Suite Integration",
             }))).Expect(HttpStatusCode.OK);
             int id = Assert.Single(Wire.IdsOf(saved));
 
@@ -191,7 +191,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
         /// <returns>The user's id.</returns>
         private static async Task<int> CreateAsync(SpaClient admin, string email, string name, int? roleId)
         {
-            JsonObject user = new() { ["id"] = 0, ["email"] = email, ["name"] = name };
+            JsonObject user = new() { ["id"] = 0, ["email"] = email, ["name1"] = name };
             if (roleId is int role)
             {
                 user["roleMemberships"] = new JsonArray(new JsonObject { ["id"] = 0, ["roleId"] = role });

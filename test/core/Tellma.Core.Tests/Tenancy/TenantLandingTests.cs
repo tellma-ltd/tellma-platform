@@ -42,7 +42,7 @@ namespace Tellma.Core.Tests.Tenancy
             LandingVector vector = Load().Single(candidate => candidate.Name == name);
 
             IReadOnlyList<TenantMembership> memberships = [.. vector.Tenants.Select(static tenant => new TenantMembership(
-                new TenantDescriptor(tenant.Id, tenant.Name, tenant.Name2, tenant.Name3, tenant.Languages, tenant.Category, tenant.State, tenant.LiveTenantId),
+                new TenantDescriptor(tenant.Id, tenant.Name1, tenant.Name2, tenant.Name3, tenant.Languages, tenant.Category, tenant.State, tenant.LiveTenantId),
                 tenant.IsActive,
                 DateTimeOffset.UnixEpoch))];
 
@@ -84,7 +84,7 @@ namespace Tellma.Core.Tests.Tenancy
 
         /// <summary>One membership of a vector, in the user document's shape.</summary>
         /// <param name="Id">The tenant id.</param>
-        /// <param name="Name">The first name.</param>
+        /// <param name="Name1">The first name.</param>
         /// <param name="Name2">The second name.</param>
         /// <param name="Name3">The third name.</param>
         /// <param name="Languages">The language codes.</param>
@@ -94,7 +94,7 @@ namespace Tellma.Core.Tests.Tenancy
         /// <param name="IsActive">Whether the membership is active.</param>
         private sealed record VectorTenant(
             int Id,
-            string Name,
+            string Name1,
             string? Name2,
             string? Name3,
             IReadOnlyList<string> Languages,

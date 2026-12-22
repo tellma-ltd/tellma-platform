@@ -16,7 +16,7 @@
     }
   ],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "summary": {
       "columns": [
         {
@@ -38,7 +38,7 @@
             "choices": [
               {
                 "value": 1,
-                "label": "One"
+                "label1": "One"
               },
               {
                 "value": "one"

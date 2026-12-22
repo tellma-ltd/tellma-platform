@@ -215,6 +215,9 @@ namespace Tellma.Core.Access
                     HasUser = true,
                     Parameters = [],
                     Limits = QueryexProfiles.AccessLimits,
+
+                    // What a grant admits may not follow the reader's language (spec 0014 §3.7 step 6).
+                    LanguageNeutral = true,
                 });
                 validation = new Validation(result.Succeeded && result.Diagnostics.Count == 0, result.Diagnostics, null);
             }

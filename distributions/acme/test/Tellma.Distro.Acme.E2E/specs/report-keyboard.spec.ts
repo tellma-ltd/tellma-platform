@@ -352,7 +352,7 @@ test.describe('report keyboard', () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'List',
       document: {
-        formatVersion: 1,
+        formatVersion: 2,
         parameters: [
           { key: 'Posted', type: 'Bool' },
           { key: 'Month', type: 'Numeric', display: 'monthName' },
@@ -416,7 +416,7 @@ test.describe('report keyboard', () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'List',
       document: {
-        formatVersion: 1,
+        formatVersion: 2,
         parameters: [
           { key: 'Note', type: 'String' },
           { key: 'Ref', type: 'Guid' },
@@ -494,8 +494,8 @@ test.describe('report keyboard', () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'Summary',
       document: {
-        formatVersion: 1,
-        summary: { columns: [{ expr: 'Center.Name' }, { expr: 'sum(Amount)' }] },
+        formatVersion: 2,
+        summary: { columns: [{ expr: 'Center.Name1' }, { expr: 'sum(Amount)' }] },
       },
     });
     const chart = await saveReport(page, client, {
@@ -503,10 +503,10 @@ test.describe('report keyboard', () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'Chart',
       document: {
-        formatVersion: 1,
+        formatVersion: 2,
         chart: {
           type: 'bar',
-          dimensions: [{ expr: 'Center.Name' }],
+          dimensions: [{ expr: 'Center.Name1' }],
           measure: { expr: 'sum(Amount)' },
         },
       },
@@ -541,7 +541,7 @@ test.describe('report keyboard', () => {
       title: freshTitle('Keyboard share'),
       root: 'acme.SalesInvoiceLine',
       kind: 'List',
-      document: { formatVersion: 1, list: { columns: [{ expr: 'Id' }] } },
+      document: { formatVersion: 2, list: { columns: [{ expr: 'Id' }] } },
     });
     saved.push(report);
 

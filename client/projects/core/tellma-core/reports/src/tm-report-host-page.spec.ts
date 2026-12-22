@@ -68,7 +68,7 @@ const CODED = {
 const INLINE = tmInlineReport('acme.balances', {
   root: 'acme.Customer',
   kind: 'List',
-  document: { formatVersion: 1, parameters: [{ key: 'AsOf', type: 'Date', required: true }], list: { columns: [{ path: 'Name' }] } } as TmReportDocument,
+  document: { formatVersion: 2, parameters: [{ key: 'AsOf', type: 'Date', required: true }], list: { columns: [{ path: 'Name' }] } } as TmReportDocument,
 });
 
 /** The keys the reports under test declare, in lower case. */
@@ -92,7 +92,7 @@ function echoing(rows: readonly (readonly string[])[] = [['Acme']]): (call: TmFa
     if (!Object.keys(sent).some((key) => key.toLowerCase() === 'from')) {
       echo.push({ key: 'From', value: '2026-01-01', source: 'Default' });
     }
-    return tmReportResultFixture('Summary', { id: 42, root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows, arguments: echo });
+    return tmReportResultFixture('Summary', { id: 42, root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows, arguments: echo });
   };
 }
 
@@ -255,7 +255,7 @@ describe('TmReportHost in page mode', () => {
     it("reads the record beside a run that sends the URL's text, p.Key= as null, and nothing without p.*", async () => {
       shown.declarations.set(undefined);
       const on = await rig();
-      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 1, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
+      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 2, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
       on.api.respond('reports/run', echoing());
       await open(on, `${PATH}?p.Posted=true&p.From=&p.Customer=1012`);
       expect(calls(on, 'reports/get').length).toBe(1);
@@ -347,7 +347,7 @@ describe('TmReportHost in page mode', () => {
     it("checks the address's keys against the opening run's echo only, not a later run's", async () => {
       shown.declarations.set(undefined);
       const on = await rig();
-      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 1, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
+      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 2, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
       on.api.respond('reports/run', () => Promise.reject(argumentInvalid('Posted')));
       const host = await open(on, `${PATH}?p.Posted=maybe`);
       expect(host.status()).toBe('waiting');
@@ -619,7 +619,7 @@ describe('TmReportHost in page mode', () => {
 
       // --- The same, with the parameters unknown until the record lands ---
       shown.declarations.set(undefined);
-      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 1, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
+      on.api.respond('reports/get', { entities: [{ id: 42, kind: 'Summary', definitionJson: JSON.stringify({ formatVersion: 2, parameters: STORED_PARAMETERS, summary: { columns: [] } }) }] });
       await on.router.navigateByUrl('/17');
       runs = calls(on).length;
       const raw = await open(on, `${PATH}?p.Customer=7`);

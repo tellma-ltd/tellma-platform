@@ -111,10 +111,10 @@ test.describe('chart rtl', () => {
       root: 'acme.SalesInvoiceLine',
       kind: 'Chart',
       document: {
-        formatVersion: 1,
+        formatVersion: 2,
         chart: {
           type,
-          dimensions: [{ expr: 'Center.Name' }],
+          dimensions: [{ expr: 'Center.Name1' }],
           measure: { expr: 'sum(Amount)' },
           orderBy: 'measure',
           order: 'desc',

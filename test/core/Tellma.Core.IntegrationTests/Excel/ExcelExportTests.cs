@@ -413,7 +413,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="workbook">The workbook, which is rewound after reading.</param>
         /// <param name="index">The sheet's position in the workbook.</param>
         /// <returns>The rows.</returns>
-        private static List<Dictionary<string, string>> Sheet(Stream workbook, int index)
+        internal static List<Dictionary<string, string>> Sheet(Stream workbook, int index)
         {
             using MemoryStream copy = new();
             workbook.Position = 0;

@@ -70,7 +70,15 @@ namespace Tellma.Core.Queryex.Emit
                 case PlanColumn column:
                     _sql.Quoted(column.Table.Alias);
                     _sql.Write('.');
-                    _sql.Quoted(column.Property.Column);
+                    _sql.Quoted(column.Column);
+                    return;
+
+                case PlanLocalizedColumn localized:
+                    _sql.Write("COALESCE(");
+                    Value(localized.Preferred);
+                    _sql.Write(", ");
+                    Value(localized.Fallback);
+                    _sql.Write(')');
                     return;
 
                 case PlanUndeclaredColumn undeclared:

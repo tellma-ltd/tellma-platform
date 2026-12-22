@@ -277,7 +277,7 @@ namespace Tellma.Core.Access
 
             // --- Set 2, the permission rows: one per membership that has not ended, and one per active public role's permission ---
             lines.Add($"IF (@tm_PermissionsStale = 1 OR {ReservedSqlNames.ReloadPermissions} = 1) AND {ReservedSqlNames.UserId} IS NOT NULL AND @tm_IsActive = 1 AND @tm_Kind <> '{nameof(UserKind.System)}'");
-            lines.Add("    SELECT P.[Id], P.[RoleId], R.[Name], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion], M.[StartsAt], M.[EndsAt]");
+            lines.Add("    SELECT P.[Id], P.[RoleId], R.[Name1], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion], M.[StartsAt], M.[EndsAt]");
             lines.Add("    FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]");
             lines.Add($"    LEFT JOIN [core].[RoleMemberships] AS M ON M.[RoleId] = R.[Id] AND M.[UserId] = {ReservedSqlNames.UserId}");
             lines.Add("                                           AND (M.[EndsAt] IS NULL OR M.[EndsAt] > @tm_Now)");
@@ -285,7 +285,7 @@ namespace Tellma.Core.Access
 
             // --- Set 3, the profile ---
             lines.Add($"IF @tm_ProfileStale = 1 AND {ReservedSqlNames.UserId} IS NOT NULL AND @tm_IsActive = 1");
-            lines.Add("    SELECT [Name], [Name2], [Name3], [Email], [ContactEmail], [ContactMobile], [ImageId], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [Gender], [ModifiedAt]");
+            lines.Add("    SELECT [Name1], [Name2], [Name3], [Email], [ContactEmail], [ContactMobile], [ImageId], [SignatureId], [PreferredLanguage], [PreferredCalendar], [PreferredTimeZone], [PreferredRegion], [PreferredDigits], [Gender], [ModifiedAt]");
             lines.Add($"    FROM {Users.Delimited} WHERE [Id] = {ReservedSqlNames.UserId};");
 
             // --- The absorbed settings load ---

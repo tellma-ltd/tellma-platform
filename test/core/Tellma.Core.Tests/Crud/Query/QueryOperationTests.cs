@@ -66,7 +66,7 @@ namespace Tellma.Core.Tests.Crud.Query
 
             FilterTree.AndNode filter = Assert.IsType<FilterTree.AndNode>(Spec(statement).Filter);
             Assert.Equal(
-                ["Code != ''", "Price < 100", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name, @search))"],
+                ["Code != ''", "Price < 100", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name1, @search))"],
                 filter.Children.Take(5).Select(QueryRig.Render));
             Assert.Contains("Price > 10", QueryRig.Render(Assert.Single(filter.Children.Skip(5))), StringComparison.Ordinal);
             Assert.Equal(["search"], statement.Arguments!.Declarations.Select(static declaration => declaration.Name));
@@ -106,7 +106,7 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Grant(("*", AccessActions.Read, null));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page());
 
-            Assert.Equal("Name", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest { OrderBy = "Name" })).OrderBy);
+            Assert.Equal("Name1", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest { OrderBy = "Name1" })).OrderBy);
             Assert.Equal("Code", Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest())).OrderBy);
             Assert.Equal("Id desc", Spec(await RowsAsync(QueryModel.Tickets, new QueryRequest())).OrderBy);
             Assert.Equal("Id desc", Spec(await RowsAsync(QueryModel.Lines, new QueryRequest())).OrderBy);
@@ -123,8 +123,8 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Shape = MultilingualShape.All;
             string all = Spec(await RowsAsync(QueryModel.Accounts, new QueryRequest())).Select;
 
-            Assert.Equal("Id, Name, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", primary);
-            Assert.Equal("Id, Name, Name2, Name3, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", all);
+            Assert.Equal("Id, Name1, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", primary);
+            Assert.Equal("Id, Name1, Name2, Name3, Code, IsActive, CreatedAt, CreatedById, ModifiedAt, ModifiedById", all);
         }
 
         [Fact]
@@ -256,7 +256,7 @@ namespace Tellma.Core.Tests.Crud.Query
 
             ScriptedStatement bound = await RowsAsync(QueryModel.Accounts, new QueryRequest
             {
-                Filters = ["Price > @min and (Code = @code or @code = null) and Name != @name"],
+                Filters = ["Price > @min and (Code = @code or @code = null) and Name1 != @name"],
                 Arguments = Arguments("""{ "MIN": "12.5", "code": null }"""),
             });
             BadRequestException refused = await Assert.ThrowsAsync<BadRequestException>(() => RowsAsync(QueryModel.Accounts, new QueryRequest
@@ -322,11 +322,127 @@ namespace Tellma.Core.Tests.Crud.Query
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page());
 
-            _ = await RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Name", Filters = ["CreatedBy.Id > 0"], OrderBy = "CreatedBy.Name" });
+            _ = await RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Name1", Filters = ["CreatedBy.Id > 0"], OrderBy = "CreatedBy.Name1" });
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Accounts, new QueryRequest { Select = "Id, CreatedBy.Email" }));
 
             Assert.Equal((ForbiddenReason.RestrictedPath, CoreResources.User, AccessActions.Read, "CreatedBy.Email"), (refused.Reason, refused.Resource, refused.Action, refused.Path));
             Assert.Equal("restricted-path", refused.Arguments["reason"]);
+        }
+
+        [Fact]
+        public async Task A_path_to_a_text_in_the_readers_language_needs_every_language_of_it_in_the_projection()
+        {
+            _rig.Grant((QueryModel.Tickets, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page());
+
+            // One language: the projection's first slot is all the text there is.
+            _ = await RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption != ''"] });
+
+            // Two languages: the reader's slot may be the second, which the projection leaves out,
+            // so the path is refused to a reader of either.
+            _rig.Shape = MultilingualShape.PrimaryAndSecondary;
+            _ = await RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption1 != ''", "CreatedBy.Name != ''"] });
+            foreach (int slot in (int[])[1, 2])
+            {
+                _rig.ContentSlot = slot;
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Tickets, new QueryRequest { Filters = ["Folder.Caption != ''"] }));
+                Assert.Equal((ForbiddenReason.RestrictedPath, QueryModel.Nodes, "Folder.Caption"), (refused.Reason, refused.Resource, refused.Path));
+            }
+        }
+
+        [Theory]
+        [InlineData("Id, Name", null, null, true)]
+        [InlineData("Id", "startsWith(name, 'a')", null, true)]
+        [InlineData("Id", null, "CreatedBy.Name desc", true)]
+        [InlineData("Id, Name1, Name2", "Name2 != ''", "Name1", false)]
+        [InlineData(null, null, null, false)]
+        public async Task A_page_says_whether_a_clause_of_the_caller_reads_a_text_in_the_readers_language(string? select, string? filter, string? orderBy, bool localized)
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            RowPage page = await Operation(scope).RunAsync(
+                Surface(QueryModel.Accounts),
+                new QueryRequest { Select = select, Filters = filter is null ? null : [filter], OrderBy = orderBy, Search = "ab" },
+                null,
+                Token);
+
+            Assert.Equal(localized, page.Localized);
+        }
+
+        [Theory]
+        [InlineData("named", "Code", null, null, true)]
+        [InlineData("priced", "Name", null, null, true)]
+        [InlineData("priced", "Name", null, "Code", false)]
+        [InlineData("priced", "Code", "contains(Name, @search)", null, true)]
+        [InlineData("priced", "Code", "contains(Name2, @search)", null, false)]
+        public async Task A_page_says_so_too_when_a_named_filter_the_default_order_or_a_services_search_reads_it(string named, string defaultOrderBy, string? search, string? orderBy, bool localized)
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+            QuerySurface accounts = Surface(QueryModel.Accounts);
+            QuerySurface surface = new(
+                accounts.Resource,
+                accounts.IsChild,
+                accounts.DefaultSelect,
+                defaultOrderBy,
+                accounts.Searchable,
+                accounts.DisplayName,
+                accounts.KeyType,
+                accounts.IsActivatable,
+                accounts.IsTree,
+                accounts.NamedFilters,
+                accounts.Limits);
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            RowPage page = await Operation(scope).RunAsync(
+                surface,
+                new QueryRequest { Select = "Id", NamedFilters = [named], OrderBy = orderBy, Search = "ab" },
+                search is null ? null : _ => FilterTree.Leaf(search),
+                Token);
+
+            Assert.Equal(localized, page.Localized);
+        }
+
+        [Fact]
+        public async Task The_rows_of_a_tree_by_parent_say_whether_they_read_a_text_in_the_readers_language()
+        {
+            _rig.Shape = MultilingualShape.All;
+            _rig.Grant((QueryModel.Nodes, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
+            await using AsyncServiceScope scope = _rig.Scope();
+
+            RowPage localized = await Operation(scope).RunParentIdsAsync<int>(Surface(QueryModel.Nodes), typeof(QmNode), new ParentIdsRequest([1], "Id, Caption", null, null), Token);
+            RowPage neutral = await Operation(scope).RunParentIdsAsync<int>(Surface(QueryModel.Nodes), typeof(QmNode), new ParentIdsRequest([1], "Id, Caption2", null, null), Token);
+
+            Assert.True(localized.Localized);
+            Assert.False(neutral.Localized);
+        }
+
+        [Theory]
+        [InlineData(1, "[T].[Name1]")]
+        [InlineData(2, "COALESCE([T].[Name2], [T].[Name1])")]
+        [InlineData(3, "COALESCE([T].[Name3], [T].[Name1])")]
+        public void A_plan_compiles_a_text_in_the_readers_language_for_the_readers_slot(int slot, string column)
+        {
+            _rig.Shape = MultilingualShape.All;
+            QuerySurface surface = Surface(QueryModel.Accounts);
+
+            PlannedQuery plan = _rig.Services.GetRequiredService<QueryPlanner>().Plan(
+                surface,
+                QueryShape.Admit(new QueryRequest { Select = "Name", Filters = ["Name = 'a'"], OrderBy = "Name" }, surface),
+                _rig.Schema,
+                _rig.Schema.FindEntity(QueryModel.Accounts)!,
+                accessFilter: null,
+                customSearch: null,
+                hasUser: true,
+                slot);
+
+            Assert.True(plan.Localized);
+            Assert.Contains(column, plan.Compiled.Sql, StringComparison.Ordinal);
         }
 
         [Theory]
@@ -373,7 +489,7 @@ namespace Tellma.Core.Tests.Crud.Query
             ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => RowsAsync(QueryModel.Lines, new QueryRequest { Filters = ["Account.CreatedBy.Email != ''"] }));
 
             // The child's decision composes the owner's: its filter reads the owner's row.
-            Assert.Contains("via Account(or(Price > 0", QueryRig.Render(Spec(statement).Filter), StringComparison.Ordinal);
+            Assert.Contains("via Account(neutral(or(Price > 0", QueryRig.Render(Spec(statement).Filter), StringComparison.Ordinal);
             Assert.Equal((CoreResources.User, "Account.CreatedBy.Email"), (refused.Resource, refused.Path));
         }
 

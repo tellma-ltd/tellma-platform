@@ -175,7 +175,7 @@ const TENANT: TmTenantFacts = { id: 17, category: 'Live', state: 'Active', realt
 
 /** Tenant 17's envelope. */
 const ME: TmMeResult = {
-  user: { id: 42, kind: 'Individual', state: 'Joined', name: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
+  user: { id: 42, kind: 'Individual', state: 'Joined', name1: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
   preferencesTag: 'P1',
   preferences: {},
   access: { tag: 'A1', formatVersion: 1, isSystem: false, securables: [], problems: [] },
@@ -195,7 +195,7 @@ export const TM_COLD_SYNC = {
 export function tmTestMembership(id: number, patch: Partial<TmMembership> = {}): TmMembership {
   return {
     id,
-    name: `Tenant ${id}`,
+    name1: `Tenant ${id}`,
     name2: null,
     name3: null,
     languages: ['en'],

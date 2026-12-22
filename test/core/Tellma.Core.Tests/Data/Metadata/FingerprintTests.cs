@@ -67,7 +67,7 @@ namespace Tellma.Core.Tests.Data.Metadata
             string fingerprint = Storage(typeof(Store));
 
             Assert.Matches(LowerHex64, fingerprint);
-            Assert.Equal("41c91f47af4bbebfa57f7c344014ce951ae50a959a2665224adc3d9b6dfb169d", fingerprint);
+            Assert.Equal("562efbc026b36822385df6cb0b771520127436e3e948760a077ac002b80a8e7b", fingerprint);
         }
 
         [Fact]

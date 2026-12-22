@@ -129,9 +129,9 @@ describe('the Access tab', () => {
       providers: [{ provide: TM_NOW, useValue: () => NOW }, ...(options.providers ?? [])],
     });
     rig.names.remember('core.Role', [
-      { id: 1, name: 'Everyone' },
-      { id: 3, name: 'Clerk' },
-      { id: 4, name: 'Auditor' },
+      { id: 1, name1: 'Everyone' },
+      { id: 3, name1: 'Clerk' },
+      { id: 4, name1: 'Auditor' },
     ]);
   }
 

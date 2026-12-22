@@ -166,7 +166,7 @@ interface TmTrigger {
   /** Whether the run is a background one. */
   readonly background: boolean;
   /** What started the run, as its timing names it. */
-  readonly name: 'open' | 'arguments' | 'refresh' | 'restore' | 'silent';
+  readonly name: 'open' | 'arguments' | 'refresh' | 'restore' | 'silent' | 'language';
 }
 
 // The stored shape follows spec 0025 Appendix A.
@@ -244,6 +244,12 @@ export interface ɵTmReportBarSeam {
    */
   fillIn(keys: readonly string[]): void;
 }
+
+/**
+ * The content slot of the language each result was read in, by the result
+ * itself, so a page's return and a widget's larger view know it too.
+ */
+const READ_IN = new WeakMap<TmReportResult, number>();
 
 /**
  * A result as the host holds it: a `null` root, which a coded report's
@@ -1200,8 +1206,10 @@ export class TmReportHost {
       this.#started = { request: params, at: performance.now(), trigger: untracked(this.#trigger).name };
       // The page is fixed as the run starts, so the footer pages by what was asked.
       const page = this.#pageOf(params);
+      const slot = untracked(this.#localization.contentSlot);
       try {
         const result = rootless(await this.#fetch(params, page, abortSignal));
+        READ_IN.set(result, slot);
         if (!abortSignal.aborted) {
           this.#settle(result, page, params.supplied);
         }
@@ -1536,6 +1544,22 @@ export class TmReportHost {
       }
     });
 
+    // --- A result that answers one language alone runs again under another, as reloading ---
+    effect(() => {
+      const slot = this.#localization.contentSlot();
+      const result = this.#held();
+      if (result?.localized !== true) {
+        return;
+      }
+      const readIn = READ_IN.get(result);
+      if (readIn === undefined) {
+        // A result a host handed over that no host of this tab ran: it answers the language it arrives in.
+        READ_IN.set(result, slot);
+      } else if (readIn !== slot) {
+        untracked(() => this.#again({ quiet: false, background: false, name: 'language' }, { first: true }));
+      }
+    });
+
     // --- In page mode, the URL follows each run's echo, once the parameters are known ---
     effect(() => {
       const result = this.#landed();
@@ -1604,21 +1628,39 @@ export class TmReportHost {
    */
   run(options: { readonly clear?: boolean; readonly background?: boolean } = {}): void {
     const silent = this.refresh() === 'silent';
+    this.#again(
+      {
+        quiet: silent,
+        background: silent ? options.background !== false : options.background === true,
+        name: silent ? 'silent' : 'refresh',
+      },
+      options,
+    );
+  }
+
+  /**
+   * Runs the report again, as a new generation, over the page on screen, or
+   * over the page a run in flight asked for.
+   *
+   * @param trigger - How the run looks and travels.
+   * @param options - `clear` drops the held result first; `first` starts at the first page.
+   */
+  #again(trigger: TmTrigger, options: { readonly clear?: boolean; readonly first?: boolean }): void {
     // A refresh asks for the page on screen, so a first run's page size holds
-    // until an argument changes.
-    const page = this.#shownPage();
+    // until an argument changes. The page of a run in flight may be another's,
+    // of new arguments or a page turn, so it stays.
+    const page = this.#run.isLoading() ? undefined : this.#shownPage();
     if (page !== undefined) {
       this.#paging.set(page);
+    }
+    if (options.first === true) {
+      this.#paging.update((paging) => ({ ...paging, skip: 0 }));
     }
     if (options.clear === true) {
       this.#held.set(undefined);
       this.#stale.set(false);
     }
-    this.#trigger.set({
-      quiet: silent,
-      background: silent ? options.background !== false : options.background === true,
-      name: silent ? 'silent' : 'refresh',
-    });
+    this.#trigger.set(trigger);
     this.#cancelled.set(false);
     this.#problem.set(null);
     this.#armed.set(true);

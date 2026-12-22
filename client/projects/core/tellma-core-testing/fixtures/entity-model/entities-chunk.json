@@ -594,8 +594,8 @@
           "maxLength": 50
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -2334,7 +2334,7 @@
       ],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3",
         "Code",
@@ -2342,7 +2342,7 @@
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Name"
+        "Name1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [
@@ -4576,8 +4576,8 @@
           "maxLength": 50
         },
         {
-          "name": "Title",
-          "json": "title",
+          "name": "Title1",
+          "json": "title1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -4974,14 +4974,14 @@
       ],
       "relatedSelect": [
         "Id",
-        "Title",
+        "Title1",
         "Title2",
         "Title3",
         "Code"
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Title"
+        "Title1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [
@@ -5083,8 +5083,8 @@
           "maxLength": 64
         },
         {
-          "name": "Title",
-          "json": "title",
+          "name": "Title1",
+          "json": "title1",
           "type": "string",
           "queryable": true,
           "nullable": true,
@@ -5128,8 +5128,8 @@
           }
         },
         {
-          "name": "Description",
-          "json": "description",
+          "name": "Description1",
+          "json": "description1",
           "type": "string",
           "queryable": true,
           "nullable": true,
@@ -7539,8 +7539,8 @@
           "maxLength": 50
         },
         {
-          "name": "Title",
-          "json": "title",
+          "name": "Title1",
+          "json": "title1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -7585,8 +7585,8 @@
           }
         },
         {
-          "name": "Description",
-          "json": "description",
+          "name": "Description1",
+          "json": "description1",
           "type": "string",
           "queryable": true,
           "nullable": true,
@@ -8411,14 +8411,14 @@
       ],
       "relatedSelect": [
         "Id",
-        "Title",
+        "Title1",
         "Title2",
         "Title3",
         "Code"
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Title"
+        "Title1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [
@@ -8523,8 +8523,8 @@
           "foreignKeyOf": "ModifiedBy"
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -9853,19 +9853,19 @@
       ],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3",
         "Code"
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Name"
+        "Name1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [
         "Code",
-        "Name",
+        "Name1",
         "Name2",
         "Name3"
       ],
@@ -10436,8 +10436,8 @@
           "maxLength": 64
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -11864,7 +11864,7 @@
       ],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3",
         "Code"
@@ -11872,7 +11872,7 @@
       "defaultOrderBy": "Id desc",
       "searchable": [
         "Code",
-        "Name"
+        "Name1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [
@@ -12111,8 +12111,8 @@
           "ownership": "editable"
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -12268,13 +12268,13 @@
       "actions": [],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3"
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Name",
+        "Name1",
         "Name2",
         "Name3"
       ],
@@ -12864,8 +12864,8 @@
           "ownership": "server-owned"
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -13194,7 +13194,7 @@
           "arguments": {
             "type": "object",
             "properties": {
-              "name": {
+              "name1": {
                 "type": "string"
               },
               "name2": {
@@ -13253,14 +13253,14 @@
               }
             },
             "required": [
-              "name",
+              "name1",
               "modifiedAt",
               "concurrency"
             ]
           },
           "fields": [
             {
-              "name": "name",
+              "name": "name1",
               "labelKey": "Name",
               "required": true,
               "value": {
@@ -15053,7 +15053,7 @@
       ],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3",
         "ImageId"
@@ -15061,7 +15061,7 @@
       "defaultOrderBy": "Id desc",
       "searchable": [
         "Email",
-        "Name"
+        "Name1"
       ],
       "prefixSearchable": [],
       "naturalKeys": [

@@ -11,7 +11,7 @@ import type { TmMembership } from '@tellma/core';
 // in separate chunks: what they share stays this small.
 
 /** The membership fields that hold a tenant's names, by the position of their content language. */
-const NAME_SLOTS = ['name', 'name2', 'name3'] as const satisfies readonly (keyof TmMembership)[];
+const NAME_SLOTS = ['name1', 'name2', 'name3'] as const satisfies readonly (keyof TmMembership)[];
 
 /** One of a tenant's names, with the language it is written in. */
 export interface TmTenantName {
@@ -29,7 +29,7 @@ function subtag(code: string): string {
 /**
  * A tenant's name in the active language, and its other names. The active
  * language's position among the tenant's content languages, matched by
- * language subtag, picks `name`, `name2` or `name3`; without a match, or
+ * language subtag, picks `name1`, `name2` or `name3`; without a match, or
  * when that name is empty, the first name shows.
  *
  * @param membership - The membership.

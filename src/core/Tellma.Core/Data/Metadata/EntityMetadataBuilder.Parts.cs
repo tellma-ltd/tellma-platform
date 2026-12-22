@@ -410,7 +410,7 @@ namespace Tellma.Core.Data.Metadata
             Dictionary<string, string> groupOf = new(StringComparer.Ordinal);
             foreach ((PropertyInfo member, IProperty _) in mapped)
             {
-                if (member.PropertyType == typeof(string) && EntityShapes.GetAttribute<MultilingualAttribute>(member) is not null)
+                if (member.PropertyType == typeof(string) && MultilingualSlots.IsAnchor(member.Name) && EntityShapes.GetAttribute<MultilingualAttribute>(member) is not null)
                 {
                     string group = MultilingualSlots.GroupOf(member.Name);
                     groupOf[member.Name] = group;
@@ -591,8 +591,9 @@ namespace Tellma.Core.Data.Metadata
         }
 
         /// <summary>
-        ///     The multilingual groups, in anchor declaration order. Reports a twin that is missing, not a
-        ///     nullable string, or of another length or unicode than its anchor.
+        ///     The multilingual groups, in anchor declaration order. Reports an anchor whose name is not a
+        ///     first slot's, a twin that is missing, not a nullable string, or of another length, unicode or
+        ///     collation than its anchor, and a slot that keeps white space.
         /// </summary>
         /// <param name="leaf">The leaf.</param>
         /// <param name="mapped">The mapped members.</param>
@@ -606,6 +607,15 @@ namespace Tellma.Core.Data.Metadata
                     || EntityShapes.GetAttribute<MultilingualAttribute>(member) is null
                     || !leaf.Properties.TryGetValue(member.Name, out PropertyMetadata? primary))
                 {
+                    continue;
+                }
+
+                // --- The anchor's name gives the group's: Title1 anchors Title ---
+                if (!MultilingualSlots.IsAnchor(member.Name))
+                {
+                    Report(
+                        $"The entity {Display(leaf)} declares [Multilingual] on {member.Name}, whose name is not a group's name and a 1.",
+                        "Name the first slot after its group: Title1 anchors the group Title, which Title2 and Title3 complete. A group's name does not end in a digit.");
                     continue;
                 }
 
@@ -624,20 +634,40 @@ namespace Tellma.Core.Data.Metadata
                     }
 
                     RelationalTypeMapping twinMapping = twinProperty.GetRelationalTypeMapping();
-                    if (twin.ClrType != typeof(string) || !twin.IsNullable || twinMapping.Size != anchorMapping.Size || twinMapping.IsUnicode != anchorMapping.IsUnicode)
+                    if (twin.ClrType != typeof(string) || !twin.IsNullable || twinMapping.Size != anchorMapping.Size || twinMapping.IsUnicode != anchorMapping.IsUnicode
+                        || CollationOf(leaf.Members[twinName]) != CollationOf(member))
                     {
                         Report(
-                            $"The entity {Display(leaf)} maps the twin {twinName} as {leaf.StoreTypes[twinName]}{(twin.IsNullable ? string.Empty : " NOT NULL")}, but its anchor {member.Name} is {leaf.StoreTypes[member.Name]}; a twin is a nullable string of its anchor's length and unicode.",
+                            $"The entity {Display(leaf)} maps the twin {twinName} as {leaf.StoreTypes[twinName]}{(twin.IsNullable ? string.Empty : " NOT NULL")}, but its anchor {member.Name} is {leaf.StoreTypes[member.Name]}; a twin is a nullable string of its anchor's length, unicode and collation.",
                             $"Declare {twinName} as string? with no facets of its own; the conventions give it {member.Name}'s.");
                     }
 
                     twins[i] = twin;
                 }
 
+                // --- A blank slot is stored as null, which is what makes a reader's language fall back to the first ---
+                foreach (string slot in MultilingualSlots.NamesOf(group))
+                {
+                    if (leaf.Members.TryGetValue(slot, out PropertyInfo? kept) && EntityShapes.GetAttribute<PreserveWhitespaceAttribute>(kept) is not null)
+                    {
+                        Report(
+                            $"The entity {Display(leaf)} declares [PreserveWhitespace] on {slot}, a slot of the multilingual group {group}; a blank slot is stored as null, so a reader's language falls back to the first.",
+                            $"Remove the [PreserveWhitespace] from {slot}.");
+                    }
+                }
+
                 groups.Add(new MultilingualGroup(group, primary, twins[0], twins[1]));
             }
 
             return groups;
+        }
+
+        /// <summary>The collation a property declares for its column.</summary>
+        /// <param name="member">The property.</param>
+        /// <returns>The collation's name; null for the database's own.</returns>
+        private static string? CollationOf(PropertyInfo member)
+        {
+            return EntityShapes.GetAttribute<CollationAttribute>(member)?.Name;
         }
 
         /// <summary>The table's unique indexes over the leaf's properties, by name; an index over a shadow column (a tree's node) is the server's alone and left out.</summary>
@@ -965,9 +995,9 @@ namespace Tellma.Core.Data.Metadata
 
         /// <summary>
         ///     The display-name rule: the declared source and prefix, else the multilingual <c>Name</c>
-        ///     group, else the first natural key, else the key. Reports a declared source that is not a
-        ///     group anchor or a string, integer or date property of the leaf, and a prefix that is not a
-        ///     string or integer property of the leaf.
+        ///     group, else the first natural key, else the key. Reports a declared source that is one slot
+        ///     of a group, or that is not a group or a string, integer or date property of the leaf, and a
+        ///     prefix that is not a string or integer property of the leaf.
         /// </summary>
         /// <param name="leaf">The leaf.</param>
         /// <param name="groups">The leaf's multilingual groups.</param>
@@ -992,11 +1022,18 @@ namespace Tellma.Core.Data.Metadata
             }
             else if (leaf.Properties.TryGetValue(declared.Property ?? string.Empty, out PropertyMetadata? named))
             {
-                if (!IsDisplayable(named.ClrType, dates: true))
+                if (groups.FirstOrDefault(candidate => MultilingualSlots.NamesOf(candidate.Name).Contains(named.Name)) is MultilingualGroup slotted)
+                {
+                    // One slot alone would name every row in one language, whatever the reader's.
+                    Report(
+                        $"The entity {Display(leaf)} declares [DisplayNameSource(\"{declared.Property}\")], one slot of the multilingual group {slotted.Name}; a display name reads the group in the reader's language.",
+                        $"Name the group: [DisplayNameSource(\"{slotted.Name}\")].");
+                }
+                else if (!IsDisplayable(named.ClrType, dates: true))
                 {
                     Report(
-                        $"The entity {Display(leaf)} declares [DisplayNameSource(\"{declared.Property}\")], a {TypeDisplay.Short(named.ClrType)}; a display name renders a multilingual anchor or a string, integer or date property.",
-                        "Name a multilingual anchor or a string, integer or DateOnly property of the entity.");
+                        $"The entity {Display(leaf)} declares [DisplayNameSource(\"{declared.Property}\")], a {TypeDisplay.Short(named.ClrType)}; a display name renders a multilingual group or a string, integer or date property.",
+                        "Name a multilingual group or a string, integer or DateOnly property of the entity.");
                 }
 
                 source = named;

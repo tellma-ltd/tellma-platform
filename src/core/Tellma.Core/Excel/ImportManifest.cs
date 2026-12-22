@@ -284,7 +284,7 @@ namespace Tellma.Core.Excel
     /// <param name="Collection">The sheet's collection path; empty for the parent sheet.</param>
     /// <param name="Column">The column's zero-based index when the file was written.</param>
     /// <param name="Header">The column's header as written.</param>
-    /// <param name="Path">The column's path, language-relative for a multilingual column.</param>
+    /// <param name="Path">The column's path; a multilingual column's names a slot, or its group, and the language beside it says which slot it fills.</param>
     /// <param name="Language">The column's language; null for a column of none.</param>
     /// <param name="Role">The column's role as recorded; null when blank.</param>
     /// <param name="Type">The column's type as recorded; null when blank.</param>

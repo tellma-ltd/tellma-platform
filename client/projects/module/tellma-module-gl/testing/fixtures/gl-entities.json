@@ -166,8 +166,8 @@
           "enum": "gl.CenterType"
         },
         {
-          "name": "Name",
-          "json": "name",
+          "name": "Name1",
+          "json": "name1",
           "type": "string",
           "queryable": true,
           "nullable": false,
@@ -1473,14 +1473,14 @@
       ],
       "relatedSelect": [
         "Id",
-        "Name",
+        "Name1",
         "Name2",
         "Name3",
         "Code"
       ],
       "defaultOrderBy": "Id desc",
       "searchable": [
-        "Name",
+        "Name1",
         "Code"
       ],
       "prefixSearchable": [

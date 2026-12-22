@@ -106,6 +106,7 @@ namespace Tellma.Core.Tests.Access
         [InlineData(Widget, "Read", " ", false, AccessProblemCode.FilterInvalid)]
         [InlineData(Widget, "*", "Kind.Nothing = 1", false, AccessProblemCode.FilterInvalid)]
         [InlineData(Kind, "Read", "Amount > 1", false, AccessProblemCode.FilterInvalid)]
+        [InlineData(Widget, "Read", "Amount > 1 or Title = 'x'", false, AccessProblemCode.FilterInvalid)]
         public void A_row_of_the_drift_table_grants_nothing_and_is_kept_as_one_problem(
             string resource,
             string action,
@@ -577,6 +578,9 @@ namespace Tellma.Core.Tests.Access
                 .Property("Name", QueryexType.QxString, "Name", isNotNull: true)
                 .Property("Amount", QueryexType.QxNumeric, "Amount", isNotNull: true)
                 .Property("OwnerId", QueryexType.QxNumeric, "OwnerId", isNotNull: true)
+                .Property("Title1", QueryexType.QxString, "Title1", isNotNull: true)
+                .Property("Title2", QueryexType.QxString, "Title2")
+                .Localized("Title", "Title1", "Title2")
                 .Property("KindId", QueryexType.QxNumeric, "KindId", isNotNull: true)
                 .Navigation("Kind", Kind, "KindId");
             return builder.Build();

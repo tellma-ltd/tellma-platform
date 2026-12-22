@@ -246,7 +246,7 @@ namespace Tellma.Core.Abstractions.Access
             FilterTree[] leaves = Leaves(candidates);
             AccessDecision decision = leaves.Length == 0
                 ? new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Denied, null, [], matched)
-                : new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Filtered, FilterTree.Or(leaves), candidates, matched);
+                : new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Filtered, Admitting(leaves), candidates, matched);
             return new DirectSide(candidates, false, leaves, matched, decision);
         }
 
@@ -328,7 +328,18 @@ namespace Tellma.Core.Abstractions.Access
 
             return leaves.Count == 0
                 ? new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Denied, null, [], problems)
-                : new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Filtered, FilterTree.Or(leaves), [.. grants.Distinct()], problems);
+                : new AccessDecision(securable.Resource, securable.Action, AccessOutcome.Filtered, Admitting(leaves), [.. grants.Distinct()], problems);
+        }
+
+        // What a grant admits may not follow the reader's language, or switching it would show other
+        // rows (spec 0014 §5.2 step 5). The node makes a leaf that reads a localized field, stored or
+        // built in code, fail to compile, so it grants nothing.
+        /// <summary>The filter of a decision: what any leaf admits, the same for a reader of any language.</summary>
+        /// <param name="leaves">The leaves, at least one.</param>
+        /// <returns>The filter.</returns>
+        private static FilterTree Admitting(IReadOnlyList<FilterTree> leaves)
+        {
+            return FilterTree.LanguageNeutral(FilterTree.Or([.. leaves]));
         }
 
         /// <summary>The leaves of filtered candidates: one per distinct filter text and stamp, sorted ordinally by text, then by stamp.</summary>

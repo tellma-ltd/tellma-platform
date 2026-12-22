@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
+using Tellma.Core.Localization;
 
 namespace Tellma.Core.Excel
 {
@@ -44,6 +45,9 @@ namespace Tellma.Core.Excel
 
         /// <summary>The locale negotiator.</summary>
         private readonly ILocalizationNegotiator _negotiator = negotiator ?? throw new ArgumentNullException(nameof(negotiator));
+
+        /// <summary>The reader's content slot, 1 to 3: the one the scope's queries read a localized field in.</summary>
+        public int ContentSlot => ContentSlots.Of(_accessor.Current);
 
         /// <summary>The context of the scope's request.</summary>
         /// <returns>The context.</returns>

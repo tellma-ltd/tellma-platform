@@ -61,7 +61,7 @@ type TmRow = Readonly<Record<string, TmJson>>;
 function customers(count: number): readonly TmRow[] {
   return Array.from({ length: count }, (_, index) => {
     const id = index + 1;
-    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
+    return { Id: id, Code: `C-${String(id).padStart(3, '0')}`, Name1: `Customer ${id}`, 'Currency.Id': 'SAR', 'Currency.Code': 'SAR', IsActive: true };
   });
 }
 
@@ -78,7 +78,7 @@ function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
     const body = call.body as TmJsonObject;
     const terms = String(body['select']).split(',');
     const search = typeof body['search'] === 'string' ? body['search'] : '';
-    const found = all.filter((row) => String(row['Name']).includes(search));
+    const found = all.filter((row) => String(row['Name1']).includes(search));
     const skip = Number(body['skip'] ?? 0);
     const take = Number(body['take'] ?? found.length);
     const rows: TmQueryRowSet = {
@@ -91,9 +91,9 @@ function answer(all: readonly TmRow[]): (call: TmFakeApiCall) => TmJsonObject {
 
 /** One center as the fake server holds it: West (1) with Jeddah (10), and East (2). */
 const CENTERS: readonly TmRow[] = [
-  { Id: 1, ParentId: null, Code: 'CC-1', Name: 'West', Name2: 'West', SubtreeCount: 2, ActiveSubtreeCount: 2, IsActive: true },
-  { Id: 2, ParentId: null, Code: 'CC-2', Name: 'East', Name2: 'East', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
-  { Id: 10, ParentId: 1, Code: 'CC-10', Name: 'Jeddah', Name2: 'Jeddah', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+  { Id: 1, ParentId: null, Code: 'CC-1', Name1: 'West', Name2: 'West', SubtreeCount: 2, ActiveSubtreeCount: 2, IsActive: true },
+  { Id: 2, ParentId: null, Code: 'CC-2', Name1: 'East', Name2: 'East', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
+  { Id: 10, ParentId: 1, Code: 'CC-10', Name1: 'Jeddah', Name2: 'Jeddah', SubtreeCount: 1, ActiveSubtreeCount: 1, IsActive: true },
 ];
 
 /**
@@ -106,7 +106,7 @@ const CENTERS: readonly TmRow[] = [
 function centersFound(call: TmFakeApiCall): TmJsonObject {
   const body = call.body as TmJsonObject;
   const text = String(body['search'] ?? '');
-  const matches = CENTERS.filter((row) => String(row['Name']).includes(text));
+  const matches = CENTERS.filter((row) => String(row['Name1']).includes(text));
   // Each match's parents up to its root, the matches themselves left out.
   const ancestors = CENTERS.filter((row) => !matches.includes(row) && matches.some((match) => match['ParentId'] === row['Id']));
   const terms = String(body['select']).split(',');
@@ -439,7 +439,7 @@ describe('the search picker page', () => {
   }
 
   /** The record the Create page saves in the New tests. */
-  const zed: TmEntityPick<TmId, TmJsonObject> = { id: 99, label: 'C-099 - Zed', item: { id: 99, code: 'C-099', name: 'Zed' } };
+  const zed: TmEntityPick<TmId, TmJsonObject> = { id: 99, label: 'C-099 - Zed', item: { id: 99, code: 'C-099', name1: 'Zed' } };
 
   it('registers its own grid id beside the page’s, and shows the title, the pager and the views alone', async () => {
     await start();
@@ -559,8 +559,8 @@ describe('the search picker page', () => {
   it('edits a multi-picker’s whole selection: its ids show checked, and Done closes with a removal, an addition and an off-page id kept', async () => {
     await start({}, customers(60));
     rig.names.remember('acme.Customer', [
-      { id: 1, code: 'C-001', name: 'Customer 1' },
-      { id: 50, code: 'C-050', name: 'Customer 50' },
+      { id: 1, code: 'C-001', name1: 'Customer 1' },
+      { id: 50, code: 'C-050', name1: 'Customer 50' },
     ]);
     testFields().ids.set([1, 50]);
     await tmSettle();
@@ -655,7 +655,7 @@ describe('the search picker page', () => {
 
   it('shows a multi-picker’s selection on its tiles: its ids checked, and a tile’s activation or its check toggling it', async () => {
     await start();
-    rig.names.remember('acme.Customer', [{ id: 1, code: 'C-001', name: 'Customer 1' }]);
+    rig.names.remember('acme.Customer', [{ id: 1, code: 'C-001', name1: 'Customer 1' }]);
     testFields().ids.set([1]);
     await tmSettle();
     await openAdvanced('multi');

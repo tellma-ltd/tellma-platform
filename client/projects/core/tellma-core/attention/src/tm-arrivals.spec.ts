@@ -95,7 +95,7 @@ function noticeAt(id: number, at: number): TmInboxSummary['latest'][number] {
 
 /** The assignments summary with the given rows, the assigner among its related users. */
 function assignments(...latest: ReturnType<typeof tmTestAssignment>[]): ReturnType<typeof tmFakeAssignmentsSummary> {
-  return tmFakeAssignmentsSummary({ open: latest.length, new: latest.length, latest, related: { 'core.User': [{ id: 7, name: 'Sara Ahmed' }] } });
+  return tmFakeAssignmentsSummary({ open: latest.length, new: latest.length, latest, related: { 'core.User': [{ id: 7, name1: 'Sara Ahmed' }] } });
 }
 
 /** Stores a copy of another tenant's document, saved at the given time (now by default), and settles. */

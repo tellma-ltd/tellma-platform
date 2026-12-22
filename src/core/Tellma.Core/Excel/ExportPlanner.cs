@@ -414,8 +414,8 @@ namespace Tellma.Core.Excel
                     continue;
                 }
 
-                // The column path is language-relative: the group's name with the slot's language.
-                ExcelColumnSpec spec = new(context.Labels.PropertyLabel(entity.ClrType, twin.Name), TypeOf(twin.ClrType), Scale: null, [group.Name])
+                // The path names the slot, and the language beside it says which slot of another tenant it fills.
+                ExcelColumnSpec spec = new(context.Labels.PropertyLabel(entity.ClrType, twin.Name), TypeOf(twin.ClrType), Scale: null, [twin.Name])
                 {
                     Property = twin,
                     Language = context.TenantLanguages[slot],
@@ -449,10 +449,9 @@ namespace Tellma.Core.Excel
                 : DefaultReferenceKey(target);
 
             bool surrogate = key.Name == target.Key.Name;
-            string keyName = key.Name;
             string? language = null;
 
-            // --- A multilingual key: its slot's language, and the language-relative path ---
+            // --- A multilingual key: the language of its slot ---
             if (key.MultilingualGroup is not null && target.MultilingualGroups.FirstOrDefault(group => Slot(group, key.Name) > 0) is MultilingualGroup keyGroup)
             {
                 int slot = Slot(keyGroup, key.Name);
@@ -462,14 +461,13 @@ namespace Tellma.Core.Excel
                 }
 
                 language = context.TenantLanguages[slot - 1];
-                keyName = keyGroup.Name;
             }
 
             string header = string.Concat(
                 context.Labels.NavigationLabel(entity.ClrType, navigation),
                 LabelSeparator,
                 surrogate ? IdColumn : context.Labels.PropertyLabel(target.ClrType, key.Name));
-            ExcelColumnSpec spec = new(header, TypeOf(key.ClrType), Scale: null, [navigation, keyName])
+            ExcelColumnSpec spec = new(header, TypeOf(key.ClrType), Scale: null, [navigation, key.Name])
             {
                 Property = key,
                 Role = ExcelColumnRole.Reference,
@@ -479,7 +477,7 @@ namespace Tellma.Core.Excel
                 Choices = Choices(key),
             };
 
-            string column = $"{navigation}.{keyName}";
+            string column = $"{navigation}.{key.Name}";
             return new Candidate(spec, $"{navigation}.{key.Name}", new HashSet<string>(StringComparer.Ordinal) { reference.ForeignKey.Name, navigation, column });
         }
 

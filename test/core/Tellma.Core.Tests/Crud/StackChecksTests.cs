@@ -344,6 +344,16 @@ namespace Tellma.Core.Tests.Crud
         }
 
         [Fact]
+        public async Task An_extra_named_as_a_multilingual_group_of_the_entity_fails()
+        {
+            IReadOnlyList<CompositionProblem> problems = await StackScenarios.CheckAsync(static contribution => contribution.DetailsContributor<SmGadget>(typeof(GroupNamedDetails<>)));
+
+            Assert.Equal(
+                [$"The details contributor Tellma.Core.Tests.Crud.GroupNamedDetails<{typeof(SmGadget).FullName}> declares the extra 'name', which is the name of a multilingual group of sm.SmGadget."],
+                Problems(problems, CoreCheckNames.StackComponents));
+        }
+
+        [Fact]
         public async Task A_named_filter_outside_the_grammar_repeated_or_from_a_failing_contributor_fails()
         {
             IReadOnlyList<CompositionProblem> problems = await StackScenarios.CheckAsync(static contribution => contribution
@@ -378,6 +388,19 @@ namespace Tellma.Core.Tests.Crud
             Assert.StartsWith("The related select of the stack of sm.SmProjection, 'Id, Absent', does not validate against the query schema: ", found[4], StringComparison.Ordinal);
             Assert.StartsWith("The default ordering of the stack of sm.SmProjection, 'Missing desc', does not validate against the query schema: ", found[5], StringComparison.Ordinal);
             Assert.Equal("The details expansion 'Nowhere.Else' of the stack of sm.SmProjection names 'Nowhere', which is neither a navigation nor a child collection of sm.SmProjection.", found[6]);
+        }
+
+        [Fact]
+        public async Task A_projection_that_names_a_text_in_the_readers_language_fails_and_an_ordering_by_it_does_not()
+        {
+            IReadOnlyList<CompositionProblem> problems = await StackScenarios.CheckAsync(static contribution => contribution.Entity<SmLocalizedProjection>());
+            List<string> found = Problems(problems, CoreCheckNames.StackProjections);
+
+            // What a projection admits must not follow the reader's language; the order of a page may.
+            Assert.Equal(2, found.Count);
+            Assert.StartsWith("The default select of the stack of sm.SmLocalizedProjection, 'Id, Name', does not validate against the query schema: ", found[0], StringComparison.Ordinal);
+            Assert.StartsWith("The related select of the stack of sm.SmLocalizedProjection, 'Id, Name1, Name2, Name3, Name', does not validate against the query schema: ", found[1], StringComparison.Ordinal);
+            Assert.All(found, static problem => Assert.Contains("QX3008", problem, StringComparison.Ordinal));
         }
 
         // --- core.confirmations ---

@@ -97,7 +97,7 @@ namespace Tellma.Core.Testing.Settings
             {
                 TenantId = tenant.Id,
                 Tag = Tag,
-                Names = [tenant.Name, content.Count > 1 ? tenant.Name2 : null, content.Count > 2 ? tenant.Name3 : null],
+                Names = [tenant.Name1, content.Count > 1 ? tenant.Name2 : null, content.Count > 2 ? tenant.Name3 : null],
                 Languages = content,
                 Shape = (MultilingualShape)content.Count,
                 Calendars = [calendars[calendars.Codes[0]]],

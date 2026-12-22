@@ -99,7 +99,7 @@ namespace Tellma.Module.Gl.Tests.Rules
             // The stored parent grouped when the row was saved under it, and stops grouping only once childless.
             Center stored = Center(20, CenterType.Sale, parentId: 10);
             ScriptedLoader loader = new(Center(10, CenterType.Service), stored);
-            SaveContext<Center> context = Save(loader, (Edited(stored, static center => center.Name = "Renamed"), stored));
+            SaveContext<Center> context = Save(loader, (Edited(stored, static center => center.Name1 = "Renamed"), stored));
 
             await _service.ValidateSaveAsync(context);
 

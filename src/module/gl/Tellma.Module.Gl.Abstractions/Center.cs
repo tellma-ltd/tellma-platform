@@ -34,7 +34,7 @@ namespace Tellma.Module.Gl
     [Table("Centers", Schema = GlModule.Schema)]
     [TableType]
     [Tree(MaxDepth = 32)]
-    [TableIndex(nameof(IsActive), nameof(Name))]
+    [TableIndex(nameof(IsActive), nameof(Name1))]
     [ApiResource(Description = "Responsibility centers")]
     [Stack(Operations = StackOperations.All & ~StackOperations.DeleteByQuery)]
     public class Center : ActivatableTreeEntity
@@ -49,7 +49,7 @@ namespace Tellma.Module.Gl
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the tenant's secondary language.</summary>
         public string? Name2 { get; set; }

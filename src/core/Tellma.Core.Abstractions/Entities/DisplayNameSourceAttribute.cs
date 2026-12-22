@@ -13,20 +13,20 @@ namespace Tellma.Core.Abstractions.Entities
     /// <remarks>
     ///     <para>
     ///         Without the declaration, the display name is the entity's multilingual <c>Name</c> group,
-    ///         else its first natural key, else its key. The property names a multilingual anchor or a
+    ///         else its first natural key, else its key. The property names a multilingual group or a
     ///         string, integer or date scalar of the entity; the prefix names a string or integer
     ///         scalar. A prefix and a name join with a fixed separator, <c>" - "</c>.
     ///     </para>
     ///     <para>
-    ///         Inherited by a leaf. <c>[DisplayNameSource(nameof(Name), Prefix = nameof(Code))]</c> on an
-    ///         account renders the row <c>{ Code: "1101", Name: "Cash" }</c> as <c>1101 - Cash</c>.
+    ///         Inherited by a leaf. <c>[DisplayNameSource("Name", Prefix = nameof(Code))]</c> on an
+    ///         account renders the row <c>{ Code: "1101", Name1: "Cash" }</c> as <c>1101 - Cash</c>.
     ///     </para>
     /// </remarks>
-    /// <param name="property">The property the display name renders.</param>
+    /// <param name="property">The property the display name renders, or the multilingual group by its own name.</param>
     [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
     public sealed class DisplayNameSourceAttribute(string property) : Attribute
     {
-        /// <summary>The property the display name renders.</summary>
+        /// <summary>The property the display name renders, or the multilingual group by its own name.</summary>
         public string Property { get; } = property;
 
         /// <summary>The property rendered before it, if any.</summary>

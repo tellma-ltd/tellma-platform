@@ -84,6 +84,12 @@ namespace Tellma.Core.Queryex.Diagnostics
         /// <summary>A parameter was used but never declared.</summary>
         internal const string UndeclaredParameter = "QX3007";
 
+        /// <summary>
+        ///     A localized field stands where the text has to mean the same in every language; one of
+        ///     its numbered slots says which is meant.
+        /// </summary>
+        internal const string LocalizedFieldNotPermitted = "QX3008";
+
         /// <summary>An argument that has to be known at compile time is not a literal.</summary>
         internal const string ArgumentMustBeLiteral = "QX3100";
 

@@ -12,6 +12,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Api;
 using Tellma.Core.AspNetCore.Limits;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
@@ -323,7 +324,15 @@ namespace Tellma.Core.AspNetCore.Problems
                     Detail = ProblemDetail.None,
                 },
                 StatusCodes.Status415UnsupportedMediaType => new(StatusCodes.Status415UnsupportedMediaType, UnsupportedMediaCode),
-                StatusCodes.Status400BadRequest when IsMalformedJson(refused) => new(StatusCodes.Status400BadRequest, BadRequestCode)
+                StatusCodes.Status400BadRequest when CauseOf<LocalizedMemberException>(refused) is LocalizedMemberException localized => new(StatusCodes.Status400BadRequest, BadRequestCode)
+                {
+                    Arguments = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["reason"] = LocalizedMemberException.Reason,
+                        ["path"] = localized.MemberPath,
+                    },
+                },
+                StatusCodes.Status400BadRequest when CauseOf<JsonException>(refused) is not null => new(StatusCodes.Status400BadRequest, BadRequestCode)
                 {
                     Arguments = new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = MalformedJsonReason },
                 },
@@ -333,20 +342,22 @@ namespace Tellma.Core.AspNetCore.Problems
             };
         }
 
-        /// <summary>Whether a refusal was caused by a body that is not well-formed JSON or nests too deep.</summary>
+        /// <summary>The first cause of a refusal that is a failure of one kind, such as a JSON reader's.</summary>
+        /// <typeparam name="TCause">The kind.</typeparam>
         /// <param name="refused">The refusal.</param>
-        /// <returns>True when a JSON reader's failure is among its causes.</returns>
-        private static bool IsMalformedJson(BadHttpRequestException refused)
+        /// <returns>The cause; null when none is.</returns>
+        private static TCause? CauseOf<TCause>(BadHttpRequestException refused)
+            where TCause : Exception
         {
             for (Exception? cause = refused.InnerException; cause is not null; cause = cause.InnerException)
             {
-                if (cause is JsonException)
+                if (cause is TCause found)
                 {
-                    return true;
+                    return found;
                 }
             }
 
-            return false;
+            return null;
         }
 
         /// <summary>An unavailable tenant, whose status depends on its code.</summary>

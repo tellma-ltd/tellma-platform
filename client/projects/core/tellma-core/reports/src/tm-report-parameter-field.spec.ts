@@ -173,7 +173,7 @@ describe('TmReportParameterField', () => {
       key: 'Region',
       type: 'String',
       display: 'enum',
-      format: { choices: [{ value: 'E', label: 'East' }, { value: 'W', label: 'West' }] },
+      format: { choices: [{ value: 'E', label1: 'East' }, { value: 'W', label1: 'West' }] },
     };
     expect(await options(await mount(region, 'North'))).toEqual(['Any', 'East', 'West', 'North']);
   });

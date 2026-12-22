@@ -1,9 +1,9 @@
 -- version 1, skip 0, take 250001, probe, measured
 -- terms 0,1 | 2 | 3 | - | -
--- cube rows Navigation keys 0 display core.User(Id@0, Name@1) attributes 3; columns Value keys 2; totals -,-
+-- cube rows Navigation keys 0 display core.User(Id@0, Name1@1) attributes 3; columns Value keys 2; totals -,-
 SELECT
     [P1].[Id] AS [c0],
-    MAX([P1].[Name]) AS [c1],
+    MAX([P1].[Name1]) AS [c1],
     [T].[Kind] AS [c2],
     MAX([P1].[Email]) AS [c3],
     SUM([T].[Price]) AS [c4],
@@ -22,7 +22,7 @@ OFFSET @qx0_skip ROWS FETCH NEXT @qx0_take ROWS ONLY
 --   @qx0_take : QxNumeric Literal = 250001
 -- columns
 --   0 : QxNumeric NotNull key [CreatedBy].[Id]
---   1 : QxString NotNull max([CreatedBy].[Name])
+--   1 : QxString NotNull max([CreatedBy].[Name1])
 --   2 : QxString NotNull key [Kind]
 --   3 : QxString Nullable max([CreatedBy].[Email])
 --   4 : QxNumeric Nullable sum(Price)

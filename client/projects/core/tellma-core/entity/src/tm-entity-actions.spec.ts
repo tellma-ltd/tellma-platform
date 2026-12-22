@@ -130,13 +130,13 @@ function acmeChunk(extra: readonly TmActionMetadata[] = []): TmEntitiesChunk {
 
 /**
  * A retitle action whose argument is a multilingual group: every slot reads
- * the anchor's key, and the client adds each language's symbol.
+ * the group's key, and the client adds each language's symbol.
  */
 const RETITLE = action('retitle', {
   labelFallback: 'Retitle',
   arguments: { type: 'object' },
   fields: ([1, 2, 3] as const).map((slot) => ({
-    name: slot === 1 ? 'title' : `title${slot}`,
+    name: `title${slot}`,
     labelKey: 'Acme_Customer_Action_Retitle_Title',
     labelFallback: 'Title',
     required: false,
@@ -215,13 +215,13 @@ async function start(
     ...(options.providers !== undefined && { providers: options.providers }),
   });
   TestBed.inject(TmDisplayNames).remember('acme.Customer', [
-    { id: 1, name: 'Bayt Foods' },
-    { id: 2, name: 'Cedar Mills' },
-    { id: 3, name: 'Delta Traders' },
-    { id: 4, name: 'Eagle Supplies' },
-    { id: 5, name: 'Falcon Rail' },
-    { id: 6, name: 'Gulf Paper' },
-    { id: 77, name: 'Acme Trading' },
+    { id: 1, name1: 'Bayt Foods' },
+    { id: 2, name1: 'Cedar Mills' },
+    { id: 3, name1: 'Delta Traders' },
+    { id: 4, name1: 'Eagle Supplies' },
+    { id: 5, name1: 'Falcon Rail' },
+    { id: 6, name1: 'Gulf Paper' },
+    { id: 77, name1: 'Acme Trading' },
   ]);
   return { rig, actions: TestBed.inject(TmEntityActions) };
 }
@@ -624,7 +624,7 @@ describe('TmEntityActions', () => {
       // The body carries the admitted slots only, and an error the form cannot place reads the twin's label.
       await click('Retitle');
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
-      expect(Object.keys((callsTo(rig, 'customers/retitle')[0]!.body as { arguments: TmJsonObject }).arguments)).toEqual(['title', 'title2']);
+      expect(Object.keys((callsTo(rig, 'customers/retitle')[0]!.body as { arguments: TmJsonObject }).arguments)).toEqual(['title1', 'title2']);
       expect(top().querySelector('tm-alert')!.textContent).toContain('Title (ع): Not a valid title.');
 
       await click('Cancel');

@@ -105,7 +105,7 @@ namespace Tellma.Queryex.Testing.Schema
             // The declared columns, then the ones the schema leaves out, which the table has to hold
             // all the same for a query to read them by name.
             List<string> columns = [];
-            foreach (PropertyDescriptor property in entity.Properties)
+            foreach (PropertyDescriptor property in LedgerFixture.Columns(entity))
             {
                 columns.Add(Column(property.Column, StoreTypeOf(property), property.IsNotNull));
             }
@@ -120,7 +120,7 @@ namespace Tellma.Queryex.Testing.Schema
             script.Append("ALTER TABLE ").Append(entity.Source).Append(" ADD CONSTRAINT [PK_")
                 .Append(entity.Name).Append("] PRIMARY KEY ([").Append(entity.Key.Column).Append("]);\n");
 
-            foreach (PropertyDescriptor property in entity.Properties)
+            foreach (PropertyDescriptor property in LedgerFixture.Columns(entity))
             {
                 if (property.IsUnique && !ReferenceEquals(property, entity.Key))
                 {

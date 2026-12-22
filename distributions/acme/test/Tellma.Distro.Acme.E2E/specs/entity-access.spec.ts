@@ -28,8 +28,18 @@ import { SEARCH_TEXT } from '../support/search';
 // flows match the columns by their keys. The column writes are held from
 // the user's stored preferences.
 
-/** The paths through a center's parent that the centers' related select holds. */
-const RELATED_SELECT = ['Parent.Id', 'Parent.Code', 'Parent.Name', 'Parent.Name2', 'Parent.Name3'];
+/**
+ * The paths through a center's parent that the centers' related select
+ * holds, with the name in the reader's language, which its three slots admit.
+ */
+const RELATED_SELECT = [
+  'Parent.Id',
+  'Parent.Code',
+  'Parent.Name',
+  'Parent.Name1',
+  'Parent.Name2',
+  'Parent.Name3',
+];
 
 /** Paths through a center's parent, outside the centers' related select. */
 const UNREACHABLE = [

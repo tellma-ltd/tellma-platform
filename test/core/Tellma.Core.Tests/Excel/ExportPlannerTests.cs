@@ -43,13 +43,13 @@ namespace Tellma.Core.Tests.Excel
             ExcelSheetPlan sheet = Plan<Widget>(scope, new ExportForImportRequest { Children = [] }).Sheets[0];
 
             Assert.Equal(
-                ["Id", "Stamp", "Code", "Kind", "Name", "Name", "Subject", "Price", "OptionalKind", "DueOn"],
+                ["Id", "Stamp", "Code", "Kind", "Name1", "Name2", "Subject", "Price", "OptionalKind", "DueOn"],
                 sheet.Columns.Select(static column => column.PathText));
             Assert.Equal(
                 [ExcelColumnRole.Id, ExcelColumnRole.Stamp, .. Enumerable.Repeat(ExcelColumnRole.Property, 8)],
                 sheet.Columns.Select(static column => column.Role));
             Assert.Equal([null, null, null, null, "en", "ar", null, null, null, null], sheet.Columns.Select(static column => column.Language));
-            Assert.Equal(["Id", "ModifiedAt", "Code", "Kind", "Name", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], sheet.Query.SelectPaths);
+            Assert.Equal(["Id", "ModifiedAt", "Code", "Kind", "Name1", "Name2", "Subject", "Price", "OptionalKind", "DueOn"], sheet.Query.SelectPaths);
             Assert.Equal(QueryexType.QxString, sheet.Columns[1].Type);
         }
 
@@ -60,7 +60,7 @@ namespace Tellma.Core.Tests.Excel
 
             ExcelSheetPlan sheet = Plan<Widget>(scope, new ExportForImportRequest { Children = [] }).Sheets[0];
 
-            ExcelColumnSpec name = Assert.Single(sheet.Columns, static column => column.PathText == "Name");
+            ExcelColumnSpec name = Assert.Single(sheet.Columns, static column => column.PathText == "Name1");
             Assert.Equal("en", name.Language);
         }
 
@@ -142,7 +142,7 @@ namespace Tellma.Core.Tests.Excel
 
             ExcelSheetPlan sheet = Plan<Widget>(scope, new ExportForImportRequest { Columns = ["Price", "Name2"], Children = [] }).Sheets[0];
 
-            Assert.Equal(["Id", "Stamp", "Code", "Name", "Price"], sheet.Columns.Select(static column => column.PathText));
+            Assert.Equal(["Id", "Stamp", "Code", "Name2", "Price"], sheet.Columns.Select(static column => column.PathText));
             Assert.Equal("ar", sheet.Columns[3].Language);
         }
 
@@ -192,8 +192,8 @@ namespace Tellma.Core.Tests.Excel
             // The role's declared key, its code, may be null, so a role without one would export a
             // blank cell; its name, a required natural key, names every role.
             ExcelColumnSpec role = Assert.Single(memberships.Columns, static column => column.Role == ExcelColumnRole.Reference);
-            Assert.Equal(("Role.Name", ExcelKeyKind.Natural, "core.Role", "en"), (role.PathText, role.KeyKind, role.ReferenceEntity, role.Language));
-            Assert.Contains("Role.Name", memberships.Query.SelectPaths);
+            Assert.Equal(("Role.Name1", ExcelKeyKind.Natural, "core.Role", "en"), (role.PathText, role.KeyKind, role.ReferenceEntity, role.Language));
+            Assert.Contains("Role.Name1", memberships.Query.SelectPaths);
             Assert.DoesNotContain("Role.Code", memberships.Query.SelectPaths);
         }
 
@@ -206,7 +206,7 @@ namespace Tellma.Core.Tests.Excel
             ExcelSheetPlan byId = Plan<User>(scope, Memberships(new Dictionary<string, string> { ["RoleId"] = "Id" })).Sheets[1];
 
             ExcelColumnSpec name = Assert.Single(byName.Columns, static column => column.Role == ExcelColumnRole.Reference);
-            Assert.Equal(("Role.Name", "ar", ExcelKeyKind.Natural), (name.PathText, name.Language, name.KeyKind));
+            Assert.Equal(("Role.Name2", "ar", ExcelKeyKind.Natural), (name.PathText, name.Language, name.KeyKind));
             Assert.Contains("Role.Name2", byName.Query.SelectPaths);
 
             ExcelColumnSpec id = Assert.Single(byId.Columns, static column => column.Role == ExcelColumnRole.Reference);

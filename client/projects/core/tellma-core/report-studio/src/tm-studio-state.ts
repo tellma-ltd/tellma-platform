@@ -411,7 +411,7 @@ export class ɵTmStudioState {
    */
   labelOf(term: TmReportTerm): string {
     const slot = this.#l10n.contentSlot();
-    const own = (slot === 2 ? term.label2 : slot === 3 ? term.label3 : term.label) || term.label;
+    const own = (slot === 2 ? term.label2 : slot === 3 ? term.label3 : term.label1) || term.label1;
     if (own !== undefined && own !== '') {
       return own;
     }
@@ -771,7 +771,7 @@ export class ɵTmStudioState {
     for (const kind of ɵTM_STUDIO_KINDS) {
       const block = document[ɵTM_STUDIO_BLOCKS[kind]];
       if (block !== undefined) {
-        terms[kind] = { formatVersion: 1, [ɵTM_STUDIO_BLOCKS[kind]]: block } as TmReportDocument;
+        terms[kind] = { formatVersion: 2, [ɵTM_STUDIO_BLOCKS[kind]]: block } as TmReportDocument;
       }
     }
     return terms;

@@ -298,7 +298,7 @@ function renameParameterDoc(text, owner, member) {
 // --- The compiler's errors ---
 
 /** The error and warning codes that say a member is missing. */
-const CODES = new Set(['CS1061', 'CS0117', 'CS0115', 'CS1739', 'CS1574', 'CS0103', 'CS1734', 'CS1572', 'TS2339', 'TS2353', 'TS2551']);
+const CODES = new Set(['CS1061', 'CS0117', 'CS0115', 'CS1739', 'CS1574', 'CS0103', 'CS1734', 'CS1572', 'TS2339', 'TS2353', 'TS2551', 'TS2561']);
 
 /**
  * Reads the diagnostics of a build's output.
@@ -338,9 +338,9 @@ function subjectOf(message) {
     /cref attribute '(?:(?<type>[\w.<>{}, ]+)\.)?(?<member>\w+)' that could not be resolved/,
     /^The name '(?<member>\w+)' does not exist in the current context/,
     /has a param(?:ref)? tag for '(?<member>\w+)', but there is no parameter by that name/,
-    // TS2339 and TS2551; TS2353.
+    // TS2339 and TS2551; TS2353 and TS2561.
     /^Property '(?<member>\w+)' does not exist on type '(?<type>.+?)'\.(?: Did you mean|$)/,
-    /^Object literal may only specify known properties, and '(?<member>\w+)' does not exist in type '(?<type>.+?)'\./,
+    /^Object literal may only specify known properties, (?:and|but) '(?<member>\w+)' does not exist in type '(?<type>.+?)'\./,
   ];
   for (const pattern of patterns) {
     const match = pattern.exec(message);

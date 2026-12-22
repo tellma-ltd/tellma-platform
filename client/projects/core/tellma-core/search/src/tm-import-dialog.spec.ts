@@ -116,7 +116,7 @@ const CHOSEN: TmJsonObject = {
  * @returns The responder.
  */
 function answer(): (call: TmFakeApiCall) => TmJsonObject {
-  const all: readonly TmCustomerRow[] = [1, 2, 3].map((id) => ({ Id: id, Code: `C-00${id}`, Name: `Customer ${id}`, IsActive: true }));
+  const all: readonly TmCustomerRow[] = [1, 2, 3].map((id) => ({ Id: id, Code: `C-00${id}`, Name1: `Customer ${id}`, IsActive: true }));
   return (call) => {
     const terms = String((call.body as TmJsonObject)['select']).split(',');
     const rows: TmQueryRowSet = {

@@ -74,9 +74,10 @@ namespace Tellma.Core.Excel
     internal sealed record ImportCollection(string Path, EntityMetadata Owner, ChildCollectionMetadata Collection, string OwnerPath, IReadOnlyList<(EntityMetadata Owner, string Collection)> Labels);
 
     // Spec 0019 §8.3: the one grammar that names columns in the manifest, the plan and the overrides.
-    // A path is relative to its sheet's entity; a multilingual group's name with a language is that
-    // language's slot in the target tenant (§8.2), without one the first slot, and a twin's name is
-    // its slot whatever the language. A bare foreign key is accepted for <Navigation>.Id and never
+    // A path is relative to its sheet's entity; a multilingual group's name or a slot's, with a
+    // language, is that language's slot in the target tenant (§8.2), so a text never lands in another
+    // language's slot. Without a language the group's name is the first slot and a slot's name its
+    // own. A bare foreign key is accepted for <Navigation>.Id and never
     // written back; a child sheet's parent link is always <Navigation>.Id. A bare navigation, which a
     // display export writes as the target's display name, resolves so the column reads as server-owned
     // rather than unknown.
@@ -191,6 +192,27 @@ namespace Tellma.Core.Excel
             return null;
         }
 
+        /// <summary>
+        ///     Whether a path ends at a multilingual group's own name, on the sheet's entity or on a
+        ///     reference's target, rather than at one of its slots.
+        /// </summary>
+        /// <param name="entity">The sheet's entity.</param>
+        /// <param name="path">The path.</param>
+        /// <returns>True when it does.</returns>
+        public static bool NamesGroup(EntityMetadata entity, string path)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            ArgumentNullException.ThrowIfNull(path);
+            string[] segments = path.Split('.');
+            EntityMetadata? owner = segments.Length switch
+            {
+                1 => entity,
+                2 => entity.References.FirstOrDefault(reference => reference.Navigation == segments[0])?.Target,
+                _ => null,
+            };
+            return owner?.MultilingualGroups.Any(group => group.Name == segments[^1]) == true;
+        }
+
         /// <summary>The property a segment names: the first slot of the multilingual group of that name, else the property itself.</summary>
         /// <param name="entity">The entity the segment is read against.</param>
         /// <param name="name">The segment.</param>
@@ -243,7 +265,7 @@ namespace Tellma.Core.Excel
 
             // --- A slot of a multilingual group, or any other scalar ---
             return Slot(entity, property.Name) is (MultilingualGroup group, int slot)
-                ? SlotOf(group, slot, name == group.Name, language, tenantLanguages) switch
+                ? SlotOf(group, slot, language, tenantLanguages) switch
                 {
                     (PropertyMetadata twin, var resolved) => Of(ImportPathKind.Property, twin.Name, twin, language: resolved),
                     _ => new ImportPathResolution(null, language),
@@ -295,7 +317,7 @@ namespace Tellma.Core.Excel
 
             // A multilingual key resolves through the slot of the column's language.
             return Slot(target, key.Name) is (MultilingualGroup group, int slot)
-                ? SlotOf(group, slot, keyName == group.Name, language, tenantLanguages) switch
+                ? SlotOf(group, slot, language, tenantLanguages) switch
                 {
                     (PropertyMetadata twin, var resolved) => Of(ImportPathKind.Reference, $"{navigation}.{twin.Name}", reference.ForeignKey, reference, twin, resolved),
                     _ => new ImportPathResolution(null, language),
@@ -304,20 +326,18 @@ namespace Tellma.Core.Excel
         }
 
         /// <summary>
-        ///     The slot a multilingual column writes: the slot of its language when the group's name
-        ///     comes with one, the first slot when it comes with none, and a slot's own name that slot
-        ///     whatever its language.
+        ///     The slot a multilingual column writes: the slot of its language when it has one, else
+        ///     the slot the path names.
         /// </summary>
         /// <param name="group">The group.</param>
         /// <param name="slot">The one-based slot the path names, the first for the group's name.</param>
-        /// <param name="byGroup">Whether the path names the group rather than one of its slots.</param>
         /// <param name="language">The column's language.</param>
         /// <param name="tenantLanguages">The tenant's languages.</param>
         /// <returns>The slot's property and its tenant language; a null property when the tenant has no slot of the language in the group.</returns>
-        private static (PropertyMetadata? Twin, string? Language) SlotOf(MultilingualGroup group, int slot, bool byGroup, string? language, IReadOnlyList<string> tenantLanguages)
+        private static (PropertyMetadata? Twin, string? Language) SlotOf(MultilingualGroup group, int slot, string? language, IReadOnlyList<string> tenantLanguages)
         {
             PropertyMetadata?[] slots = [group.Primary, group.Secondary, group.Tertiary];
-            if (byGroup && language is not null)
+            if (language is not null)
             {
                 int index = -1;
                 for (int i = 0; i < tenantLanguages.Count && i < slots.Length; i++)

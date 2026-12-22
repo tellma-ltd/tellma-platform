@@ -182,10 +182,10 @@ namespace Tellma.Core.Tests.Sharing
             return new Report
             {
                 Id = id,
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
-                DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""",
+                DefinitionJson = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""",
                 QueryexVersion = QueryexLanguage.Version,
                 OwnerId = owner,
             };
@@ -349,7 +349,7 @@ namespace Tellma.Core.Tests.Sharing
             CancellationToken cancellationToken = default)
         {
             Runs.Add((source, arguments, page));
-            return Task.FromResult(new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, SharingKit.Now));
+            return Task.FromResult(new ReportResult(null, ReportKind.List, "core.User", null, [], [], null, null, null, null, Localized: false, SharingKit.Now));
         }
 
         /// <inheritdoc />

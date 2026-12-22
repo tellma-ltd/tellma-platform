@@ -279,8 +279,9 @@ namespace Tellma.Core.Queryex.Caching
     ///     <para>
     ///         The schema is held by identity and everything else is rendered: the clause texts with
     ///         the shape of the filter trees they came from — their rebases and semi-joins with the
-    ///         names each carries — and the version stamped on each leaf, the key-set restrictions and the undeclared columns in order, whether the query pages,
-    ///         the options, the omitted parameters, and the declarations. Not which page: the paging
+    ///         names each carries — and the version stamped on each leaf, the key-set restrictions and
+    ///         the undeclared columns in order, whether the query pages, the reader's language slot, the
+    ///         options, the omitted parameters, and the declarations. Not which page: the paging
     ///         values travel in their own slots, so every page of a query is one compilation.
     ///         Rendered rather than digested, for the same reason a parse is keyed on its text — a
     ///         collision would run a different query than the one that was asked for.
@@ -353,6 +354,10 @@ namespace Tellma.Core.Queryex.Caching
             Field(key, options.HasUser ? "1" : "0");
             Field(key, Number(options.BatchOrdinal));
             Field(key, Ceilings(options.Limits));
+
+            // Whatever the query reads: a hit is served before any clause is looked at, so nothing here
+            // knows yet whether one names a localized field.
+            Field(key, Number(options.Schema.ClampSlot(options.ContentSlot)));
 
             Render(key, spec.Filter);
             key.Append(Separator);
@@ -538,6 +543,14 @@ namespace Tellma.Core.Queryex.Caching
                     Field(key, exists.Navigation);
                     key.Append('(');
                     Render(key, exists.Inner);
+                    key.Append(')');
+                    return;
+
+                // The same statement as the inner tree's where both compile, but only one of the two
+                // refuses a localized field.
+                case FilterTree.LanguageNeutralNode neutral:
+                    key.Append("G(");
+                    Render(key, neutral.Inner);
                     key.Append(')');
                     return;
 

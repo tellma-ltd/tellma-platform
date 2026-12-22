@@ -15,7 +15,7 @@ namespace Tellma.Core.Abstractions.Tests.Entities
         {
             string[] names = MultilingualSlots.NamesOf("Title");
 
-            Assert.Equal(["Title", "Title2", "Title3"], names);
+            Assert.Equal(["Title1", "Title2", "Title3"], names);
             Assert.Equal(names, Enumerable.Range(1, MultilingualSlots.Count).Select(static slot => MultilingualSlots.NameOf("Title", slot)));
         }
 
@@ -23,6 +23,17 @@ namespace Tellma.Core.Abstractions.Tests.Entities
         public void The_first_slots_property_gives_its_group_back()
         {
             Assert.Equal("Title", MultilingualSlots.GroupOf(MultilingualSlots.NameOf("Title", 1)));
+        }
+
+        [Theory]
+        [InlineData("Title1", true)]
+        [InlineData("Title", false)]
+        [InlineData("Title2", false)]
+        [InlineData("1", false)]
+        [InlineData("Line11", false)]
+        public void A_first_slots_name_is_a_groups_name_and_a_one(string name, bool expected)
+        {
+            Assert.Equal(expected, MultilingualSlots.IsAnchor(name));
         }
 
         [Theory]

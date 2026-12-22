@@ -27096,21 +27096,21 @@
         "x-tellma-related-select": {
           "assignee": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "assignedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "closedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -27641,7 +27641,7 @@
             "maxLength": 3,
             "type": "string"
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string"
           },
@@ -27689,14 +27689,14 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -27710,7 +27710,7 @@
             "maxLength": 50,
             "type": "string"
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string"
           },
@@ -27795,21 +27795,21 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "currency": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code"
@@ -27861,7 +27861,7 @@
         "x-tellma-related-select": {
           "customer": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code",
@@ -27881,7 +27881,7 @@
             ],
             "description": "The natural key seeds find the dashboard by, `nvarchar(50)`, unique when present."
           },
-          "title": {
+          "title1": {
             "maxLength": 255,
             "type": "string",
             "description": "The title in the tenant's primary language, `nvarchar(255)`; a save that leaves it empty takes the default title."
@@ -27982,21 +27982,21 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "owner": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -28032,7 +28032,7 @@
             ],
             "description": "The key of the coded report a report widget shows, such as `acme-credit-exposure`, `varchar(64)`; null otherwise."
           },
-          "title": {
+          "title1": {
             "maxLength": 255,
             "type": [
               "null",
@@ -28054,7 +28054,7 @@
             ],
             "description": "The title in the tenant's tertiary language."
           },
-          "description": {
+          "description1": {
             "maxLength": 1024,
             "type": [
               "null",
@@ -28122,14 +28122,14 @@
         "x-tellma-related-select": {
           "dashboard": [
             "id",
-            "title",
+            "title1",
             "title2",
             "title3",
             "code"
           ],
           "report": [
             "id",
-            "title",
+            "title1",
             "title2",
             "title3",
             "code"
@@ -29786,7 +29786,7 @@
       },
       "MeSaveRequest": {
         "required": [
-          "name",
+          "name1",
           "name2",
           "name3",
           "imageId",
@@ -29798,7 +29798,7 @@
         ],
         "type": "object",
         "properties": {
-          "name": {
+          "name1": {
             "type": "string",
             "description": "The name in the tenant's first content language."
           },
@@ -29884,7 +29884,7 @@
           "centerType": {
             "$ref": "#/components/schemas/CenterType"
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string"
           },
@@ -29960,28 +29960,28 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "parent": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code"
           ],
           "manager": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -30071,14 +30071,14 @@
         "x-tellma-related-select": {
           "user": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "actorUser": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -30246,7 +30246,7 @@
         "x-tellma-related-select": {
           "role": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code"
@@ -30874,7 +30874,7 @@
             ],
             "description": "The natural key seeds find the report by, `nvarchar(50)`, unique when present; a feature's prefix is reserved to its seeds."
           },
-          "title": {
+          "title1": {
             "maxLength": 255,
             "type": "string",
             "description": "The title in the tenant's primary language, `nvarchar(255)`; a save that leaves it empty takes the default title."
@@ -30893,7 +30893,7 @@
             ],
             "description": "The title in the tenant's tertiary language."
           },
-          "description": {
+          "description1": {
             "maxLength": 1024,
             "type": [
               "null",
@@ -30992,21 +30992,21 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "owner": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -31164,7 +31164,7 @@
       "ReportChoice": {
         "required": [
           "value",
-          "label",
+          "label1",
           "label2",
           "label3",
           "labelKey"
@@ -31175,7 +31175,7 @@
             "description": "The term's value: a string, a number or a boolean.",
             "$ref": "#/components/schemas/JsonElement"
           },
-          "label": {
+          "label1": {
             "type": [
               "null",
               "string"
@@ -31213,7 +31213,7 @@
           "kind",
           "type",
           "scale",
-          "label",
+          "label1",
           "label2",
           "label3",
           "labelKey",
@@ -31249,7 +31249,7 @@
             "description": "A numeric value's or expression's scale; null otherwise.",
             "format": "int32"
           },
-          "label": {
+          "label1": {
             "type": [
               "null",
               "string"
@@ -31625,6 +31625,7 @@
           "cube",
           "chart",
           "drill",
+          "localized",
           "executedAt"
         ],
         "type": "object",
@@ -31712,6 +31713,10 @@
                 "$ref": "#/components/schemas/ReportDrill"
               }
             ]
+          },
+          "localized": {
+            "type": "boolean",
+            "description": "Whether an expression of the report read a multilingual field in the reader's language,\nsuch as `Name`, so its groups or values depend on that language and a language switch\nruns it again. A path such as `Name` never sets it: its slots all travel in the result."
           },
           "executedAt": {
             "description": "When the run executed: the request's now, which `now()` and `today()` read.",
@@ -31932,7 +31937,7 @@
       "Role": {
         "type": "object",
         "properties": {
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string",
             "description": "The name in the tenant's primary language, `nvarchar(255)`, unique."
@@ -32011,14 +32016,14 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -32151,14 +32156,14 @@
         "x-tellma-related-select": {
           "user": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "role": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code"
@@ -32259,21 +32264,21 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "customer": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code",
@@ -32358,7 +32363,7 @@
           ],
           "center": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "code"
@@ -32682,7 +32687,7 @@
             ],
             "description": "The schedule's code, `nvarchar(64)`, unique when set; the handler key on a built-in."
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string",
             "description": "The schedule's name in the primary content language, `nvarchar(255)`."
@@ -32797,21 +32802,21 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "runAsUser": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -32883,7 +32888,7 @@
             "description": "The tenant the database belongs to: a routing guard compared with the routed tenant on\nevery load, never a filter. Zero marks the unprovisioned placeholder.",
             "format": "int32"
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string",
             "description": "The tenant's display name in its primary language, `nvarchar(255)`."
@@ -32986,14 +32991,14 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -33412,7 +33417,7 @@
             },
             "description": "The members set: typed members by name (`Name2`, `PrimaryLanguage`), and entries\nas `entries.` followed by the key (`entries.gl.posting.autoNumberOnPost`)."
           },
-          "name": {
+          "name1": {
             "type": [
               "null",
               "string"
@@ -33603,7 +33608,7 @@
             "format": "date-time",
             "readOnly": true
           },
-          "name": {
+          "name1": {
             "maxLength": 255,
             "type": "string",
             "description": "The name in the tenant's primary language, `nvarchar(255)`."
@@ -33751,14 +33756,14 @@
         "x-tellma-related-select": {
           "createdBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
           ],
           "modifiedBy": [
             "id",
-            "name",
+            "name1",
             "name2",
             "name3",
             "imageId"
@@ -33874,7 +33879,7 @@
           "id",
           "kind",
           "state",
-          "name",
+          "name1",
           "name2",
           "name3",
           "email",
@@ -33905,7 +33910,7 @@
             "description": "How far the caller's invitation got.",
             "$ref": "#/components/schemas/UserState"
           },
-          "name": {
+          "name1": {
             "type": "string",
             "description": "The name in the tenant's first content language."
           },

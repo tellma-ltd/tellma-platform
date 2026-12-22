@@ -66,7 +66,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Surface
 
             // --- A currency is cached by every client, so its save moves the tenant's entities tag ---
             ApiResponse saved = await admin.PostAsync(
-                Tenant, "currencies/save", Wire.Save(new JsonObject { ["id"] = 0, ["code"] = "HDT", ["name"] = "Header test currency" }));
+                Tenant, "currencies/save", Wire.Save(new JsonObject { ["id"] = 0, ["code"] = "HDT", ["name1"] = "Header test currency" }));
 
             _ = saved.Expect(HttpStatusCode.OK);
             string after = Item(saved, VersionTagWire.EntitiesItem);

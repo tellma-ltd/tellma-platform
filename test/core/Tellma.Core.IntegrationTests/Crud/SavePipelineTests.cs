@@ -49,9 +49,9 @@ namespace Tellma.Core.IntegrationTests.Crud
                 stored = Assert.Single((await WidgetService(cold).GetByIdAsync(3, new DetailsRequest(), Token)).Entities);
             }
 
-            stored.Name = "Gamma 2";
+            stored.Name1 = "Gamma 2";
             stored.Parts = [.. stored.Parts!, new WidgetPart { Ordinal = 2, PartNotes = [new WidgetPartNote { Text = "new" }] }];
-            Widget created = new() { Code = "W9", Kind = WidgetKind.Plain, Name = "New", Subject = "s9", Parts = [new WidgetPart { Ordinal = 1 }] };
+            Widget created = new() { Code = "W9", Kind = WidgetKind.Plain, Name1 = "New", Subject = "s9", Parts = [new WidgetPart { Ordinal = 1 }] };
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             DataAccessScope access = scope.ServiceProvider.GetRequiredService<DataAccessScope>();
@@ -69,7 +69,7 @@ namespace Tellma.Core.IntegrationTests.Crud
 
             // --- The rows read back are the committed ones, in payload order ---
             Assert.Equal([3L, created.Id], saved.Ids);
-            Assert.Equal(["Gamma 2", "New"], saved.Entities.Select(static widget => widget.Name));
+            Assert.Equal(["Gamma 2", "New"], saved.Entities.Select(static widget => widget.Name1));
             Assert.Equal([1, 2], saved.Entities[0].Parts!.Select(static part => part.Ordinal).Order());
             Assert.Equal(
                 "new",
@@ -84,7 +84,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             // --- Widget 1's code and widget 2's subject, in another case ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
             {
-                Widget taken = new() { Code = "w1", Kind = WidgetKind.Plain, Name = "Taken", Subject = "S2" };
+                Widget taken = new() { Code = "w1", Kind = WidgetKind.Plain, Name1 = "Taken", Subject = "S2" };
                 ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => WidgetService(scope).SaveAsync([taken], new SaveOptions(), Token));
 
                 Assert.Equal(["[0].Code Unique", "[0].Subject Unique"], refused.Errors.Select(static error => $"{error.Path} {error.Code}").Order(StringComparer.Ordinal));
@@ -113,7 +113,7 @@ namespace Tellma.Core.IntegrationTests.Crud
 
             // --- A cold buffer: the reservation rides round trip 1, and the code is widget 1's ---
             allocator.ForgetTenant(ConnectDatabase.TenantA);
-            Widget refused = new() { Code = "w1", Kind = WidgetKind.Plain, Name = "Taken", Subject = "s-cold" };
+            Widget refused = new() { Code = "w1", Kind = WidgetKind.Plain, Name1 = "Taken", Subject = "s-cold" };
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
             {
                 ValidationException unique = await Assert.ThrowsAsync<ValidationException>(() => WidgetService(scope).SaveAsync([refused], new SaveOptions(), Token));
@@ -123,7 +123,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             // --- The reserved id went back to the buffer, and the next save receives it at once ---
             Assert.True(refused.Id >= 1000, $"The refused widget's id {refused.Id} is not from its sequence.");
             Assert.True(allocator.Buffered(ConnectDatabase.TenantA, typeof(Widget)) >= 1, "The refused save kept its reserved id.");
-            Widget next = new() { Code = "W-next", Kind = WidgetKind.Plain, Name = "Next", Subject = "s-next" };
+            Widget next = new() { Code = "W-next", Kind = WidgetKind.Plain, Name1 = "Next", Subject = "s-next" };
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
             {
                 _ = await WidgetService(scope).SaveAsync([next], new SaveOptions { ReturnEntities = false }, Token);

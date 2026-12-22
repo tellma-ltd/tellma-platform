@@ -228,7 +228,9 @@ namespace Tellma.Core.Data.Metadata
 
         /// <summary>
         ///     A leaf's navigation names (its references', and the ones its siblings declare on it) collide
-        ///     neither with a property of the class nor with each other.
+        ///     neither with a property of the class nor with each other; and none of them, whatever its
+        ///     casing, has the name of a multilingual group, which stands for the text in the reader's
+        ///     language.
         /// </summary>
         /// <param name="leaf">The leaf.</param>
         /// <param name="described">Every leaf with metadata.</param>
@@ -248,6 +250,19 @@ namespace Tellma.Core.Data.Metadata
                     && owner == leaf.Metadata)
                 {
                     navigations.Add((declared.Navigation, $"the sibling {TypeDisplay.Qualified(sibling.ClrType)}"));
+                }
+            }
+
+            // --- A multilingual group's name: no member and no navigation may take it ---
+            foreach (MultilingualGroup reserved in leaf.Metadata?.MultilingualGroups ?? [])
+            {
+                foreach (string taken in members.Concat(navigations.Select(static navigation => navigation.Name))
+                    .Where(name => string.Equals(name, reserved.Name, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.Ordinal))
+                {
+                    Report(
+                        $"The entity {Display(leaf)} has a member {taken}, but {reserved.Name} is the multilingual group of {reserved.Primary.Name}, the text in the reader's language.",
+                        $"Rename {taken}, or the slots of the group.");
                 }
             }
 

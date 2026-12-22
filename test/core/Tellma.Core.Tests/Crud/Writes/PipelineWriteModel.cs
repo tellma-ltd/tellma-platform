@@ -141,6 +141,16 @@ namespace Tellma.Core.Tests.Crud.Writes
         /// <summary>The priority, from 1 to 9.</summary>
         [Range(1, 9)]
         public int Priority { get; init; } = 1;
+
+        /// <summary>The new title in the first language.</summary>
+        [Multilingual]
+        public string? Title1 { get; init; }
+
+        /// <summary>The new title in the second language.</summary>
+        public string? Title2 { get; init; }
+
+        /// <summary>The new title in the third language.</summary>
+        public string? Title3 { get; init; }
     }
 
     /// <summary>What the tickets' hooks and methods do, which a test sets: shared by the rig's scopes.</summary>

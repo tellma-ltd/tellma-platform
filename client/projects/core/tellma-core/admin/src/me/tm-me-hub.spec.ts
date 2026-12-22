@@ -415,7 +415,7 @@ describe('the My settings hub', () => {
 
       expect(TestBed.inject(Location).path()).toBe('/17/me');
       expect(navLinks()[0]).toEqual({ name: 'Profile', current: 'page' });
-      expect(record().model().name).toBe('Farah');
+      expect(record().model().name1).toBe('Farah');
       expect(document.querySelector('tm-me-profile-layout')?.textContent).toContain('Farah');
       expect(document.title).toBe('Profile · My settings · Acme');
       expect(callsSince(before)).toEqual([]);
@@ -468,7 +468,7 @@ describe('the My settings hub', () => {
 
       expect(calls('users/me/save').map((call) => call.body)).toEqual([
         {
-          name: 'Farah',
+          name1: 'Farah',
           name2: null,
           name3: null,
           imageId: null,
@@ -590,8 +590,8 @@ describe('the My settings hub', () => {
     });
 
     it("keeps the draft's stamp when it resumes over a move that changed a profile member", async () => {
-      await reloadWithDraft({ name: 'Farah K.', modifiedAt: LATER });
-      expect([record().model().contactMobile, record().model().name, record().base()?.modifiedAt]).toEqual(['+966500000000', 'Farah K.', STAMP]);
+      await reloadWithDraft({ name1: 'Farah K.', modifiedAt: LATER });
+      expect([record().model().contactMobile, record().model().name1, record().base()?.modifiedAt]).toEqual(['+966500000000', 'Farah K.', STAMP]);
       expect(rig.telemetry.recent().filter((item) => item.name === 'tm.details.draft-restored').map((item) => item.props)).toEqual([
         { mode: 'edit', stale: true, saving: false, reconciled: false },
       ]);
@@ -627,7 +627,7 @@ describe('the My settings hub', () => {
 
       // Another tab saved a new name.
       const docs = rig.docs;
-      await rig.move({ ...docs, me: { ...docs.me!, user: { ...docs.me!.user, name: 'Farah K.', modifiedAt: LATER } } } satisfies TmLaunchDocs);
+      await rig.move({ ...docs, me: { ...docs.me!, user: { ...docs.me!.user, name1: 'Farah K.', modifiedAt: LATER } } } satisfies TmLaunchDocs);
       await tmSettle();
       expect(record().base()?.modifiedAt).toBe(STAMP);
     });

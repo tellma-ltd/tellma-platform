@@ -37,7 +37,7 @@ import { TmDrafts } from '@tellma/core/drafts';
 // sign-in; a read-only or frozen tenant refuses it.
 
 /** The members `users/me/save` sends, as the wire names them. */
-const PROFILE_MEMBERS = ['name', 'name2', 'name3', 'imageId', 'signatureId', 'gender', 'contactEmail', 'contactMobile'] as const;
+const PROFILE_MEMBERS = ['name1', 'name2', 'name3', 'imageId', 'signatureId', 'gender', 'contactEmail', 'contactMobile'] as const;
 
 /** The save's route. */
 const ROUTE = 'users/me/save';

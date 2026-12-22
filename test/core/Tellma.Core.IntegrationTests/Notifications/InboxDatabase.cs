@@ -142,7 +142,7 @@ namespace Tellma.Core.IntegrationTests.Notifications
             string tags = string.Join(", ", Tenant.Services.GetRequiredService<IVersionTagRegistry>().Names.Select(static name => $"(N'{name}')"));
             await SqlServerFixture.ExecuteAsync(
                 ConnectionString,
-                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name] = N'Fixture';"),
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name1] = N'Fixture';"),
                 $"INSERT INTO [core].[VersionTags] ([Name], [Tag]) SELECT n.[Name], NEWID() FROM (VALUES {tags}) AS n ([Name]) WHERE NOT EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WHERE t.[Name] = n.[Name]);",
                 UserInsert(AdaId, "Ada", active: true),
                 UserInsert(BenId, "Ben", active: true),
@@ -293,7 +293,7 @@ namespace Tellma.Core.IntegrationTests.Notifications
             return string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [ContactMobile], [InvitedAt], [JoinedAt], [Name], [PreferredTimeZone], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [ContactMobile], [InvitedAt], [JoinedAt], [Name1], [PreferredTimeZone], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES ({id}, '{UserKind.Individual}', '{subject}', N'{subject}@example.com', N'+1555{id}', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{name}', {zone}, {(active ? 1 : 0)}, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({id});
                 """);

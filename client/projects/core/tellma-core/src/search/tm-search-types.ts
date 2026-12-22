@@ -80,6 +80,8 @@ export interface TmSearchSnapshot {
     readonly total: number | null;
     /** Whether the count was capped, so `total` is a lower bound. */
     readonly capped: boolean;
+    /** The content slot of the language the rows were read in, when they answer that language alone. */
+    readonly slot?: number;
   } | null;
   /** The shown rows' ids, in display order. */
   readonly ids: readonly TmId[];

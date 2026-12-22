@@ -29,8 +29,8 @@ namespace Tellma.Core.Reports
         /// <summary>The most bytes a document's UTF-8 text may take: 256 KB.</summary>
         public const int MaxSize = 256 * 1024;
 
-        /// <summary>The format version this platform reads and writes.</summary>
-        public const int FormatVersion = 1;
+        /// <summary>The format version this platform reads and writes: 2, whose labels are numbered by language (<c>label1</c>).</summary>
+        public const int FormatVersion = 2;
 
         /// <summary>The chart types reserved for later renderers, refused at save.</summary>
         private static readonly FrozenSet<string> ReservedChartTypes = FrozenSet.Create(StringComparer.OrdinalIgnoreCase, "heatmap", "treemap", "gauge");

@@ -346,7 +346,9 @@ code), `title` and `detail` rendered in the request's language from `Problem_<co
 present, null when the problem has none) and `arguments` when it has some. The mapping is by
 exception type: `BadRequestException`, `InvalidQueryException` (each diagnostic as query discovery
 answers it, keyed in `errors` by its clause) and a malformed JSON body
-(`arguments.reason = malformed-json`) answer 400; `StepUpRequiredException` 401 with its
+(`arguments.reason = malformed-json`) answer 400, as does one that names a multilingual group
+(`name`), whose text is written by its slots (`arguments.reason = localized-member`, with its
+`arguments.path`); `StepUpRequiredException` 401 with its
 `WWW-Authenticate` challenge; `ForbiddenException` and `IndividualRequiredException` 403; not found
 404; concurrency, confirmations, tenant states and count mismatches 409; limits and bodies over
 their ceiling 413; validation and imports 422; refused uploads by their blob code; an action known

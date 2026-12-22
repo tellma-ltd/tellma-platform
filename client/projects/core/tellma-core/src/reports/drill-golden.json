@@ -5,7 +5,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "sum(Price)" }] }
       },
       "arguments": {},
@@ -38,7 +38,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "parameters": [{ "key": "From", "type": "Date" }],
         "filter": "DueOn >= @From",
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
@@ -68,7 +68,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "parameters": [{ "key": "From", "type": "Date" }],
         "filter": "IsActive = true and DueOn >= @From",
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
@@ -97,7 +97,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "parameters": [{ "key": "From", "type": "Date" }],
         "filter": "DueOn >= @From",
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }] }
@@ -127,7 +127,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "parameters": [{ "key": "Rate", "type": "Numeric" }],
         "summary": {
           "columns": [{ "expr": "Price * @Rate" }, { "expr": "sum(Price, Kind = 'Plain')" }]
@@ -161,7 +161,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "summary": {
           "columns": [
             { "path": "Kind" },
@@ -208,7 +208,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "parameters": [{ "key": "From", "type": "Date" }],
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "sum(Price, DueOn >= @From)" }] }
       },
@@ -236,7 +236,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "summary": {
           "columns": [{ "path": "Kind" }, { "expr": "count()" }],
           "having": "count() > 1"
@@ -266,7 +266,7 @@
       "root": "fixture.Widget",
       "kind": "Summary",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "summary": { "columns": [{ "path": "Kind" }, { "expr": "count()" }], "top": 1 }
       },
       "arguments": {},
@@ -293,7 +293,7 @@
       "root": "fixture.Widget",
       "kind": "Chart",
       "document": {
-        "formatVersion": 1,
+        "formatVersion": 2,
         "chart": {
           "type": "bar",
           "dimensions": [{ "path": "Kind" }],
@@ -335,7 +335,7 @@
       "paths": {
         "Customer": { "fkPath": "CustomerId", "kind": "navigation" },
         "Center": { "fkPath": "CenterId", "kind": "navigation" },
-        "Name": { "kind": "text", "slots": ["Name", "Name2"] }
+        "Name": { "kind": "text", "slots": ["Name1", "Name2"] }
       },
       "columns": [
         { "kind": "Navigation", "path": "Customer", "entity": "fixture.Customer" },
@@ -384,12 +384,12 @@
         {
           "members": [{ "column": 4, "values": ["Jeddah", "جدة"] }],
           "measures": [],
-          "filter": "Name = 'Jeddah' and Name2 = 'جدة'"
+          "filter": "Name1 = 'Jeddah' and Name2 = 'جدة'"
         },
         {
           "members": [{ "column": 4, "values": ["Jeddah", ""] }],
           "measures": [],
-          "filter": "Name = 'Jeddah' and Name2 = null"
+          "filter": "Name1 = 'Jeddah' and Name2 = null"
         },
         {
           "members": [{ "column": 5, "values": ["3"] }],

@@ -132,13 +132,13 @@ namespace Tellma.Core.IntegrationTests.Data
                 Aggregate = true,
                 OrderBy = "Kind",
             };
-            const string Measures = "sum(Price) / count(), max(Price), min(Id) * 2, max(length(Name)) + 1, max(DueOn)";
+            const string Measures = "sum(Price) / count(), max(Price), min(Id) * 2, max(length(Name1)) + 1, max(DueOn)";
             QuerySpec measured = plain with { Measures = Measures };
 
             BatchResult<RowPage> without = batch.Rows(plain, null, new RowQueryOptions { CountCap = 10 });
             BatchResult<RowPage> with = batch.Rows(measured, null, new RowQueryOptions { CountCap = 10 });
             BatchResult<RowPage> partials = batch.Rows(
-                plain with { Select = "Kind, count(), sum(Price), max(Price), min(Id), max(length(Name)), max(DueOn)" }, null, null);
+                plain with { Select = "Kind, count(), sum(Price), max(Price), min(Id), max(length(Name1)), max(DueOn)" }, null, null);
             BatchResult<RowPage> valued = batch.Rows(plain with { Select = "Kind, count(), " + Measures }, null, null);
             _ = await batch.ExecuteAsync(Token);
 
@@ -311,7 +311,7 @@ namespace Tellma.Core.IntegrationTests.Data
 
             BatchResult<EntityQueryResult<Widget>> details = batch.Query(new EntityQuery<Widget>
             {
-                Select = "Name, CreatedBy.Name, Extra.Note",
+                Select = "Name1, CreatedBy.Name1, Extra.Note",
                 Restrictions = [new KeySetRestriction("Id", ids.Name)],
                 Children = ["Parts.PartNotes"],
             });
@@ -407,7 +407,7 @@ namespace Tellma.Core.IntegrationTests.Data
             IDataBatch batch = Batch(scope);
 
             BatchResult<RowPage> stamps = batch.Rows(
-                new QuerySpec { Root = Entity(scope, "core.UserStamp"), Select = "UserId, User.Name, InboxVersion", Filter = FilterTree.Leaf("UserId >= 2"), OrderBy = "UserId" },
+                new QuerySpec { Root = Entity(scope, "core.UserStamp"), Select = "UserId, User.Name1, InboxVersion", Filter = FilterTree.Leaf("UserId >= 2"), OrderBy = "UserId" },
                 null,
                 null);
             _ = await batch.ExecuteAsync(Token);
@@ -500,7 +500,7 @@ namespace Tellma.Core.IntegrationTests.Data
             // A widget of this test's own, with its sibling row, deleted through a declared write.
             await SqlServerFixture.ExecuteAsync(
                 fixture.Tenant.ConnectionString,
-                "INSERT INTO [fixture].[Widgets] ([Id], [Kind], [Name], [Subject], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (90, 'Plain', N'Doomed', N's90', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
+                "INSERT INTO [fixture].[Widgets] ([Id], [Kind], [Name1], [Subject], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (90, 'Plain', N'Doomed', N's90', SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);",
                 "INSERT INTO [fixture].[WidgetExtras] ([Id], [Note]) VALUES (90, N'gone');");
             await using (AsyncServiceScope scope = fixture.CreateScope())
             {
@@ -518,7 +518,7 @@ namespace Tellma.Core.IntegrationTests.Data
             await using AsyncServiceScope scope = fixture.CreateScope();
             IDataBatch batch = Batch(scope);
 
-            BatchResult<EntityQueryResult<Widget>> query = batch.Query(new EntityQuery<Widget> { Select = "Name, CreatedBy.Name, ModifiedBy.Name", OrderBy = "Id" });
+            BatchResult<EntityQueryResult<Widget>> query = batch.Query(new EntityQuery<Widget> { Select = "Name1, CreatedBy.Name1, ModifiedBy.Name1", OrderBy = "Id" });
             _ = await batch.ExecuteAsync(Token);
 
             // Every widget was created and modified by the system user: one instance for eight references.
@@ -526,8 +526,8 @@ namespace Tellma.Core.IntegrationTests.Data
             Assert.All(query.Value.Entities, static widget => Assert.Equal(1, widget.CreatedById));
             RelatedEntitySet users = query.Value.Related.Sets["core.User"];
             Assert.Equal([1], users.Entities.Cast<User>().Select(static user => user.Id));
-            Assert.Equal(["Id", "Name"], users.Projection.Order(StringComparer.Ordinal));
-            Assert.Equal("System", users.Entities.Cast<User>().Single().Name);
+            Assert.Equal(["Id", "Name1"], users.Projection.Order(StringComparer.Ordinal));
+            Assert.Equal("System", users.Entities.Cast<User>().Single().Name1);
         }
 
         [Fact]
@@ -556,7 +556,7 @@ namespace Tellma.Core.IntegrationTests.Data
             await using AsyncServiceScope scope = fixture.CreateScope();
             IDataBatch batch = Batch(scope);
             SqlIdentifier ids = batch.Tvp<IdList>([new() { Id = 1 }]);
-            EntityQuery<Widget> query = new() { Select = "Name", Restrictions = [new KeySetRestriction("Id", ids.Name)], Children = ["Parts"] };
+            EntityQuery<Widget> query = new() { Select = "Name1", Restrictions = [new KeySetRestriction("Id", ids.Name)], Children = ["Parts"] };
 
             BatchResult<EntityQueryResult<Widget>> without = batch.Query(query);
             BatchResult<EntityQueryResult<Widget>> with = batch.Query(new EntityQuery<Widget>
@@ -594,7 +594,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 IDataBatch batch = Batch(secondary);
                 EntityDescriptor widget = Entity(secondary, "fixture.Widget", MultilingualShape.PrimaryAndSecondary);
                 _ = Assert.Throws<ArgumentException>(() => batch.Rows(new QuerySpec { Root = widget, Select = "Name3" }, null, null));
-                BatchResult<RowPage> names = batch.Rows(new QuerySpec { Root = widget, Select = "Name, Name2", Filter = FilterTree.Leaf("Id = 1") }, null, null);
+                BatchResult<RowPage> names = batch.Rows(new QuerySpec { Root = widget, Select = "Name1, Name2", Filter = FilterTree.Leaf("Id = 1") }, null, null);
                 _ = await batch.ExecuteAsync(Token);
                 Assert.Equal(["ألفا"], Strings(names.Value.Rows, 1));
             }

@@ -167,7 +167,7 @@ describe('the support request details page', () => {
     const details = TestBed.runInInjectionContext(() =>
       tmFakeDetails<TmJsonObject>({
         entity: 'core.SupportRequest',
-        record: { entity: record, related: { 'core.User': [{ id: 7, name: 'Huda' }], ...(related !== null && { 'core.Blob': [related] }) }, extras: {} },
+        record: { entity: record, related: { 'core.User': [{ id: 7, name1: 'Huda' }], ...(related !== null && { 'core.Blob': [related] }) }, extras: {} },
       }),
     );
     const injector = Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) });

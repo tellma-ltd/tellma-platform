@@ -43,13 +43,13 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         private const string Resource = "core.Dashboard";
 
         /// <summary>A list of the widgets' codes.</summary>
-        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""";
+        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>A list of the widget parts' ordinals, a report over a child root.</summary>
-        private const string Parts = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Ordinal" } ] } }""";
+        private const string Parts = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Ordinal" } ] } }""";
 
         /// <summary>A list of widgets due by an <c>AsOf</c> that is required with no default.</summary>
-        private const string Dated = /*lang=json,strict*/ """{ "formatVersion": 1, "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "label": "As of" } ], "filter": "DueOn <= @AsOf or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }""";
+        private const string Dated = /*lang=json,strict*/ """{ "formatVersion": 2, "parameters": [ { "key": "AsOf", "type": "Date", "required": true, "label1": "As of" } ], "filter": "DueOn <= @AsOf or DueOn = null", "list": { "columns": [ { "path": "Code" } ] } }""";
 
         /// <summary>The coded report the composed feature declares, and its securable's resource.</summary>
         private const string CodedKey = "coded-widgets";
@@ -97,7 +97,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             await SaveAsync(owner, id, "Renamed", null);
 
             Assert.Equal(2, await ScalarAsync<int>($"SELECT COUNT(*) FROM [core].[DashboardWidgets] WHERE [DashboardId] = {id}"));
-            Assert.Equal("Renamed", await ScalarAsync<string>($"SELECT [Title] FROM [core].[Dashboards] WHERE [Id] = {id}"));
+            Assert.Equal("Renamed", await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Dashboards] WHERE [Id] = {id}"));
         }
 
         [Fact]
@@ -192,7 +192,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             int id;
             await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(owner))
             {
-                EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title = "Board", ParametersJson = Required, Widgets = [tile] }], new SaveOptions { ReturnEntities = false }, Token);
+                EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title1 = "Board", ParametersJson = Required, Widgets = [tile] }], new SaveOptions { ReturnEntities = false }, Token);
                 id = checked((int)Assert.Single(saved.Ids));
             }
 
@@ -212,14 +212,14 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             int id;
             await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(owner))
             {
-                Dashboard board = new() { Title = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "AsOf", "type": "date", "label": "As of" } ]""", Widgets = [] };
+                Dashboard board = new() { Title1 = "Board", ParametersJson = /*lang=json,strict*/ """[ { "key": "AsOf", "type": "date", "label1": "As of" } ]""", Widgets = [] };
                 EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([board], new SaveOptions { ReturnEntities = false }, Token);
                 id = checked((int)Assert.Single(saved.Ids));
             }
 
             using var stored = JsonDocument.Parse((await ScalarAsync<string>($"SELECT [ParametersJson] FROM [core].[Dashboards] WHERE [Id] = {id}"))!);
             JsonElement parameter = Assert.Single(stored.RootElement.EnumerateArray());
-            Assert.Equal(("AsOf", "Date", "As of"), (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("label").GetString()));
+            Assert.Equal(("AsOf", "Date", "As of"), (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("label1").GetString()));
         }
 
         [Fact]
@@ -228,7 +228,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             // --- The first tenant: one content language ---
             (_, string owner) = await fixture.SeedCallerAsync("Default owner");
             int id = await CreateAsync(owner, "");
-            Assert.Equal(("Untitled dashboard", null), (await ScalarAsync<string>($"SELECT [Title] FROM [core].[Dashboards] WHERE [Id] = {id}"), await ScalarAsync<string>($"SELECT [Title2] FROM [core].[Dashboards] WHERE [Id] = {id}")));
+            Assert.Equal(("Untitled dashboard", null), (await ScalarAsync<string>($"SELECT [Title1] FROM [core].[Dashboards] WHERE [Id] = {id}"), await ScalarAsync<string>($"SELECT [Title2] FROM [core].[Dashboards] WHERE [Id] = {id}")));
 
             // --- The second tenant: English, then Arabic, on an instance that offers both ---
             await fixture.SetSecondTenantSecondaryLanguageAsync("ar");
@@ -239,13 +239,13 @@ namespace Tellma.Core.IntegrationTests.Dashboards
                 int other;
                 await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(second, tenantId: ConnectDatabase.TenantB, services: bilingual))
                 {
-                    EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title = "" }], new SaveOptions { ReturnEntities = false }, Token);
+                    EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title1 = "" }], new SaveOptions { ReturnEntities = false }, Token);
                     other = checked((int)Assert.Single(saved.Ids));
                 }
 
                 Assert.Equal(
                     ("Untitled dashboard", "لوحة معلومات بلا عنوان"),
-                    (await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantB, $"SELECT [Title] FROM [core].[Dashboards] WHERE [Id] = {other}"),
+                    (await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantB, $"SELECT [Title1] FROM [core].[Dashboards] WHERE [Id] = {other}"),
                      await fixture.Connect.ScalarAsync<string>(ConnectDatabase.TenantB, $"SELECT [Title2] FROM [core].[Dashboards] WHERE [Id] = {other}")));
             }
             finally
@@ -315,7 +315,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             int[] many;
             await using (AsyncServiceScope scope = await fixture.Connect.ScopeAsync(owner))
             {
-                Dashboard[] rows = [.. Enumerable.Range(0, 21).Select(index => new Dashboard { Title = string.Create(CultureInfo.InvariantCulture, $"Many {index}"), Widgets = [Report(crowded)] })];
+                Dashboard[] rows = [.. Enumerable.Range(0, 21).Select(index => new Dashboard { Title1 = string.Create(CultureInfo.InvariantCulture, $"Many {index}"), Widgets = [Report(crowded)] })];
                 EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync(rows, new SaveOptions { ReturnEntities = false }, Token);
                 many = [.. saved.Ids.Select(static id => checked((int)id)).Order()];
             }
@@ -444,12 +444,12 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             Assert.All(ownerView, static tile => Assert.Null(Member(tile, "missingAccess")));
             Assert.Null(Member(ownerView[2], "report"));
             JsonElement summary = ownerView[0].GetProperty("report");
-            Assert.Equal((widgets, "Run", "List", ReportRunDatabase.Widgets, true), (summary.GetProperty("id").GetInt32(), summary.GetProperty("title").GetString(), summary.GetProperty("kind").GetString(), summary.GetProperty("root").GetString(), summary.GetProperty("isActive").GetBoolean()));
+            Assert.Equal((widgets, "Run", "List", ReportRunDatabase.Widgets, true), (summary.GetProperty("id").GetInt32(), summary.GetProperty("title1").GetString(), summary.GetProperty("kind").GetString(), summary.GetProperty("root").GetString(), summary.GetProperty("isActive").GetBoolean()));
 
             // --- A viewer with no share of the reports sees their summaries, unreadable, and lacks the widgets for both, a child root included ---
             JsonElement[] viewerView = await ViewAsync(viewerSubject, id);
             Assert.Equal([false, false], viewerView.Take(2).Select(static tile => tile.GetProperty("report").GetProperty("readable").GetBoolean()));
-            Assert.Equal("Run", viewerView[1].GetProperty("report").GetProperty("title").GetString());
+            Assert.Equal("Run", viewerView[1].GetProperty("report").GetProperty("title1").GetString());
             JsonElement missing = viewerView[0].GetProperty("missingAccess");
             Assert.Equal((ReportRunDatabase.Widgets, AccessActions.Read), (missing.GetProperty("resource").GetString(), missing.GetProperty("action").GetString()));
             JsonElement childMissing = viewerView[1].GetProperty("missingAccess");
@@ -489,7 +489,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
                 JsonElement parameter = Assert.Single(tiles[0].GetProperty("report").GetProperty("parameters").EnumerateArray());
                 Assert.Equal(
                     ("AsOf", "Date", true, "As of"),
-                    (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("required").GetBoolean(), parameter.GetProperty("label").GetString()));
+                    (parameter.GetProperty("key").GetString(), parameter.GetProperty("type").GetString(), parameter.GetProperty("required").GetBoolean(), parameter.GetProperty("label1").GetString()));
                 Assert.Empty(tiles[1].GetProperty("report").GetProperty("parameters").EnumerateArray());
             }
         }
@@ -587,7 +587,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         private async Task<int> CreateAsync(string subject, string title, IServiceProvider? services, params DashboardWidget[] widgets)
         {
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: services);
-            EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title = title, Widgets = widgets }], new SaveOptions { ReturnEntities = false }, Token);
+            EntitiesResult<Dashboard> saved = await Dashboards(scope).SaveAsync([new Dashboard { Title1 = title, Widgets = widgets }], new SaveOptions { ReturnEntities = false }, Token);
             return checked((int)Assert.Single(saved.Ids));
         }
 
@@ -601,7 +601,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         {
             DateTimeOffset stamp = await fixture.Connect.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, $"SELECT [ModifiedAt] FROM [core].[Dashboards] WHERE [Id] = {id}");
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
-            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title = title, Widgets = widgets, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
+            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title1 = title, Widgets = widgets, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
         }
 
         /// <summary>Saves a dashboard's title and parameters as a caller, leaving its widgets out, echoing its stamp.</summary>
@@ -614,7 +614,7 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         {
             DateTimeOffset stamp = await fixture.Connect.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, $"SELECT [ModifiedAt] FROM [core].[Dashboards] WHERE [Id] = {id}");
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
-            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title = title, ParametersJson = parameters, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
+            _ = await Dashboards(scope).SaveAsync([new Dashboard { Id = id, Title1 = title, ParametersJson = parameters, ModifiedAt = stamp }], new SaveOptions { ReturnEntities = false }, Token);
         }
 
         /// <summary>Saves a new dashboard showing a report with a guessed binding, as a caller, and returns its one refusal.</summary>

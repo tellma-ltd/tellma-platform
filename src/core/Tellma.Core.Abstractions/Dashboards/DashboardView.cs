@@ -34,10 +34,10 @@ namespace Tellma.Core.Abstractions.Dashboards
     ///     reading the dashboard authorises it.
     /// </summary>
     /// <param name="Id">The report's id.</param>
-    /// <param name="Title">The title in content slot 1.</param>
+    /// <param name="Title1">The title in content slot 1.</param>
     /// <param name="Title2">The title in content slot 2.</param>
     /// <param name="Title3">The title in content slot 3.</param>
-    /// <param name="Description">The description in content slot 1.</param>
+    /// <param name="Description1">The description in content slot 1.</param>
     /// <param name="Description2">The description in content slot 2.</param>
     /// <param name="Description3">The description in content slot 3.</param>
     /// <param name="Kind">The report's kind.</param>
@@ -47,10 +47,10 @@ namespace Tellma.Core.Abstractions.Dashboards
     /// <param name="Readable">Whether the caller reads the report directly, without the dashboard, so it can be opened on its own.</param>
     public sealed record WidgetReportSummary(
         int Id,
-        string Title,
+        string Title1,
         string? Title2,
         string? Title3,
-        string? Description,
+        string? Description1,
         string? Description2,
         string? Description3,
         ReportKind Kind,

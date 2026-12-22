@@ -200,9 +200,9 @@ namespace Tellma.Core.Tests.Caching
         public void Each_item_is_its_format_version_then_the_tag_and_permissions_join_the_tenants_and_the_users()
         {
             Assert.Equal("1.00000001000000000000000000000000", VersionTagWire.Settings(First));
-            Assert.Equal("1.00000001000000000000000000000000", VersionTagWire.Entities(First));
-            Assert.Equal("1.00000002000000000000000000000000", VersionTagWire.Preferences(Second));
-            Assert.Equal("1.0000000100000000000000000000000000000002000000000000000000000000", VersionTagWire.Permissions(First, Second));
+            Assert.Equal("2.00000001000000000000000000000000", VersionTagWire.Entities(First));
+            Assert.Equal("2.00000002000000000000000000000000", VersionTagWire.Preferences(Second));
+            Assert.Equal("2.0000000100000000000000000000000000000002000000000000000000000000", VersionTagWire.Permissions(First, Second));
         }
 
         [Fact]
@@ -215,11 +215,11 @@ namespace Tellma.Core.Tests.Caching
             UserVersionTagSnapshot user = new(1, 7, First, First, DateTimeOffset.UnixEpoch);
 
             Assert.Equal(
-                "settings=1.00000001000000000000000000000000, entities=1.00000002000000000000000000000000",
+                "settings=1.00000001000000000000000000000000, entities=2.00000002000000000000000000000000",
                 VersionTagWire.HeaderValue(tenant, null));
             Assert.Equal(
-                "settings=1.00000001000000000000000000000000, permissions=1.0000000200000000000000000000000000000001000000000000000000000000, "
-                + "preferences=1.00000001000000000000000000000000, entities=1.00000002000000000000000000000000",
+                "settings=1.00000001000000000000000000000000, permissions=2.0000000200000000000000000000000000000001000000000000000000000000, "
+                + "preferences=2.00000001000000000000000000000000, entities=2.00000002000000000000000000000000",
                 VersionTagWire.HeaderValue(tenant, user));
         }
 

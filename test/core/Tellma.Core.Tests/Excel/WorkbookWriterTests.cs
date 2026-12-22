@@ -509,7 +509,7 @@ namespace Tellma.Core.Tests.Excel
                 Column(widgets, "Id", "Id", QueryexType.QxNumeric) with { Role = ExcelColumnRole.Id },
                 Column(widgets, "Code", "Code", QueryexType.QxString),
                 Column(widgets, "Kind", "Kind", QueryexType.QxString),
-                Column(widgets, "Name", "Name (English)", QueryexType.QxString) with { Language = "en" },
+                Column(widgets, "Name1", "Name (English)", QueryexType.QxString) with { Language = "en" },
                 Column(widgets, "Price", "Price", QueryexType.QxNumeric),
                 Column(widgets, "DueOn", "Due on", QueryexType.QxDate),
                 Column(widgets, "IsActive", "Active", QueryexType.QxBool),
@@ -529,7 +529,7 @@ namespace Tellma.Core.Tests.Excel
             ];
 
             ExcelQuery partsQuery = new("WidgetPart", ["Widget.Code", "Ordinal", "Notes"], "WidgetId,Ordinal", null, null, null, null, null);
-            ExcelQuery root = new("Widget", ["Id", "Code", "Kind", "Name", "Price", "DueOn", "IsActive", "Stamp"], "Id", null, null, take, countCap, [partsQuery]);
+            ExcelQuery root = new("Widget", ["Id", "Code", "Kind", "Name1", "Price", "DueOn", "IsActive", "Stamp"], "Id", null, null, take, countCap, [partsQuery]);
             return new ExcelWorkbookPlan(
                 widgets,
                 ExportKind.ForImport,

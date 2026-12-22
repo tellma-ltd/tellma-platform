@@ -6,6 +6,7 @@
 using System.Globalization;
 using System.Text;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -53,6 +54,7 @@ namespace Tellma.Core.Reports
             Kind = parts.Kind;
             Root = parts.Root;
             QueryexVersion = parts.QueryexVersion;
+            ContentSlot = parts.ContentSlot;
             _select = parts.Select;
             _discovered = parts.Discovered;
             Aggregate = parts.Aggregate;
@@ -66,6 +68,7 @@ namespace Tellma.Core.Reports
             Terms = parts.Terms;
             Identity = parts.Identity;
             Discovery = parts.Discovery;
+            Localized = parts.ReadersOrder || SchemaLookup.ReadsLocalized(parts.Root, parts.Discovery.Paths);
             Complete = parts.Complete;
             ReadInFull = parts.ReadInFull;
             _defaultTake = parts.DefaultTake;
@@ -77,6 +80,12 @@ namespace Tellma.Core.Reports
 
         /// <summary>The report's kind.</summary>
         public ReportKind Kind { get; }
+
+        /// <summary>
+        ///     The content slot the plan is for: the slot its texts and navigations order by, and the
+        ///     one a localized field of its expressions reads.
+        /// </summary>
+        public int ContentSlot { get; }
 
         /// <summary>The report's root, in the schema of the tenant's shape.</summary>
         public EntityDescriptor Root { get; }
@@ -145,6 +154,14 @@ namespace Tellma.Core.Reports
         ///     tree's members carry, their paths, which every run checks, and their parameters.
         /// </summary>
         public DiscoveryResult Discovery { get; }
+
+        /// <summary>
+        ///     Whether the result depends on the reader's language: an expression of the document reads
+        ///     a localized field, or the server orders the rows of a list, a summary or a chart by a
+        ///     text or a navigation of several languages. A path alone selects and groups by every
+        ///     slot, and a pivot's reader sorts its members, so neither sets it.
+        /// </summary>
+        public bool Localized { get; }
 
         /// <summary>
         ///     Whether every term of the document is planned, none left out for a problem of its own,
@@ -396,6 +413,7 @@ namespace Tellma.Core.Reports
     /// <param name="Kind">The report's kind.</param>
     /// <param name="Root">The report's root.</param>
     /// <param name="QueryexVersion">The Queryex version of the document's expressions.</param>
+    /// <param name="ContentSlot">The content slot the plan is for, 1 to 3.</param>
     /// <param name="Select">The select list.</param>
     /// <param name="Discovered">
     ///     The select list with the items of the attributes a tree's members carry after it, as
@@ -412,6 +430,7 @@ namespace Tellma.Core.Reports
     /// <param name="Terms">The planned terms, in result order.</param>
     /// <param name="Identity">A list's row identity; null for the other kinds.</param>
     /// <param name="Discovery">What the clauses refer to.</param>
+    /// <param name="ReadersOrder">Whether the server orders the rows of a list, a summary or a chart by a text or a name in one of several languages.</param>
     /// <param name="DefaultTake">The take of a page that names none.</param>
     /// <param name="ChartProbe">A chart's take without a top.</param>
     /// <param name="PivotProbe">A pivot leaf statement's take.</param>
@@ -423,6 +442,7 @@ namespace Tellma.Core.Reports
         ReportKind Kind,
         EntityDescriptor Root,
         int QueryexVersion,
+        int ContentSlot,
         ReportClause Select,
         ReportClause Discovered,
         bool Aggregate,
@@ -436,6 +456,7 @@ namespace Tellma.Core.Reports
         IReadOnlyList<ReportPlannedTerm> Terms,
         ReportPlanIdentity? Identity,
         DiscoveryResult Discovery,
+        bool ReadersOrder,
         int DefaultTake,
         int ChartProbe,
         int PivotProbe,

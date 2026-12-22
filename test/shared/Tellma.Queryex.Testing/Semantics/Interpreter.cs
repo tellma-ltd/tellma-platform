@@ -6,6 +6,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Data.SqlTypes;
+using System.Globalization;
 using Tellma.Core.Queryex;
 using Tellma.Core.Queryex.Binding;
 
@@ -44,6 +45,9 @@ namespace Tellma.Queryex.Testing.Semantics
             get;
             init => field = value.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         } = FrozenSet<string>.Empty;
+
+        /// <summary>The reader's language slot, which every localized field reads.</summary>
+        public int ContentSlot { get; init; } = 1;
 
         /// <summary>A context with fixed values, so a run produces the same answers as the last.</summary>
         public static InterpreterContext Fixed { get; } = new(
@@ -202,6 +206,16 @@ namespace Tellma.Queryex.Testing.Semantics
                     // an optional step possibly absent.
                     return QxValue.Absent(Named(path.Type));
                 }
+            }
+
+            // A localized field is the reader's slot of it, or the first where that one is empty or the
+            // field has no such slot. Its slots are its own name, numbered.
+            if (path.Property.SlotColumns.Count > 0)
+            {
+                QxValue preferred = _context.ContentSlot <= path.Property.SlotColumns.Count
+                    ? current[path.Property.Name + _context.ContentSlot.ToString(CultureInfo.InvariantCulture)]
+                    : QxValue.Absent(QueryexType.QxString);
+                return preferred.IsAbsent ? current[path.Property.Name + "1"] : preferred;
             }
 
             return Stored(current[path.Property.Name], path.Property.StoreType);

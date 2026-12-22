@@ -43,7 +43,7 @@ namespace Tellma.Core.IntegrationTests.Access
 
             await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject))
             {
-                Role role = new() { Name = "Clerks", Permissions = [new Permission { Resource = CoreResources.User, Action = AccessActions.Read }] };
+                Role role = new() { Name1 = "Clerks", Permissions = [new Permission { Resource = CoreResources.User, Action = AccessActions.Read }] };
                 _ = await scope.Roles().SaveAsync([role], new SaveOptions { ReturnEntities = false }, Token);
             }
 
@@ -88,7 +88,7 @@ namespace Tellma.Core.IntegrationTests.Access
             await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject))
             {
                 User user = await scope.LoadUserAsync(ben);
-                user.Name = "Benjamin";
+                user.Name1 = "Benjamin";
                 user.RoleMemberships = null;
                 _ = await scope.SaveUsersAsync(user);
             }
@@ -110,7 +110,7 @@ namespace Tellma.Core.IntegrationTests.Access
             int dan;
             await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject))
             {
-                dan = checked((int)Assert.Single(await scope.SaveUsersAsync(new User { Kind = UserKind.Individual, Email = "dan@example.com", Name = "Dan" })));
+                dan = checked((int)Assert.Single(await scope.SaveUsersAsync(new User { Kind = UserKind.Individual, Email = "dan@example.com", Name1 = "Dan" })));
             }
 
             // --- One row, both tags the save's own, nothing seen or stamped yet ---
@@ -134,7 +134,7 @@ namespace Tellma.Core.IntegrationTests.Access
             await fixture.ExecuteAsync(ConnectDatabase.TenantA, Where("UPDATE [core].[Permissions] SET [FilterQueryexVersion] = 0", role, "RoleId"));
             await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject);
             Role loaded = Assert.Single((await scope.Roles().GetByIdAsync(role, DetailsRequest.None, Token)).Entities);
-            loaded.Name = "Renamed";
+            loaded.Name1 = "Renamed";
 
             ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => scope.Roles().SaveAsync([loaded], new SaveOptions { ReturnEntities = false }, Token));
             Assert.Equal([AccessCodes.FilterVersionUnsupported], refused.Codes());
@@ -143,7 +143,7 @@ namespace Tellma.Core.IntegrationTests.Access
             loaded.Permissions![0].Filter = "Id > 0";
             _ = await scope.Roles().SaveAsync([loaded], new SaveOptions { ReturnEntities = false }, Token);
             Role again = Assert.Single((await scope.Roles().GetByIdAsync(role, DetailsRequest.None, Token)).Entities);
-            again.Name = "Renamed again";
+            again.Name1 = "Renamed again";
             _ = await scope.Roles().SaveAsync([again], new SaveOptions { ReturnEntities = false }, Token);
 
             Assert.Equal(QueryexLanguage.Version, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, Where("SELECT [FilterQueryexVersion] FROM [core].[Permissions]", role, "RoleId")));
@@ -178,7 +178,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 {
                     Kind = UserKind.Individual,
                     Email = "newcomer@example.com",
-                    Name = "Newcomer",
+                    Name1 = "Newcomer",
                     RoleMemberships = [new RoleMembership { RoleId = WriteSideRig.Administrators }],
                 };
                 newcomer = checked((int)(await scope.SaveUsersAsync(created))[0]);
@@ -234,7 +234,7 @@ namespace Tellma.Core.IntegrationTests.Access
 
             // --- Two stored duplicates, and a filtered pair sent twice beside them ---
             Role loaded = Assert.Single((await scope.Roles().GetByIdAsync(role, DetailsRequest.None, Token)).Entities);
-            loaded.Name = string.Create(CultureInfo.InvariantCulture, $"Collapsed {role}");
+            loaded.Name1 = string.Create(CultureInfo.InvariantCulture, $"Collapsed {role}");
             loaded.Permissions =
             [
                 .. loaded.Permissions!,
@@ -257,7 +257,7 @@ namespace Tellma.Core.IntegrationTests.Access
             // --- A duplicate at 1, which the save collapses, then an invalid filter at 2 ---
             Role role = new()
             {
-                Name = string.Create(CultureInfo.InvariantCulture, $"Duplicated {Guid.NewGuid():N}"),
+                Name1 = string.Create(CultureInfo.InvariantCulture, $"Duplicated {Guid.NewGuid():N}"),
                 Permissions =
                 [
                     new Permission { Resource = CoreResources.User, Action = AccessActions.Read },

@@ -277,7 +277,7 @@ namespace Tellma.Core.Reports
             int slots = ReportTitles.Slots(settings);
             foreach (Report row in context.Entities)
             {
-                if (!string.IsNullOrWhiteSpace(row.Title))
+                if (!string.IsNullOrWhiteSpace(row.Title1))
                 {
                     continue;
                 }
@@ -420,7 +420,7 @@ namespace Tellma.Core.Reports
         {
             return slot switch
             {
-                0 => row.Title,
+                0 => row.Title1,
                 1 => row.Title2,
                 _ => row.Title3,
             };
@@ -435,7 +435,7 @@ namespace Tellma.Core.Reports
             switch (slot)
             {
                 case 0:
-                    row.Title = text;
+                    row.Title1 = text;
                     break;
                 case 1:
                     row.Title2 = text;

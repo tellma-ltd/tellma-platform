@@ -35,7 +35,7 @@ namespace Tellma.Core.Tests.Data
         [Theory]
         [InlineData(nameof(Widget.Id), SqlDbType.Int, 0L)]
         [InlineData(nameof(Widget.Kind), SqlDbType.VarChar, 8L)]
-        [InlineData(nameof(Widget.Name), SqlDbType.NVarChar, 255L)]
+        [InlineData(nameof(Widget.Name1), SqlDbType.NVarChar, 255L)]
         [InlineData(nameof(Widget.Settings), SqlDbType.NVarChar, -1L)]
         [InlineData(nameof(Widget.IsActive), SqlDbType.Bit, 0L)]
         [InlineData(nameof(Widget.ImageId), SqlDbType.Int, 0L)]
@@ -99,7 +99,7 @@ namespace Tellma.Core.Tests.Data
                 OptionalKind = null,
                 Status = LongStatus.PendingConfirmationByTheOwner,
                 Access = AccessRights.Read | AccessRights.Write,
-                Name = "Gadget",
+                Name1 = "Gadget",
                 Subject = "subject-1",
                 Price = 12.5m,
                 CreatedAt = stamp,
@@ -125,15 +125,15 @@ namespace Tellma.Core.Tests.Data
         [Fact]
         public void Records_are_created_lazily_and_again_on_every_enumeration()
         {
-            Widget widget = new() { Id = 1, Name = "One", Subject = "s" };
+            Widget widget = new() { Id = 1, Name1 = "One", Subject = "s" };
             IEnumerable<SqlDataRecord> records = Binder.Records([widget]);
 
             // Nothing is read until the driver enumerates, so a change before then is what binds,
             // and a second enumeration (a retry) reads the rows again.
-            widget.Name = "Changed";
-            Assert.Equal("Changed", Assert.Single(records)[nameof(Widget.Name)]);
-            widget.Name = "Again";
-            Assert.Equal("Again", Assert.Single(records)[nameof(Widget.Name)]);
+            widget.Name1 = "Changed";
+            Assert.Equal("Changed", Assert.Single(records)[nameof(Widget.Name1)]);
+            widget.Name1 = "Again";
+            Assert.Equal("Again", Assert.Single(records)[nameof(Widget.Name1)]);
         }
 
         [Fact]

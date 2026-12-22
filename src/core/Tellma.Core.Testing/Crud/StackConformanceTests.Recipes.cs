@@ -106,7 +106,7 @@ namespace Tellma.Core.Testing.Crud
             // --- The parent's children, and not their own ---
             if (Serves(StackOperations.Query))
             {
-                Assert.Equal([child.Id], Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(ByParents([parent.Id]), Token))));
+                Assert.Equal([child.Id], Keys((await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(ByParents([parent.Id]), Token))).Rows));
             }
 
             // --- The parent under its own grandchild closes a cycle ---
@@ -152,18 +152,18 @@ namespace Tellma.Core.Testing.Crud
 
             // --- Active rows alone: the inactive child that holds the active grandchild comes, the other does not ---
             ParentIdsRequest branch = ByParents([parent.Id, holder.Id]);
-            List<TKey> active = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token)));
+            List<TKey> active = Keys((await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token))).Rows);
             Assert.True(active.Contains(holder.Id), $"{Stack.Resource}: the read by parent dropped an inactive row that holds an active row.");
             Assert.True(active.Contains(grandchild.Id), $"{Stack.Resource}: the read by parent dropped an active row under an inactive parent.");
             Assert.False(active.Contains(leaf.Id), $"{Stack.Resource}: the read by parent returned an inactive row that holds no active row.");
 
             // --- Every row once inactive rows are asked for ---
-            List<TKey> every = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch with { IncludeInactive = true }, Token)));
+            List<TKey> every = Keys((await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch with { IncludeInactive = true }, Token))).Rows);
             Assert.True(every.Contains(leaf.Id), $"{Stack.Resource}: a read by parent asked for inactive rows did not return an inactive row.");
 
             // --- Once the grandchild is inactive too, its parent holds no active row and leaves the read with it ---
             _ = await AsWriterAsync(service => service.ExecuteActionAsync(DeactivateAction, [grandchild.Id], null, new ActionOptions(), Token));
-            List<TKey> none = Keys(await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token)));
+            List<TKey> none = Keys((await AsWriterAsync(service => service.Pipeline.GetByParentIdsAsync(branch, Token))).Rows);
             Assert.False(none.Contains(holder.Id) || none.Contains(grandchild.Id), $"{Stack.Resource}: the read by parent kept an inactive branch that holds no active row.");
         }
 

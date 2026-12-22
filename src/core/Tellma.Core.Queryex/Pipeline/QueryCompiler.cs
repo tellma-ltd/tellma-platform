@@ -70,6 +70,7 @@ namespace Tellma.Core.Queryex.Pipeline
                 Parameters = StatementEmitter.Parameters(plan.Parameters),
                 Columns = [.. plan.Select.Select(static item => item.Column)],
                 Measures = clauses.Measures,
+                ContainsLocalized = clauses.ContainsLocalized,
             });
         }
 

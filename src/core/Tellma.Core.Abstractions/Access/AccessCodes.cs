@@ -167,6 +167,13 @@ namespace Tellma.Core.Abstractions.Access
         /// </summary>
         public const string FilterInvalid = "Permissions.FilterInvalid";
 
+        /// <summary>
+        ///     A permission's filter reads a localized field, whose text follows the reader's language,
+        ///     so what the permission grants would too. Arguments: <c>field</c>, the field's path, and
+        ///     <c>slots</c>, the paths to name instead, separated by commas.
+        /// </summary>
+        public const string FilterLocalized = "Permissions.FilterLocalized";
+
         /// <summary>A permission's filter is longer than allowed. Argument: <c>maxLength</c>.</summary>
         public const string FilterTooLong = "Permissions.FilterTooLong";
 

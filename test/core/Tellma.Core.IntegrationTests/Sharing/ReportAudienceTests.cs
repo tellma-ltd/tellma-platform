@@ -37,7 +37,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         private const string Resource = "core.Report";
 
         /// <summary>A list of the users' names, the document every report here holds.</summary>
-        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ] } }""";
+        private const string Definition = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ] } }""";
 
         /// <summary>The data securable the resolver's own tests ask about: the roles, which no bespoke criterion reads.</summary>
         private static readonly SecurableRef RoleRead = new(CoreResources.Role, AccessActions.Read);
@@ -248,7 +248,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
         {
             (_, string ownerSubject) = await OwnerAsync("Owner eight");
             (int holder, _) = await fixture.SeedCallerAsync("Holder eight");
-            int role = await fixture.SeedRoleAsync((Resource, AccessActions.Save, "Title = 'Alpha eight'"));
+            int role = await fixture.SeedRoleAsync((Resource, AccessActions.Save, "Title1 = 'Alpha eight'"));
             await fixture.SeedMembershipAsync(holder, role);
             int alpha = await CreateAsync(ownerSubject, "Alpha eight");
             int beta = await CreateAsync(ownerSubject, "Beta eight");
@@ -406,7 +406,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             Report report = new()
             {
-                Title = title,
+                Title1 = title,
                 Root = "core.User",
                 Kind = ReportKind.List,
                 DefinitionJson = Definition,
@@ -507,7 +507,7 @@ namespace Tellma.Core.IntegrationTests.Sharing
             await fixture.ExecuteAsync(
                 ConnectDatabase.TenantA,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES {users};
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES {stamps};
                 """);

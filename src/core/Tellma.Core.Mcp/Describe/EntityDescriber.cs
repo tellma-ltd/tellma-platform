@@ -167,12 +167,23 @@ namespace Tellma.Core.Mcp.Describe
 
             Facts(text, entity, metadata, gated);
 
-            // --- The columns ---
+            // --- The columns, each multilingual group's own name before its slots: a query reads it, a save never writes it ---
             _ = text.Append("\n## Properties\n\n| Name | Label | Type | Store type | Nullable | Editable | Max length | Precision, scale | Values | Multilingual |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
             foreach (PropertyMetadata property in metadata.Properties.Where(property => !gated.Contains(property.Name)))
             {
+                if (metadata.MultilingualGroups.FirstOrDefault(candidate => ReferenceEquals(candidate.Primary, property))?.Name is string group
+                    && schema?.Properties.FirstOrDefault(candidate => candidate.SlotColumns.Count > 0 && string.Equals(candidate.Name, group, StringComparison.Ordinal)) is PropertyDescriptor localized)
+                {
+                    _ = text.Append(invariant, $"\n| {group} | {Cell(labels.PropertyLabel(entity.EntityType, group))} | {TypeName(localized, property)} | {StoreTypeName(localized.StoreType)} | {(localized.IsNotNull ? "no" : "yes")} | query only | | | | {group} |");
+                }
+
                 PropertyDescriptor? column = schema?.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
                 _ = text.Append(invariant, $"\n| {property.Name} | {Cell(labels.PropertyLabel(entity.EntityType, property.Name))} | {TypeName(column, property)} | {StoreTypeName(column?.StoreType)} | {(property.IsNullable ? "yes" : "no")} | {Editable(property.Ownership)} | {property.MaxLength?.ToString(invariant) ?? string.Empty} | {Precision(property)} | {Cell(property.EnumValues is { Count: > 0 } values ? string.Join(", ", values) : string.Empty)} | {property.MultilingualGroup ?? string.Empty} |");
+            }
+
+            if (schema?.Properties.Any(static column => column.SlotColumns.Count > 0) == true)
+            {
+                _ = text.Append("\n\nA query-only column reads the text of its multilingual group in the reader's language, or the first language's where that one is empty. The numbered columns hold one language each; a save writes those.");
             }
 
             // --- The navigations, with the columns reachable through each under a filtered or absent grant ---

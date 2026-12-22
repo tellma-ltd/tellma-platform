@@ -33,7 +33,7 @@ namespace Tellma.Core.Tests.Crud.Save
         {
             Warm();
             Store(5);
-            _readBack.Add(new PsDocument { Id = updates ? 5 : 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = updates ? 5 : 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
             _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
             _rig.Assurance = null;
             SaveOptions options = new() { ReturnEntities = returns };
@@ -90,7 +90,7 @@ namespace Tellma.Core.Tests.Crud.Save
         {
             // --- The step-up is asked for before the persist alone: a commit is never answered with a prompt ---
             Store(5);
-            _readBack.Add(new PsDocument { Id = 5, Name = "A", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = 5, Name1 = "A", Title = "T", ModifiedAt = Committed });
             _ = _sensitiveReads.Add(PipelineSaveModel.Documents);
             _persistence.Contribute = (_, _) =>
             {

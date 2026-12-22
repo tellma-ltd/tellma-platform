@@ -70,7 +70,7 @@ namespace Tellma.Core.Tests.Crud
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }

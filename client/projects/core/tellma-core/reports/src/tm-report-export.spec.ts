@@ -56,7 +56,7 @@ function result(kind: 'List' | 'Summary' | 'Pivot', capped = false): TmReportRes
         columns: [{ role: 'Measure', type: 'Numeric' }],
         cube: { rowLevels: [], columnLevels: [], rowMembers: [], columnMembers: [], cells: [] },
       })
-    : tmReportResultFixture(kind, { root: 'acme.Customer', columns: [{ path: 'Name', label: 'Name' }], rows: [['Acme']], count: 10_000, countCapped: capped });
+    : tmReportResultFixture(kind, { root: 'acme.Customer', columns: [{ path: 'Name', label1: 'Name' }], rows: [['Acme']], count: 10_000, countCapped: capped });
 }
 
 /**

@@ -65,7 +65,7 @@ const SETTINGS: TmTenantSettingsForClient = {
 /** An envelope with the given bag. */
 function me(bag: Readonly<Record<string, string>>, tag = 'P1'): TmMeResult {
   return {
-    user: { id: 42, kind: 'Individual', state: 'Joined', name: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
+    user: { id: 42, kind: 'Individual', state: 'Joined', name1: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
     preferencesTag: tag,
     preferences: bag,
     access: { tag: 'A1', formatVersion: 1, isSystem: false, securables: [], problems: [] },

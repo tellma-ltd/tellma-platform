@@ -54,7 +54,7 @@ namespace Tellma.Core.Tests.Data.Saves
                 WHERE t.[Id] IS NULL OR (@tb0_p0 = 0 AND t.[ModifiedAt] <> s.[ModifiedAt]);
                 IF EXISTS (SELECT 1 FROM @tb0_conflicts)
                 BEGIN
-                    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]
+                    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]
                     FROM @tb0_conflicts AS c
                     LEFT JOIN [sv].[Crates] AS t ON t.[Id] = c.[Id]
                     LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
@@ -170,7 +170,7 @@ namespace Tellma.Core.Tests.Data.Saves
                 WHERE t.[Id] IS NULL OR (@tb0_p0 = 0 AND t.[ModifiedAt] <> s.[ModifiedAt]);
                 IF EXISTS (SELECT 1 FROM @tb0_conflicts)
                 BEGIN
-                    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name], u.[Name2], u.[Name3]
+                    SELECT c.[Id], c.[Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]
                     FROM @tb0_conflicts AS c
                     LEFT JOIN [sv].[Ledgers] AS t ON t.[Id] = c.[Id]
                     LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
@@ -474,7 +474,7 @@ namespace Tellma.Core.Tests.Data.Saves
             _ = conflicts.Columns.Add("Reason", typeof(string));
             _ = conflicts.Columns.Add("ModifiedAt", typeof(DateTimeOffset));
             _ = conflicts.Columns.Add("ModifiedById", typeof(int));
-            _ = conflicts.Columns.Add("Name", typeof(string));
+            _ = conflicts.Columns.Add("Name1", typeof(string));
             _ = conflicts.Columns.Add("Name2", typeof(string));
             _ = conflicts.Columns.Add("Name3", typeof(string));
             _ = conflicts.Rows.Add(7, "C", DateTimeOffset.UnixEpoch, 3, "Someone", DBNull.Value, DBNull.Value);

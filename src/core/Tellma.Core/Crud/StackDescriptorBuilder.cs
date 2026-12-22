@@ -74,7 +74,7 @@ namespace Tellma.Core.Crud
             List<ActionDescriptor> actions = Actions(stack, metadata, operations, capabilities);
 
             // --- The extras and the named filters, read from the classes with no tenant scope ---
-            IReadOnlyList<string> extras = Extras(stack, operations, metadata.IsActivatable, actions);
+            IReadOnlyList<string> extras = Extras(stack, operations, metadata, actions);
             IReadOnlyDictionary<string, FilterTree> namedFilters = NamedFilters(stack, resource);
 
             return new StackDescriptor(
@@ -411,14 +411,14 @@ namespace Tellma.Core.Crud
         ///     The details extras a stack serves: the names its service and each details contributor
         ///     declare, then the platform's <c>permissions</c> when the stack serves details and has
         ///     something to refuse. Reports a contributor declaring a name twice, and any producer
-        ///     declaring <c>permissions</c>.
+        ///     declaring <c>permissions</c> or the name of one of the entity's multilingual groups.
         /// </summary>
         /// <param name="stack">The stack.</param>
         /// <param name="operations">The stack's operations.</param>
-        /// <param name="activatable">Whether the entity is activatable.</param>
+        /// <param name="metadata">The entity's metadata.</param>
         /// <param name="actions">The stack's actions.</param>
         /// <returns>The extras, in first-declared order.</returns>
-        private ReadOnlyCollection<string> Extras(ComposedStack stack, StackOperations operations, bool activatable, List<ActionDescriptor> actions)
+        private ReadOnlyCollection<string> Extras(ComposedStack stack, StackOperations operations, EntityMetadata metadata, List<ActionDescriptor> actions)
         {
             List<string> extras = [];
             foreach (Type producer in (Type[])[stack.ServiceType!, .. stack.Components.Where(static c => c.Kind == ComponentKind.DetailsContributor).Select(static c => c.ComponentType)])
@@ -445,13 +445,22 @@ namespace Tellma.Core.Crud
                         "Rename the extra; 'permissions' is the platform's record permissions."));
                 }
 
+                // A group's own name reads as one text in the reader's language, so nothing else beside the row takes it.
+                foreach (string claimed in names.Distinct(StringComparer.Ordinal).Where(name => metadata.MultilingualGroups.Any(group => string.Equals(group.Name, name, StringComparison.OrdinalIgnoreCase))))
+                {
+                    problems.Add(new CompositionProblem(
+                        CoreCheckNames.StackComponents,
+                        $"The {(contributor ? "details contributor" : "service")} {TypeDisplay.Qualified(producer)} declares the extra '{claimed}', which is the name of a multilingual group of {metadata.Name}.",
+                        "Rename the extra; a group's own name is its text in the reader's language."));
+                }
+
                 extras.AddRange(names.Where(static name => !string.Equals(name, PermissionsExtra, StringComparison.Ordinal)));
             }
 
             // --- The platform's extra, on a stack whose rows can refuse an ability (spec 0015 §5.3 step 4) ---
             bool refusable = operations.HasFlag(StackOperations.Save)
                 || operations.HasFlag(StackOperations.Delete)
-                || activatable
+                || metadata.IsActivatable
                 || actions.Exists(static action => action is EntityActionDescriptor { IsBuiltIn: false });
             if (operations.HasFlag(StackOperations.Details) && refusable)
             {

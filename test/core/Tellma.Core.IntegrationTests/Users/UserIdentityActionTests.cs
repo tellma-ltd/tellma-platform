@@ -248,7 +248,7 @@ namespace Tellma.Core.IntegrationTests.Users
             _identity.OnInvite = async (invitations, cancellation) =>
             {
                 // The update sees the holder when it starts, then waits for Cal's row.
-                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name] = [Name] WHERE [Id] = {cal};"), other, locking);
+                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name1] = [Name1] WHERE [Id] = {cal};"), other, locking);
                 _ = await hold.ExecuteNonQueryAsync(cancellation);
                 return [.. invitations.Select(invitation => new IdentityInvitationResult(
                     invitation.Email, invitation.Email == Email(bob) ? held : ScriptedIdentityClient.SubjectOf(invitation.Email), InviteStatus.Active, null))];
@@ -527,7 +527,7 @@ namespace Tellma.Core.IntegrationTests.Users
             using CancellationTokenSource request = new();
             _identity.OnInvite = async (invitations, cancellationToken) =>
             {
-                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name] = [Name] WHERE [Id] = {ada};"), other, holding);
+                await using SqlCommand hold = new(Invariant($"UPDATE [core].[Users] SET [Name1] = [Name1] WHERE [Id] = {ada};"), other, holding);
                 _ = await hold.ExecuteNonQueryAsync(cancellationToken);
                 await request.CancelAsync();
                 return [new IdentityInvitationResult(invitations[0].Email, ScriptedIdentityClient.SubjectOf(invitations[0].Email), InviteStatus.Invited, null)];
@@ -1228,7 +1228,7 @@ namespace Tellma.Core.IntegrationTests.Users
                 ConnectDatabase.TenantA,
                 Invariant(
                     $"""
-                    INSERT INTO [core].[Users] ([Id], [Kind], [Email], [Name], [LastInviteError], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Users] ([Id], [Kind], [Email], [Name1], [LastInviteError], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     VALUES ({id}, '{kind}', {email}, N'{name}', {lastError}, 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                     INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({id});
                     """));

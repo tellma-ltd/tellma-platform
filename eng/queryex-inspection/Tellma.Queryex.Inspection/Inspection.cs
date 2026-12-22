@@ -57,6 +57,7 @@ namespace Tellma.Queryex.Inspection
     ///     The measures of an aggregate query, separated by commas, whose partial columns the
     ///     compilation appends; ignored unless the query groups.
     /// </param>
+    /// <param name="ContentSlot">The language slot of the reader the query is compiled for: 1, 2 or 3.</param>
     public sealed record InspectRequest(
         string? Select,
         string? Filter,
@@ -74,7 +75,8 @@ namespace Tellma.Queryex.Inspection
         string? Constants = null,
         bool Conjuncts = false,
         string? Measure = null,
-        string? Measures = null);
+        string? Measures = null,
+        int ContentSlot = 1);
 
     /// <summary>One scanned token, as the page shows it.</summary>
     /// <param name="Kind">What kind of token it is.</param>
@@ -306,6 +308,7 @@ namespace Tellma.Queryex.Inspection
                             Schema = LedgerFixture.Schema,
                             Parameters = declared,
                             OmittedParameters = Names(request.Omitted),
+                            ContentSlot = request.ContentSlot,
                         });
                 }
             }

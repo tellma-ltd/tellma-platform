@@ -2,9 +2,9 @@
   "render": [
     {
       "name": "a group renders the active slot",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "PrimaryAndSecondary",
-      "row": { "id": 5, "name": "Head office", "name2": "المكتب الرئيسي" },
+      "row": { "id": 5, "name1": "Head office", "name2": "المكتب الرئيسي" },
       "slot": 2,
       "locale": "en",
       "calendar": "gc",
@@ -12,9 +12,9 @@
     },
     {
       "name": "an empty active slot falls back to the first",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "PrimaryAndSecondary",
-      "row": { "id": 6, "name": "Jeddah", "name2": null },
+      "row": { "id": 6, "name1": "Jeddah", "name2": null },
       "slot": 2,
       "locale": "en",
       "calendar": "gc",
@@ -22,9 +22,9 @@
     },
     {
       "name": "an empty-text active slot falls back to the first",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "All",
-      "row": { "id": 6, "name": "Jeddah", "name2": "جدة", "name3": "" },
+      "row": { "id": 6, "name1": "Jeddah", "name2": "جدة", "name3": "" },
       "slot": 3,
       "locale": "en",
       "calendar": "gc",
@@ -32,9 +32,9 @@
     },
     {
       "name": "a slot the shape does not admit reads the first",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "Primary",
-      "row": { "id": 6, "name": "Jeddah" },
+      "row": { "id": 6, "name1": "Jeddah" },
       "slot": 2,
       "locale": "en",
       "calendar": "gc",
@@ -42,9 +42,9 @@
     },
     {
       "name": "a prefix and a name join with the fixed separator",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
-      "row": { "id": 7, "code": "1101", "name": "Cash" },
+      "row": { "id": 7, "code": "1101", "name1": "Cash" },
       "slot": 1,
       "locale": "en",
       "calendar": "gc",
@@ -52,9 +52,9 @@
     },
     {
       "name": "the separator is never localized",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "PrimaryAndSecondary",
-      "row": { "id": 7, "code": "1101", "name": "Cash", "name2": "النقد" },
+      "row": { "id": 7, "code": "1101", "name1": "Cash", "name2": "النقد" },
       "slot": 2,
       "locale": "ar-SA-u-nu-latn",
       "calendar": "gc",
@@ -62,9 +62,9 @@
     },
     {
       "name": "a name holding the separator keeps it after the first",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
-      "row": { "id": 8, "code": "A1", "name": "Rent - Office" },
+      "row": { "id": 8, "code": "A1", "name1": "Rent - Office" },
       "slot": 1,
       "locale": "en",
       "calendar": "gc",
@@ -72,9 +72,9 @@
     },
     {
       "name": "a prefix alone is the text",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
-      "row": { "id": 7, "code": "1101", "name": null },
+      "row": { "id": 7, "code": "1101", "name1": null },
       "slot": 1,
       "locale": "en",
       "calendar": "gc",
@@ -82,9 +82,9 @@
     },
     {
       "name": "neither a name nor a prefix renders the fallback",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
-      "row": { "id": 12, "code": null, "name": null },
+      "row": { "id": 12, "code": null, "name1": null },
       "slot": 1,
       "locale": "en",
       "calendar": "gc",
@@ -92,7 +92,7 @@
     },
     {
       "name": "a row with no name renders the fallback",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "Primary",
       "row": { "id": 3 },
       "slot": 1,
@@ -102,7 +102,7 @@
     },
     {
       "name": "the fallback writes the id ungrouped",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"] },
       "shape": "Primary",
       "row": { "id": 12345 },
       "slot": 1,
@@ -183,9 +183,9 @@
     },
     {
       "name": "bidi controls are stripped from the text",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
-      "row": { "id": 7, "code": "‏1101", "name": "‫Cash‬⁦⁩" },
+      "row": { "id": 7, "code": "‏1101", "name1": "‫Cash‬⁦⁩" },
       "slot": 1,
       "locale": "en",
       "calendar": "gc",
@@ -195,31 +195,31 @@
   "expansion": [
     {
       "name": "one language selects the first twin and the prefix",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "navigation": null,
-      "columns": ["Id", "Name", "Code"]
+      "columns": ["Id", "Name1", "Code"]
     },
     {
       "name": "two languages select two twins",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "PrimaryAndSecondary",
       "navigation": null,
-      "columns": ["Id", "Name", "Name2", "Code"]
+      "columns": ["Id", "Name1", "Name2", "Code"]
     },
     {
       "name": "a navigation prefixes every column",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "All",
       "navigation": "Parent",
-      "columns": ["Parent.Id", "Parent.Name", "Parent.Name2", "Parent.Name3", "Parent.Code"]
+      "columns": ["Parent.Id", "Parent.Name1", "Parent.Name2", "Parent.Name3", "Parent.Code"]
     },
     {
       "name": "a group without a third twin stops at the second",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", null] },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", null] },
       "shape": "All",
       "navigation": null,
-      "columns": ["Id", "Name", "Name2"]
+      "columns": ["Id", "Name1", "Name2"]
     },
     {
       "name": "a scalar source is one column under every shape",
@@ -240,12 +240,12 @@
   "findable": [
     {
       "name": "a pasted prefix and name find the row by both halves",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "PrimaryAndSecondary",
       "rows": [
-        { "id": 7, "code": "1101", "name": "Cash", "name2": "النقد" },
-        { "id": 11, "code": "1101", "name": "Cash float" },
-        { "id": 12, "code": "1102", "name": "Cash" }
+        { "id": 7, "code": "1101", "name1": "Cash", "name2": "النقد" },
+        { "id": 11, "code": "1101", "name1": "Cash float" },
+        { "id": 12, "code": "1102", "name1": "Cash" }
       ],
       "text": "1101 - Cash",
       "search": [7, 11],
@@ -253,11 +253,11 @@
     },
     {
       "name": "the split matches the name in any admitted slot",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "PrimaryAndSecondary",
       "rows": [
-        { "id": 7, "code": "1101", "name": "Cash", "name2": "النقد" },
-        { "id": 12, "code": "1102", "name": "Cash", "name2": "النقد" }
+        { "id": 7, "code": "1101", "name1": "Cash", "name2": "النقد" },
+        { "id": 12, "code": "1102", "name1": "Cash", "name2": "النقد" }
       ],
       "text": "1101 - النقد",
       "search": [7],
@@ -265,12 +265,12 @@
     },
     {
       "name": "a name holding the separator splits at the first one",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "rows": [
-        { "id": 8, "code": "A1", "name": "Rent - Office" },
-        { "id": 13, "code": "A1", "name": "Rent" },
-        { "id": 14, "code": "Rent", "name": "Office" }
+        { "id": 8, "code": "A1", "name1": "Rent - Office" },
+        { "id": 13, "code": "A1", "name1": "Rent" },
+        { "id": 14, "code": "Rent", "name1": "Office" }
       ],
       "text": "A1 - Rent - Office",
       "search": [8],
@@ -278,12 +278,12 @@
     },
     {
       "name": "a name holding the separator pasted alone also splits",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "rows": [
-        { "id": 8, "code": "A1", "name": "Rent - Office" },
-        { "id": 13, "code": "A1", "name": "Rent" },
-        { "id": 14, "code": "Rent", "name": "Office" }
+        { "id": 8, "code": "A1", "name1": "Rent - Office" },
+        { "id": 13, "code": "A1", "name1": "Rent" },
+        { "id": 14, "code": "Rent", "name1": "Office" }
       ],
       "text": "Rent - Office",
       "search": [14],
@@ -318,14 +318,14 @@
       "name": "an integer prefix equals the left half, native digits read as Latin",
       "rule": {
         "key": "Id",
-        "twins": ["Name", "Name2", "Name3"],
+        "twins": ["Name1", "Name2", "Name3"],
         "prefix": "Number",
         "prefixType": "integer"
       },
       "shape": "Primary",
       "rows": [
-        { "id": 5, "number": 1101, "name": "Cash" },
-        { "id": 6, "number": 1102, "name": "Cash" }
+        { "id": 5, "number": 1101, "name1": "Cash" },
+        { "id": 6, "number": 1102, "name1": "Cash" }
       ],
       "text": "١١٠١ - Cash",
       "search": [5],
@@ -333,11 +333,11 @@
     },
     {
       "name": "the hash and the id find the row by its key",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "rows": [
-        { "id": 7, "code": "1101", "name": "Cash" },
-        { "id": 17, "code": "1117", "name": "Seven" }
+        { "id": 7, "code": "1101", "name1": "Cash" },
+        { "id": 17, "code": "1117", "name1": "Seven" }
       ],
       "text": "#7",
       "search": [7],
@@ -345,11 +345,11 @@
     },
     {
       "name": "a bare id is searched, never pasted",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "rows": [
-        { "id": 7, "code": "1101", "name": "Cash" },
-        { "id": 17, "code": "1117", "name": "Seven" }
+        { "id": 7, "code": "1101", "name1": "Cash" },
+        { "id": 17, "code": "1117", "name1": "Seven" }
       ],
       "text": "7",
       "search": [7],
@@ -357,11 +357,11 @@
     },
     {
       "name": "a pasted name ignores case, never accents",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "shape": "Primary",
       "rows": [
-        { "id": 21, "code": "C1", "name": "Café" },
-        { "id": 22, "code": "C2", "name": "Cafe" }
+        { "id": 21, "code": "C1", "name1": "Café" },
+        { "id": 22, "code": "C2", "name1": "Cafe" }
       ],
       "text": "CAFÉ",
       "search": [],
@@ -381,83 +381,83 @@
   "searchText": [
     {
       "name": "a prefix-searchable code matches from its start",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
-      "searchable": { "Code": "Prefix", "Name": "Contains" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
+      "searchable": { "Code": "Prefix", "Name1": "Contains" },
       "shape": "Primary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "sd",
       "found": [3]
     },
     {
       "name": "a prefix-searchable code is no match inside it",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
-      "searchable": { "Code": "Prefix", "Name": "Contains" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
+      "searchable": { "Code": "Prefix", "Name1": "Contains" },
       "shape": "Primary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "dg",
       "found": []
     },
     {
       "name": "a searchable name matches anywhere in it",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
-      "searchable": { "Code": "Prefix", "Name": "Contains" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
+      "searchable": { "Code": "Prefix", "Name1": "Contains" },
       "shape": "Primary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "riyal",
       "found": [2]
     },
     {
       "name": "a second-language slot matches anywhere beside a prefix-searchable code",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
-      "searchable": { "Code": "Prefix", "Name": "Contains" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
+      "searchable": { "Code": "Prefix", "Name1": "Contains" },
       "shape": "PrimaryAndSecondary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "أمريكي",
       "found": [1]
     },
     {
       "name": "a slot the shape does not admit is no match",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
-      "searchable": { "Code": "Prefix", "Name": "Contains" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
+      "searchable": { "Code": "Prefix", "Name1": "Contains" },
       "shape": "Primary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "سعودي",
       "found": []
     },
     {
       "name": "a code searched by the convention matches anywhere in it",
-      "rule": { "key": "Id", "twins": ["Name", "Name2", "Name3"], "prefix": "Code" },
+      "rule": { "key": "Id", "twins": ["Name1", "Name2", "Name3"], "prefix": "Code" },
       "searchable": {
-        "Name": "Contains",
+        "Name1": "Contains",
         "Name2": "Contains",
         "Name3": "Contains",
         "Code": "Contains"
       },
       "shape": "Primary",
       "rows": [
-        { "id": 1, "code": "USD", "name": "US Dollar", "name2": "دولار أمريكي" },
-        { "id": 2, "code": "SAR", "name": "Saudi Riyal", "name2": "ريال سعودي" },
-        { "id": 3, "code": "SDG", "name": "Sudanese Pound", "name2": "جنيه سوداني" }
+        { "id": 1, "code": "USD", "name1": "US Dollar", "name2": "دولار أمريكي" },
+        { "id": 2, "code": "SAR", "name1": "Saudi Riyal", "name2": "ريال سعودي" },
+        { "id": 3, "code": "SDG", "name1": "Sudanese Pound", "name2": "جنيه سوداني" }
       ],
       "text": "sd",
       "found": [1, 3]

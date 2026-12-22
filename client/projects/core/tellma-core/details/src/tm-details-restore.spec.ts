@@ -123,7 +123,7 @@ class TmTestViewLayout {
 /** A page hatch that shows a link's row itself, keeping every target it rendered with. */
 @Component({
   selector: 'tm-test-hatch-page',
-  template: `<p class="tm-test-hatch">{{ details.entity()?.['name'] }}</p>`,
+  template: `<p class="tm-test-hatch">{{ details.entity()?.['name1'] }}</p>`,
 })
 class TmTestHatchPage {
   /** The targets the hatch rendered with, in order. */
@@ -172,7 +172,7 @@ function customer(id: number, name = `Customer ${id}`): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name,
+        name1: name,
         customerType: 'Retail',
         creditLimit: '0',
         isActive: true,
@@ -327,8 +327,8 @@ describe('the details restore', () => {
     await open('/17/customers/5');
     await (await page()).click('edit');
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
-    form()['name']!().value.set('Renamed');
-    await tmSettleUntil(() => (stored()?.['model'] as TmJsonObject | undefined)?.['name'] === 'Renamed', 'the draft is written');
+    form()['name1']!().value.set('Renamed');
+    await tmSettleUntil(() => (stored()?.['model'] as TmJsonObject | undefined)?.['name1'] === 'Renamed', 'the draft is written');
     return draftKey();
   }
 
@@ -403,7 +403,7 @@ describe('the details restore', () => {
     await reload(key, draft as TmJson, () => rig.api.setFingerprint('customers/save', 'contract-1'));
     const harness = await resume();
 
-    expect([layout().details.model()['name'], layout().details.entity()?.['name'], reads().length]).toEqual(['Renamed', 'Customer 5', 1]);
+    expect([layout().details.model()['name1'], layout().details.entity()?.['name1'], reads().length]).toEqual(['Renamed', 'Customer 5', 1]);
     expect(await harness.getNotice()).toBe('Your unsaved changes were restored.');
     expect(telemetry('tm.details.draft-restored')).toEqual([{ mode: 'edit', stale: false, saving: false, reconciled: false }]);
 
@@ -416,14 +416,14 @@ describe('the details restore', () => {
     await start();
     await router.navigateByUrl('/17/customers/new');
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
-    form()['name']!().value.set('Draft customer');
+    form()['name1']!().value.set('Draft customer');
     await tmSettleUntil(() => stored()?.['mode'] === 'create', 'the draft is written');
     const key = draftKey();
     const draft = stored();
 
     await reload(key, draft as TmJson);
     await router.navigateByUrl('/17/customers/new');
-    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Draft customer', 'the draft resumes');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name1'] === 'Draft customer', 'the draft resumes');
 
     expect([layout().details.mode(), rig.api.calls().filter((call) => call.route.startsWith('customers/'))]).toEqual(['create', []]);
     expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
@@ -486,13 +486,13 @@ describe('the details restore', () => {
     await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
     await tmSettle();
     const draft = stored();
-    expect(draft).toMatchObject({ mode: 'edit', model: { name: 'Renamed' } });
+    expect(draft).toMatchObject({ mode: 'edit', model: { name1: 'Renamed' } });
     expect(draft).not.toHaveProperty('savingAt');
 
     await reload(key, draft as TmJson);
     const harness = await resume();
 
-    expect([layout().details.model()['name'], await harness.getNotice()]).toEqual(['Renamed', 'Your unsaved changes were restored.']);
+    expect([layout().details.model()['name1'], await harness.getNotice()]).toEqual(['Renamed', 'Your unsaved changes were restored.']);
   });
 
   it("reconciles a draft of another write contract, saying the app was updated and what didn't carry over", async () => {
@@ -506,7 +506,7 @@ describe('the details restore', () => {
     await reload(key, older, () => rig.api.setFingerprint('customers/save', 'contract-2'));
     const harness = await resume();
 
-    expect(layout().details.model()['name']).toBe('Renamed');
+    expect(layout().details.model()['name1']).toBe('Renamed');
     expect(layout().details.model()).not.toHaveProperty('retiredMember');
     expect(await harness.getNotice()).toBe(
       "Acme was updated while you were editing. Your changes were restored; check them before saving. 1 change couldn't be carried over.",
@@ -543,7 +543,7 @@ describe('the details restore', () => {
     await tmSettleUntil(() => band().scrollTop === 600, 'the scroll returns');
 
     expect(reads()).toHaveLength(1);
-    expect(layout().details.entity()?.['name']).toBe('Customer 5');
+    expect(layout().details.entity()?.['name1']).toBe('Customer 5');
     expect(telemetry('tm.details.load')).toEqual([
       { source: 'network', outcome: 'ok' },
       { source: 'state', outcome: 'ok' },
@@ -563,14 +563,14 @@ describe('the details restore', () => {
 
     TestBed.inject(Location).back();
     await tmSettleUntil(
-      () => TmTestRestoreLayout.latest?.details.entity()?.['name'] === 'Customer 5' && reads().length === 2,
+      () => TmTestRestoreLayout.latest?.details.entity()?.['name1'] === 'Customer 5' && reads().length === 2,
       'the remembered record shows while its read runs',
     );
     // The held read keeps the page unstable, so the harness must not wait for it.
     expect(await manualChangeDetection(async () => (await page()).isProgressShown())).toBe(true);
 
     release();
-    await tmSettleUntil(() => layout().details.entity()?.['name'] === 'Customer 5 (renamed)', 'the read refreshes it');
+    await tmSettleUntil(() => layout().details.entity()?.['name1'] === 'Customer 5 (renamed)', 'the read refreshes it');
     expect(telemetry('tm.details.load').at(-1)).toEqual({ source: 'stale', outcome: 'ok' });
   });
 
@@ -587,12 +587,12 @@ describe('the details restore', () => {
 
     TestBed.inject(Location).back();
     await tmSettleUntil(
-      () => TmTestRestoreLayout.latest?.details.entity()?.['name'] === 'Customer 5' && reads().length === 2,
+      () => TmTestRestoreLayout.latest?.details.entity()?.['name1'] === 'Customer 5' && reads().length === 2,
       'the remembered record shows while its read runs',
     );
 
     release();
-    await tmSettleUntil(() => layout().details.entity()?.['name'] === 'Customer 5 (moved)', 'the read refreshes it');
+    await tmSettleUntil(() => layout().details.entity()?.['name1'] === 'Customer 5 (moved)', 'the read refreshes it');
     expect(telemetry('tm.details.load').at(-1)).toEqual({ source: 'stale', outcome: 'ok' });
   });
 
@@ -633,17 +633,17 @@ describe('the details restore', () => {
     pageState.remember(tmPageStateKey('/17/customers/5'), { entity, related: {}, extras: {}, tabs: {}, cards: {}, scroll: { body: 0, aside: 0, panels: {} } });
     await open('/17/customers/5');
     TestBed.inject(Router).setUpLocationChangeListener();
-    expect([reads().length, layout().details.entity()?.['name']]).toEqual([0, 'Saved name']);
+    expect([reads().length, layout().details.entity()?.['name1']]).toEqual([0, 'Saved name']);
 
     serverName = 'Renamed elsewhere';
     await (await page()).click('refresh');
-    await tmSettleUntil(() => layout().details.entity()?.['name'] === 'Renamed elsewhere', 'the refresh lands');
+    await tmSettleUntil(() => layout().details.entity()?.['name1'] === 'Renamed elsewhere', 'the refresh lands');
     await router.navigateByUrl('/17');
     await tmSettle();
 
     await back('/17/customers/5');
 
-    expect([reads().length, layout().details.entity()?.['name']]).toEqual([1, 'Renamed elsewhere']);
+    expect([reads().length, layout().details.entity()?.['name1']]).toEqual([1, 'Renamed elsewhere']);
   });
 
   it('copies a clone from the snapshot of the record it leaves, with no read', async () => {
@@ -652,7 +652,7 @@ describe('the details restore', () => {
     TmTestRestoreLayout.latest = null;
 
     await router.navigateByUrl('/17/customers/new?clone=5');
-    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Customer 5', 'the copy starts');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name1'] === 'Customer 5', 'the copy starts');
 
     expect([reads().length, layout().details.mode(), layout().details.id(), layout().details.model()['code']]).toEqual([1, 'create', null, 'C-005']);
   });
@@ -669,7 +669,7 @@ describe('the details restore', () => {
     TmTestRestoreLayout.latest = null;
     TestBed.inject(Location).back();
     await tmSettleUntil(
-      () => TmTestRestoreLayout.latest?.details.entity()?.['name'] === 'Customer 5' && reads().length === 2,
+      () => TmTestRestoreLayout.latest?.details.entity()?.['name1'] === 'Customer 5' && reads().length === 2,
       'the remembered record shows while its read runs',
     );
     await router.navigateByUrl('/17');
@@ -679,7 +679,7 @@ describe('the details restore', () => {
     await back('/17/customers/5');
 
     await tmSettleUntil(() => reads().length === 3, 'the record is read again');
-    expect(layout().details.entity()?.['name']).toBe('Customer 5');
+    expect(layout().details.entity()?.['name1']).toBe('Customer 5');
   });
 
   it('remembers a record stepped away from in place, and not one a refresh refused', async () => {
@@ -690,7 +690,7 @@ describe('the details restore', () => {
 
     // --- The step back shows customer 5 as it was left, with no request ---
     await back('/17/customers/5');
-    expect([readsOf5(), layout().details.entity()?.['name']]).toEqual([1, 'Customer 5']);
+    expect([readsOf5(), layout().details.entity()?.['name1']]).toEqual([1, 'Customer 5']);
 
     // --- A refresh the server refuses forgets it: the next return reads it again ---
     refuseNextRead();
@@ -764,8 +764,8 @@ describe('the details restore', () => {
   it("resumes a clone's draft of the same source with no request, and drops one of another source to copy afresh", async () => {
     await start();
     await router.navigateByUrl('/17/customers/new?clone=5');
-    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Customer 5', 'the copy starts');
-    form()['name']!().value.set('Copied');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name1'] === 'Customer 5', 'the copy starts');
+    form()['name1']!().value.set('Copied');
     await tmSettleUntil(() => stored()?.['clonedFrom'] === 5, 'the draft is written');
     const key = draftKey();
     const draft = stored() as TmJsonObject;
@@ -773,13 +773,13 @@ describe('the details restore', () => {
     // --- The same source: the draft resumes, and nothing is read, not even the source ---
     await reload(key, draft);
     await router.navigateByUrl('/17/customers/new?clone=5');
-    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Copied', 'the draft resumes');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name1'] === 'Copied', 'the draft resumes');
     expect([layout().details.mode(), reads()]).toEqual(['create', []]);
 
     // --- Another source: the draft is dropped, and the source is read and copied ---
     await reload(key, { ...draft, clonedFrom: 6 });
     await router.navigateByUrl('/17/customers/new?clone=5');
-    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name'] === 'Customer 5', 'the copy starts');
+    await tmSettleUntil(() => TmTestRestoreLayout.latest?.details.model()['name1'] === 'Customer 5', 'the copy starts');
     expect([reads().length, stored()]).toEqual([1, undefined]);
   });
 
@@ -796,8 +796,8 @@ describe('the details restore', () => {
     await tmSettleUntil(() => layout().details.mode() === 'view', 'the edit ends');
     await harness.click('edit');
     await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
-    form()['name']!().value.set('Renamed again');
-    await tmSettleUntil(() => (stored()?.['model'] as TmJsonObject | undefined)?.['name'] === 'Renamed again', 'the draft is written');
+    form()['name1']!().value.set('Renamed again');
+    await tmSettleUntil(() => (stored()?.['model'] as TmJsonObject | undefined)?.['name1'] === 'Renamed again', 'the draft is written');
 
     expect(stored()).not.toHaveProperty('savingAt');
   });

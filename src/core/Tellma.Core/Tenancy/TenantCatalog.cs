@@ -199,7 +199,7 @@ namespace Tellma.Core.Tenancy
                 throw new ArgumentException("Each name must be paired with the language code at its position: one to three codes, and a name for each.", nameof(names));
             }
 
-            string name = ValidName(names.Name, nameof(names));
+            string name = ValidName(names.Name1, nameof(names));
             string? name2 = names.Name2 is null ? null : ValidName(names.Name2, nameof(names));
             string? name3 = names.Name3 is null ? null : ValidName(names.Name3, nameof(names));
             foreach (string language in names.Languages)

@@ -16,7 +16,7 @@ namespace Tellma.Core.Abstractions.Reports
     // default (a chart's type, a threshold's value) that the document never stated.
 
     /// <summary>A stored report's definition document: its parameters, its row filter, its one kind block and its drill-through columns.</summary>
-    /// <param name="FormatVersion">The document's format version; 1.</param>
+    /// <param name="FormatVersion">The document's format version; 2.</param>
     /// <param name="Parameters">The parameters a run binds; null for none.</param>
     /// <param name="Filter">A query language predicate over the root, at row level; null for none.</param>
     /// <param name="List">The block of a list report.</param>
@@ -38,7 +38,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <summary>A column, dimension, measure or attribute of a report: a column key or an expression, with its labels and display.</summary>
     /// <param name="Path">A column key of the root; exactly one of it and <paramref name="Expr" />.</param>
     /// <param name="Expr">A query language value expression; exactly one of it and <paramref name="Path" />.</param>
-    /// <param name="Label">The label in content slot 1, at most 255 characters.</param>
+    /// <param name="Label1">The label in content slot 1, at most 255 characters.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels, as seeds use.</param>
@@ -48,7 +48,7 @@ namespace Tellma.Core.Abstractions.Reports
     public record ReportTerm(
         string? Path,
         string? Expr,
-        string? Label,
+        string? Label1,
         string? Label2,
         string? Label3,
         string? LabelKey,
@@ -58,7 +58,7 @@ namespace Tellma.Core.Abstractions.Reports
     /// <summary>A grouping term of a pivot axis or a chart: a term with its member order, expansion, tree and attributes.</summary>
     /// <param name="Path">A column key of the root; exactly one of it and <paramref name="Expr" />.</param>
     /// <param name="Expr">A query language value expression; exactly one of it and <paramref name="Path" />.</param>
-    /// <param name="Label">The label in content slot 1.</param>
+    /// <param name="Label1">The label in content slot 1.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
@@ -72,7 +72,7 @@ namespace Tellma.Core.Abstractions.Reports
     public sealed record ReportDimension(
         string? Path,
         string? Expr,
-        string? Label,
+        string? Label1,
         string? Label2,
         string? Label3,
         string? LabelKey,
@@ -82,7 +82,7 @@ namespace Tellma.Core.Abstractions.Reports
         bool? Expand,
         bool? Tree,
         IReadOnlyList<ReportTerm>? Attributes)
-        : ReportTerm(Path, Expr, Label, Label2, Label3, LabelKey, Display, Format);
+        : ReportTerm(Path, Expr, Label1, Label2, Label3, LabelKey, Display, Format);
 
     /// <summary>The parameters of a display.</summary>
     /// <param name="Decimals">The fraction digits of a numeric display.</param>
@@ -102,12 +102,12 @@ namespace Tellma.Core.Abstractions.Reports
 
     /// <summary>One value's label under an <c>enum</c> display.</summary>
     /// <param name="Value">The term's value: a string, a number or a boolean.</param>
-    /// <param name="Label">The label in content slot 1.</param>
+    /// <param name="Label1">The label in content slot 1.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    public sealed record ReportChoice([property: JsonRequired] JsonElement Value, string? Label, string? Label2, string? Label3, string? LabelKey);
+    public sealed record ReportChoice([property: JsonRequired] JsonElement Value, string? Label1, string? Label2, string? Label3, string? LabelKey);
 
     /// <summary>One ordering of a list or summary: a column by its index, or an expression.</summary>
     /// <param name="Term">A zero-based index into the columns; exactly one of it and <paramref name="Expr" />.</param>
@@ -196,7 +196,7 @@ namespace Tellma.Core.Abstractions.Reports
 
     /// <summary>A parameter a run binds, which the document's expressions name with <c>@key</c>.</summary>
     /// <param name="Key">The parameter's name.</param>
-    /// <param name="Label">The label in content slot 1.</param>
+    /// <param name="Label1">The label in content slot 1.</param>
     /// <param name="Label2">The label in content slot 2.</param>
     /// <param name="Label3">The label in content slot 3.</param>
     /// <param name="LabelKey">A string resource key instead of the three labels.</param>
@@ -209,7 +209,7 @@ namespace Tellma.Core.Abstractions.Reports
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ReportParameter(
         [property: JsonRequired] string Key,
-        string? Label,
+        string? Label1,
         string? Label2,
         string? Label3,
         string? LabelKey,

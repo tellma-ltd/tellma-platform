@@ -11,10 +11,11 @@ import { tmSearchNormalize } from '@tellma/core/search-normalize';
 // The path picker's tree (spec 0029 §11.2, §11.3), built from the local
 // descriptors so a branch never waits on a request: each node's children
 // are built the first time it shows and kept until the inputs change. The
-// tree shows queryable scalars, each multilingual group as one node,
-// navigations as branches, image and file navigations, and with date parts
-// each date field's parts; it hides foreign keys, non-queryable properties,
-// twins beyond the tenant's languages and every path the user cannot reach.
+// tree shows queryable scalars, each multilingual group as one node with its
+// slots below it when the tenant has several languages, navigations as
+// branches, image and file navigations, and with date parts each date field's
+// parts; it hides foreign keys, non-queryable properties, slots beyond the
+// tenant's languages and every path the user cannot reach.
 
 /** One field the path picker offers. */
 export interface TmPathNode {
@@ -60,11 +61,11 @@ export interface ɵTmPathTreeOptions {
 type TmBranch =
   | { readonly kind: 'entity'; readonly entity: string; readonly prefix: string; readonly steps: number }
   | {
-      readonly kind: 'twins';
+      readonly kind: 'slots';
       readonly entity: string;
       readonly group: string;
       readonly prefix: string;
-      /** The slash label the twins hang from: the group's parent's, since a twin's label names the group. */
+      /** The slash label the slots hang from: the group's parent's, since a slot's label names the group. */
       readonly parentPath: Signal<string> | null;
     }
   | { readonly kind: 'parts'; readonly path: string; readonly type: TmDataType };
@@ -264,8 +265,8 @@ export class ɵTmPathTree {
       children = untracked(() =>
         branch.kind === 'entity'
           ? this.#entityChildren(branch, parentPath)
-          : branch.kind === 'twins'
-            ? this.#twins(branch)
+          : branch.kind === 'slots'
+            ? this.#slots(branch)
             : this.#parts(branch, parentPath),
       );
       this.#built.set(key, children);
@@ -290,7 +291,7 @@ export class ɵTmPathTree {
     const descriptor = entities.get(branch.entity);
     const nodes: TmPathNode[] = [];
 
-    // --- Scalars and groups; a foreign key's navigation stands for it, and a twin sits under its group ---
+    // --- Scalars and groups; a foreign key's navigation stands for it, and a slot sits under its group ---
     for (const property of descriptor.properties) {
       const { group, slot } = property.multilingual ?? {};
       if (!property.queryable || property.foreignKeyOf !== undefined || (slot !== undefined && slot > 1)) {
@@ -306,9 +307,9 @@ export class ɵTmPathTree {
         // The group, labelled without a language's symbol.
         const label = entities.resolve(branch.entity, group)?.label ?? property.label;
         const node = this.#node({ key, kind: 'text', type: property.type, label }, parentPath);
-        const twins = descriptor.properties.some((other) => other.multilingual?.group === group && other.multilingual.slot > 1);
-        if (mode === 'columns' && twins) {
-          this.#branches.set(node, { kind: 'twins', entity: branch.entity, group, prefix: branch.prefix, parentPath });
+        const several = descriptor.properties.some((other) => other.multilingual?.group === group && other.multilingual.slot > 1);
+        if (several) {
+          this.#branches.set(node, { kind: 'slots', entity: branch.entity, group, prefix: branch.prefix, parentPath });
         }
         if (this.accepts(node) || this.#branches.has(node)) {
           nodes.push(node);
@@ -348,15 +349,16 @@ export class ɵTmPathTree {
   }
 
   /**
-   * A group's twins, as column keys, in slot order.
+   * A group's admitted slots in slot order, the first one included: each
+   * reads its own language, where the group reads the user's.
    *
    * @param branch - The group.
-   * @returns The twins.
+   * @returns The slots.
    */
-  #twins(branch: Extract<TmBranch, { kind: 'twins' }>): readonly TmPathNode[] {
+  #slots(branch: Extract<TmBranch, { kind: 'slots' }>): readonly TmPathNode[] {
     const descriptor = this.#options.entities.get(branch.entity);
     return descriptor.properties
-      .filter((property) => property.multilingual?.group === branch.group && property.multilingual.slot > 1)
+      .filter((property) => property.multilingual?.group === branch.group)
       .filter((property) => this.#reachable(branch.prefix + property.name))
       .map((property) => this.#node({ key: branch.prefix + property.name, kind: 'value', type: property.type, label: property.label }, branch.parentPath))
       .filter((node) => this.accepts(node));

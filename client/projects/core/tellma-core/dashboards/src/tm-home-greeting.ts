@@ -115,8 +115,8 @@ export class TmHomeGreeting {
       return this.#session.profile()?.name ?? '';
     }
     const slot = this.#l10n.contentSlot();
-    const name = slot === 3 ? user.name3 : slot === 2 ? user.name2 : user.name;
-    return name?.trim() || user.name;
+    const name = slot === 3 ? user.name3 : slot === 2 ? user.name2 : user.name1;
+    return name?.trim() || user.name1;
   });
 
   /** The greeting's text before and after the name. */

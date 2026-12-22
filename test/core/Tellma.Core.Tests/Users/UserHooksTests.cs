@@ -29,12 +29,12 @@ namespace Tellma.Core.Tests.Users
         [Fact]
         public async Task A_save_normalises_each_row()
         {
-            User row = new() { Kind = UserKind.Individual, Name = " Ada ", Email = " Ada@Example.com ", PreferredLanguage = "AR" };
+            User row = new() { Kind = UserKind.Individual, Name1 = " Ada ", Email = " Ada@Example.com ", PreferredLanguage = "AR" };
             SaveContext<User> context = AccessRulesHarness.Save(new RulesLoader(), UsersKit.CallerId, (row, null));
 
             await _kit.Hooks.PreprocessAsync(context);
 
-            Assert.Equal("Ada", row.Name);
+            Assert.Equal("Ada", row.Name1);
             Assert.Equal("ada@example.com", row.Email);
             Assert.Equal("ar", row.PreferredLanguage);
         }
@@ -45,7 +45,7 @@ namespace Tellma.Core.Tests.Users
             User row = new()
             {
                 Kind = UserKind.Individual,
-                Name = "Ada",
+                Name1 = "Ada",
                 Email = "ada@example.com",
                 PreferredLanguage = "fr",
                 PreferredCalendar = "xx",
@@ -76,7 +76,7 @@ namespace Tellma.Core.Tests.Users
             User row = new()
             {
                 Kind = UserKind.Individual,
-                Name = "Ada",
+                Name1 = "Ada",
                 Email = "ada@example.com",
                 PreferredLanguage = "ar",
                 PreferredCalendar = "uq",
@@ -95,9 +95,9 @@ namespace Tellma.Core.Tests.Users
         [Fact]
         public async Task A_stored_value_no_longer_offered_is_left_alone_until_it_changes()
         {
-            User before = new() { Id = 7, Kind = UserKind.Individual, Name = "Ada", Email = "ada@example.com", PreferredLanguage = "fr", ContactMobile = "0501234567" };
-            User unchanged = new() { Id = 7, Kind = UserKind.Individual, Name = "Ada L.", Email = "ada@example.com", PreferredLanguage = "fr", ContactMobile = "0501234567" };
-            User changed = new() { Id = 7, Kind = UserKind.Individual, Name = "Ada", Email = "ada@example.com", PreferredLanguage = "de", ContactMobile = "0501234567" };
+            User before = new() { Id = 7, Kind = UserKind.Individual, Name1 = "Ada", Email = "ada@example.com", PreferredLanguage = "fr", ContactMobile = "0501234567" };
+            User unchanged = new() { Id = 7, Kind = UserKind.Individual, Name1 = "Ada L.", Email = "ada@example.com", PreferredLanguage = "fr", ContactMobile = "0501234567" };
+            User changed = new() { Id = 7, Kind = UserKind.Individual, Name1 = "Ada", Email = "ada@example.com", PreferredLanguage = "de", ContactMobile = "0501234567" };
             SaveContext<User> context = AccessRulesHarness.Save(new RulesLoader(), UsersKit.CallerId, (unchanged, before), (changed, before));
 
             await _kit.Hooks.ValidateAsync(context);

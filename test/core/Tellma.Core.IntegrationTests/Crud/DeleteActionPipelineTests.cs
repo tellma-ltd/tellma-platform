@@ -113,7 +113,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal(2, renameTrips);
             Assert.Equal(["W-502"], fixture.Probe.Renamed);
             Assert.Equal(0, await CountAsync("[fixture].[Widgets] WHERE [Id] = 501"));
-            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 502 AND [Name] = N'Renamed'"));
+            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 502 AND [Name1] = N'Renamed'"));
         }
 
         // --- Hidden equals missing, then the grant ---
@@ -419,9 +419,9 @@ namespace Tellma.Core.IntegrationTests.Crud
 
             // --- The action commits for both targets; only the one meeting the condition changed ---
             Assert.Equal([561L, 562L], renamed.Ids);
-            Assert.Equal(1, await CountAsync(Invariant($"[fixture].[Widgets] WHERE [Id] = 561 AND [Name] = N'Conditional' AND [ModifiedById] = {userId}")));
+            Assert.Equal(1, await CountAsync(Invariant($"[fixture].[Widgets] WHERE [Id] = 561 AND [Name1] = N'Conditional' AND [ModifiedById] = {userId}")));
             Assert.NotEqual(matching, await WidgetStampAsync(561));
-            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 562 AND [Name] = N'W-562'"));
+            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 562 AND [Name1] = N'W-562'"));
             Assert.Equal(other, await WidgetStampAsync(562));
         }
 
@@ -441,7 +441,7 @@ namespace Tellma.Core.IntegrationTests.Crud
 
             ValidationError error = Assert.Single(refused.Errors);
             Assert.Equal((NotRenamable, ValidationPath.Root), (error.Code, error.Path));
-            Assert.Equal(0, await CountAsync("[fixture].[Widgets] WHERE [Id] IN (563, 564) AND [Name] = N'Refused'"));
+            Assert.Equal(0, await CountAsync("[fixture].[Widgets] WHERE [Id] IN (563, 564) AND [Name1] = N'Refused'"));
             Assert.Equal((first, second), (await WidgetStampAsync(563), await WidgetStampAsync(564)));
         }
 
@@ -466,7 +466,7 @@ namespace Tellma.Core.IntegrationTests.Crud
                 scope => WidgetService(scope).ExecuteActionAsync(Rename, [566], new WidgetRename { Name = "W-566" }, new ActionOptions(), Token));
 
             Assert.NotEqual(refusing, await WidgetStampAsync(565));
-            Assert.Equal(1, await CountAsync(Invariant($"[fixture].[Widgets] WHERE [Id] = 565 AND [Name] = N'W-565' AND [ModifiedById] = {userId}")));
+            Assert.Equal(1, await CountAsync(Invariant($"[fixture].[Widgets] WHERE [Id] = 565 AND [Name1] = N'W-565' AND [ModifiedById] = {userId}")));
             Assert.Equal(skipping, await WidgetStampAsync(566));
         }
 
@@ -499,7 +499,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal([541L], renamed.Ids);
             Assert.Equal((3, 2), (trips, validated));
             Assert.Equal(["W-541"], fixture.Probe.Renamed);
-            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 541 AND [Name] = N'Recomposed'"));
+            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 541 AND [Name1] = N'Recomposed'"));
         }
 
         // --- A method's own tables, named before the persist batch exists ---
@@ -533,7 +533,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal([551L], renamed.Ids);
             Assert.Equal(2, trips);
             Assert.Equal(ReservedSqlNames.RecordingPrefix + "0_t", named?.Name);
-            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 551 AND [Name] = N'Named'"));
+            Assert.Equal(1, await CountAsync("[fixture].[Widgets] WHERE [Id] = 551 AND [Name1] = N'Named'"));
             Assert.NotEqual(before, await PreferencesTagAsync(userId));
         }
 
@@ -594,7 +594,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         {
             return fixture.Connect.ExecuteAsync(
                 ConnectDatabase.TenantA,
-                DataQueryDatabase.Stamped("fixture.Widgets", "[Id], [Code], [Kind], [Name], [Subject]", [.. ids.Select(static id => Invariant($"({id}, 'W-{id}', 'Plain', N'W-{id}', N's-{id}')"))]));
+                DataQueryDatabase.Stamped("fixture.Widgets", "[Id], [Code], [Kind], [Name1], [Subject]", [.. ids.Select(static id => Invariant($"({id}, 'W-{id}', 'Plain', N'W-{id}', N's-{id}')"))]));
         }
 
         /// <summary>How many rows of a table match a condition.</summary>

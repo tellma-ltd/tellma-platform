@@ -34,7 +34,7 @@ import type { TmShareAudience, TmShareGrantView, TmShareList } from './tm-sharin
 /** The report the dialog shares: a summary of customers that Ahmad owns. */
 const REPORT: TmJsonObject = {
   id: 5,
-  title: 'Sales by region',
+  title1: 'Sales by region',
   kind: 'Summary',
   root: 'acme.Customer',
   ownerId: 1,
@@ -45,14 +45,14 @@ const REPORT: TmJsonObject = {
 /** The users and roles the reads name. */
 const RELATED: Readonly<Record<string, readonly TmJsonObject[]>> = {
   'core.User': [
-    { id: 1, name: 'Ahmad', kind: 'Individual' },
-    { id: 2, name: 'Omar', kind: 'Individual' },
-    { id: 3, name: 'Farah', kind: 'Individual' },
-    { id: 4, name: 'Nightly sync', kind: 'Service' },
+    { id: 1, name1: 'Ahmad', kind: 'Individual' },
+    { id: 2, name1: 'Omar', kind: 'Individual' },
+    { id: 3, name1: 'Farah', kind: 'Individual' },
+    { id: 4, name1: 'Nightly sync', kind: 'Service' },
   ],
   'core.Role': [
-    { id: 10, name: 'Sales' },
-    { id: 11, name: 'Finance' },
+    { id: 10, name1: 'Sales' },
+    { id: 11, name1: 'Finance' },
   ],
 };
 
@@ -125,7 +125,7 @@ function named(call: TmFakeApiCall, ...rows: readonly (readonly [number, string]
   return {
     rows: {
       columns: select.map((name) => ({ name, type: name === 'Id' ? 'Numeric' : 'String', nullable: name !== 'Id', path: [name], groupingKey: false })),
-      rows: rows.map(([id, name]) => select.map((column) => (column === 'Id' ? id : column === 'Name' ? name : null))),
+      rows: rows.map(([id, name]) => select.map((column) => (column === 'Id' ? id : column === 'Name1' ? name : null))),
     },
   } as unknown as TmJsonObject;
 }
@@ -507,19 +507,19 @@ describe('the share dialog', () => {
     const tile = (id: number, report: TmJsonObject): TmJsonObject => ({ id, dashboardId: 7, type: 'core.report', x: 0, y: 0, w: 6, h: 9, ...report });
     const dashboard: TmJsonObject = {
       id: 7,
-      title: 'Sales overview',
+      title1: 'Sales overview',
       ownerId: 1,
       isActive: true,
       modifiedAt: '2026-12-01T08:00:00.0000000+00:00',
       widgets: [
-        tile(4, { reportId: 6, title: 'Margins' }),
+        tile(4, { reportId: 6, title1: 'Margins' }),
         tile(3, { reportKey: 'acme-credit-exposure' }),
         tile(1, { reportId: 5 }),
         { ...tile(2, {}), type: 'core.recents' },
         tile(5, { reportId: 9 }),
       ],
     };
-    const summary = (id: number, title: string): TmJsonObject => ({ id, title, kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true });
+    const summary = (id: number, title: string): TmJsonObject => ({ id, title1: title, kind: 'Summary', root: 'acme.Customer', parameters: [], isActive: true, readable: true });
     const view = {
       widgets: [
         { widgetId: 1, missingAccess: null, report: summary(5, 'Sales by region') },

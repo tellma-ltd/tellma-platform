@@ -370,7 +370,7 @@ namespace Tellma.Core.Settings
                     PersistFailures.ConflictCode,
                     [.. conflict.Conflicts.Select(row => row.IsMissing || row.ModifiedAt is not DateTimeOffset stamp
                         ? new ConcurrencyConflict(row.Id, null, null, null, IsMissing: true)
-                        : SettingsPatchMerger.Conflict(row.Id, stamp, row.ModifiedById ?? 0, row.Name is null || !modifiers.Include(row.ModifiedById) ? null : new StoredModifier(row.Name, row.Name2, row.Name3), language))]),
+                        : SettingsPatchMerger.Conflict(row.Id, stamp, row.ModifiedById ?? 0, row.Name1 is null || !modifiers.Include(row.ModifiedById) ? null : new StoredModifier(row.Name1, row.Name2, row.Name3), language))]),
                 UniqueConstraintViolationException unique when string.Equals(unique.IndexName, EntryKeyIndex, StringComparison.OrdinalIgnoreCase) =>
                     new ConcurrencyException(PersistFailures.ConflictCode, [new ConcurrencyConflict(0, null, null, null, IsMissing: false)]),
                 BatchAssertionFailedException assertion when assertion.Number == TellmaSqlErrors.NotFound =>

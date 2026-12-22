@@ -153,9 +153,9 @@ describe('TmFakeTabBus', () => {
     const received: TmBusMessage[] = [];
     bus.messages.subscribe((message) => received.push(message));
     bus.post({ type: 'leader.probe', tenantId: 17 });
-    bus.receive({ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@1'] });
+    bus.receive({ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@2'] });
     expect(bus.posted()).toEqual([{ type: 'leader.probe', tenantId: 17 }]);
-    expect(received).toEqual([{ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@1'] }]);
+    expect(received).toEqual([{ type: 'store.changed', partition: 'u:test-user/', names: ['tenants@2'] }]);
     bus.clear();
     expect(bus.posted()).toEqual([]);
   });

@@ -401,7 +401,7 @@ namespace Tellma.Testing.Entities.Migrations
                     InviteStatus = table.Column<string>(type: "varchar(9)", unicode: false, maxLength: 9, nullable: true),
                     LastInviteError = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     JoinedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: true),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     ImageId = table.Column<int>(type: "int", nullable: true),
@@ -472,7 +472,7 @@ namespace Tellma.Testing.Entities.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     CenterType = table.Column<string>(type: "varchar(12)", unicode: false, maxLength: 12, nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
@@ -520,7 +520,7 @@ namespace Tellma.Testing.Entities.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     RefreshMinutes = table.Column<int>(type: "int", nullable: true),
@@ -711,10 +711,10 @@ namespace Tellma.Testing.Entities.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Description = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description1 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description2 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description3 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Root = table.Column<string>(type: "varchar(128)", maxLength: 128, nullable: false),
@@ -769,7 +769,7 @@ namespace Tellma.Testing.Entities.Migrations
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
@@ -816,7 +816,7 @@ namespace Tellma.Testing.Entities.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     HandlerKey = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
@@ -919,7 +919,7 @@ namespace Tellma.Testing.Entities.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
                     TenantId = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     PrimaryLanguage = table.Column<string>(type: "varchar(35)", nullable: false),
@@ -1069,7 +1069,7 @@ namespace Tellma.Testing.Entities.Migrations
                     Id = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "varchar(50)", nullable: true),
                     Kind = table.Column<string>(type: "varchar(8)", unicode: false, maxLength: 8, nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
                     Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Subject = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
@@ -1155,10 +1155,10 @@ namespace Tellma.Testing.Entities.Migrations
                     Type = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
                     ReportId = table.Column<int>(type: "int", nullable: true),
                     ReportKey = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: true),
-                    Title = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Title1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Title3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Description = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
+                    Description1 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description2 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     Description3 = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
                     X = table.Column<int>(type: "int", nullable: false),
@@ -4062,19 +4062,19 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Users",
-                columns: new[] { "Id", "ContactEmail", "ContactMobile", "CreatedAt", "CreatedById", "Email", "Gender", "ImageId", "InviteStatus", "InvitedAt", "IsActive", "JoinedAt", "Kind", "LastInviteError", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PreferredCalendar", "PreferredDigits", "PreferredLanguage", "PreferredRegion", "PreferredTimeZone", "SignatureId", "Subject" },
+                columns: new[] { "Id", "ContactEmail", "ContactMobile", "CreatedAt", "CreatedById", "Email", "Gender", "ImageId", "InviteStatus", "InvitedAt", "IsActive", "JoinedAt", "Kind", "LastInviteError", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PreferredCalendar", "PreferredDigits", "PreferredLanguage", "PreferredRegion", "PreferredTimeZone", "SignatureId", "Subject" },
                 values: new object[] { 1, null, null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, null, null, null, null, null, true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), "System", null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "System", null, null, null, null, null, null, null, null, null });
 
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Roles",
-                columns: new[] { "Id", "Code", "CreatedAt", "CreatedById", "IsActive", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3" },
+                columns: new[] { "Id", "Code", "CreatedAt", "CreatedById", "IsActive", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3" },
                 values: new object[] { 1, "Administrator", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "Administrator", null, null });
 
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Schedules",
-                columns: new[] { "Id", "ArgumentsJson", "CatchUpWindowMinutes", "Code", "CreatedAt", "CreatedById", "CronExpression", "HandlerKey", "IsActive", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PausedReason", "RunAsUserId", "TimeZoneId" },
+                columns: new[] { "Id", "ArgumentsJson", "CatchUpWindowMinutes", "Code", "CreatedAt", "CreatedById", "CronExpression", "HandlerKey", "IsActive", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PausedReason", "RunAsUserId", "TimeZoneId" },
                 values: new object[,]
                 {
                     { 1, null, 1440, "core.job-retention", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "0 3 * * *", "core.job-retention", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.job-retention", null, null, null, 1, null },
@@ -4090,7 +4090,7 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.InsertData(
                 schema: "core",
                 table: "Settings",
-                columns: new[] { "Id", "CreatedAt", "CreatedById", "Digits", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3", "PrimaryCalendar", "PrimaryLanguage", "Region", "SecondaryCalendar", "SecondaryLanguage", "TenantId", "TertiaryLanguage", "TimeZone" },
+                columns: new[] { "Id", "CreatedAt", "CreatedById", "Digits", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3", "PrimaryCalendar", "PrimaryLanguage", "Region", "SecondaryCalendar", "SecondaryLanguage", "TenantId", "TertiaryLanguage", "TimeZone" },
                 values: new object[] { 1, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, null, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "", null, null, "gc", "en", null, null, null, 0, null, "UTC" });
 
             migrationBuilder.InsertData(
@@ -4260,10 +4260,10 @@ namespace Tellma.Testing.Entities.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_Centers_IsActive_Name",
+                name: "IX_Centers_IsActive_Name1",
                 schema: "gl",
                 table: "Centers",
-                columns: new[] { "IsActive", "Name" });
+                columns: new[] { "IsActive", "Name1" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Centers_ParentId",
@@ -4710,10 +4710,10 @@ namespace Tellma.Testing.Entities.Migrations
                 filter: "[Code] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "UX_Roles_Name",
+                name: "UX_Roles_Name1",
                 schema: "core",
                 table: "Roles",
-                column: "Name",
+                column: "Name1",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -4804,10 +4804,10 @@ namespace Tellma.Testing.Entities.Migrations
                 filter: "[ScreenshotId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Users_IsActive_Name",
+                name: "IX_Users_IsActive_Name1",
                 schema: "core",
                 table: "Users",
-                columns: new[] { "IsActive", "Name" });
+                columns: new[] { "IsActive", "Name1" });
 
             migrationBuilder.CreateIndex(
                 name: "UX_Users_Email",
@@ -5056,10 +5056,10 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "DashboardWidgetsList",
-                physicalName: "DashboardWidgetsList_4d3fa103",
+                physicalName: "DashboardWidgetsList_e7b998df",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "4d3fa103e501fe2f7e719163f23019c088232404712eed8cb18fbc70d8e0ad8f",
+                definitionHash: "e7b998df3555fe00e70822d4e82a8bd9cf019a574679052e4c617bf2ea808852",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
@@ -5067,10 +5067,10 @@ namespace Tellma.Testing.Entities.Migrations
                     new TableTypeColumnDefinition { Name = "Type", StoreType = "varchar(64)", MaxLength = 64 },
                     new TableTypeColumnDefinition { Name = "ReportId", StoreType = "int", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "ReportKey", StoreType = "varchar(64)", IsNullable = true, MaxLength = 64 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description1", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description2", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description3", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "X", StoreType = "int" },
@@ -5085,15 +5085,15 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "DashboardsList",
-                physicalName: "DashboardsList_60ceffbd",
+                physicalName: "DashboardsList_d0198e7d",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "60ceffbd0e5c24ef4b0f4f33e6bfffba1ee4480d3b283a045e933ab2c36c931d",
+                definitionHash: "d0198e7daceafde45be14feff262e93103595c1c4ee757f990861687fb44b4ba",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "RefreshMinutes", StoreType = "int", IsNullable = true },
@@ -5321,18 +5321,18 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "ReportsList",
-                physicalName: "ReportsList_61213b20",
+                physicalName: "ReportsList_e6b7b69d",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "61213b20b349268634572bd88e159204693e61a2e4fc897a4489c9785b765735",
+                definitionHash: "e6b7b69dfd842c44b2f13de8d87e23d1b1a4a96ea1d161806368415f5af2c512",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
-                    new TableTypeColumnDefinition { Name = "Title", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Title1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Title3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Description", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
+                    new TableTypeColumnDefinition { Name = "Description1", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description2", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Description3", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "Root", StoreType = "varchar(128)", MaxLength = 128 },
@@ -5370,14 +5370,14 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "RolesList",
-                physicalName: "RolesList_77bed563",
+                physicalName: "RolesList_1c112254",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "77bed56318fe7519a3e1d8fc5fc6cae3bd36fb57a18186f1d045d4761f893158",
+                definitionHash: "1c1122548effef5995aa19073504189436f8fdb01ff7eda0f5ca38ee295cfdf4",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", IsNullable = true, MaxLength = 50 },
@@ -5393,15 +5393,15 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "SchedulesList",
-                physicalName: "SchedulesList_5acfe7bf",
+                physicalName: "SchedulesList_d3b566e0",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "5acfe7bf822ea1309c777630a40fb11770b76f6663b608946098200811187c11",
+                definitionHash: "d3b566e0ca20d1e80953d340866e3f559cb980ddd73e1c7979863194c3af4876",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(64)", IsNullable = true, MaxLength = 64 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "HandlerKey", StoreType = "nvarchar(64)", MaxLength = 64 },
@@ -5443,15 +5443,15 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "SettingsList",
-                physicalName: "SettingsList_254adc5a",
+                physicalName: "SettingsList_546e3508",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "254adc5a393f26340e5e17f105641917a10626c328fcbb74187c4dc6f8545395",
+                definitionHash: "546e3508ba6fd3921bd8501332df010358088755f97dd65eb699317e798d10eb",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "TenantId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "PrimaryLanguage", StoreType = "varchar(35)" },
@@ -5500,10 +5500,10 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "UsersList",
-                physicalName: "UsersList_860a025a",
+                physicalName: "UsersList_cd4bd58d",
                 schema: "core",
                 scope: "tellma.fixture",
-                definitionHash: "860a025ad78c27c2ed4301feaa147b354e0063c7147d5460efb6b5478ed0b8d5",
+                definitionHash: "cd4bd58d0b76113210548d7c8389a5044341196f8996dd502f1745cbc4fb1d57",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
@@ -5514,7 +5514,7 @@ namespace Tellma.Testing.Entities.Migrations
                     new TableTypeColumnDefinition { Name = "InviteStatus", StoreType = "varchar(9)", IsNullable = true, MaxLength = 9 },
                     new TableTypeColumnDefinition { Name = "LastInviteError", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
                     new TableTypeColumnDefinition { Name = "JoinedAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "ImageId", StoreType = "int", IsNullable = true },
@@ -6077,16 +6077,16 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "WidgetsList",
-                physicalName: "WidgetsList_32217e51",
+                physicalName: "WidgetsList_75abbf97",
                 schema: "fixture",
                 scope: "tellma.fixture",
-                definitionHash: "32217e51a4b3ca214a93e22e6bc8fae5db03b594b54d3f1ae23ff884d51230cd",
+                definitionHash: "75abbf97fd13201515905fbb2c0de0ec8856588d19d6bb5a61bf5941acd1f704",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "varchar(50)", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "Kind", StoreType = "varchar(8)", MaxLength = 8 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Subject", StoreType = "nvarchar(64)", MaxLength = 64 },
@@ -6106,15 +6106,15 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "CentersList",
-                physicalName: "CentersList_f83bfb78",
+                physicalName: "CentersList_b45943bc",
                 schema: "gl",
                 scope: "tellma.fixture",
-                definitionHash: "f83bfb78a92777dc2664e842f5c8af94a36e2476a54859f98ed52e0cc54ad4ab",
+                definitionHash: "b45943bcf9b5e19e689dfbacbe050137c7aa93d74aab82e47ce175e0e7f88856",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "CenterType", StoreType = "varchar(12)", MaxLength = 12 },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
+                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
                     new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", MaxLength = 50 },
@@ -6130,7 +6130,7 @@ namespace Tellma.Testing.Entities.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.fixture", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_4d3fa103", "DashboardsList_60ceffbd", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_61213b20", "RoleMembershipsList_fd20e92d", "RolesList_77bed563", "SchedulesList_5acfe7bf", "SettingEntriesList_609d1ba0", "SettingsList_254adc5a", "SupportRequestsList_6f034c58", "UsersList_860a025a", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "BlobFoldersList_5f21ddcb", "BlobOwnerFilesList_202e1a4a", "BlobOwnersList_225e542b", "LinksList_da254281", "LookupsList_20dd89f0", "NodesList_133dd19b", "ParcelsList_6731c010", "ShipmentsList_19cd4949", "WidgetPartNotesList_ff09ea87", "WidgetPartsList_60abe0b4", "WidgetsList_32217e51", "CentersList_f83bfb78" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.fixture", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "BlobFoldersList_5f21ddcb", "BlobOwnerFilesList_202e1a4a", "BlobOwnersList_225e542b", "LinksList_da254281", "LookupsList_20dd89f0", "NodesList_133dd19b", "ParcelsList_6731c010", "ShipmentsList_19cd4949", "WidgetPartNotesList_ff09ea87", "WidgetPartsList_60abe0b4", "WidgetsList_75abbf97", "CentersList_b45943bc" });
         }
 
         /// <inheritdoc />

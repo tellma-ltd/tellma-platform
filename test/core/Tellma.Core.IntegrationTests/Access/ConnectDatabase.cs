@@ -94,7 +94,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 _ = await FixtureDatabase.CreateAsync(sql.MasterConnectionString, tenant.Location.Database, fingerprint, readCommittedSnapshot: true, TestContext.Current.CancellationToken);
                 await SqlServerFixture.ExecuteAsync(
                     tenant.ConnectionString,
-                    string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {tenantId}, [Name] = N'Tenant {tenantId}';"),
+                    string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {tenantId}, [Name1] = N'Tenant {tenantId}';"),
                     $"INSERT INTO [core].[VersionTags] ([Name], [Tag]) SELECT n.[Name], NEWID() FROM (VALUES {tags}) AS n ([Name]) WHERE NOT EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WHERE t.[Name] = n.[Name]);",
                     string.Create(CultureInfo.InvariantCulture, $"ALTER SEQUENCE [core].[{ConstraintNames.Sequence("Users")}] RESTART WITH {FirstSequencedUserId};"));
             }
@@ -247,11 +247,11 @@ namespace Tellma.Core.IntegrationTests.Access
                 string.Create(
                     CultureInfo.InvariantCulture,
                     $"""
-                    INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                    INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                     VALUES ({userId}, '{kind}', '{subject}', {email}, {invitedAt}, {joinedAt}, N'{name}', 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                     INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({userId});
                     DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];
-                    INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Role of {userId}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
+                    INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Role of {userId}', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                     INSERT INTO [core].[Permissions] ([Id], [RoleId], [Resource], [Action]) VALUES (NEXT VALUE FOR [core].[sq_Permissions], @role, 'core.Users', 'Read');
                     INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) VALUES (NEXT VALUE FOR [core].[sq_RoleMemberships], {userId}, @role);
                     """));
@@ -276,7 +276,7 @@ namespace Tellma.Core.IntegrationTests.Access
             StringBuilder sql = new();
             _ = sql.Append(CultureInfo.InvariantCulture, $"""
                 DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];
-                INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Role ' + CAST(@role AS nvarchar(11)), SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
+                INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Role ' + CAST(@role AS nvarchar(11)), SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
 
                 """);
             foreach ((string resource, string action, string? filter) in permissions)

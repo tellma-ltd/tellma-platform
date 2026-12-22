@@ -34,7 +34,7 @@ import { tmGregorianCalendar, tmStripBidiControls, type TmCalendar, type TmDateS
 /** Something labelled the way a report labels its terms: three slots, then a string key. */
 interface TmReportLabelled {
   /** The label in the first content language. */
-  readonly label?: string;
+  readonly label1?: string;
   /** The label in the second content language. */
   readonly label2?: string;
   /** The label in the third content language. */
@@ -207,8 +207,8 @@ export class ɵTmReportFormat {
    */
   labelOf(of: TmReportLabelled): string {
     const slot = this.#localization.contentSlot();
-    const slotted = [of.label, of.label2, of.label3][slot - 1];
-    const label = slotted !== undefined && slotted !== '' ? slotted : of.label;
+    const slotted = [of.label1, of.label2, of.label3][slot - 1];
+    const label = slotted !== undefined && slotted !== '' ? slotted : of.label1;
     if (label !== undefined && label !== '') {
       return label;
     }

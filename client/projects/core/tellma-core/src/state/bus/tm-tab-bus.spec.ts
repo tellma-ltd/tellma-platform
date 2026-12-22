@@ -31,7 +31,7 @@ import { TmBroadcastTabBus, TmTabBus } from './tm-tab-bus';
 const FARAH = '0b4f';
 const SARA = '7c1e';
 const CORE = { distribution: { slug: 'acme' } } as unknown as TmClientMetadata;
-const STORE_CHANGED: TmBusMessage = { type: 'store.changed', partition: 'u:0b4f/', names: ['tenants@1'] };
+const STORE_CHANGED: TmBusMessage = { type: 'store.changed', partition: 'u:0b4f/', names: ['tenants@2'] };
 const SESSION_STARTED: TmBusMessage = { type: 'session.started', sub: FARAH };
 
 /** One real task, the step of every wait: the channels deliver between tasks. */

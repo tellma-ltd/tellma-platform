@@ -905,7 +905,7 @@ async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<AcmeSh
           root: 'acme.SalesInvoiceLine',
           kind: 'Pivot',
           document: {
-            formatVersion: 1,
+            formatVersion: 2,
             pivot: {
               rows: [{ path: 'Center', expand: false }],
               columns: [{ expr: 'quarter(Invoice.PostingDate)' }],

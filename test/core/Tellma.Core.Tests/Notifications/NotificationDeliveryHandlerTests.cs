@@ -203,7 +203,7 @@ namespace Tellma.Core.Tests.Notifications
         private static DataTable Users(params (int Id, string Name, string? TimeZone)[] rows)
         {
             DataTable table = new();
-            foreach (string column in new[] { "Id", "Name", "Email", "ContactEmail", "ContactMobile", "PreferredLanguage", "PreferredCalendar", "PreferredTimeZone", "PreferredRegion" })
+            foreach (string column in new[] { "Id", "Name1", "Email", "ContactEmail", "ContactMobile", "PreferredLanguage", "PreferredCalendar", "PreferredTimeZone", "PreferredRegion" })
             {
                 _ = table.Columns.Add(column, column == "Id" ? typeof(int) : typeof(string));
             }

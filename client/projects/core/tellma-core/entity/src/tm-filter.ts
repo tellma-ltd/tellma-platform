@@ -307,7 +307,7 @@ function leafOf(column: TmColumnPlan, kind: TmFilterKind, spec: TmFilterSpec, ti
  * @example
  * ```ts
  * tmFilterLeaf(name, { op: 'contains', values: ['jed'] }, { timeZone: 'Asia/Riyadh' });
- * // "contains(Name, 'jed') or contains(Name2, 'jed')" in a two-language tenant
+ * // "contains(Name1, 'jed') or contains(Name2, 'jed')" in a two-language tenant
  * ```
  */
 export function tmFilterLeaf(column: TmColumnPlan, spec: TmFilterSpec, context: { readonly timeZone: string }): string | null {

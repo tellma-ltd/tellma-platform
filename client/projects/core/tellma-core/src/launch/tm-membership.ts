@@ -19,7 +19,7 @@ export interface TmMembership {
   /** The tenant's id. */
   readonly id: number;
   /** The tenant's name in its first language. */
-  readonly name: string;
+  readonly name1: string;
   /** The tenant's name in its second language, or `null`. */
   readonly name2: string | null;
   /** The tenant's name in its third language, or `null`. */

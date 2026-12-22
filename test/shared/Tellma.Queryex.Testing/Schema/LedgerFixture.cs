@@ -57,6 +57,9 @@ namespace Tellma.Queryex.Testing.Schema
         /// <summary>A child of <see cref="Invoice" />, pointing at its parent, for semi-joins.</summary>
         public static EntityDescriptor InvoiceLine { get; } = Schema.FindEntity("InvoiceLine")!;
 
+        /// <summary>An entity named in up to three languages, for the localized fields.</summary>
+        public static EntityDescriptor Item { get; } = Schema.FindEntity("Item")!;
+
         /// <summary>
         ///     The columns an entity's table holds that the schema leaves out on purpose.
         /// </summary>
@@ -79,6 +82,18 @@ namespace Tellma.Queryex.Testing.Schema
                     new UndeclaredColumn("AuditJson", QueryexStoreType.QxNVarChar(null)),
                 ]
                 : [];
+        }
+
+        /// <summary>The properties that are columns of an entity's table.</summary>
+        /// <param name="entity">The entity.</param>
+        /// <returns>
+        ///     Every property but the localized fields, each of which reads columns that others declare.
+        /// </returns>
+        public static IEnumerable<PropertyDescriptor> Columns(EntityDescriptor entity)
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+
+            return entity.Properties.Where(static property => property.SlotColumns.Count == 0);
         }
 
         /// <summary>Builds the schema.</summary>
@@ -188,6 +203,23 @@ namespace Tellma.Queryex.Testing.Schema
             line.Property("CreatedById", QueryexType.QxNumeric, "CreatedById", isNotNull: true, storeType: QueryexStoreType.QxInt);
             line.Navigation("Invoice", "Invoice", "InvoiceId");
             line.Navigation("Party", "Party", "PartyId");
+
+            // Texts kept in several languages, one column each: three slots whose first is never
+            // absent, two that both may be, and a single one, which no language chooses from.
+            QueryexSchemaBuilder.EntityBuilder item = builder.Entity("Item", "[gl].[Items]");
+            item.Key("Id", QueryexType.QxNumeric, "ItemId", QueryexStoreType.QxInt);
+            item.Property("Name1", QueryexType.QxString, "ItemName1", isNotNull: true, storeType: QueryexStoreType.QxNVarChar(255));
+            item.Property("Name2", QueryexType.QxString, "ItemName2", storeType: QueryexStoreType.QxNVarChar(255));
+            item.Property("Name3", QueryexType.QxString, "ItemName3", storeType: QueryexStoreType.QxNVarChar(255));
+            item.Property("Title1", QueryexType.QxString, "Title1", storeType: QueryexStoreType.QxNVarChar(100));
+            item.Property("Title2", QueryexType.QxString, "Title2", storeType: QueryexStoreType.QxNVarChar(100));
+            item.Property("Motto1", QueryexType.QxString, "Motto1", storeType: QueryexStoreType.QxNVarChar(100));
+            item.Property("Quantity", QueryexType.QxNumeric, "Quantity", isNotNull: true, storeType: QueryexStoreType.QxInt);
+            item.Property("ParentId", QueryexType.QxNumeric, "ParentId", storeType: QueryexStoreType.QxInt);
+            item.Localized("Name", "Name1", "Name2", "Name3");
+            item.Localized("Title", "Title1", "Title2");
+            item.Localized("Motto", "Motto1");
+            item.Navigation("Parent", "Item", "ParentId");
 
             return builder.Build();
         }

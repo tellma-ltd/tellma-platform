@@ -180,7 +180,7 @@ namespace Tellma.Core.Users
             EmailEnqueueRequest request = new(
                 new EmailMessage
                 {
-                    To = [OutgoingEmailText.Mailbox(address, new LocalizedText(user.Name, user.Name2, user.Name3).In(slot))],
+                    To = [OutgoingEmailText.Mailbox(address, new LocalizedText(user.Name1, user.Name2, user.Name3).In(slot))],
                     Subject = subject,
                     TextBody = text,
                     HtmlBody = html,

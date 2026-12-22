@@ -24,7 +24,7 @@
     }
   ],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "parameters": [
       {
         "key": "From",

@@ -27,7 +27,7 @@ namespace Tellma.Core.IntegrationTests.Crud.Conformance
             {
                 Code = Invariant($"WC-{ordinal}"),
                 Kind = WidgetKind.Plain,
-                Name = Invariant($"Widget {ordinal}"),
+                Name1 = Invariant($"Widget {ordinal}"),
                 Subject = Invariant($"wc-{ordinal}"),
                 Price = ordinal,
                 Parts = [Part(ordinal, 1), Part(ordinal, 2)],

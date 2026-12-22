@@ -51,7 +51,7 @@ describe('the tenantless shell', () => {
    * @param before - What the test scripts before the page opens.
    */
   async function open(url: string, options: TmAppRigOptions = {}, before: () => void = () => undefined): Promise<void> {
-    rig = await tmAppRig({ tenants: [tmTestMembership(17, { name: 'Acme' })], ...options });
+    rig = await tmAppRig({ tenants: [tmTestMembership(17, { name1: 'Acme' })], ...options });
     before();
     router = await tmNavigate(url);
     await tmSettleUntil(() => document.querySelector('tm-tenantless-shell h1') !== null, 'the page renders');

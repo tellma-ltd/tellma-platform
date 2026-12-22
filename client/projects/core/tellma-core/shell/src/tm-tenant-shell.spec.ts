@@ -413,7 +413,7 @@ describe('the tenant shell', () => {
     it("opens the sandbox's popover with a link to its live tenant while the user's list holds it", async () => {
       await start({
         docs: docsWith({ category: 'Sandbox', liveTenantId: 2 }),
-        tenants: [tmTestMembership(17, { name: 'Acme Training', category: 'Sandbox', liveTenantId: 2 }), tmTestMembership(2, { name: 'Acme' })],
+        tenants: [tmTestMembership(17, { name1: 'Acme Training', category: 'Sandbox', liveTenantId: 2 }), tmTestMembership(2, { name1: 'Acme' })],
       });
       const shell = await open();
       const popover = await shell.openMarker('Sandbox');

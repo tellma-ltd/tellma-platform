@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Tests.Tenancy
             Assert.Equal(first.GetHashCode(), second.GetHashCode());
             Assert.NotEqual(first, second with { State = TenantState.Suspended });
             Assert.NotEqual(first, new TenantDescriptor(17, "Acme", "أكمي", null, ["en", "am"], TenantCategory.Live, TenantState.Active, null));
-            Assert.NotEqual(first, first with { Name = "ACME" });
+            Assert.NotEqual(first, first with { Name1 = "ACME" });
         }
 
         [Fact]

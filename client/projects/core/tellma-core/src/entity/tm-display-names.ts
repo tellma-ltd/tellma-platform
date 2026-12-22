@@ -136,7 +136,7 @@ export function ɵtmDisplayNamePlanOf(
       names.push({ name: twin.name, json: twin.json, type: twin.type });
     }
   } else {
-    names = [1, 2, 3].slice(0, shape).map((slot) => term(slot === 1 ? rule.source : `${rule.source}${slot}`));
+    names = [1, 2, 3].slice(0, shape).map((slot) => term(`${rule.source}${slot}`));
   }
   return ɵtmDisplayNamePlan(term(descriptor?.key.property ?? 'Id'), names, rule.prefix === undefined ? null : term(rule.prefix));
 }
@@ -373,7 +373,7 @@ export class TmDisplayNames {
    *
    * @param entity - The entity's name.
    * @param navigation - The navigation path the entity is reached through, such as `Parent`.
-   * @returns The paths, such as `['Parent.Id', 'Parent.Name', 'Parent.Name2']`.
+   * @returns The paths, such as `['Parent.Id', 'Parent.Name1', 'Parent.Name2']`.
    * @throws Error for an entity the metadata does not list.
    */
   select(entity: string, navigation?: string): readonly string[] {

@@ -30,7 +30,7 @@ namespace Tellma.Core.Tests.Data.Model
     {
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -55,7 +55,7 @@ namespace Tellma.Core.Tests.Data.Model
     {
         public void Configure(EntityTypeBuilder<TUser> builder)
         {
-            _ = builder.HasIndex(static user => user.Name).HasDatabaseName("IX_Users_Name");
+            _ = builder.HasIndex(static user => user.Name1).HasDatabaseName("IX_Users_Name");
         }
     }
 
@@ -124,7 +124,7 @@ namespace Tellma.Core.Tests.Data.Model
 
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -220,7 +220,7 @@ namespace Tellma.Core.Tests.Data.Model
 
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         [MaxLength(100)]
         public string? Name2 { get; set; }

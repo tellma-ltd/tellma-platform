@@ -698,7 +698,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 IF EXISTS (SELECT 1)
                 BEGIN
                     SELECT CAST(7 AS bigint) AS [Id], 'M' AS [Reason], CAST(NULL AS datetimeoffset) AS [ModifiedAt], CAST(NULL AS int) AS [ModifiedById],
-                        CAST(NULL AS nvarchar(255)) AS [Name], CAST(NULL AS nvarchar(255)) AS [Name2], CAST(NULL AS nvarchar(255)) AS [Name3];
+                        CAST(NULL AS nvarchar(255)) AS [Name1], CAST(NULL AS nvarchar(255)) AS [Name2], CAST(NULL AS nvarchar(255)) AS [Name3];
                     THROW 50409, N'Concurrency', 1;
                 END;
                 """,
@@ -713,7 +713,7 @@ namespace Tellma.Core.IntegrationTests.Data
             ConcurrencyConflictException conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => batch.ExecuteAsync(Token));
 
             ConflictRow row = Assert.Single(conflict.Conflicts);
-            Assert.Equal((7L, true, null), (row.Id, row.IsMissing, row.Name));
+            Assert.Equal((7L, true, null), (row.Id, row.IsMissing, row.Name1));
             Assert.Equal(2, conflict.StatementOrdinal);
 
             // The statement before the guard completed; the failed batch hands out what it read.

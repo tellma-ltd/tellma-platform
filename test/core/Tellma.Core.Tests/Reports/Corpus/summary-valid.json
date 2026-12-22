@@ -3,7 +3,7 @@
   "kind": "Summary",
   "expected": [],
   "document": {
-    "formatVersion": 1,
+    "formatVersion": 2,
     "summary": {
       "columns": [
         {

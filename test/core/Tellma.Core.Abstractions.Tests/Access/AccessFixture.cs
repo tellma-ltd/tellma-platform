@@ -10,7 +10,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
 {
     /// <summary>
     ///     Hand-built securables, grants and sets for the composition tests, and a small query schema
-    ///     their filters compile against: widgets with a kind, and lines under a header under a book.
+    ///     their filters compile against: widgets with a kind and a title in two languages, and lines under a header under a book.
     /// </summary>
     internal static class AccessFixture
     {
@@ -123,8 +123,15 @@ namespace Tellma.Core.Abstractions.Tests.Access
         /// <returns>Each leaf's text and stamp, in order.</returns>
         public static List<(string Text, int? Version)> Leaves(AccessDecision decision)
         {
-            FilterTree.OrNode or = Assert.IsType<FilterTree.OrNode>(decision.Filter);
-            return [.. or.Children.Select(static child => Assert.IsType<FilterTree.LeafNode>(child)).Select(static leaf => (leaf.Text, leaf.QueryexVersion))];
+            return [.. Admitted(decision.Filter).Children.Select(static child => Assert.IsType<FilterTree.LeafNode>(child)).Select(static leaf => (leaf.Text, leaf.QueryexVersion))];
+        }
+
+        /// <summary>What a filtered decision admits, under the node that keeps it the same in every language.</summary>
+        /// <param name="filter">The decision's filter.</param>
+        /// <returns>The disjunction.</returns>
+        public static FilterTree.OrNode Admitted(FilterTree? filter)
+        {
+            return Assert.IsType<FilterTree.OrNode>(Assert.IsType<FilterTree.LanguageNeutralNode>(filter).Inner);
         }
 
         /// <summary>Compiles a query of the widgets' ids under a filter, failing the test on any diagnostic.</summary>
@@ -162,6 +169,9 @@ namespace Tellma.Core.Abstractions.Tests.Access
                 .Property("Name", QueryexType.QxString, "Name", isNotNull: true)
                 .Property("Amount", QueryexType.QxNumeric, "Amount", isNotNull: true)
                 .Property("OwnerId", QueryexType.QxNumeric, "OwnerId", isNotNull: true)
+                .Property("Title1", QueryexType.QxString, "Title1", isNotNull: true)
+                .Property("Title2", QueryexType.QxString, "Title2")
+                .Localized("Title", "Title1", "Title2")
                 .Property("KindId", QueryexType.QxNumeric, "KindId", isNotNull: true)
                 .Navigation("Kind", Kind, "KindId");
             _ = builder.Entity(Book, "[fx].[Books]")

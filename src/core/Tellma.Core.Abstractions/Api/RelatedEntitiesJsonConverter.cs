@@ -15,7 +15,7 @@ namespace Tellma.Core.Abstractions.Api
 {
     /// <summary>
     ///     Writes <see cref="RelatedEntities" /> as entity name to array:
-    ///     <c>{ "core.User": [ { "id": 1, "name": "Administrator", "imageId": null } ] }</c>, the sets in
+    ///     <c>{ "core.User": [ { "id": 1, "name1": "Administrator", "imageId": null } ] }</c>, the sets in
     ///     ordinal order of their names. Write-only: related entities are never read from JSON.
     /// </summary>
     /// <remarks>

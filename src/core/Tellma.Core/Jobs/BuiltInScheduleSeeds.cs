@@ -48,7 +48,7 @@ namespace Tellma.Core.Jobs
             {
                 seed.Id,
                 Code = seed.HandlerKey,
-                Name = seed.HandlerKey,
+                Name1 = seed.HandlerKey,
                 seed.HandlerKey,
                 seed.ArgumentsJson,
                 CronExpression = seed.Cron,

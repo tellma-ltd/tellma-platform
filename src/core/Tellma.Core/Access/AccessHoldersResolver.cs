@@ -115,7 +115,8 @@ namespace Tellma.Core.Access
                 _ => null,
             };
 
-            return string.IsNullOrWhiteSpace(twin) ? user.Name : twin;
+            // Every write stores a blank name as null, so null is the only absence.
+            return twin ?? user.Name1;
         }
 
         /// <summary>
@@ -171,7 +172,7 @@ namespace Tellma.Core.Access
                 WHERE R.[IsActive] = 1
                   AND ((P.[Resource] IN (SELECT N.[Id] FROM {names} AS N) AND ({read} = 1 OR P.[Action] IN (SELECT A.[Id] FROM {actions} AS A)))
                     OR (P.[Resource] = '*' AND P.[Action] IN (SELECT W.[Id] FROM {wildcardActions} AS W)));
-                SELECT P.[Id], P.[RoleId], R.[Name], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion]
+                SELECT P.[Id], P.[RoleId], R.[Name1], R.[IsPublic], P.[Resource], P.[Action], P.[Filter], P.[FilterQueryexVersion]
                 FROM {permissionIds} AS K JOIN [core].[Permissions] AS P ON P.[Id] = K.[Id] JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
                 ORDER BY P.[Id];
                 INSERT INTO {userIds} ([Id])

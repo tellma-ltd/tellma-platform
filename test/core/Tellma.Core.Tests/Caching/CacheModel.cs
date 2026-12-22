@@ -50,7 +50,7 @@ namespace Tellma.Core.Tests.Caching
         /// <summary>The name.</summary>
         [MaxLength(50)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }

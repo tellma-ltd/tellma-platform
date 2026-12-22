@@ -9,9 +9,11 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
 using Tellma.Core.Data;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Crud.Query
@@ -30,6 +32,7 @@ namespace Tellma.Core.Crud.Query
     /// <param name="securables">The registered securables.</param>
     /// <param name="runner">The guarded batch runner.</param>
     /// <param name="database">The tenant's database.</param>
+    /// <param name="accessor">The request context, whose content slot a localized field reads.</param>
     /// <param name="planner">The planner.</param>
     /// <param name="traversal">The traversal rule.</param>
     /// <param name="operations">The operation scope.</param>
@@ -41,6 +44,7 @@ namespace Tellma.Core.Crud.Query
         ISecurableRegistry securables,
         IGuardedBatchRunner runner,
         ITenantDatabase database,
+        IRequestContextAccessor accessor,
         QueryPlanner planner,
         QueryTraversalRule traversal,
         CrudOperations operations,
@@ -84,8 +88,8 @@ namespace Tellma.Core.Crud.Query
         /// <param name="entityType">The stack's entity type, a tree.</param>
         /// <param name="request">The request.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
-        /// <returns>The rows.</returns>
-        public Task<QueryRowSet> RunParentIdsAsync<TKey>(QuerySurface surface, Type entityType, ParentIdsRequest request, CancellationToken cancellationToken)
+        /// <returns>The rows, as a page with no count and no ancestors.</returns>
+        public Task<RowPage> RunParentIdsAsync<TKey>(QuerySurface surface, Type entityType, ParentIdsRequest request, CancellationToken cancellationToken)
             where TKey : struct
         {
             ArgumentNullException.ThrowIfNull(surface);
@@ -149,8 +153,8 @@ namespace Tellma.Core.Crud.Query
         /// <param name="entityType">The stack's entity type.</param>
         /// <param name="request">The request.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
-        /// <returns>The rows.</returns>
-        private async Task<QueryRowSet> ParentIdsAsync<TKey>(QuerySurface surface, Type entityType, ParentIdsRequest request, CancellationToken cancellationToken)
+        /// <returns>The rows, as a page with no count and no ancestors.</returns>
+        private async Task<RowPage> ParentIdsAsync<TKey>(QuerySurface surface, Type entityType, ParentIdsRequest request, CancellationToken cancellationToken)
             where TKey : struct
         {
             EntityMetadata entity = metadata.Get(entityType);
@@ -181,7 +185,7 @@ namespace Tellma.Core.Crud.Query
             RowPage page = await ReadAsync(surface, shape, customSearch: null, narrow, cancellationToken).ConfigureAwait(false);
             return page.Rows.RowCount > surface.Limits.MaxTake
                 ? throw new LimitExceededException(LimitNames.MaxTake, shape.Take, surface.Limits.MaxTake)
-                : page.Rows;
+                : page;
         }
 
         /// <summary>
@@ -268,15 +272,15 @@ namespace Tellma.Core.Crud.Query
             Action<string> refusedBy,
             CancellationToken cancellationToken)
         {
-            BatchResult<RowPage>? page = null;
+            (BatchResult<RowPage>? Page, bool Localized) read = default;
             return await runner.RunAsync(
                 BatchPurpose.Read,
                 (user, batch) =>
                 {
-                    page = Compose(surface, shape, customSearch, narrow, refusedBy, user, batch);
+                    read = Compose(surface, shape, customSearch, narrow, refusedBy, user, batch);
                     return ValueTask.CompletedTask;
                 },
-                (_, _) => page!.Value,
+                (_, _) => read.Page!.Value with { Localized = read.Localized },
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -291,9 +295,9 @@ namespace Tellma.Core.Crud.Query
         /// <param name="refusedBy">Told the entity whose decision refused a path, before the refusal is thrown.</param>
         /// <param name="user">The connected user the batch is composed under.</param>
         /// <param name="batch">The batch.</param>
-        /// <returns>The row read's handle.</returns>
-        /// <exception cref="Abstractions.Tenancy.StepUpRequiredException">A path reads a sensitive entity beyond its projection below the step-up bar.</exception>
-        private BatchResult<RowPage> Compose(
+        /// <returns>The row read's handle, and whether the query reads a localized field.</returns>
+        /// <exception cref="StepUpRequiredException">A path reads a sensitive entity beyond its projection below the step-up bar.</exception>
+        private (BatchResult<RowPage> Page, bool Localized) Compose(
             QuerySurface surface,
             QueryShape shape,
             FilterTree? customSearch,
@@ -331,7 +335,8 @@ namespace Tellma.Core.Crud.Query
             }
 
             // --- The plan, compiled: any diagnostic refuses the query here ---
-            PlannedQuery plan = planner.Plan(surface, shape, schema, root, rootDecision.Filter, customSearch, hasUser: database.Context.UserId is not null);
+            PlannedQuery plan = planner.Plan(
+                surface, shape, schema, root, rootDecision.Filter, customSearch, hasUser: database.Context.UserId is not null, ContentSlots.Of(accessor.Current));
 
             // --- The traversal rule over the caller's paths, which also asks for the step-up of a
             // sensitive entity read beyond its projection: the first refusal, its entity told ---
@@ -348,7 +353,7 @@ namespace Tellma.Core.Crud.Query
 
             // --- The one row read: the page, its capped count and its ancestors, narrowed by the caller's statements ---
             QuerySpec spec = narrow is null ? plan.Spec : narrow(batch, plan.Spec);
-            return batch.Rows(spec, plan.Arguments, plan.Options);
+            return (batch.Rows(spec, plan.Arguments, plan.Options), plan.Localized);
         }
     }
 }

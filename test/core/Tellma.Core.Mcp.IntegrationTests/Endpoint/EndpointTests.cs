@@ -161,14 +161,14 @@ namespace Tellma.Core.Mcp.IntegrationTests.Endpoint
             HttpRequestException save = await Assert.ThrowsAsync<HttpRequestException>(() => McpCalls.RawAsync(
                 member,
                 McpToolNames.Save,
-                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}"""));
+                $$"""{"entity":"gl.Center","entities":[{"id":0,"code":"MCP-DEACTIVATED","name1":"Never saved","centerType":"Sale","parentId":{{deployment.RootCenter}}}]}"""));
             Assert.Equal(HttpStatusCode.NotFound, save.StatusCode);
         }
 
         [Theory]
         [InlineData(null, null)]
         [InlineData(McpToolNames.Describe, "{}")]
-        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name":"Never saved"}]}""")]
+        [InlineData(McpToolNames.Save, /*lang=json,strict*/ """{"entity":"core.User","entities":[{"id":0,"name1":"Never saved"}]}""")]
         public async Task A_member_deactivated_behind_a_held_connection_learns_nothing_from_an_answer_no_batch_stands_behind(string? tool, string? arguments)
         {
             // --- A member whose connection the host holds, as their read proves ---

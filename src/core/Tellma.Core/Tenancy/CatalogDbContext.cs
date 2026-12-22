@@ -143,7 +143,7 @@ namespace Tellma.Core.Tenancy
                 _ = tenant.Property(static row => row.Id).ValueGeneratedNever();
 
                 // --- Columns ---
-                _ = tenant.Property(static row => row.Name).HasMaxLength(255);
+                _ = tenant.Property(static row => row.Name1).HasMaxLength(255);
                 _ = tenant.Property(static row => row.Name2).HasMaxLength(255);
                 _ = tenant.Property(static row => row.Name3).HasMaxLength(255);
                 _ = tenant.Property(static row => row.Language1).HasMaxLength(35).IsUnicode(false);

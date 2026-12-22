@@ -54,7 +54,7 @@ const TENANT: TmTenantFacts = { id: 17, category: 'Live', state: 'Active', realt
 /** An envelope whose access is current under the given tag. */
 function me(permissions = 'A1'): TmMeResult {
   return {
-    user: { id: 42, kind: 'Individual', state: 'Joined', name: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
+    user: { id: 42, kind: 'Individual', state: 'Joined', name1: 'Farah', modifiedAt: '2026-11-01T00:00:00.0000000+00:00' },
     preferencesTag: 'P1',
     preferences: {},
     access: { tag: permissions, formatVersion: 1, isSystem: false, securables: [], problems: [] },
@@ -72,8 +72,8 @@ const COLD_ANSWER = {
 };
 
 const CUSTOMERS = [
-  { id: 1, name: 'Bole Traders' },
-  { id: 2, name: 'Kazanchis Foods' },
+  { id: 1, name1: 'Bole Traders' },
+  { id: 2, name1: 'Kazanchis Foods' },
 ];
 
 /** What a spec drives and inspects. */
@@ -259,7 +259,7 @@ describe('TmLaunchCache', () => {
     it('loads a list once at its first read, under the tag read before the rows', async () => {
       const rig = await setUp();
       rig.api.respond('customers/all', { entities: CUSTOMERS });
-      const customers = rig.launch.entitySet<{ id: number; name: string }>('acme.Customer');
+      const customers = rig.launch.entitySet<{ id: number; name1: string }>('acme.Customer');
       expect(customers()).toBeUndefined();
       expect(customers()).toBeUndefined();
       await settle();
@@ -422,7 +422,7 @@ describe('TmLaunchCache', () => {
   describe('user documents', () => {
     it('reads the tenants and the distribution in the background, and stores them', async () => {
       const rig = await setUp();
-      const tenants = [{ id: 17, name: 'Acme' }] as unknown as TmMembership[];
+      const tenants = [{ id: 17, name1: 'Acme' }] as unknown as TmMembership[];
       const distribution = { slug: 'acme', displayName: 'Acme' } as unknown as TmDistributionInfo;
       rig.api.respond('/bff/user', { tenants, name: 'Farah' });
       rig.api.respond('/api/distribution-info', distribution);

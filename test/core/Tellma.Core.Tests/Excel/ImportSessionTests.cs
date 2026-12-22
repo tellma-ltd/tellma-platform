@@ -287,6 +287,27 @@ namespace Tellma.Core.Tests.Excel
         }
 
         [Fact]
+        public async Task A_third_language_a_two_language_tenant_lacks_is_ignored_and_fills_no_other_languages_slot()
+        {
+            // --- The languages in another order than the tenant's, and the one it lacks between the two it has ---
+            using ExportScope scope = new(composition.Services, "en", "en", "ar", "am");
+            ExcelContext tenant = ImportKit.Tenant(scope, languages: ["ar", "en"]);
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, RawSheet.OfText(
+                "Data",
+                ["Code", $"Title ({scope.Symbol("en")})", $"Title ({scope.Symbol("am")})", $"Title ({scope.Symbol("ar")})"],
+                ["W-1", "Pump", "ፓምፕ", "مضخة"],
+                ["W-2", "Valve", "ቫልቭ", ""])).Build();
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, tenant);
+            ExcelImportSession<Widget> session = await _kit.ParseAsync<Widget>(workbook, tenant, new ImportRequest { FileId = 1, Mode = ImportMode.Insert });
+            ExcelChunk<Widget> chunk = session.Resolve(0, 1, NoLookups, [], NoCommitted);
+
+            Assert.Empty(chunk.Errors);
+            Assert.Equal([("مضخة", "Pump", null), (null, "Valve", null)], chunk.Entities.Select(static widget => ((string?)widget.Name1, widget.Name2, widget.Name3)));
+            Assert.Contains(plan.Warnings, static warning => (warning.Code, (string?)warning.Arguments.GetValueOrDefault("language")) == (ExcelErrorCodes.ImportUnconfiguredLanguageColumn, "am"));
+        }
+
+        [Fact]
         public async Task An_update_overlays_the_stored_row_and_matches_its_children_by_id_and_the_map_places_every_path()
         {
             using ExportScope scope = new(composition.Services, "en", "en", "ar");
@@ -300,7 +321,7 @@ namespace Tellma.Core.Tests.Excel
             Assert.Empty(chunk.Errors);
             Widget widget = Assert.Single(chunk.Entities);
             Assert.NotSame(stored, widget);
-            Assert.Equal((1, "Renamed", "subject-1", ExcelTestKit.Now), (widget.Id, widget.Name, widget.Subject, widget.ModifiedAt));
+            Assert.Equal((1, "Renamed", "subject-1", ExcelTestKit.Now), (widget.Id, widget.Name1, widget.Subject, widget.ModifiedAt));
             Assert.Equal([(10, 7), (0, 9)], widget.Parts!.Select(static part => (part.Id, part.Ordinal)));
             Assert.Equal([(0, "new note")], widget.Parts![0].PartNotes!.Select(static note => (note.Id, note.Text)));
             Assert.Equal((0, 1, 2, 1, 2), (chunk.Facts.Inserted, chunk.Facts.Updated, chunk.Facts.ChildrenInserted, chunk.Facts.ChildrenUpdated, chunk.Facts.ChildrenDeleted));
@@ -308,7 +329,7 @@ namespace Tellma.Core.Tests.Excel
             // --- Every path the save may report is placed at the cell that produced it ---
             ValidationPath part = ValidationPath.Root.Index(0).Property("Parts").Index(1);
             Assert.Equal(new ExcelCell(Widgets, 2, null), chunk.CoordinateMap[ValidationPath.Root.Index(0)]);
-            Assert.Equal(new ExcelCell(Widgets, 2, "E"), chunk.CoordinateMap[ValidationPath.Root.Index(0).Property("Name")]);
+            Assert.Equal(new ExcelCell(Widgets, 2, "E"), chunk.CoordinateMap[ValidationPath.Root.Index(0).Property("Name1")]);
             Assert.Equal(new ExcelCell(Parts, 3, "C"), chunk.CoordinateMap[part.Property("Ordinal")]);
             ImportError translated = session.Core.Translate(new ValidationError(ValidationPath.Root.Index(0).Property("Parts").Index(0).Property("PartNotes").Index(0).Property("Text"), "MaxLength", new Dictionary<string, object?> { ["max"] = 1 }), chunk.CoordinateMap);
             Assert.Equal((Notes, 2, "C", "Text", "MaxLength"), (translated.Sheet, translated.Row, translated.Column, translated.Property, translated.Code));
@@ -526,7 +547,7 @@ namespace Tellma.Core.Tests.Excel
             return new(StringComparer.Ordinal)
             {
                 ["Code"] = code,
-                ["Name"] = $"Role {code}",
+                ["Name1"] = $"Role {code}",
                 ["IsPublic"] = isPublic,
             };
         }
@@ -544,7 +565,7 @@ namespace Tellma.Core.Tests.Excel
                 ["Stamp"] = ExcelTestKit.Now.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
                 ["Code"] = code,
                 ["Kind"] = nameof(WidgetKind.Plain),
-                ["Name"] = name ?? code,
+                ["Name1"] = name ?? code,
                 ["Subject"] = $"subject-{id}",
             };
         }
@@ -580,7 +601,7 @@ namespace Tellma.Core.Tests.Excel
                 Id = id,
                 Code = code,
                 Kind = WidgetKind.Plain,
-                Name = code,
+                Name1 = code,
                 Subject = $"subject-{id}",
                 ModifiedAt = ExcelTestKit.Now.AddDays(-1),
                 Parts = [.. parts],

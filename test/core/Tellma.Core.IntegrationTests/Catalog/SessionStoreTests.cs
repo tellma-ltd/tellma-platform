@@ -216,7 +216,7 @@ namespace Tellma.Core.IntegrationTests.Catalog
                 await connection.OpenAsync(Token);
                 await using SqlCommand command = connection.CreateCommand();
                 command.CommandText = """
-                    INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [InviteStatus], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES
+                    INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [InviteStatus], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES
                     (NEXT VALUE FOR [core].[sq_Users], 'Individual', 'sub-active', 'active@example.com', SYSDATETIMEOFFSET(), 'Invited', SYSDATETIMEOFFSET(), N'Active', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1),
                     (NEXT VALUE FOR [core].[sq_Users], 'Individual', 'sub-inactive', 'inactive@example.com', SYSDATETIMEOFFSET(), 'Invited', SYSDATETIMEOFFSET(), N'Inactive', 0, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1),
                     (NEXT VALUE FOR [core].[sq_Users], 'Individual', NULL, 'unclaimed@example.com', NULL, NULL, NULL, N'Unclaimed', 1, SYSDATETIMEOFFSET(), 1, SYSDATETIMEOFFSET(), 1);

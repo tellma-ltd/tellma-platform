@@ -47,9 +47,9 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision decision = DecideHeader(access);
 
-            FilterTree.ViaNode via = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Assert.IsType<FilterTree.OrNode>(decision.Filter).Children));
+            FilterTree.ViaNode via = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Admitted(decision.Filter).Children));
             Assert.Equal("Book", via.Navigation);
-            Assert.Equal("Code = 'A'", Assert.IsType<FilterTree.LeafNode>(Assert.Single(Assert.IsType<FilterTree.OrNode>(via.Inner).Children)).Text);
+            Assert.Equal("Code = 'A'", Assert.IsType<FilterTree.LeafNode>(Assert.Single(Admitted(via.Inner).Children)).Text);
             Assert.Equal([book], decision.Grants);
             _ = Compile(Header, decision.Filter!);
         }
@@ -63,7 +63,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision decision = DecideHeader(access);
 
-            FilterTree.OrNode or = Assert.IsType<FilterTree.OrNode>(decision.Filter);
+            FilterTree.OrNode or = Admitted(decision.Filter);
             Assert.Equal(2, or.Children.Count);
             Assert.Equal("Amount > 10", Assert.IsType<FilterTree.LeafNode>(or.Children[0]).Text);
             _ = Assert.IsType<FilterTree.ViaNode>(or.Children[1]);
@@ -127,9 +127,9 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision line = DecideLine(access);
 
-            FilterTree.ViaNode header = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Assert.IsType<FilterTree.OrNode>(line.Filter).Children));
+            FilterTree.ViaNode header = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Admitted(line.Filter).Children));
             Assert.Equal("Header", header.Navigation);
-            FilterTree.ViaNode book = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Assert.IsType<FilterTree.OrNode>(header.Inner).Children));
+            FilterTree.ViaNode book = Assert.IsType<FilterTree.ViaNode>(Assert.Single(Admitted(header.Inner).Children));
             Assert.Equal("Book", book.Navigation);
             Assert.Equal(AccessOutcome.Filtered, line.Outcome);
 
@@ -153,7 +153,7 @@ namespace Tellma.Core.Abstractions.Tests.Access
 
             AccessDecision decision = access.Decide(HeaderRead, [criterion], access.Decide(BookRead, [], null, Now), Now);
 
-            FilterTree.OrNode or = Assert.IsType<FilterTree.OrNode>(decision.Filter);
+            FilterTree.OrNode or = Admitted(decision.Filter);
             Assert.Same(criterion.Filter, or.Children[0]);
             _ = Assert.IsType<FilterTree.ViaNode>(or.Children[1]);
             _ = Assert.IsType<BespokeAccessGrant>(decision.Grants[0]);

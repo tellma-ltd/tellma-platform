@@ -229,7 +229,7 @@ namespace Tellma.Core.IntegrationTests.Access
             Assert.Equal(1, Variants().Count - before);
 
             // --- A save of the existing row: one round trip validates, one persists ---
-            widget.Name = "renamed";
+            widget.Name1 = "renamed";
             before = Variants().Count;
             _ = await runner.RunAsync(
                 BatchPurpose.Validate,
@@ -243,7 +243,7 @@ namespace Tellma.Core.IntegrationTests.Access
             Assert.Equal(1, await SaveAsync(runner, widget));
 
             Assert.Equal(2, Variants().Count - before);
-            Assert.Equal("renamed", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Sql($"SELECT [Name] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};")));
+            Assert.Equal("renamed", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Sql($"SELECT [Name1] FROM [fixture].[Widgets] WHERE [Id] = {widget.Id};")));
         }
 
         // --- Helpers ---
@@ -261,7 +261,7 @@ namespace Tellma.Core.IntegrationTests.Access
         private static Widget NewWidget()
         {
             string subject = "w-" + Guid.NewGuid().ToString("N");
-            return new Widget { Subject = subject, Name = subject, Parts = [] };
+            return new Widget { Subject = subject, Name1 = subject, Parts = [] };
         }
 
         /// <summary>Saves a widget in a guarded persist.</summary>

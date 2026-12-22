@@ -32,7 +32,7 @@ namespace Tellma.Core.Tests.Users
         private const int RoleId = 5;
 
         /// <summary>The filter the caller's read of the users holds.</summary>
-        private const string UsersFilter = "Name != 'hidden'";
+        private const string UsersFilter = "Name1 != 'hidden'";
 
         /// <summary>The window predicate that keeps current and scheduled memberships.</summary>
         private const string NotEnded = "EndsAt is null or EndsAt > now()";
@@ -68,7 +68,7 @@ namespace Tellma.Core.Tests.Users
             ScriptedBatch batch = Assert.Single(rig.Script.Batches);
             string idsSource = batch.Of(ScriptedKind.Query).Single().Query<Role>().Restrictions[0].TableSource;
             QuerySpec spec = Members(batch).Spec;
-            Assert.Equal("Id, RoleId, UserId, User.Name, User.Email, User.ImageId, User.IsActive, User.State, StartsAt, EndsAt, Notes", spec.Select);
+            Assert.Equal("Id, RoleId, UserId, User.Name1, User.Email, User.ImageId, User.IsActive, User.State, StartsAt, EndsAt, Notes", spec.Select);
             Assert.Equal(("RoleId", idsSource), (Assert.Single(spec.Restrictions).Path, spec.Restrictions[0].TableSource));
             Assert.Equal("User.Name, UserId, Id", spec.OrderBy);
             Assert.Equal(RoleService<Role>.MaxMembers, spec.Take);
@@ -101,7 +101,7 @@ namespace Tellma.Core.Tests.Users
 
             QuerySpec spec = Members(Assert.Single(rig.Script.Batches)).Spec;
             Assert.Equal(NotEnded, QueryRig.Render(spec.Filter));
-            Assert.Equal("Id, RoleId, UserId, User.Name, User.Name2, User.Name3, User.Email, User.ImageId, User.IsActive, User.State, StartsAt, EndsAt, Notes", spec.Select);
+            Assert.Equal("Id, RoleId, UserId, User.Name1, User.Name2, User.Name3, User.Email, User.ImageId, User.IsActive, User.State, StartsAt, EndsAt, Notes", spec.Select);
             Assert.Equal([RoleService<Role>.MembersExtra], result.Extras!.Keys);
         }
 
@@ -189,7 +189,7 @@ namespace Tellma.Core.Tests.Users
         /// <returns>The role.</returns>
         private static Role RoleRow(params Permission[] permissions)
         {
-            return new Role { Id = RoleId, Name = "Clerks", Permissions = permissions };
+            return new Role { Id = RoleId, Name1 = "Clerks", Permissions = permissions };
         }
 
         /// <summary>A stored permission without a filter.</summary>

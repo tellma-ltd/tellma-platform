@@ -10,7 +10,7 @@ import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
 import { TmApiError, TmEntities, type TmId, type TmJsonObject, TmLocalization, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
-import { TmEntityFieldHarness, type TmFakeApiCall, TmPageContextHarness } from '@tellma/core-testing';
+import { TmEntityFieldHarness, type TmFakeApiCall, TmPageContextHarness, tmTestEntities } from '@tellma/core-testing';
 import { TmConfirmHarness, type TmEntityPickerHarness, TmModalHarness } from '@tellma/core-ui-testing';
 
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
@@ -38,7 +38,7 @@ import { TmDetailsKit } from './tm-details-kit';
   template: `
     <label>
       Name
-      <input #name class="tm-test-picker__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name'] ?? ''" (input)="write($event)" />
+      <input #name class="tm-test-picker__name" [readOnly]="details.mode() === 'view'" [value]="details.model()['name1'] ?? ''" (input)="write($event)" />
     </label>
     <tm-details-card><tm-field path="Code" /><tm-field path="CreditLimit" readonly /></tm-details-card>
     <tm-details-card><tm-child-grid collection="Contacts" [columns]="['Name']" /></tm-details-card>
@@ -72,7 +72,7 @@ class TmTestPickerLayout {
   /** Registers the name field. */
   constructor() {
     TmTestPickerLayout.instances.push(this);
-    this.details.registerField('Name', {
+    this.details.registerField('Name1', {
       labelKey: 'Name',
       label: signal('Name'),
       editable: computed(() => this.details.mode() !== 'view'),
@@ -92,7 +92,7 @@ class TmTestPickerLayout {
    */
   protected write(event: Event): void {
     const name = (event.target as HTMLInputElement).value;
-    this.details.update((model) => ({ ...model, name }));
+    this.details.update((model) => ({ ...model, name1: name }));
   }
 }
 
@@ -111,7 +111,7 @@ function customer(id: number): TmJsonObject {
       {
         id,
         code: `C-00${id}`,
-        name: `Customer ${id}`,
+        name1: `Customer ${id}`,
         customerType: 'Retail',
         creditLimit: '0',
         centerId: null,
@@ -233,7 +233,7 @@ describe('the details picker page', () => {
    * @param id - The customer's id.
    */
   async function edit(id: number): Promise<void> {
-    rig.names.remember('acme.Customer', [{ id, code: `C-00${id}`, name: `Customer ${id}` }]);
+    rig.names.remember('acme.Customer', [{ id, code: `C-00${id}`, name1: `Customer ${id}` }]);
     routed().chosen.set(id);
     await tmSettle();
     const picker = await parentPicker();
@@ -316,7 +316,7 @@ describe('the details picker page', () => {
     expect(await (await root().getHarness(TmModalHarness)).getTitle()).toBe('Customers › New customer');
     // The page shows no header of its own, and the typed text is a default, not a change.
     expect(document.querySelector('tm-details-picker-page tm-page-header')).toBeNull();
-    expect([picked()!.details.model()['name'], picked()!.details.dirty()]).toEqual(['Zed Trading', false]);
+    expect([picked()!.details.model()['name1'], picked()!.details.dirty()]).toEqual(['Zed Trading', false]);
     expect(document.querySelector<HTMLInputElement>('tm-details-picker-page .tm-test-picker__name')!.value).toBe('Zed Trading');
 
     picked()!.details.update((model) => ({ ...model, code: 'C-900', customerType: 'Retail', creditLimit: '0' }));
@@ -324,7 +324,7 @@ describe('the details picker page', () => {
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__save')!.click();
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
 
-    expect(saves()).toEqual([{ entities: [expect.objectContaining({ code: 'C-900', name: 'Zed Trading' })] }].map((body) => expect.objectContaining(body)));
+    expect(saves()).toEqual([{ entities: [expect.objectContaining({ code: 'C-900', name1: 'Zed Trading' })] }].map((body) => expect.objectContaining(body)));
     expect(routed().parent()).toBe(900);
     // The routed page underneath stays as it was.
     expect([TestBed.inject(Location).path(), routed().details.mode()]).toEqual(['/17/customers/5', 'view']);
@@ -342,7 +342,7 @@ describe('the details picker page', () => {
     await openCustomer();
     await create('Zed');
 
-    expect([picked()!.details.model()['name2'], picked()!.details.model()['name'] ?? null, picked()!.details.dirty()]).toEqual(['Zed', null, false]);
+    expect([picked()!.details.model()['name2'], picked()!.details.model()['name1'] ?? null, picked()!.details.dirty()]).toEqual(['Zed', null, false]);
   });
 
   it('prefixes a nested picker page’s child grids with its depth', async () => {
@@ -361,7 +361,7 @@ describe('the details picker page', () => {
     await tmSettleUntil(() => gridIds().length === 3, 'every grid renders');
 
     expect(gridIds()).toEqual(['details:acme.Customer:Contacts', 'picker.details:acme.Customer:Contacts', 'picker.2.details:acme.Customer:Contacts']);
-    expect(picked()!.details.model()['name']).toBe('Yara');
+    expect(picked()!.details.model()['name1']).toBe('Yara');
   });
 
   it('never hands its lost layout module to the recovery reload, since the page beneath may hold unsaved changes', async () => {
@@ -388,12 +388,12 @@ describe('the details picker page', () => {
       `Customers › ${rig.names.of('acme.Customer', (customer(7)['entities'] as TmJsonObject[])[0]!)()}`,
     );
 
-    picked()!.details.update((model) => ({ ...model, name: 'Renamed 7' }));
+    picked()!.details.update((model) => ({ ...model, name1: 'Renamed 7' }));
     await tmSettle();
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__save')!.click();
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
 
-    expect(saves()).toEqual([expect.objectContaining({ entities: [expect.objectContaining({ id: 7, name: 'Renamed 7' })] })]);
+    expect(saves()).toEqual([expect.objectContaining({ entities: [expect.objectContaining({ id: 7, name1: 'Renamed 7' })] })]);
     expect(routed().parent()).toBe(7);
   });
 
@@ -408,12 +408,12 @@ describe('the details picker page', () => {
   it('asks before the close button dismisses changes, and Cancel closes once they are discarded, saving nothing', async () => {
     await openCustomer();
     await create('Zed');
-    picked()!.details.update((model) => ({ ...model, name: 'Zed Trading' }));
+    picked()!.details.update((model) => ({ ...model, name1: 'Zed Trading' }));
     await tmSettle();
 
     await (await root().getHarness(TmModalHarness)).close();
     await leave('Stay');
-    expect([modalOpen(), picked()!.details.model()['name']]).toEqual([true, 'Zed Trading']);
+    expect([modalOpen(), picked()!.details.model()['name1']]).toEqual([true, 'Zed Trading']);
 
     document.querySelector<HTMLButtonElement>('.tm-details-picker-page__cancel')!.click();
     await leave('Discard changes');
@@ -454,7 +454,7 @@ describe('the details picker page', () => {
     await create('Zed');
     const overlay = contexts.overlays().find((context) => context.routeTemplate === 'picker:details');
     expect(overlay).toMatchObject({ kind: 'details', overlay: true, entity: 'acme.Customer', title: 'New customer', state: { id: null, mode: 'create', dirty: false } });
-    expect(overlay?.form?.fields.map((field) => field.path)).toContain('Name');
+    expect(overlay?.form?.fields.map((field) => field.path)).toContain('Name1');
     expect(contexts.current()).toMatchObject({ routeTemplate: '/:t/customers/:id', state: { id: 5, mode: 'view' } });
   });
 
@@ -471,7 +471,7 @@ describe('the details picker page', () => {
 
     expect(form.fields()).toEqual(
       expect.arrayContaining([
-        { path: 'Name', labelKey: 'Name', label: 'Name', value: 'Customer 5', errors: [], editable: true },
+        { path: 'Name1', labelKey: 'Name', label: 'Name', value: 'Customer 5', errors: [], editable: true },
         expect.objectContaining({ path: 'Code', value: 'C-005', editable: true }),
         expect.objectContaining({ path: 'CreditLimit', value: '0', editable: false }),
         expect.objectContaining({ path: 'Contacts[0].Name', value: 'Huda' }),
@@ -509,6 +509,44 @@ describe('the details picker page', () => {
     expect(form.propose('Code', 'C-780')).toBe(false);
   });
 
+  it("lists a grid's multilingual column with its first slot's value, and writes a proposal to that slot", async () => {
+    // The contacts' Name made a multilingual group, whose column the layout names by the group.
+    const { chunk } = tmTestEntities();
+    TestBed.resetTestingModule();
+    rig = await tmEntityRig({
+      access: { isSystem: true },
+      languages: 2,
+      chunk: {
+        ...chunk,
+        entities: chunk.entities.map((entity) =>
+          entity.name !== 'acme.CustomerContact'
+            ? entity
+            : {
+                ...entity,
+                properties: entity.properties.flatMap((property) =>
+                  property.name !== 'Name'
+                    ? [property]
+                    : ([1, 2] as const).map((slot) => ({ ...property, name: `Name${slot}`, json: `name${slot}`, multilingual: { group: 'Name', slot } })),
+                ),
+              },
+        ),
+      },
+    });
+    rig.api.respond('customers/get', () => {
+      const result = customer(5);
+      const [entity] = result['entities'] as TmJsonObject[];
+      return { ...result, entities: [{ ...entity, contacts: [{ id: 105, customerId: 5, name1: 'Huda', name2: 'هدى' }] }] };
+    });
+    await openCustomer();
+    routed().details.edit();
+    const contact = (): unknown => TestBed.inject(TmPageContexts).current()?.form?.fields().find((field) => field.path === 'Contacts[0].Name');
+    await tmSettleUntil(() => contact() !== undefined, 'the form publishes, with the grid');
+    expect(contact()).toMatchObject({ value: 'Huda', editable: true });
+
+    expect(TestBed.inject(TmPageContexts).current()!.form!.propose('Contacts[0].Name', 'Huda Saleh')).toBe(true);
+    expect(routed().details.model()['contacts']).toEqual([expect.objectContaining({ name1: 'Huda Saleh', name2: 'هدى' })]);
+  });
+
   it('reports how each Edit was asked for', async () => {
     await openCustomer();
     expect(await TestBed.inject(TmPageContextHarness).invoke('details.edit', {}, 'assistant')).toEqual({ outcome: 'done' });
@@ -524,7 +562,7 @@ describe('the details picker page', () => {
   it('lists a failed save’s request error with its trace id', async () => {
     await openCustomer();
     routed().details.edit();
-    routed().details.update((model) => ({ ...model, name: 'Renamed' }));
+    routed().details.update((model) => ({ ...model, name1: 'Renamed' }));
     rig.api.respond('customers/save', () => {
       throw new TmApiError({ kind: 'server', status: 500, code: 'server-error', traceId: 'trace-9' });
     });

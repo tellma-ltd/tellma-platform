@@ -109,7 +109,7 @@ interface TmPickerPlan extends ɵTmFindablePlan {
   readonly select: string;
   /** The description's columns, in order; empty for none. */
   readonly description: readonly TmColumnPlan[];
-  /** The text columns a cached search matches: the name's slots, a text prefix, natural keys and searchable columns, a prefix-searchable one from its start. */
+  /** The text columns a cached search matches: the name's slots, a text prefix and searchable columns, a prefix-searchable one from its start. */
   readonly text: readonly ɵTmSearchColumn[];
   /** The declared picker filter; `null` for none. */
   readonly filter: string | null;
@@ -424,7 +424,8 @@ export class TmEntityPickers {
     const plan = tmSelectPlan(descriptor, paths, this.#names.select(descriptor.name), { injector });
 
     // --- The text a cached search matches, each column once: a prefix-searchable one from its
-    // start, as the server's search does (QuerySearch), every other one anywhere ---
+    // start, as the server's search does (QuerySearch), every other one anywhere. A natural key is
+    // no reason of its own to match (spec 0029 §14.2) ---
     const prefixed = new Set(descriptor.prefixSearchable?.map((name) => name.toLowerCase()));
     const text = new Map<string, ɵTmSearchColumn>();
     const addText = (property: TmPropertyDescriptor | undefined): void => {
@@ -433,7 +434,7 @@ export class TmEntityPickers {
       }
     };
     [...twins, sourceProperty, prefixProperty].forEach(addText);
-    [...descriptor.naturalKeys, ...descriptor.searchable].forEach((name) => addText(descriptor.property(name)));
+    descriptor.searchable.forEach((name) => addText(descriptor.property(name)));
 
     // --- The order: the declared one, else the display name's ---
     const [orderPath, direction] = (declaration?.orderBy ?? '').split(':');

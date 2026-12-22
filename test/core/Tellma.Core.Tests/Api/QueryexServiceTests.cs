@@ -222,7 +222,7 @@ namespace Tellma.Core.Tests.Api
         public async Task The_comparisons_of_every_filter_are_answered_with_their_filters_index_and_their_literal_in_the_wires_encoding()
         {
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, null));
-            string[] filters = ["Price >= 10.50 and Code = 'A1'", " ", "IsActive = false and Name != null"];
+            string[] filters = ["Price >= 10.50 and Code = 'A1'", " ", "IsActive = false and Name1 != null"];
 
             QueryexDiscoverResult asked = await DiscoverAsync(new QueryexDiscoverRequest(QueryModel.Accounts, Filters: filters, Conjuncts: true));
             QueryexDiscoverResult unasked = await DiscoverAsync(new QueryexDiscoverRequest(QueryModel.Accounts, Filters: filters));
@@ -232,7 +232,7 @@ namespace Tellma.Core.Tests.Api
                     (0, "Price", ">=", "\"10.50\"", QueryexType.QxNumeric),
                     (0, "Code", "=", "\"A1\"", QueryexType.QxString),
                     (2, "IsActive", "=", "false", QueryexType.QxBool),
-                    (2, "Name", "!=", null, QueryexType.QxString),
+                    (2, "Name1", "!=", null, QueryexType.QxString),
                 ],
                 asked.Conjuncts!.Select(static conjunct => (conjunct.Filter, conjunct.Path!, conjunct.Op, conjunct.Value?.GetRawText(), conjunct.Type)));
             Assert.Null(unasked.Conjuncts);

@@ -191,7 +191,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
             string tags = string.Join(", ", Tenant.Services.GetRequiredService<IVersionTagRegistry>().Names.Select(static name => $"(N'{name}')"));
             await SqlServerFixture.ExecuteAsync(
                 ConnectionString,
-                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name] = N'Fixture';"),
+                string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Settings] SET [TenantId] = {FixtureTenant.TenantId}, [Name1] = N'Fixture';"),
                 $"INSERT INTO [core].[VersionTags] ([Name], [Tag]) SELECT n.[Name], NEWID() FROM (VALUES {tags}) AS n ([Name]) WHERE NOT EXISTS (SELECT 1 FROM [core].[VersionTags] AS t WHERE t.[Name] = n.[Name]);",
                 UserInsert(AdaId, "Ada", contactEmail: null, timeZone: null),
                 UserInsert(CyId, "Cy", CyContactEmail, CyTimeZone),
@@ -341,7 +341,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
             return string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
-                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [ContactEmail], [InvitedAt], [JoinedAt], [Name], [PreferredTimeZone], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [ContactEmail], [InvitedAt], [JoinedAt], [Name1], [PreferredTimeZone], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 VALUES ({id}, '{UserKind.Individual}', '{subject}', N'{SignInEmail(id)}', {contact}, SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'{name}', {zone}, 1, SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                 INSERT INTO [core].[UserStamps] ([UserId]) VALUES ({id});
                 """);
@@ -372,7 +372,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
                 CultureInfo.InvariantCulture,
                 $"""
                 DECLARE @role int = NEXT VALUE FOR [core].[sq_Roles];
-                INSERT INTO [core].[Roles] ([Id], [Name], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Email administrators', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
+                INSERT INTO [core].[Roles] ([Id], [Name1], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES (@role, N'Email administrators', SYSDATETIMEOFFSET(), {system}, SYSDATETIMEOFFSET(), {system});
                 {permissions}
                 INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) VALUES (NEXT VALUE FOR [core].[sq_RoleMemberships], {AdministratorId}, @role);
                 """);

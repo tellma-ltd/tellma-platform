@@ -46,7 +46,7 @@ namespace Tellma.Core.Outbox
             IReadOnlyList<string?> names = settings.Names;
             return names.Count > 0 && !string.IsNullOrWhiteSpace(names[0])
                 ? new LocalizedText(names[0]!, names.Count > 1 ? names[1] : null, names.Count > 2 ? names[2] : null)
-                : new LocalizedText(catalog.Name, catalog.Name2, catalog.Name3);
+                : new LocalizedText(catalog.Name1, catalog.Name2, catalog.Name3);
         }
 
         /// <summary>A subject on one line that fits its column: control characters become spaces, and a longer one is cut and ends with an ellipsis.</summary>

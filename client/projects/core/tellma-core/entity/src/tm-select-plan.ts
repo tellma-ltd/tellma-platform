@@ -307,7 +307,7 @@ const RESERVED = new Set(['id', 'get', 'constructor']);
  * @example
  * ```ts
  * const plan = tmSelectPlan(inject(TmEntities).get('gl.Center'), ['Code', 'Name', 'Parent']);
- * // plan.select === 'Id,Code,Name,Name2,Parent.Id,Parent.Code' in a two-language tenant
+ * // plan.select === 'Id,Code,Name1,Name2,Parent.Id,Parent.Code' in a two-language tenant
  * const rows = plan.rows(result);
  * ```
  */
@@ -618,7 +618,7 @@ export function ɵtmGroupSlots(resolution: TmPathResolution): readonly string[] 
 }
 
 /**
- * A group's order terms in a slot: `coalesce(NameS, Name)` beyond the first
+ * A group's order terms in a slot: `coalesce(NameS, Name1)` beyond the first
  * slot, so a row with no text in the slot sorts by the first one, as it
  * shows; the first slot alone otherwise.
  *

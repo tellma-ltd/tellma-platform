@@ -22,7 +22,7 @@ import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
 /** A layout that shows the record's name. */
 @Component({
   selector: 'tm-test-settings-layout',
-  template: `<p class="tm-test-settings__name">{{ details.entity()?.['name'] ?? '' }}</p>`,
+  template: `<p class="tm-test-settings__name">{{ details.entity()?.['name1'] ?? '' }}</p>`,
 })
 class TmTestSettingsLayout {
   /** The record. */
@@ -50,7 +50,7 @@ class TmTestSettingsPage {
 
 /** The customer the settings page reads. */
 const RECORD: TmJsonObject = {
-  entities: [{ id: 5, code: 'C-005', name: 'Customer 5', isActive: true, modifiedAt: '2026-11-20T08:00:00.0000000+00:00' }],
+  entities: [{ id: 5, code: 'C-005', name1: 'Customer 5', isActive: true, modifiedAt: '2026-11-20T08:00:00.0000000+00:00' }],
   related: {},
   extras: { permissions: [] },
 };

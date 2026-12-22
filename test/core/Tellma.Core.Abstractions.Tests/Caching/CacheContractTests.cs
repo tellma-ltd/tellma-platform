@@ -63,10 +63,10 @@ namespace Tellma.Core.Abstractions.Tests.Caching
         }
 
         [Fact]
-        public void The_client_facing_shapes_start_at_format_version_1()
+        public void The_client_facing_shapes_state_their_format_version()
         {
             Assert.Equal(1, TenantSettingsForClient.FormatVersion);
-            Assert.Equal(1, CachedEntitySet<object>.FormatVersion);
+            Assert.Equal(2, CachedEntitySet<object>.FormatVersion);
         }
 
         [Fact]

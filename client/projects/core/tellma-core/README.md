@@ -24,7 +24,7 @@ own.
 | `@tellma/core/dashboards` | The dashboard grid (`tm-dashboard-grid`, `TmDashboardGrid`) with its tiles (`TmDashboardTile`) and its layout (`tmPackDashboard`); the tenant home: the host the home route renders (`TmHomeHost`), which renders a feature's `home` hatch in place of the platform's home page (`TmHomePage`), its greeting and date line (`TmHomeGreeting`) and its widgets (`TM_HOME_WIDGETS`); the bodies of the core widget types, which their declarations load; a stored dashboard's model (`tmDashboardModel`), the binding of a report tile's arguments (`tmBindWidgetArguments`), and the loader of the stored dashboard's page (`tmDashboardPage`), the details page's hatch for `core.Dashboard` | lazy, with the home route |
 | `@tellma/core/column-filter` | `tm-column-filter`, the control that edits one column's filter: the operator, the values each column kind takes (a text input, exact number inputs, a date or a date range, an enum's checkboxes, multi-select or searchable multi-picker, true or false, related rows), Clear and Apply | lazy, when a column header's filter popover first opens |
 | `@tellma/core/expression-editor` | `tm-expression-editor`, the editor of one Queryex clause: a fixed-height box with the code drawn in colour under a native textarea, a status line with the problems list (F8 and Shift+F8 step through them), the clause's parameter chips, an insertion at the caret as one undo step (`insertAtCaret`) and a dropped path re-spaced, a form field control and a grid's popup cell editor; the draft its editors of one query share (`injectTmQueryexDraft`), which checks every clause with `queryex/discover` once the typing pauses; and the Queryex text it reads and writes beside the lexer: a text's parameters (`tmQxParameters`) and an insertion that never splits a token (`tmQxInsert`) | lazy, with the search page's advanced filter, the role editor's permission filters, the report studio and report parameters |
-| `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, the multilingual twins, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
+| `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, a multilingual group as the field in the reader's language with each slot below it, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
 | `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the offline or client-outdated view in the rows' place when a chunk of the page's own does not load, whose Try again loads the document again; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from (or to the reports for a bare link), and, in a chunk loaded right after the first render, its chips (the drill's own, or the server's parse of a bare link's filter) and its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; Export (a menu of the grid as shown, the selection and the import template, or one button where the entity takes no import) and Import in the page header, or under More below `sm`, loaded right after the first render, with the export's run (a direct download, or a background export past the direct cap that the bell tracks) in a chunk loaded with the first export, and the import dialog (the file, its check with the columns, the mode, the row key and All or nothing, and the result) in a chunk loaded with the first Import, whose check step is a chunk of its own; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
 | `@tellma/core/import-result` | `tm-import-result-view` (`TmImportResultView`), what an import came to: a completed import's counts, its child rows' counts and its warnings, or a refused or failed import's errors (the first 100, the count of the rest, and Copy errors), and the rows a stopped import saved; it reads an import's outcome, a refused import's problem body and a background import's stored result, and registers `tm.importResult` with its first view | with the code that imports it |
 | `@tellma/core/reports` | The report host (`tm-report-host`, `TmReportHost`), which runs one report in a page, a card, a widget or the assistant: its run (one per change, a superseded run aborted), the reloading bar, the states (fill in, no data, too much, needs fixing, a calculation error, stopped), the footer and Export; the parameter bar, whose fields commit one at a time and which below `sm` is a Parameters button with a summary over a drawer; `tm-report-parameter-field` (`TmReportParameterField`), one parameter's field; `tmReportArgsFromUrl` and `tmReportArgsToUrl`, a page's arguments as `p.*` query parameters; the list and summary renderers over the grid, and the pivot and chart renderers, each in a chunk of its own that loads with the first result of its kind; drill-through from a summary row, a pivot cell or a chart point to the drill-through list, and Export to Excel, each loaded with its first use; `tm-report-cell` (`TmReportCell`), one value as the built-in tables render it; `injectTmReportHost()`, which a coded report's own component reads; and the report pages the reports declaration loads: `TmReportPage`, a stored report's page inside the details host (its About popover, its parameter band and its actions: Share, Refresh, Export, Show as table, Edit, Expand all, Collapse all and Copy link), `TmCodedReportPage`, a coded report's page at `/:t/reports/:key` under its own header (and the forbidden view for a user without its permission), and `TmReportsPage`, the reports page's results region (the kinds' icons, the Standard badge, each tab's empty state and the launcher line), each page's body in a chunk of its own; it registers `tm.report` with its first host | lazy, through `import()` |
@@ -184,7 +184,9 @@ background, keeps the output on a failure and marks it stale in the footer, but 
 `forbidden` or `not-found`; the stale marker's tooltip quotes the failed refresh's trace id. A
 required parameter with neither a value nor a default waits for it, and a card on a record being
 created shows "Available after saving" for a bound null. Outside a widget the footer is one line
-of a fixed height in every state, so the output's box never changes height. Each run records a
+of a fixed height in every state, so the output's box never changes height. A language switch
+relabels the output without a run; a result the server marked `localized`, because the report reads
+or orders by a name in the reader's language, runs again from its first page. Each run records a
 `tm.report.run` timing, and a list row that opens its record a sampled `tm.report.open-record`
 event. The Arabic of `tm.report` is in `@tellma/locale-ar/reports-strings`.
 
@@ -1308,7 +1310,7 @@ card. Its parts have no card of their own, so a distribution's layout reuses the
 | Part | Shows |
 |---|---|
 | `tm-role-fields` | Name, Code and IsPublic, with its hint; the Administrator role's IsPublic is read-only |
-| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members |
+| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members, read again after a language switch, since the server orders and cuts them by name |
 
 The Permissions tab is an editable grid, between 4 and 12 rows tall, loaded in a chunk of its own
 as the tab first renders (the tab's place registers at once, so a failed save's summary can open
@@ -1576,7 +1578,7 @@ twin's label carries its language's symbol ("Name (ع)") and its `contentDir` it
 action's argument fields are gated and labelled the same way, so the generated dialog never shows a
 twin the tenant has no language for.
 `enum` labels a named enum's values, and `resolve` reads a column key or path: a scalar or twin
-(`value`), a group anchor (`text`), a navigation, or a blob navigation (`image`, `file`), with a
+(`value`), a multilingual group by its own name, `Name` (`text`), a navigation, or a blob navigation (`image`, `file`), with a
 slash label and the foreign key's path. Before the load a development app throws; a production
 app gets a descriptor of the summary alone.
 
@@ -1617,7 +1619,7 @@ takes its type from the response.
 
 ```ts
 const plan = tmSelectPlan(entities.get('gl.Center'), ['Code', 'Name', 'Parent']);
-// plan.select === 'Id,Code,Name,Name2,Parent.Id,Parent.Code' in a two-language tenant
+// plan.select === 'Id,Code,Name1,Name2,Parent.Id,Parent.Code' in a two-language tenant
 const rows = plan.rows(result); // result: the query's row set
 ```
 
@@ -1671,7 +1673,7 @@ column's.
   controls, trimmed and capped at the entity's longest search, the declared picker filter and the
   field's as separate leaves, ordered by the declared order or the display name. A cacheable
   entity with no filter searches its cached list instead, at once and offline: its active rows
-  whose display name, natural keys or searchable columns hold the folded text (a column the
+  whose display name or searchable columns hold the folded text (a column the
   server searches from its start, from its start; any other anywhere), or that the findable rule
   finds (`1101 - Cash`, an integer source or prefix in any digits, `#7`, or the id),
   by display name. While the list is absent, the server answers.
@@ -2131,6 +2133,11 @@ canonical `TmSearchQuery`, the shown columns and their source). Pure functions o
   with the tile's paths and the tree's keys beside them) and the rows request, its leaves and
   named filters in a fixed order with their origins; `tmSearchDiagnose` maps a refused query's
   diagnostics back to those origins.
+
+A language switch renders the held rows in the other language with no request, since a plan reads
+every slot the tenant has. Two pages are read again: one ordered by a multilingual text, whose
+order terms name the active slot, and one the server marked `localized`, because a filter or an
+expression column reads a name in the reader's language.
 
 ## The search field
 

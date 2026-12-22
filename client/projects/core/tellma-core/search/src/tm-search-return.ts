@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DestroyRef, effect, inject, untracked, type Injector, type Signal } from '@angular/core';
-import { TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmQueryRowSet, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
+import { TmLocalization, TmTelemetry, type TmEntityDescriptor, type TmId, type TmJson, type TmQueryRowSet, type TmSearchQuery, type TmSearchSnapshot } from '@tellma/core';
 import { TmPageState, type TmPageStateKey } from '@tellma/core/memory';
 
 import type { TmSearchShown } from './tm-search-grid-page';
@@ -33,6 +33,8 @@ export interface ɵTmSearchNow {
   readonly list: string | null;
   /** The request the resolved query reads with. */
   readonly request: TmSearchRequest;
+  /** The content slot of the active language. */
+  readonly slot: number;
 }
 
 /** What a returning page restores its rows under: the query it resolved and its request, the read's key, and the page state's stale mark. */
@@ -147,8 +149,9 @@ export function tmSearchCovers(set: TmQueryRowSet, select: TmJson | undefined): 
  * same rows (the same path, query and fixed filter, whatever the columns
  * and the view), read in the same form, under a select that covers the
  * request's, and, for a list or a search tree, under a request the re-read
- * rule finds the rebuilt one needs no read of its own. A browse tree read
- * in another order restores, but reads again.
+ * rule finds the rebuilt one needs no read of its own. Rows that answer one
+ * language alone restore under no other. A browse tree read in another order
+ * restores, but reads again.
  *
  * @param snapshot - The page's snapshot.
  * @param now - The query the page returns to, and its request.
@@ -156,7 +159,7 @@ export function tmSearchCovers(set: TmQueryRowSet, select: TmJson | undefined): 
  *
  * @example
  * ```ts
- * ɵtmSearchRemembered(snapshot, { canonical, query, list: null, request }); // { result, reordered: false }
+ * ɵtmSearchRemembered(snapshot, { canonical, query, list: null, request, slot: 1 }); // { result, reordered: false }
  * ```
  */
 export function ɵtmSearchRemembered(snapshot: TmSearchSnapshot, now: ɵTmSearchNow): ɵTmSearchRemembered | null {
@@ -165,6 +168,7 @@ export function ɵtmSearchRemembered(snapshot: TmSearchSnapshot, now: ɵTmSearch
   if (
     remembered === null ||
     browse !== (snapshot.request === null) ||
+    (remembered.slot ?? now.slot) !== now.slot ||
     rowsIdentity(snapshot.canonical, snapshot.query, now.list) !== rowsIdentity(now.canonical, now.query, now.list) ||
     !tmSearchCovers(remembered.set, now.request.body['select']) ||
     (snapshot.request !== null && tmSearchRereads({ ...now.request, ...snapshot.request }, now.request))
@@ -209,7 +213,7 @@ export function ɵtmSearchSnapshot(page: ɵTmSearchPage): TmSearchSnapshot {
     result:
       set === null
         ? null
-        : { set, ...(result!.ancestors !== null && { ancestors: result!.ancestors }), total: browse ? shown.rows.length : result!.total, capped: result!.capped },
+        : { set, ...(result!.ancestors !== null && { ancestors: result!.ancestors }), total: browse ? shown.rows.length : result!.total, capped: result!.capped, ...(result!.localized && { slot: result!.key.slot }) },
     ids: !answers ? [] : shown.form === 'search' ? shown.matches.map((row) => row.id) : [...page.visibleIds],
     selection: page.selection,
     highlight: page.highlight,
@@ -236,7 +240,7 @@ export function ɵtmSearchSnapshot(page: ɵTmSearchPage): TmSearchSnapshot {
  *
  * @example
  * ```ts
- * ɵtmSearchRestore(snapshot, { canonical, query, list: null, request, identity, generation: 0, stale: false }, telemetry);
+ * ɵtmSearchRestore(snapshot, { canonical, query, list: null, request, slot: 1, identity, generation: 0, stale: false }, telemetry);
  * ```
  */
 export function ɵtmSearchRestore(
@@ -248,11 +252,11 @@ export function ɵtmSearchRestore(
   if (remembered === null) {
     return null;
   }
-  const { set, ancestors, total, capped } = remembered.result;
-  const key: TmSearchReadKey = { canonical: now.identity, cols: JSON.stringify(now.query.cols ?? null), request: now.request, generation: now.generation, source: 'restore' };
+  const { set, ancestors, total, capped, slot } = remembered.result;
+  const key: TmSearchReadKey = { canonical: now.identity, cols: JSON.stringify(now.query.cols ?? null), request: now.request, generation: now.generation, slot: now.slot, source: 'restore' };
   const stale = remembered.reordered || now.stale;
   telemetry.event('tm.search.restored', { stale, rows: set.rows.length });
-  return { result: { ok: true, key, set, ancestors: ancestors ?? null, total, capped }, stale };
+  return { result: { ok: true, key, set, ancestors: ancestors ?? null, total, capped, localized: slot !== undefined }, stale };
 }
 
 /**
@@ -327,6 +331,7 @@ export interface ɵTmSearchReturnHost {
 export class ɵTmSearchReturn {
   readonly #host: ɵTmSearchReturnHost;
   readonly #pageState = inject(TmPageState);
+  readonly #l10n = inject(TmLocalization);
   readonly #telemetry = inject(TmTelemetry);
 
   /** The tiles' offset last read while the page showed them, which the page remembers as it is destroyed. */
@@ -385,6 +390,7 @@ export class ɵTmSearchReturn {
         query: state.query,
         list: state.listFilter ?? null,
         request,
+        slot: untracked(this.#l10n.contentSlot),
         identity: untracked(host.identity),
         generation: untracked(host.generation),
         stale: this.#pageState.isStale(host.from),

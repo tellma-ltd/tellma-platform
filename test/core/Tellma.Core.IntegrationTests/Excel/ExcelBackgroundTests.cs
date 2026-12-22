@@ -12,6 +12,7 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
+using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
@@ -118,10 +119,41 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
+        public async Task An_export_is_written_in_the_language_of_the_request_that_started_it_over_the_same_rows_in_each()
+        {
+            // --- Two languages; the first widget has no Arabic name, so a grant over the name would match it in both ---
+            await SeedWidgetsAsync(3);
+            const string Settings = $"UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'{VersionTagNames.Settings}';";
+            await SqlServerFixture.ExecuteAsync(
+                fixture.ConnectionString,
+                Invariant($"UPDATE [fixture].[Widgets] SET [Name2] = N'لوح' WHERE [Id] > {FirstWidget};"),
+                $"UPDATE [core].[Settings] SET [SecondaryLanguage] = 'ar'; {Settings}");
+            try
+            {
+                foreach ((string language, string name) in new[] { ("en", Invariant($"Widget {FirstWidget + 1}")), ("ar", "لوح") })
+                {
+                    ExportRequest request = new() { Columns = [new ExportColumn("Code", Header: null), new ExportColumn("Name", Header: null)], OrderBy = "Code" };
+                    JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(NamedId, Widgets, "export/start", request, language: language));
+                    Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+
+                    // --- The one row the slot's grant admits, its name in the request's language ---
+                    Dictionary<string, object?> row = await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {accepted.JobId}"));
+                    using MemoryStream workbook = new(await fixture.BlobBytesAsync((int)row["FileId"]!), writable: false);
+                    Dictionary<string, string> exported = Assert.Single(ExcelExportTests.Sheet(workbook, 0).Skip(1));
+                    Assert.Equal((CodeOf(FirstWidget + 1), name), (exported["A"], exported["B"]));
+                }
+            }
+            finally
+            {
+                await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, $"UPDATE [core].[Settings] SET [SecondaryLanguage] = NULL; {Settings}");
+            }
+        }
+
+        [Fact]
         public async Task A_report_export_start_runs_the_report_in_the_background_and_notifies_its_requester_of_the_workbook()
         {
             await SeedWidgetsAsync(3);
-            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
             ReportExportRequest request = new(null, new ReportInline(Widgets, ReportKind.List, document.RootElement.Clone(), Name: null, Title: "Codes"), null, null);
 
             // --- The start enqueues a job labelled with the report's title, and no row ---
@@ -554,7 +586,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         public async Task A_background_import_whose_save_asks_for_a_recent_sign_in_fails_once_with_the_refusal_on_its_row()
         {
             (byte[] template, ImportPlan plan) = await TemplateAsync(CoreResources.Role);
-            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name1", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
 
             // --- The start passes its step-up bar; the job's scope has no sign-in to show the role's save ---
             JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest(), CoreResources.Role);
@@ -846,7 +878,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             // --- Rows of text that compresses poorly, so the workbook passes the narrowed size ---
             await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, Invariant($"""
                 WITH [n] AS (SELECT TOP (2000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [i] FROM sys.all_objects AS [a] CROSS JOIN sys.all_objects AS [b])
-                INSERT INTO [fixture].[Widgets] ([Id], [Code], [Kind], [Name], [Subject], [Price], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
+                INSERT INTO [fixture].[Widgets] ([Id], [Code], [Kind], [Name1], [Subject], [Price], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById])
                 SELECT 20000 + [i], CONCAT('T', [i]), 'Plain', CONCAT(NEWID(), NEWID(), NEWID(), NEWID(), NEWID(), NEWID()), CONCAT('t', [i]), 1, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId}, SYSDATETIMEOFFSET(), {WellKnownIds.SystemUserId} FROM [n];
                 """));
 
@@ -932,7 +964,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <returns>The row by path.</returns>
         private static Dictionary<string, object?> Widget(long? id, string code, string? name = null, string? subject = null)
         {
-            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name", name ?? code), ("Subject", subject ?? $"s-{code}"));
+            return Row(("Id", id), ("Code", code), ("Kind", nameof(WidgetKind.Plain)), ("Name1", name ?? code), ("Subject", subject ?? $"s-{code}"));
         }
 
         /// <summary>A node row of the parent sheet.</summary>
@@ -985,7 +1017,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                 fixture.ConnectionString,
                 DataQueryDatabase.Stamped(
                     "[fixture].[Widgets]",
-                    "[Id], [Code], [Kind], [Name], [Subject], [Price]",
+                    "[Id], [Code], [Kind], [Name1], [Subject], [Price]",
                     [.. Enumerable.Range(FirstWidget, count).Select(static id => Invariant($"({id}, '{CodeOf(id)}', 'Plain', N'Widget {id}', N's{id}', 1)"))]));
         }
 
@@ -995,10 +1027,11 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <param name="name">The action's name.</param>
         /// <param name="body">The body.</param>
         /// <param name="state">The tenant's state the request sees; its own when null.</param>
+        /// <param name="language">The language the request accepts; none when null.</param>
         /// <returns>The action's result.</returns>
-        private async Task<object?> InvokeAsync(int user, string resource, string name, object body, TenantState? state = null)
+        private async Task<object?> InvokeAsync(int user, string resource, string name, object body, TenantState? state = null, string? language = null)
         {
-            await using AsyncServiceScope scope = await fixture.UserScopeAsync(user, state);
+            await using AsyncServiceScope scope = await fixture.UserScopeAsync(user, state, language);
 
             // A stack's action, else a child query surface's.
             IStackRegistry registry = scope.ServiceProvider.GetRequiredService<IStackRegistry>();

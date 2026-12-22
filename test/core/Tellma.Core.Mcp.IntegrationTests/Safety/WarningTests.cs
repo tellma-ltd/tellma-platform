@@ -196,7 +196,7 @@ namespace Tellma.Core.Mcp.IntegrationTests.Safety
                 {
                     ["id"] = 0,
                     ["code"] = code,
-                    ["name"] = name,
+                    ["name1"] = name,
                     ["centerType"] = "Sale",
                     ["parentId"] = deployment.RootCenter,
                 }),

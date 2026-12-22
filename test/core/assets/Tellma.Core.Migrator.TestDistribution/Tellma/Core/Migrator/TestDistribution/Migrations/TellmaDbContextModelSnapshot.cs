@@ -204,7 +204,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int>("ModifiedById")
                         .HasColumnType("int");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("Name1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -241,9 +241,9 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasDatabaseName("IX_Roles_IsPublic")
                         .HasFilter("[IsPublic] = 1");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("Name1")
                         .IsUnique()
-                        .HasDatabaseName("UX_Roles_Name");
+                        .HasDatabaseName("UX_Roles_Name1");
 
                     b.HasIndex("Name2")
                         .IsUnique()
@@ -285,7 +285,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             IsPublic = false,
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "Administrator"
+                            Name1 = "Administrator"
                         });
                 });
 
@@ -433,7 +433,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int>("ModifiedById")
                         .HasColumnType("int");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("Name1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -515,8 +515,8 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Subject"), new[] { "Kind", "IsActive", "State" });
 
-                    b.HasIndex("IsActive", "Name")
-                        .HasDatabaseName("IX_Users_IsActive_Name");
+                    b.HasIndex("IsActive", "Name1")
+                        .HasDatabaseName("IX_Users_IsActive_Name1");
 
                     b.ToTable("Users", "core", t =>
                         {
@@ -558,7 +558,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             Kind = "System",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "System"
+                            Name1 = "System"
                         });
                 });
 
@@ -793,7 +793,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int?>("RefreshMinutes")
                         .HasColumnType("int");
 
-                    b.Property<string>("Title")
+                    b.Property<string>("Title1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -953,7 +953,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int>("DashboardId")
                         .HasColumnType("int");
 
-                    b.Property<string>("Description")
+                    b.Property<string>("Description1")
                         .HasMaxLength(1024)
                         .HasColumnType("nvarchar(1024)");
 
@@ -981,7 +981,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<string>("SettingsJson")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("Title")
+                    b.Property<string>("Title1")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
@@ -1650,7 +1650,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int>("ModifiedById")
                         .HasColumnType("int");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("Name1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -1740,7 +1740,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.blob-sweep",
+                            Name1 = "core.blob-sweep",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1757,7 +1757,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.blob-reconcile",
+                            Name1 = "core.blob-reconcile",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1774,7 +1774,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.notification-retention",
+                            Name1 = "core.notification-retention",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1791,7 +1791,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.outgoing-email-retention",
+                            Name1 = "core.outgoing-email-retention",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1808,7 +1808,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.job-retention",
+                            Name1 = "core.job-retention",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1825,7 +1825,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.file-retention",
+                            Name1 = "core.file-retention",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         },
@@ -1842,7 +1842,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             MissedPolicy = "Coalesce",
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "core.tree-verify",
+                            Name1 = "core.tree-verify",
                             OverlapPolicy = "Skip",
                             RunAsUserId = 1
                         });
@@ -1950,7 +1950,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("Description")
+                    b.Property<string>("Description1")
                         .HasMaxLength(1024)
                         .HasColumnType("nvarchar(1024)");
 
@@ -1991,7 +1991,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("varchar(128)");
 
-                    b.Property<string>("Title")
+                    b.Property<string>("Title1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -2235,7 +2235,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                     b.Property<int>("ModifiedById")
                         .HasColumnType("int");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("Name1")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -2325,7 +2325,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                             CreatedById = 1,
                             ModifiedAt = new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             ModifiedById = 1,
-                            Name = "",
+                            Name1 = "",
                             PrimaryCalendar = "gc",
                             PrimaryLanguage = "en",
                             TenantId = 0,
@@ -20873,10 +20873,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Column(name: "Type", storeType: "varchar(64)", maxLength: 64)
                 .Column(name: "ReportId", storeType: "int", nullable: true)
                 .Column(name: "ReportKey", storeType: "varchar(64)", nullable: true, maxLength: 64)
-                .Column(name: "Title", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
+                .Column(name: "Title1", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Title2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Title3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
-                .Column(name: "Description", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "Description1", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "Description2", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "Description3", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "X", storeType: "int")
@@ -20892,7 +20892,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .ForTable("Dashboards", "core")
                 .Column(name: "Id", storeType: "int")
                 .Column(name: "Code", storeType: "nvarchar(50)", nullable: true, maxLength: 50)
-                .Column(name: "Title", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Title1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Title2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Title3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "RefreshMinutes", storeType: "int", nullable: true)
@@ -21065,10 +21065,10 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .ForTable("Reports", "core")
                 .Column(name: "Id", storeType: "int")
                 .Column(name: "Code", storeType: "nvarchar(50)", nullable: true, maxLength: 50)
-                .Column(name: "Title", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Title1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Title2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Title3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
-                .Column(name: "Description", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
+                .Column(name: "Description1", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "Description2", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "Description3", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "Root", storeType: "varchar(128)", maxLength: 128)
@@ -21099,7 +21099,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
             modelBuilder.HasTableTypeDefinition("RolesList", "core", type => type
                 .ForTable("Roles", "core")
                 .Column(name: "Id", storeType: "int")
-                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Code", storeType: "nvarchar(50)", nullable: true, maxLength: 50)
@@ -21116,7 +21116,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .ForTable("Schedules", "core")
                 .Column(name: "Id", storeType: "int")
                 .Column(name: "Code", storeType: "nvarchar(64)", nullable: true, maxLength: 64)
-                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "HandlerKey", storeType: "nvarchar(64)", maxLength: 64)
@@ -21152,7 +21152,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .ForTable("Settings", "core")
                 .Column(name: "Id", storeType: "int")
                 .Column(name: "TenantId", storeType: "int")
-                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "PrimaryLanguage", storeType: "varchar(35)")
@@ -21201,7 +21201,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 .Column(name: "InviteStatus", storeType: "varchar(9)", nullable: true, maxLength: 9)
                 .Column(name: "LastInviteError", storeType: "nvarchar(1024)", nullable: true, maxLength: 1024)
                 .Column(name: "JoinedAt", storeType: "datetimeoffset(3)", nullable: true, precision: 3)
-                .Column(name: "Name", storeType: "nvarchar(255)", maxLength: 255)
+                .Column(name: "Name1", storeType: "nvarchar(255)", maxLength: 255)
                 .Column(name: "Name2", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "Name3", storeType: "nvarchar(255)", nullable: true, maxLength: 255)
                 .Column(name: "ImageId", storeType: "int", nullable: true)

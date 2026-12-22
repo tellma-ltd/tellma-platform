@@ -26,6 +26,12 @@ namespace Tellma.Core.Abstractions.Reports
     /// <param name="Cube">The members and cells of a pivot; null otherwise.</param>
     /// <param name="Chart">A chart's type and options; null otherwise.</param>
     /// <param name="Drill">How a summary row, a pivot cell or a chart point opens the rows behind it; null for a list.</param>
+    /// <param name="Localized">
+    ///     Whether the result depends on the reader's language, so a language switch runs the report
+    ///     again: an expression read a multilingual field in it, such as <c>Name</c>, or the rows of
+    ///     a list, a summary or a chart are ordered by a name of several languages. A path such as
+    ///     <c>Name</c> that orders nothing never sets it: its slots all travel in the result.
+    /// </param>
     /// <param name="ExecutedAt">When the run executed: the request's now, which <c>now()</c> and <c>today()</c> read.</param>
     public sealed record ReportResult(
         int? Id,
@@ -38,6 +44,7 @@ namespace Tellma.Core.Abstractions.Reports
         ReportCube? Cube,
         ReportChartLayout? Chart,
         ReportDrill? Drill,
+        bool Localized,
         DateTimeOffset ExecutedAt);
 
     /// <summary>One parameter's effective value in a run, and where it came from.</summary>

@@ -116,7 +116,7 @@ describe("Acme's sales-invoice launcher bucket", () => {
   it('finds an invoice by its serial number, newest first, in the background of the tenant', async () => {
     const { read, context } = await search('12', 1);
     expect(read.route).toBe('sales-invoices/query');
-    expect(read.body).toEqual({ select: 'Id,SerialNumber,Customer.Name', filters: ['SerialNumber = 12'], orderBy: 'SerialNumber desc', take: 5 });
+    expect(read.body).toEqual({ select: 'Id,SerialNumber,Customer.Name1', filters: ['SerialNumber = 12'], orderBy: 'SerialNumber desc', take: 5 });
     expect(read.options).toEqual({ signal: context.signal, background: true, tenantId: 7 });
   });
 
@@ -127,8 +127,8 @@ describe("Acme's sales-invoice launcher bucket", () => {
 
   it("finds other text in either of the customer's names, quoted as typed", async () => {
     const { read } = await search(" O'Brien ", 2);
-    expect(read.body.select).toBe('Id,SerialNumber,Customer.Name,Customer.Name2');
-    expect(read.body.filters).toEqual(["contains(Customer.Name, 'O''Brien') or contains(Customer.Name2, 'O''Brien')"]);
+    expect(read.body.select).toBe('Id,SerialNumber,Customer.Name1,Customer.Name2');
+    expect(read.body.filters).toEqual(["contains(Customer.Name1, 'O''Brien') or contains(Customer.Name2, 'O''Brien')"]);
   });
 
   it("opens each row's invoice in the invoices' search, described by the content language's name", async () => {

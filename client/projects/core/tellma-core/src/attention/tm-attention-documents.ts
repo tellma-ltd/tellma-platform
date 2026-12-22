@@ -105,13 +105,13 @@ export const TM_ATTENTION_DOCUMENTS: readonly TmLeaderDocument[] = [
     name: 'inbox',
     route: 'inbox/summary',
     events: ['inbox.changed', 'job.changed'],
-    formatVersion: 1,
+    formatVersion: 2,
     pollWhile: (document) => (document as TmInboxSummary).running.some((job) => job.status === 'Pending' || job.status === 'Running'),
   },
   {
     name: 'assignments',
     route: 'assignments/summary',
     events: ['assignments.changed'],
-    formatVersion: 1,
+    formatVersion: 2,
   },
 ];

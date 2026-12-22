@@ -35,7 +35,7 @@ namespace Tellma.Core.IntegrationTests.Settings
         private const string ResetText = """
             DELETE FROM [core].[SettingEntries];
             UPDATE [core].[Settings]
-               SET [Name] = N'Tenant 1', [Name2] = NULL, [Name3] = NULL, [PrimaryLanguage] = 'en', [SecondaryLanguage] = NULL, [TertiaryLanguage] = NULL,
+               SET [Name1] = N'Tenant 1', [Name2] = NULL, [Name3] = NULL, [PrimaryLanguage] = 'en', [SecondaryLanguage] = NULL, [TertiaryLanguage] = NULL,
                    [PrimaryCalendar] = 'gc', [SecondaryCalendar] = NULL, [TimeZone] = 'UTC', [Region] = NULL, [Digits] = NULL;
             UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'settings';
             """;

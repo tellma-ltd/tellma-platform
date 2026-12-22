@@ -109,7 +109,7 @@ namespace Tellma.Core.Tests.Crud.Save
         [Fact]
         public async Task A_filtered_save_grant_post_checks_the_saved_ids_under_its_filter_and_a_row_outside_it_at_commit_is_forbidden()
         {
-            Grant(categories: null, save: "Name != 'locked'");
+            Grant(categories: null, save: "Name1 != 'locked'");
             Store(5);
             Store(6);
             _saveCount = 2;
@@ -122,7 +122,7 @@ namespace Tellma.Core.Tests.Crud.Save
             ScriptedStatement check = Assert.Single(persist.Of(ScriptedKind.Assert));
             Assert.True(save.Ordinal < check.Ordinal);
             Assert.Equal((PipelineSaveModel.Documents, "RowSecurity", (2, TellmaSqlErrors.RowSecurity)), (check.Spec.Root.Name, check.Name, ((int, int))check.Options!));
-            Assert.Contains("Name != 'locked'", QueryRig.Render(check.Spec.Filter), StringComparison.Ordinal);
+            Assert.Contains("Name1 != 'locked'", QueryRig.Render(check.Spec.Filter), StringComparison.Ordinal);
             Assert.Equal($"@save{save.Ordinal}_saved", Assert.Single(check.Spec.Restrictions).TableSource);
 
             // --- The executor raises the check's failure as row security: a row left the filter ---
@@ -142,7 +142,7 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task The_read_back_rides_the_persist_over_the_saved_ids_and_the_save_returns_the_rows_it_reads()
         {
             Warm();
-            PsDocument stored = new() { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed };
+            PsDocument stored = new() { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed };
             _readBack.Add(stored);
 
             EntitiesResult<PsDocument> saved = await SaveAsync(New(-1, "A"));
@@ -170,7 +170,7 @@ namespace Tellma.Core.Tests.Crud.Save
             options.OnPersist = _ => called.Add("caller");
             _validation.Validate = static context =>
             {
-                context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name)), ValidationCodes.Required);
+                context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name1)), ValidationCodes.Required);
                 return Task.CompletedTask;
             };
 
@@ -362,10 +362,10 @@ namespace Tellma.Core.Tests.Crud.Save
             };
 
             // --- A new error ---
-            again = static context => context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name)), ValidationCodes.Required);
+            again = static context => context.Errors.Add(ValidationPath.Root.Index(0).Property(nameof(PsDocument.Name1)), ValidationCodes.Required);
             RecomposeOnFirstContribution(Grants(categories: null));
             ValidationException invalid = await RefusedAsync(IdsOnly(), New(-1, "A"));
-            Assert.Equal(["[0].Name Required"], Lines(invalid));
+            Assert.Equal(["[0].Name1 Required"], Lines(invalid));
 
             // --- A new unconfirmed warning ---
             again = static context => context.Host.Confirmations.Require(PipelineSaveModel.Recost, [context.Entities[0].Id]);
@@ -535,8 +535,8 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_commit_the_probe_proved_is_read_back_plainly_then_runs_its_post_commit_phase_and_any_other_ambiguous_end_is_the_database_unavailable()
         {
             Warm();
-            Grant(categories: null, read: "Name != 'hidden'");
-            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            Grant(categories: null, read: "Name1 != 'hidden'");
+            _readBack.Add(new PsDocument { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
             DateTimeOffset? stamp = null;
             _persistence.AfterCommit = (participant, outcome) =>
             {
@@ -634,7 +634,7 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_proven_commit_returning_ids_alone_reads_only_the_roots_stamp_over_the_final_ids_and_runs_its_post_commit_phase()
         {
             Warm();
-            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
             List<string> after = [];
             _persistence.AfterCommit = (participant, outcome) =>
             {
@@ -677,7 +677,7 @@ namespace Tellma.Core.Tests.Crud.Save
             Assert.Empty(failures.GetMeasurementSnapshot());
 
             // --- A commit the probe proved: each announcement once, the failing one counted ---
-            _readBack.Add(new PsDocument { Id = 102, Name = "B", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = 102, Name1 = "B", Title = "T", ModifiedAt = Committed });
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed));
             EntitiesResult<PsDocument> saved = await SaveAsync(IdsOnly(), New(-1, "B"));
 
@@ -718,8 +718,8 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_caller_granted_only_a_filtered_save_reads_back_the_rows_it_saved_as_the_save_implies_reading_them()
         {
             Warm();
-            _rig.Grant([.. Grants(categories: null, save: "Name != 'locked'").Where(static grant => !(grant.Resource == PipelineSaveModel.Documents && grant.Action == AccessActions.Read))]);
-            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _rig.Grant([.. Grants(categories: null, save: "Name1 != 'locked'").Where(static grant => !(grant.Resource == PipelineSaveModel.Documents && grant.Action == AccessActions.Read))]);
+            _readBack.Add(new PsDocument { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
 
             EntitiesResult<PsDocument> saved = await SaveAsync(New(-1, "A"));
 
@@ -735,9 +735,9 @@ namespace Tellma.Core.Tests.Crud.Save
         {
             Warm();
             _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != PipelineSaveModel.Documents)]);
-            _criteria.Criteria = [new AccessCriterion(AccessActions.Save, FilterTree.Leaf("Name != 'locked'"), "bespoke")];
+            _criteria.Criteria = [new AccessCriterion(AccessActions.Save, FilterTree.Leaf("Name1 != 'locked'"), "bespoke")];
 
-            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
 
             // --- The criterion implies reading the rows it may save: the read-back rides the persist,
             // whose post-check holds every row to the criterion ---
@@ -745,12 +745,12 @@ namespace Tellma.Core.Tests.Crud.Save
 
             Assert.Equal(101, Assert.Single(saved.Entities).Id);
             ScriptedBatch persist = Assert.Single(_rig.Script.Batches);
-            Assert.Equal("or(Name != 'locked')", QueryRig.Render(Assert.Single(persist.Of(ScriptedKind.Assert)).Spec.Filter));
+            Assert.Equal("neutral(or(Name1 != 'locked'))", QueryRig.Render(Assert.Single(persist.Of(ScriptedKind.Assert)).Spec.Filter));
 
             // --- A direct read is held to the same filter, and to nothing wider ---
             await using AsyncServiceScope scope = _rig.Scope();
             _ = await Documents(scope).GetByIdAsync(101, new DetailsRequest(), Token);
-            Assert.Equal("or(Name != 'locked')", QueryRig.Render(_rig.Script.Batches[^1].Of(ScriptedKind.Rows)[0].Spec.Filter));
+            Assert.Equal("neutral(or(Name1 != 'locked'))", QueryRig.Render(_rig.Script.Batches[^1].Of(ScriptedKind.Rows)[0].Spec.Filter));
         }
 
         [Fact]
@@ -776,7 +776,7 @@ namespace Tellma.Core.Tests.Crud.Save
         public async Task A_recomposed_save_asking_for_its_rows_composes_its_read_back_again_and_calls_no_persist_participant_again()
         {
             Warm();
-            _readBack.Add(new PsDocument { Id = 101, Name = "A", Title = "T", ModifiedAt = Committed });
+            _readBack.Add(new PsDocument { Id = 101, Name1 = "A", Title = "T", ModifiedAt = Committed });
             Dictionary<string, int> contributed = new(StringComparer.Ordinal);
             _persistence.Contribute = (participant, _) =>
             {
@@ -809,7 +809,7 @@ namespace Tellma.Core.Tests.Crud.Save
             _rig.Grant([.. Grants(categories: null), (CoreResources.Role, AccessActions.Read, null), (CoreResources.Role, AccessActions.Save, "IsPublic = false")]);
             SaveOptions options = new() { OnPersist = static batch => _ = batch.Sql($"SELECT {"caller"};", SqlOptions.None) };
 
-            _ = await SaveRolesAsync(options, new Role { Name = "Clerks" });
+            _ = await SaveRolesAsync(options, new Role { Name1 = "Clerks" });
 
             // --- The emitter, the caller's statement, the lock, the invariants, the post-check, the read-back ---
             // The lock is appended once every write is declared; the real guards place it at the
@@ -867,14 +867,14 @@ namespace Tellma.Core.Tests.Crud.Save
             };
 
             // --- A recomposed persist: the guards are the pipeline's own statements, composed again ---
-            _ = await SaveRolesAsync(options, new Role { Name = "Clerks" });
+            _ = await SaveRolesAsync(options, new Role { Name1 = "Clerks" });
             Assert.Equal((1, 2), (onPersist, _rig.Script.Batches.Count(static batch => batch.Purpose == BatchPurpose.Persist)));
             Assert.Equal([PsGuards.Lock, PsGuards.Invariants, PsGuards.Lock, PsGuards.Invariants], _guards.Calls);
 
             // --- A system scope's persist, and a stack whose tables hold no security table, call neither ---
             _guards.Calls.Clear();
             _rig.Kind = PrincipalKind.System;
-            _ = await SaveRolesAsync(IdsOnly(), new Role { Name = "Auditors" });
+            _ = await SaveRolesAsync(IdsOnly(), new Role { Name1 = "Auditors" });
             _rig.Kind = PrincipalKind.User;
             Warm();
             _ = await SaveAsync(IdsOnly(), New(-1, "A"));
@@ -1054,7 +1054,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <returns>The row.</returns>
         private static ConflictRow Missing(long id)
         {
-            return new ConflictRow(id, IsMissing: true, ModifiedAt: null, ModifiedById: null, Name: null, Name2: null, Name3: null);
+            return new ConflictRow(id, IsMissing: true, ModifiedAt: null, ModifiedById: null, Name1: null, Name2: null, Name3: null);
         }
 
         /// <summary>A batch's statements, each as its kind and its text or name, in order.</summary>

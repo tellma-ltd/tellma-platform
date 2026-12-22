@@ -63,7 +63,7 @@ const WORKBOOK = { fileName: 'Customers.xlsx', contentType: 'application/vnd.ope
  * @returns The rows.
  */
 function customers(count: number): readonly TmCustomerRow[] {
-  return Array.from({ length: count }, (_, index) => ({ Id: index + 1, Code: `C-${String(index + 1).padStart(3, '0')}`, Name: `Customer ${index + 1}`, IsActive: true }));
+  return Array.from({ length: count }, (_, index) => ({ Id: index + 1, Code: `C-${String(index + 1).padStart(3, '0')}`, Name1: `Customer ${index + 1}`, IsActive: true }));
 }
 
 /**

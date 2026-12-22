@@ -41,11 +41,13 @@ namespace Tellma.Core.Crud.Query
         /// <param name="accessFilter">The caller's read filter on the root; null when unrestricted.</param>
         /// <param name="customSearch">The service's branch replacing the searchable columns'; null for the platform's.</param>
         /// <param name="hasUser">Whether the batch runs for a user, so the engine admits <c>me</c>.</param>
+        /// <param name="contentSlot">The reader's content slot, which the batch compiles the plan's localized fields for.</param>
         /// <returns>The plan.</returns>
         /// <exception cref="BadRequestException">An argument does not convert, or a parameter takes a name the search binds.</exception>
         /// <exception cref="InvalidQueryException">The composed query does not compile.</exception>
         /// <exception cref="InvalidOperationException">The platform's own text does not compile.</exception>
-        public PlannedQuery Plan(QuerySurface surface, QueryShape shape, QueryexSchema schema, EntityDescriptor root, FilterTree? accessFilter, FilterTree? customSearch, bool hasUser)
+        public PlannedQuery Plan(
+            QuerySurface surface, QueryShape shape, QueryexSchema schema, EntityDescriptor root, FilterTree? accessFilter, FilterTree? customSearch, bool hasUser, int contentSlot)
         {
             ArgumentNullException.ThrowIfNull(surface);
             ArgumentNullException.ThrowIfNull(shape);
@@ -127,6 +129,7 @@ namespace Tellma.Core.Crud.Query
                 Parameters = arguments.Declarations,
                 OmittedParameters = arguments.Omitted,
                 HasUser = hasUser,
+                ContentSlot = contentSlot,
                 Limits = QueryexProfiles.PipelineLimits,
             });
             if (compiled.Value is not CompiledQuery query)
@@ -241,5 +244,13 @@ namespace Tellma.Core.Crud.Query
     /// <param name="Discovery">The discovery of the caller's own clauses, which the traversal rule checks.</param>
     /// <param name="Compiled">The compilation, whose columns the select-type rule checks.</param>
     /// <param name="SelectSent">Whether the caller sent the select, rather than the surface defaulting it.</param>
-    internal sealed record PlannedQuery(QuerySpec Spec, QueryArguments Arguments, RowQueryOptions Options, DiscoveryResult Discovery, CompiledQuery Compiled, bool SelectSent);
+    internal sealed record PlannedQuery(QuerySpec Spec, QueryArguments Arguments, RowQueryOptions Options, DiscoveryResult Discovery, CompiledQuery Compiled, bool SelectSent)
+    {
+        /// <summary>
+        ///     Whether a clause reads a localized field, so the page depends on the reader's language:
+        ///     the caller's, a named filter's, a custom search's or the default order's. An access
+        ///     filter never reads one.
+        /// </summary>
+        public bool Localized => Compiled.ContainsLocalized;
+    }
 }

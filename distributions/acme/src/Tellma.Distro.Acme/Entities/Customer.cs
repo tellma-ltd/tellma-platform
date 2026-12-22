@@ -19,8 +19,8 @@ namespace Tellma.Distro.Acme.Entities
     /// </summary>
     [Table("Customers", Schema = AcmeFeature.Schema)]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
-    [TableIndex(nameof(IsActive), nameof(Name))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
+    [TableIndex(nameof(IsActive), nameof(Name1))]
     [ApiResource(Description = "Customers")]
     public class Customer : TopLevelEntity, IActivatable
     {
@@ -34,7 +34,7 @@ namespace Tellma.Distro.Acme.Entities
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the tenant's secondary language.</summary>
         public string? Name2 { get; set; }

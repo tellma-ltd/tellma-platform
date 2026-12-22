@@ -45,8 +45,8 @@ export class TmShellIdentity {
       return this.#session.profile()?.name ?? '';
     }
     const slot = this.#l10n.contentSlot();
-    const name = slot === 3 ? user.name3 : slot === 2 ? user.name2 : user.name;
-    return name?.trim() || user.name;
+    const name = slot === 3 ? user.name3 : slot === 2 ? user.name2 : user.name1;
+    return name?.trim() || user.name1;
   });
 
   /** The user's email: the record's, else the profile cookie's. */

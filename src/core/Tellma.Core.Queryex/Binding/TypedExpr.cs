@@ -86,6 +86,9 @@ namespace Tellma.Core.Queryex.Binding
 
         /// <summary>This subtree contains a node that failed to bind.</summary>
         ContainsError = 1 << 4,
+
+        /// <summary>This subtree reads at least one localized field.</summary>
+        ContainsLocalized = 1 << 5,
     }
 
     /// <summary>One resolved logical connective.</summary>
@@ -225,6 +228,9 @@ namespace Tellma.Core.Queryex.Binding
 
         /// <summary>Whether this subtree contains a node that failed to bind.</summary>
         internal bool ContainsError => (Flags & TypedExprFlags.ContainsError) != 0;
+
+        /// <summary>Whether any node in this subtree reads a localized field.</summary>
+        internal bool ContainsLocalized => (Flags & TypedExprFlags.ContainsLocalized) != 0;
 
         /// <summary>Whether this node costs nothing to emit twice.</summary>
         internal bool IsAtomic => (Flags & TypedExprFlags.Atomic) != 0;
@@ -379,7 +385,9 @@ namespace Tellma.Core.Queryex.Binding
                 TypedExprKind.Path,
                 BoundTypes.FromPublic(property.Type),
                 span,
-                TypedExprFlags.Atomic | TypedExprFlags.ContainsPath,
+                TypedExprFlags.Atomic
+                    | TypedExprFlags.ContainsPath
+                    | (property.IsLocalized ? TypedExprFlags.ContainsLocalized : TypedExprFlags.None),
                 HashPath(navigations, property))
         {
             Navigations = navigations;

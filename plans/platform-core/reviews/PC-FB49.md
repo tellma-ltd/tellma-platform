@@ -328,3 +328,29 @@ All five are fixed, on the coordinator's rulings.
 - **R1-5: fixed.** A warning once per entity type, `VisibleLoadUnguarded`, with both ways out. A target whose guard has
   no `Read` gets its own, `VisibleLoadUnreadable`, since `[OpenLookup]` is no way out there. Tested for a user and
   for System, with no warning for a guarded target.
+
+## Merge of PC-ML01 (numbered slots), f0d792685
+
+- **`FilterBinder` is the merge that needed thought.** PC-ML01 added a language-neutral node, and PC-F311 made a `Via`
+  or an `Exists` keep what an omitted parameter leaves. Both now hold together: a localized field that is left is
+  refused, with the neutral node inside or outside the other one. New test in `LocalizedFieldTests`.
+- **`ModifiedByName`** follows the numbered shape: the names come from the three slots, in the reader's language, and
+  who may be told them does not depend on the language. `SettingsService.Save.cs` was the one conflict there.
+- **Criteria that decide access** read no localized name in my code or tests. The grants my tests add use `Id` and
+  `IsActive`, or the `Name` of a test entity that has only one. A visible load's grant filter arrives already language
+  neutral; the validator's own filter decides no access.
+- **The sweep** found 18 unreviewed lines in my files. None names a slot, and the ledger records them.
+- **Two failures come from f0d792685 itself**, not from this batch, and are left for its own fix. `web.json` still
+  has the old description of `ReportResult.Localized`; the rest of the document is the same. And
+  `A_display_export_of_an_arabic_reader_…` shares widget 8 with a test that renames it, so it fails by order and passes alone.
+
+| Check, on the merged tree | Result |
+|---|---|
+| `Tellma.slnx` build | Build succeeded, 0 warnings |
+| `dotnet format --verify-no-changes`, this batch's C# files | Clean |
+| Unit, in full: Core, Core.Abstractions, Core.Queryex | 7,901 (2 skipped), 1,090 and 1,806 passed |
+| Unit, in full: Core.Mcp, Core.AspNetCore, Core.Testing, Module.Gl | 176, 1,204, 171 (1 skipped) and 46 passed |
+| Unit, in full: Acme.Web | 80 passed, 1 failed: PC-ML01's snapshot |
+| `Tellma.Core.IntegrationTests`: Users, Excel, Gl, Access, settings, save persist and pipeline, `LocalizedNameTests` | 369 passed, 2 failed: PC-ML01's order-dependent test |
+| `Tellma.Core.Queryex.IntegrationTests`, DifferentialTests | 368 passed |
+| `Tellma.Core.Mcp.IntegrationTests`, in full | 34 passed |

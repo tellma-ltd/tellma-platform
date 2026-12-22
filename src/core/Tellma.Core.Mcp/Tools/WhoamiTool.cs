@@ -110,7 +110,7 @@ namespace Tellma.Core.Mcp.Tools
             // --- The caller, named in their content language ---
             int index = context.ContentLanguageIndex;
             UserProfile profile = user.Profile;
-            string name = (index switch { 2 => profile.Name2, 3 => profile.Name3, _ => null }) is { Length: > 0 } localized ? localized : profile.Name;
+            string name = (index switch { 2 => profile.Name2, 3 => profile.Name3, _ => null }) is { Length: > 0 } localized ? localized : profile.Name1;
             IReadOnlyList<string> calendars = [.. settings.Calendars.Select(static calendar => calendar.Code)];
             string calendar = profile.PreferredCalendar is string preferred && calendars.Contains(preferred, StringComparer.Ordinal) ? preferred : calendars[0];
             WhoamiUser caller = new(

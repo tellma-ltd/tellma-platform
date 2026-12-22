@@ -245,7 +245,7 @@ namespace Tellma.Core.Reports
                 3 => column.Label3,
                 _ => null,
             };
-            label = !string.IsNullOrWhiteSpace(label) ? label : column.Label;
+            label = !string.IsNullOrWhiteSpace(label) ? label : column.Label1;
             return !string.IsNullOrWhiteSpace(label) ? label
                 : column.LabelKey is string key ? _texts.Render(key) ?? key
                 : column.Path is string path ? SlashLabel(root, path)
@@ -420,7 +420,7 @@ namespace Tellma.Core.Reports
                     3 => choice.Label3,
                     _ => null,
                 };
-                label = !string.IsNullOrWhiteSpace(label) ? label : choice.Label;
+                label = !string.IsNullOrWhiteSpace(label) ? label : choice.Label1;
                 return !string.IsNullOrWhiteSpace(label) ? label
                     : choice.LabelKey is string key ? _texts.Render(key) ?? plain
                     : plain;

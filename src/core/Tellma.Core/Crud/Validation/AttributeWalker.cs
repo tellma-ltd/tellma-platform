@@ -82,7 +82,7 @@ namespace Tellma.Core.Crud.Validation
 
         /// <summary>The code and arguments of one failed attribute.</summary>
         /// <param name="attribute">The attribute.</param>
-        /// <param name="property">The property's CLR name, or null for an attribute on the class.</param>
+        /// <param name="property">The name the refusal gives the property, or null for an attribute on the class.</param>
         /// <param name="value">The value it judged.</param>
         /// <returns>The code and its arguments.</returns>
         internal static (string Code, Dictionary<string, object?> Arguments) Failure(ValidationAttribute attribute, string? property, object? value)
@@ -253,11 +253,11 @@ namespace Tellma.Core.Crud.Validation
                     Type type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                     if (type == typeof(string) && property.MaxLength is int maxLength)
                     {
-                        facets.Add(new Facet(property.Name, property.Getter, FacetKind.MaxLength, maxLength, 0));
+                        facets.Add(new Facet(property.Name, PropertyArguments.NameOf(property), property.Getter, FacetKind.MaxLength, maxLength, 0));
                     }
                     else if (type == typeof(decimal) && property.Precision is int precision && property.Scale is int scale)
                     {
-                        facets.Add(new Facet(property.Name, property.Getter, FacetKind.Precision, precision, scale));
+                        facets.Add(new Facet(property.Name, PropertyArguments.NameOf(property), property.Getter, FacetKind.Precision, precision, scale));
                     }
                 }
 
@@ -277,7 +277,7 @@ namespace Tellma.Core.Crud.Validation
                     if (attributes.Length > 0)
                     {
                         Func<object, object?> getter = column is not null ? column.Getter : member.GetValue;
-                        rules.Add(new Rule(member.Name, getter, attributes, column?.MaxLength));
+                        rules.Add(new Rule(member.Name, column is null ? PropertyArguments.NameOf(member) : PropertyArguments.NameOf(column), getter, attributes, column?.MaxLength));
                     }
                 }
 
@@ -296,7 +296,7 @@ namespace Tellma.Core.Crud.Validation
                     ValidationAttribute[] attributes = [.. member.GetCustomAttributes<ValidationAttribute>(inherit: true)];
                     if (attributes.Length > 0)
                     {
-                        rules.Add(new Rule(member.Name, member.GetValue, attributes, ColumnMaxLength: null));
+                        rules.Add(new Rule(member.Name, PropertyArguments.NameOf(member), member.GetValue, attributes, ColumnMaxLength: null));
                     }
 
                     // A member that may hold an object of the application's, or a list of them.
@@ -349,7 +349,7 @@ namespace Tellma.Core.Crud.Validation
 
                         if (attribute.GetValidationResult(value, context) is not null)
                         {
-                            (string code, Dictionary<string, object?> arguments) = Failure(attribute, rule.Property, value);
+                            (string code, Dictionary<string, object?> arguments) = Failure(attribute, rule.Argument, value);
                             errors.Add(path.Property(rule.Property), code, arguments);
                         }
                     }
@@ -400,11 +400,12 @@ namespace Tellma.Core.Crud.Validation
 
         /// <summary>One column facet of an entity, checked against its value.</summary>
         /// <param name="Property">The property's CLR name.</param>
+        /// <param name="Argument">The name a refusal gives it.</param>
         /// <param name="Getter">Reads the property.</param>
         /// <param name="Kind">What the facet checks.</param>
         /// <param name="Limit">The column's length, or its precision.</param>
         /// <param name="Scale">The column's scale, for a precision.</param>
-        private sealed record Facet(string Property, Func<object, object?> Getter, FacetKind Kind, int Limit, int Scale)
+        private sealed record Facet(string Property, string Argument, Func<object, object?> Getter, FacetKind Kind, int Limit, int Scale)
         {
             /// <summary>Checks a value, recording a failure at its path.</summary>
             /// <param name="value">The value.</param>
@@ -416,7 +417,7 @@ namespace Tellma.Core.Crud.Validation
                 {
                     errors.Add(path, ValidationCodes.MaxLength, new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
-                        ["property"] = Property,
+                        ["property"] = Argument,
                         ["maxLength"] = Limit,
                     });
                 }
@@ -424,7 +425,7 @@ namespace Tellma.Core.Crud.Validation
                 {
                     errors.Add(path, ValidationCodes.Precision, new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
-                        ["property"] = Property,
+                        ["property"] = Argument,
                         ["precision"] = Limit,
                         ["scale"] = Scale,
                     });
@@ -454,9 +455,10 @@ namespace Tellma.Core.Crud.Validation
 
         /// <summary>One member's attributes.</summary>
         /// <param name="Property">The member's CLR name.</param>
+        /// <param name="Argument">The name a refusal gives it.</param>
         /// <param name="Getter">Reads the member.</param>
         /// <param name="Attributes">Its validation attributes, in declaration order.</param>
         /// <param name="ColumnMaxLength">The length of the column it maps to, or null for an unmapped member or an unsized column.</param>
-        private sealed record Rule(string Property, Func<object, object?> Getter, ValidationAttribute[] Attributes, int? ColumnMaxLength);
+        private sealed record Rule(string Property, string Argument, Func<object, object?> Getter, ValidationAttribute[] Attributes, int? ColumnMaxLength);
     }
 }

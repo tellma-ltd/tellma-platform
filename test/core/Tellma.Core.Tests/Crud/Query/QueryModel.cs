@@ -6,6 +6,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Composition;
@@ -61,7 +62,7 @@ namespace Tellma.Core.Tests.Crud.Query
     /// </summary>
     [Table("Accounts", Schema = "qm")]
     [TableType]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     [Stack(MaxTake = 100, MaxSkipWindow = 1_000, MaxSearchLength = 20, CountCap = 500, DefaultOrderBy = "Code")]
     public class QmAccount : TopLevelEntity, IActivatable
     {
@@ -74,7 +75,7 @@ namespace Tellma.Core.Tests.Crud.Query
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the second language.</summary>
         public string? Name2 { get; set; }
@@ -154,9 +155,13 @@ namespace Tellma.Core.Tests.Crud.Query
         public string? Label { get; set; }
     }
 
-    /// <summary>A node of a tree, whose read is sensitive, with notes.</summary>
+    /// <summary>
+    ///     A node of a tree, whose read is sensitive, with notes; what it shows as a related entity
+    ///     holds its caption in the first language alone.
+    /// </summary>
     [Table("Nodes", Schema = "qm")]
     [TableType]
+    [RelatedSelect("Id, Code, Name, Caption1")]
     public class QmNode : ActivatableTreeEntity
     {
         /// <summary>The code.</summary>
@@ -166,6 +171,17 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The name.</summary>
         [MaxLength(255)]
         public string Name { get; set; } = null!;
+
+        /// <summary>The caption.</summary>
+        [MaxLength(255)]
+        [Multilingual]
+        public string? Caption1 { get; set; }
+
+        /// <summary>The caption in the second language.</summary>
+        public string? Caption2 { get; set; }
+
+        /// <summary>The caption in the third language.</summary>
+        public string? Caption3 { get; set; }
 
         /// <summary>The notes.</summary>
         [NotMapped]
@@ -210,6 +226,9 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>The priced filter's text.</summary>
         public const string Priced = "Price > 0";
 
+        /// <summary>A filter that reads the name in the reader's language.</summary>
+        public const string Named = "Name != ''";
+
         /// <summary>A filter that reads a column of the creator outside the user's related projection.</summary>
         public const string ByCreatorEmail = "CreatedBy.Email != ''";
 
@@ -217,6 +236,7 @@ namespace Tellma.Core.Tests.Crud.Query
         public IReadOnlyDictionary<string, FilterTree> NamedFilters { get; } = new Dictionary<string, FilterTree>
         {
             ["priced"] = FilterTree.Leaf(Priced),
+            ["named"] = FilterTree.Leaf(Named),
             ["by-creator-email"] = FilterTree.Leaf(ByCreatorEmail),
         };
     }

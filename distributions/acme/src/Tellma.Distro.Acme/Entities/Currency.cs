@@ -32,7 +32,7 @@ namespace Tellma.Distro.Acme.Entities
         [MaxLength(255)]
         [Multilingual]
         [Searchable]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         /// <summary>The name in the tenant's secondary language.</summary>
         public string? Name2 { get; set; }

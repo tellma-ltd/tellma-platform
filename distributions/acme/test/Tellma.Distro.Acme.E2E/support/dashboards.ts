@@ -350,7 +350,7 @@ export interface DashboardParameterJson {
   /** Whether the widgets it feeds wait until it has a value. */
   readonly required?: boolean;
   /** Its label in the first content slot. */
-  readonly label?: string;
+  readonly label1?: string;
 }
 
 /** A widget of a dashboard a flow saves. */
@@ -417,7 +417,7 @@ export async function saveDashboard(
     entities: [
       {
         Id: 0,
-        Title: dashboard.title,
+        Title1: dashboard.title,
         RefreshMinutes: dashboard.refreshMinutes ?? null,
         ParametersJson: dashboard.parameters ? JSON.stringify(dashboard.parameters) : null,
         Widgets: dashboard.widgets.map((widget) => ({
@@ -425,7 +425,7 @@ export async function saveDashboard(
           Type: widget.type,
           ReportId: widget.reportId ?? null,
           ReportKey: widget.reportKey ?? null,
-          Title: widget.title ?? null,
+          Title1: widget.title ?? null,
           X: widget.x,
           Y: widget.y,
           W: widget.w,
@@ -511,7 +511,7 @@ export async function saveSalesOverview(
 /** A dashboard as the server stores it, with its widgets. */
 export interface ReadDashboard {
   /** Its title in the first content slot. */
-  readonly title: string;
+  readonly title1: string;
   /** Its parameters, as JSON. */
   readonly parametersJson: string | null;
   /** Its widgets, in the server's order. */

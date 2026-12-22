@@ -30,7 +30,7 @@ import { TmCalendarField, TmDigitsField, TmLanguageField, TmRegionField, TmTimeZ
 /** A user as `users/get` returns it, with a value in each locale member. */
 const USER: TmJsonObject = {
   id: 7,
-  name: 'Huda',
+  name1: 'Huda',
   kind: 'Individual',
   state: 'Joined',
   isActive: true,

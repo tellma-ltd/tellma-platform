@@ -30,7 +30,7 @@ function fresh(): TmJsonObject {
   return {
     id: 5,
     code: 'C-005',
-    name: 'Al Noor Trading',
+    name1: 'Al Noor Trading',
     customerType: 'Retail',
     creditLimit: '1500.00',
     imageId: null,
@@ -47,7 +47,7 @@ function fresh(): TmJsonObject {
 function draft(): TmJsonObject {
   return {
     ...fresh(),
-    name: 'Al Noor Trading LLC',
+    name1: 'Al Noor Trading LLC',
     isActive: false,
     modifiedAt: '2026-11-02T08:00:00.0000000+00:00',
     contacts: [
@@ -74,7 +74,7 @@ describe('the draft rules', () => {
       const { model, dropped } = tmDetailsReconcile(draft(), fresh(), customer, child, values);
 
       expect(dropped).toBe(0);
-      expect(model).toMatchObject({ name: 'Al Noor Trading LLC', code: 'C-005', isActive: true, modifiedAt: '2026-11-03T08:00:00.0000000+00:00' });
+      expect(model).toMatchObject({ name1: 'Al Noor Trading LLC', code: 'C-005', isActive: true, modifiedAt: '2026-11-03T08:00:00.0000000+00:00' });
       expect(model['contacts']).toEqual([
         { id: 11, customerId: 5, name: 'Huda Saleh', email: 'huda@example.com' },
         { id: 12, customerId: 5, name: 'Omar', email: null },
@@ -83,11 +83,11 @@ describe('the draft rules', () => {
     });
 
     it('takes a member a draft does not carry from the fill, counting nothing dropped', () => {
-      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name'));
+      const partial = Object.fromEntries(Object.entries(draft()).filter(([member]) => member !== 'name1'));
 
-      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name: 'Al Noor Holdings' }, customer, child, values);
+      const { model, dropped } = tmDetailsReconcile(partial, { ...fresh(), name1: 'Al Noor Holdings' }, customer, child, values);
 
-      expect([model['name'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
+      expect([model['name1'], model['code'], dropped]).toEqual(['Al Noor Holdings', 'C-005', 0]);
     });
 
     it('drops a member the running build renamed, and takes the new one from the fill', () => {
@@ -185,22 +185,22 @@ describe('the draft rules', () => {
 
   describe('the values a draft leaves out', () => {
     it('drops a member by its dotted path, a member whose name holds dots whole, and leaves the rest as it was', () => {
-      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new', 'acme.invoicing.prefix': 'SI-' }, contact: { token: 't' } };
+      const model = { name1: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new', 'acme.invoicing.prefix': 'SI-' }, contact: { token: 't' } };
       expect(tmDetailsWithout(model, ['entries.acme.integration.marminApiKey', 'contact.token'])).toEqual({
-        name: 'Acme',
+        name1: 'Acme',
         entries: { 'acme.invoicing.prefix': 'SI-' },
         contact: {},
       });
-      expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name.first', 'absent'])).toBe(model);
+      expect(tmDetailsWithout(model, ['entries.acme.sales.missing', 'name1.first', 'absent'])).toBe(model);
       expect(model.entries['acme.integration.marminApiKey']).toBe('sk-new');
     });
 
     it('reads a member by the same paths', () => {
-      const model = { name: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new' }, contact: { token: 't' } };
+      const model = { name1: 'Acme', entries: { 'acme.integration.marminApiKey': 'sk-new' }, contact: { token: 't' } };
       expect(tmDetailsAt(model, 'entries.acme.integration.marminApiKey')).toBe('sk-new');
       expect(tmDetailsAt(model, 'contact.token')).toBe('t');
       expect(tmDetailsAt(model, 'entries.acme.sales.missing')).toBeUndefined();
-      expect(tmDetailsAt(model, 'name.first')).toBeUndefined();
+      expect(tmDetailsAt(model, 'name1.first')).toBeUndefined();
     });
   });
 });

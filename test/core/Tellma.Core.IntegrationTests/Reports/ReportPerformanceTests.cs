@@ -66,7 +66,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await fixture.SeedReaderAsync("Timed");
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "pivot": {
                     "rows": [ { "path": "Node" } ],
                     "columns": [ { "expr": "Id % 7" }, { "expr": "Id % 5" } ],
@@ -117,7 +117,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             string subject = await fixture.SeedReaderAsync("At the caps");
             string document = $$"""
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "pivot": {
                     "rows": [ { "path": "Node" } ],
                     "columns": [ { "expr": "Id % 7" }, { "expr": "Id % 5" }, { "expr": "Id % 4" } ],

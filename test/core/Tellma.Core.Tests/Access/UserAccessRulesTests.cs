@@ -46,7 +46,7 @@ namespace Tellma.Core.Tests.Access
         [Fact]
         public async Task The_system_user_is_refused_on_save_delete_and_every_action_and_nothing_more_is_said_of_it()
         {
-            User system = new() { Id = WellKnownIds.SystemUserId, Kind = UserKind.System, Name = "System", State = UserState.Joined };
+            User system = new() { Id = WellKnownIds.SystemUserId, Kind = UserKind.System, Name1 = "System", State = UserState.Joined };
 
             Assert.Equal([("[0]", AccessCodes.SystemUserImmutable)], await SaveAsync(Admin(), (system, system)));
             Assert.Equal([("Ids[0]", AccessCodes.SystemUserImmutable)], await DeleteAsync(Admin(), [1], system));
@@ -57,10 +57,10 @@ namespace Tellma.Core.Tests.Access
         [Fact]
         public async Task The_kind_and_the_email_agree()
         {
-            User system = new() { Id = 60, Kind = UserKind.System, Name = "Second system" };
-            User nobody = new() { Id = 61, Kind = UserKind.Individual, Name = "No email" };
-            User service = new() { Id = 62, Kind = UserKind.Service, Name = "Service", Email = "svc@example.com" };
-            User person = new() { Id = 63, Kind = UserKind.Individual, Name = "Ann", Email = "ann@example.com" };
+            User system = new() { Id = 60, Kind = UserKind.System, Name1 = "Second system" };
+            User nobody = new() { Id = 61, Kind = UserKind.Individual, Name1 = "No email" };
+            User service = new() { Id = 62, Kind = UserKind.Service, Name1 = "Service", Email = "svc@example.com" };
+            User person = new() { Id = 63, Kind = UserKind.Individual, Name1 = "Ann", Email = "ann@example.com" };
 
             Assert.Equal(
                 [("[0].Kind", AccessCodes.KindNotAllowed), ("[1].Email", ValidationCodes.Required), ("[2].Email", AccessCodes.EmailNotAllowed)],
@@ -353,7 +353,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The user.</returns>
         private static User Individual(int id, string? email = null, UserState state = UserState.Joined)
         {
-            return new User { Id = id, Kind = UserKind.Individual, Name = "User", Email = email ?? $"user{id}@example.com", State = state };
+            return new User { Id = id, Kind = UserKind.Individual, Name1 = "User", Email = email ?? $"user{id}@example.com", State = state };
         }
 
         /// <summary>A user with memberships.</summary>

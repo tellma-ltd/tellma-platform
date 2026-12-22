@@ -122,7 +122,7 @@ async function savePivot(
     root: 'acme.SalesInvoiceLine',
     kind: 'Pivot',
     document: {
-      formatVersion: 1,
+      formatVersion: 2,
       pivot: {
         rows: [{ path: 'Center', expand: false, attributes: attributes.map((path) => ({ path })) }],
         columns: [{ expr: 'quarter(Invoice.PostingDate)' }],

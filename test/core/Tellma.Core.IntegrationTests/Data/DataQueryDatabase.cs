@@ -42,7 +42,7 @@ namespace Tellma.Core.IntegrationTests.Data
         [
             Stamped(
                 "fixture.Widgets",
-                "[Id], [Code], [Kind], [Name], [Name2], [Name3], [Subject], [Price], [OptionalKind], [DueOn], [Settings]",
+                "[Id], [Code], [Kind], [Name1], [Name2], [Name3], [Subject], [Price], [OptionalKind], [DueOn], [Settings]",
                 "(1, 'W1', 'Plain', N'Alpha', N'ألفا', N'Alfa', N's1', 10.5, 'Fancy', '2026-03-01', N'{\"a\":1}')",
                 "(2, 'W2', 'Fancy', N'Beta', NULL, NULL, N's2', NULL, NULL, '2026-03-02', NULL)",
                 "(3, 'W3', 'Plain', N'Gamma', NULL, NULL, N's3', 30, 'Plain', '2026-03-03', NULL)",
@@ -67,7 +67,7 @@ namespace Tellma.Core.IntegrationTests.Data
                 string.Create(CultureInfo.InvariantCulture, $"({SecondShipmentId}, 'Shipped', N'x')")),
             Stamped(
                 "core.Users",
-                "[Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive]",
+                "[Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive]",
                 "(2, 'Individual', 'Sub-A', N'a@example.com', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'Upper', 1)",
                 "(3, 'Individual', 'sub-a', N'b@example.com', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), N'Lower', 1)"),
 

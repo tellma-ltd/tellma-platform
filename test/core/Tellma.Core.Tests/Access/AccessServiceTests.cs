@@ -32,7 +32,7 @@ namespace Tellma.Core.Tests.Access
         private const int Target = 7;
 
         /// <summary>The filter the caller's read of the users holds.</summary>
-        private const string UsersFilter = "Name != 'hidden'";
+        private const string UsersFilter = "Name1 != 'hidden'";
 
         /// <summary>The holders the resolver answers, and the pairs it was asked.</summary>
         private readonly RecordingHolders _holders = new();

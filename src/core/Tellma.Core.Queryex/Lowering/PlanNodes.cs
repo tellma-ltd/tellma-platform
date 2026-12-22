@@ -96,11 +96,18 @@ namespace Tellma.Core.Queryex.Lowering
         /// <param name="table">The join whose alias qualifies the column.</param>
         /// <param name="property">The property whose column is read.</param>
         /// <param name="origin">Where the reference was written.</param>
-        internal PlanColumn(QueryexSpan span, JoinNode table, PropertyDescriptor property, PlanOrigin origin)
+        /// <param name="column">The column, when it is a localized field's later slot; null for the property's own.</param>
+        internal PlanColumn(
+            QueryexSpan span,
+            JoinNode table,
+            PropertyDescriptor property,
+            PlanOrigin origin,
+            string? column = null)
             : base(span, BoundTypes.FromPublic(property.Type), StoreTypes.OfProperty(property))
         {
             Table = table;
             Property = property;
+            Column = column ?? property.Column;
             Origin = origin;
         }
 
@@ -114,11 +121,34 @@ namespace Tellma.Core.Queryex.Lowering
         /// <summary>The join whose alias qualifies the column.</summary>
         internal JoinNode Table { get; }
 
-        /// <summary>The property whose column is read.</summary>
+        /// <summary>The property that is read.</summary>
         internal PropertyDescriptor Property { get; }
+
+        /// <summary>The physical column that is read, unquoted.</summary>
+        internal string Column { get; }
 
         /// <inheritdoc />
         internal override bool IsAtomic => true;
+    }
+
+    /// <summary>A localized field, read for a reader of one of its later slots.</summary>
+    internal sealed class PlanLocalizedColumn : PlanValue
+    {
+        /// <summary>Initializes the node.</summary>
+        /// <param name="preferred">The reader's slot.</param>
+        /// <param name="fallback">Slot 1, read where the reader's is absent.</param>
+        internal PlanLocalizedColumn(PlanColumn preferred, PlanColumn fallback)
+            : base(fallback.Span, fallback.Type, fallback.StoreType)
+        {
+            Preferred = preferred;
+            Fallback = fallback;
+        }
+
+        /// <summary>The reader's slot.</summary>
+        internal PlanColumn Preferred { get; }
+
+        /// <summary>Slot 1, read where the reader's is absent.</summary>
+        internal PlanColumn Fallback { get; }
     }
 
     /// <summary>A bound parameter.</summary>

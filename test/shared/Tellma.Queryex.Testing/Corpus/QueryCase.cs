@@ -32,6 +32,9 @@ namespace Tellma.Queryex.Testing.Corpus
         /// <summary>Whether execution will have a signed-in user.</summary>
         public bool HasUser { get; init; } = true;
 
+        /// <summary>The reader's language slot, which both halves of the differential check read by.</summary>
+        public int ContentSlot { get; init; } = 1;
+
         /// <summary>The ceilings, when this case is about one of them.</summary>
         public QueryexLimits Limits { get; init; } = QueryexLimits.Default;
 
@@ -93,6 +96,7 @@ namespace Tellma.Queryex.Testing.Corpus
                 Parameters = Parameters,
                 OmittedParameters = OmittedParameters,
                 HasUser = HasUser,
+                ContentSlot = ContentSlot,
                 Limits = Limits,
                 BatchOrdinal = batchOrdinal,
             };

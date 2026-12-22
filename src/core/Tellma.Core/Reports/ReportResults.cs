@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Excel;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Reports
@@ -125,6 +126,7 @@ namespace Tellma.Core.Reports
                 Cube: null,
                 Chart: null,
                 Drill: null,
+                Localized: false,
                 _time.GetUtcNow());
         }
 
@@ -248,7 +250,7 @@ namespace Tellma.Core.Reports
                 column.Kind,
                 first.Type,
                 scale,
-                Label: null,
+                Label1: null,
                 Label2: null,
                 Label3: null,
                 column.LabelKey,
@@ -274,7 +276,7 @@ namespace Tellma.Core.Reports
             }
 
             RequestContext context = _accessor.Current;
-            return _titles.Keyed(titleKey, context.TenantSettings, ReportLocalization.Slot(context) - 1);
+            return _titles.Keyed(titleKey, context.TenantSettings, ContentSlots.Of(context) - 1);
         }
     }
 }

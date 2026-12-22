@@ -38,7 +38,7 @@ namespace Tellma.Module.Gl.Tests
                 ParentId = parentId,
                 SubtreeCount = subtreeCount,
                 Code = "C" + id,
-                Name = "Center " + id,
+                Name1 = "Center " + id,
             };
         }
 
@@ -55,7 +55,7 @@ namespace Tellma.Module.Gl.Tests
                 ParentId = center.ParentId,
                 SubtreeCount = center.SubtreeCount,
                 Code = center.Code,
-                Name = center.Name,
+                Name1 = center.Name1,
             };
             change(copy);
             return copy;
@@ -344,7 +344,7 @@ namespace Tellma.Module.Gl.Tests
         }
 
         /// <inheritdoc />
-        public Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
+        public Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
         {
             throw Refused();
         }

@@ -34,7 +34,7 @@ function center(id: number, parent: number | null, name: string, subtree = 1): T
     Id: id,
     ParentId: parent,
     Code: `CC-${id}`,
-    Name: name,
+    Name1: name,
     CenterType: subtree > 1 ? 'Abstract' : 'Service',
     SubtreeCount: subtree,
     ActiveSubtreeCount: subtree,
@@ -112,7 +112,7 @@ describe("the GL feature's Centers pages", () => {
         {
           id: (call.body as { readonly id: number }).id,
           code: 'CC-1',
-          name: 'West',
+          name1: 'West',
           centerType: 'Abstract',
           parentId: null,
           isActive: true,

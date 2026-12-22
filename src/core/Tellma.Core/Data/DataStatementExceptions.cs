@@ -112,11 +112,11 @@ namespace Tellma.Core.Data
     /// <param name="IsMissing">True when the row no longer exists.</param>
     /// <param name="ModifiedAt">The row's stored stamp; null when it is missing.</param>
     /// <param name="ModifiedById">The user who last changed the row; null when it is missing.</param>
-    /// <param name="Name">That user's name in the primary language.</param>
+    /// <param name="Name1">That user's name in the primary language.</param>
     /// <param name="Name2">That user's name in the secondary language.</param>
     /// <param name="Name3">That user's name in the ternary language.</param>
     public sealed record ConflictRow(
-        long Id, bool IsMissing, DateTimeOffset? ModifiedAt, int? ModifiedById, string? Name, string? Name2, string? Name3);
+        long Id, bool IsMissing, DateTimeOffset? ModifiedAt, int? ModifiedById, string? Name1, string? Name2, string? Name3);
 
     /// <summary>
     ///     A statement's <c>THROW</c> of a number in the platform or distribution band that maps to no

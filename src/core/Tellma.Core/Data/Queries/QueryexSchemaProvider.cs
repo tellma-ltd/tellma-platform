@@ -25,8 +25,9 @@ namespace Tellma.Core.Data.Queries
     ///         Every mapped entity leaf, children included, is a root named after its metadata. Its
     ///         properties are every mapped scalar whose store type the language has a type for, less
     ///         the period columns, the JSON columns and the columns a platform entity keeps to itself;
-    ///         the secondary and tertiary twins of a multilingual group are present only in the shapes
-    ///         that admit them. Its navigations are its references and the one-to-one navigations its
+    ///         the second and third slots of a multilingual group are present only in the shapes that
+    ///         admit them, and beside its slots the group's own name is a localized field over them,
+    ///         which reads the reader's slot. Its navigations are its references and the one-to-one navigations its
     ///         siblings give it, which join outer. A tree's node is its hierarchy node.
     ///     </para>
     ///     <para>
@@ -148,6 +149,12 @@ namespace Tellma.Core.Data.Queries
                     }
                 }
 
+                // --- Each group's name, over the slots the shape admits ---
+                foreach (LocalizedPlan field in entity.Localized)
+                {
+                    _ = declared.Localized(field.Name, [.. field.Slots.Where(slot => slot.Shape <= shape).Select(static slot => slot.Name)]);
+                }
+
                 if (entity.TreeNode is string node)
                 {
                     _ = declared.TreeNode(node);
@@ -223,8 +230,8 @@ namespace Tellma.Core.Data.Queries
             }
 
             /// <summary>
-            ///     The hex SHA-256 of every entity's name, source, key, properties and navigations in
-            ///     model order, every twin included, and of the calendar maps.
+            ///     The hex SHA-256 of every entity's name, source, key, properties, localized fields and
+            ///     navigations in model order, every slot included, and of the calendar maps.
             /// </summary>
             /// <param name="entities">The entities.</param>
             /// <returns>The fingerprint.</returns>
@@ -240,6 +247,15 @@ namespace Tellma.Core.Data.Queries
                             .Add(column.IsNotNull).Add(column.IsUnique).Add(column.Store.Family.ToString())
                             .Add(column.Store.Size?.ToString(CultureInfo.InvariantCulture)).Add(column.Store.Scale?.ToString(CultureInfo.InvariantCulture))
                             .Add(column.Collation);
+                    }
+
+                    foreach (LocalizedPlan field in entity.Localized)
+                    {
+                        _ = writer.Add("localized").Add(field.Name);
+                        foreach (ColumnPlan slot in field.Slots)
+                        {
+                            _ = writer.Add(slot.Name);
+                        }
                     }
 
                     _ = writer.Add("node").Add(entity.TreeNode);
@@ -260,6 +276,7 @@ namespace Tellma.Core.Data.Queries
         /// <param name="Source">The bracket-quoted table.</param>
         /// <param name="Key">The key column.</param>
         /// <param name="Columns">Every other column, in declaration order, the shadow ones last.</param>
+        /// <param name="Localized">The multilingual groups' names, each a field over its group's slots.</param>
         /// <param name="TreeNode">The hierarchy node's property, for a tree.</param>
         /// <param name="Navigations">The navigations: the references, then the siblings'.</param>
         /// <param name="JsonColumns">The JSON columns the schema omits.</param>
@@ -269,6 +286,7 @@ namespace Tellma.Core.Data.Queries
             string Source,
             ColumnPlan Key,
             IReadOnlyList<ColumnPlan> Columns,
+            IReadOnlyList<LocalizedPlan> Localized,
             string? TreeNode,
             IReadOnlyList<NavigationPlan> Navigations,
             IReadOnlyList<PropertyMetadata> JsonColumns)
@@ -351,6 +369,17 @@ namespace Tellma.Core.Data.Queries
                     }
                 }
 
+                // --- The groups' names, each over the slots the language can read ---
+                List<LocalizedPlan> localized = [];
+                foreach (MultilingualGroup group in metadata.MultilingualGroups)
+                {
+                    ColumnPlan[] slots = [.. MultilingualSlots.NamesOf(group.Name).Select(name => columns.Find(column => column.Name == name)).OfType<ColumnPlan>()];
+                    if (slots.Length > 0 && slots[0].Name == group.Primary.Name)
+                    {
+                        localized.Add(new LocalizedPlan(group.Name, slots));
+                    }
+                }
+
                 // --- The node, the references and the siblings' navigations ---
                 string? node = metadata.Tree is TreeMetadata tree && columns.Any(column => column.Name == tree.NodeColumn) ? tree.NodeColumn : null;
                 List<NavigationPlan> navigations = [.. metadata.References.Select(static reference => new NavigationPlan(reference.Navigation, reference.Target.Name, reference.ForeignKey.Name, IsOptional: false))];
@@ -362,6 +391,7 @@ namespace Tellma.Core.Data.Queries
                     $"[{metadata.Table.Schema}].[{metadata.Table.Name}]",
                     key ?? throw new InvalidOperationException($"The key of the entity {metadata.Name}, {metadata.Key.Name}, has a store type the query language cannot read."),
                     columns,
+                    localized,
                     node,
                     navigations,
                     json);
@@ -442,6 +472,7 @@ namespace Tellma.Core.Data.Queries
                     $"[{entityType.GetSchema()}].[{entityType.GetTableName()}]",
                     key ?? throw new InvalidOperationException($"The key of the read-only entity {name} has a store type the query language cannot read."),
                     columns,
+                    Localized: [],
                     TreeNode: null,
                     navigations,
                     JsonColumns: []);
@@ -468,6 +499,11 @@ namespace Tellma.Core.Data.Queries
             MultilingualShape Shape,
             PropertyMetadata? Metadata,
             string? Collation = null);
+
+        /// <summary>One multilingual group's name: a field that reads the reader's slot of the group.</summary>
+        /// <param name="Name">The group's name.</param>
+        /// <param name="Slots">The group's slots, slot 1 first, each with the narrowest shape that admits it.</param>
+        private sealed record LocalizedPlan(string Name, IReadOnlyList<ColumnPlan> Slots);
 
         /// <summary>One navigation of an entity.</summary>
         /// <param name="Name">The navigation's name.</param>

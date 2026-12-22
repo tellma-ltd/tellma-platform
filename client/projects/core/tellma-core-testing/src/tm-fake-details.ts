@@ -225,7 +225,7 @@ class TmFakeDetailsHost<T> implements ɵTmDetailsHostView<T> {
  * @example
  * ```ts
  * const details = TestBed.runInInjectionContext(() =>
- *   tmFakeDetails({ entity: 'acme.Customer', record: { entity: { id: 5, name: 'Al Noor' } } }),
+ *   tmFakeDetails({ entity: 'acme.Customer', record: { entity: { id: 5, name1: 'Al Noor' } } }),
  * );
  * TestBed.configureTestingModule({ providers: details.providers });
  * const fixture = TestBed.createComponent(CustomerDetails);

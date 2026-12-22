@@ -1377,6 +1377,9 @@
   <data name="Permissions_FilterInvalid" xml:space="preserve">
     <value>This filter isn’t valid.</value>
   </data>
+  <data name="Permissions_FilterLocalized" xml:space="preserve">
+    <value>“{field}” follows each user’s language, so what this permission allows would too. Use {slots} instead.</value>
+  </data>
   <data name="Permissions_FilterTooLong" xml:space="preserve">
     <value>Enter at most {maxLength, plural, one {# character} other {# characters}}.</value>
   </data>
@@ -2707,6 +2710,9 @@
   </data>
   <data name="Queryex_QX3007" xml:space="preserve">
     <value>Undeclared parameter @{name}.</value>
+  </data>
+  <data name="Queryex_QX3008" xml:space="preserve">
+    <value>“{name}” follows each reader’s language, so it can’t be used here. Use one of its numbered fields, such as {name}1.</value>
   </data>
   <data name="Queryex_QX3100" xml:space="preserve">
     <value>This argument of {function} must be a literal value.</value>

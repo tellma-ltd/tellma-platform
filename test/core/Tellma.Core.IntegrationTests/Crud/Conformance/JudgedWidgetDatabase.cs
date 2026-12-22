@@ -90,7 +90,7 @@ namespace Tellma.Core.IntegrationTests.Crud.Conformance
 
             // --- The targets load with the first round; the update composes after it ---
             await context.Loader.LoadAsync();
-            context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(Widget.Name)] = arguments.Name });
+            context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(Widget.Name1)] = arguments.Name });
         }
 
         /// <summary>Counts the widgets the caller may read.</summary>

@@ -39,7 +39,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// </summary>
         private const string PlainSubtotalFailure = /*lang=json,strict*/ """
             {
-              "formatVersion": 1,
+              "formatVersion": 2,
               "pivot": {
                 "rows": [ { "path": "Kind" }, { "path": "Code" } ],
                 "columns": [ { "expr": "year(DueOn)" } ],
@@ -61,7 +61,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Two trees", ReadLinks, ReadNodes);
             string document = $$"""
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": {{LinkMeasures}}, "rowTotals": true, "columnTotals": true } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": {{LinkMeasures}}, "rowTotals": true, "columnTotals": true } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, document, root: ReportRunDatabase.Links));
@@ -106,7 +106,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Same ids", ReadLinks, ReadNodes);
             string document = $$"""
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": {{LinkMeasures}}, "rowTotals": true, "columnTotals": true } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node" } ], "columns": [ { "path": "OtherNode" } ], "measures": {{LinkMeasures}}, "rowTotals": true, "columnTotals": true } }
                 """;
 
             ReportResult first = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, document, root: ReportRunDatabase.Links));
@@ -124,19 +124,19 @@ namespace Tellma.Core.IntegrationTests.Reports
                 static services => services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], []))));
             string subject = await fixture.SeedSecondTenantCallerAsync("Text members", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Name" } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Name" } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
                 """;
 
             try
             {
-                // --- Arabic admitted, so the name's slots are Name and Name2; only B1 is named in Arabic ---
+                // --- Arabic admitted, so the name's slots are Name1 and Name2; only B1 is named in Arabic ---
                 await fixture.SetSecondTenantSecondaryLanguageAsync("ar");
                 await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantB, "UPDATE [fixture].[Widgets] SET [Name2] = N'برافو' WHERE [Id] = 1;");
                 ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document), tenantId: ConnectDatabase.TenantB, services: instance);
 
                 // --- The key is the first slot with a value; the display row names each slot with one, in slot order ---
                 Assert.Equal(
-                    [("Bravo", "name=Bravo name2=برافو"), ("Charlie", "name=Charlie")],
+                    [("Bravo", "name1=Bravo name2=برافو"), ("Charlie", "name1=Charlie")],
                     result.Cube!.RowMembers.Where(static member => member.Kind == CubeMemberKind.Member).Select(static member => (
                         member.Key!.Value.GetString()!,
                         string.Join(' ', member.Display!.Value.EnumerateObject().Select(static slot => slot.Name + "=" + slot.Value.GetString())))));
@@ -194,7 +194,7 @@ namespace Tellma.Core.IntegrationTests.Reports
             (_, string subject) = await fixture.SeedCallerAsync("Tree parameter", ReadLinks, ReadNodes);
             const string Document = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "parameters": [ { "key": "Under", "type": "Numeric" } ],
                   "pivot": { "rows": [ { "path": "Node", "attributes": [ { "expr": "descendantOf(Node.Id, @Under)" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] }
                 }
@@ -215,7 +215,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             (_, string subject) = await fixture.SeedCallerAsync("Filtered tree", ReadLinks, (ReportRunDatabase.Nodes, AccessActions.Read, "Code != 'N1'"));
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ], "rowTotals": true } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ], "rowTotals": true } }
                 """;
 
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Pivot, Document, root: ReportRunDatabase.Links));
@@ -238,10 +238,10 @@ namespace Tellma.Core.IntegrationTests.Reports
             // No grant on links: they take the nodes' filtered decision, and their node is a root-like owner.
             (_, string subject) = await fixture.SeedCallerAsync("Hidden ancestor", (ReportRunDatabase.Nodes, AccessActions.Read, "Code != 'N1'"));
             const string Stamped = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.CreatedAt" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.CreatedAt" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
                 """;
             const string Coded = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Node", "attributes": [ { "path": "Node.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
                 """;
 
             // --- N1, which the filter hides, heads its subtree: a column past the projection would show it, so the run is refused ---
@@ -261,7 +261,7 @@ namespace Tellma.Core.IntegrationTests.Reports
                 static services => services.PostConfigure<ReportsOptions>(static options => options.MaxPivotRows = 2));
             (_, string subject) = await fixture.SeedCallerAsync("Too many leaf rows", ReadWidgets);
             const string Document = /*lang=json,strict*/ """
-                { "formatVersion": 1, "pivot": { "rows": [ { "path": "Code" } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
+                { "formatVersion": 2, "pivot": { "rows": [ { "path": "Code" } ], "columns": [], "measures": [ { "expr": "count()" } ] } }
                 """;
 
             LimitExceededException refused = await Assert.ThrowsAsync<LimitExceededException>(
@@ -282,7 +282,7 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             string filter = string.Join(" and ", conditions.OfType<string>());
             string document = $$"""
-                { "formatVersion": 1, {{(filter.Length == 0 ? string.Empty : $"\"filter\": \"{filter}\", ")}}"summary": { "columns": {{LinkMeasures}} } }
+                { "formatVersion": 2, {{(filter.Length == 0 ? string.Empty : $"\"filter\": \"{filter}\", ")}}"summary": { "columns": {{LinkMeasures}} } }
                 """;
             ReportResult result = await fixture.RunAsync(subject, Inline(ReportKind.Summary, document, root: ReportRunDatabase.Links));
             QueryRowSet rows = result.Table!.Rows;

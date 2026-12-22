@@ -51,7 +51,7 @@ namespace Tellma.Core.Sharing
 
         /// <summary>The select of a grantee user, an owner, and the sharer, in a tenant of one content language.</summary>
         private static readonly string UserSelect = string.Join(
-            ",", nameof(User.Id), nameof(User.Kind), nameof(User.IsActive), nameof(User.Name));
+            ",", nameof(User.Id), nameof(User.Kind), nameof(User.IsActive), nameof(User.Name1));
 
         /// <summary>That select in a tenant of two content languages, whose query schema declares the secondary twin.</summary>
         private static readonly string UserSelect2 = string.Join(",", UserSelect, nameof(User.Name2));

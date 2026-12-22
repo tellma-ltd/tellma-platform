@@ -1484,7 +1484,7 @@ export interface TmMembership {
     readonly isActive: boolean;
     readonly languages: readonly string[];
     readonly liveTenantId: number | null;
-    readonly name: string;
+    readonly name1: string;
     readonly name2: string | null;
     readonly name3: string | null;
     readonly state: TmTenantState;
@@ -1994,7 +1994,7 @@ export type TmReportChartType = 'area' | 'bar' | 'card' | 'column' | 'doughnut' 
 
 // @public
 export interface TmReportChoice {
-    readonly label?: string;
+    readonly label1?: string;
     readonly label2?: string;
     readonly label3?: string;
     readonly labelKey?: string;
@@ -2012,7 +2012,7 @@ export interface TmReportColumn {
     readonly expression?: string;
     readonly format?: TmReportFormat;
     readonly kind: TmReportColumnKind;
-    readonly label?: string;
+    readonly label1?: string;
     readonly label2?: string;
     readonly label3?: string;
     readonly labelKey?: string;
@@ -2079,7 +2079,7 @@ export interface TmReportDocument {
     readonly chart?: TmReportChart;
     readonly drillColumns?: readonly string[];
     readonly filter?: string;
-    readonly formatVersion: 1;
+    readonly formatVersion: 2;
     readonly list?: TmReportList;
     readonly parameters?: readonly TmReportParameter[];
     readonly pivot?: TmReportPivot;
@@ -2131,7 +2131,7 @@ export interface TmReportParameter {
     readonly hasDefault?: boolean;
     readonly integer?: true;
     readonly key: string;
-    readonly label?: string;
+    readonly label1?: string;
     readonly label2?: string;
     readonly label3?: string;
     readonly labelKey?: string;
@@ -2172,6 +2172,7 @@ export interface TmReportResult {
     readonly executedAt: string;
     readonly id?: number;
     readonly kind: TmReportKind;
+    readonly localized?: boolean;
     readonly root?: string;
     readonly table?: TmReportTable;
     readonly title?: string;
@@ -2218,7 +2219,7 @@ export interface TmReportTerm {
     readonly display?: TmReportDisplay;
     readonly expr?: string;
     readonly format?: TmReportFormat;
-    readonly label?: string;
+    readonly label1?: string;
     readonly label2?: string;
     readonly label3?: string;
     readonly labelKey?: string;
@@ -2398,6 +2399,7 @@ export interface TmSearchSnapshot {
         readonly ancestors?: TmQueryRowSet;
         readonly total: number | null;
         readonly capped: boolean;
+        readonly slot?: number;
     } | null;
     readonly scroll?: number;
     readonly selection: readonly TmId[];
@@ -2846,7 +2848,7 @@ export interface TmUserProfileView {
     readonly imageId?: number;
     readonly kind: 'Individual' | 'Service' | 'System';
     readonly modifiedAt: string;
-    readonly name: string;
+    readonly name1: string;
     readonly name2?: string;
     readonly name3?: string;
     readonly preferredCalendar?: string;
@@ -2911,7 +2913,7 @@ export interface TmWidgetDefinition {
 
 // @public
 export interface TmWidgetReportSummary {
-    readonly description?: string | null;
+    readonly description1?: string | null;
     readonly description2?: string | null;
     readonly description3?: string | null;
     readonly id: number;
@@ -2920,7 +2922,7 @@ export interface TmWidgetReportSummary {
     readonly parameters: readonly TmReportParameter[];
     readonly readable: boolean;
     readonly root: string;
-    readonly title: string;
+    readonly title1: string;
     readonly title2?: string | null;
     readonly title3?: string | null;
 }

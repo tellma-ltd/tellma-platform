@@ -430,7 +430,8 @@ namespace Tellma.Core.Access
 
             // --- Rules 5 and 6: the length, then a predicate over the root within one stored filter's profile ---
             int maxLength = _options.Value.MaxFilterLength;
-            PermissionFilterVerdict verdict = PermissionFilterRules.Check(filter, schema.FindEntity(root), schema, stamp, maxLength, _validate);
+            EntityDescriptor? entity = schema.FindEntity(root);
+            PermissionFilterVerdict verdict = PermissionFilterRules.Check(filter, entity, schema, stamp, maxLength, _validate);
             if (verdict.MaxLengthExceeded is int exceeded)
             {
                 context.Errors.Add(at, AccessCodes.FilterTooLong, AccessRefusals.Arguments(("maxLength", exceeded)));
@@ -439,9 +440,21 @@ namespace Tellma.Core.Access
 
             if (!verdict.Valid)
             {
-                // One error per diagnostic, each carrying the diagnostic's code and its own arguments.
+                // One error per diagnostic, each carrying the diagnostic's code and its own arguments; a
+                // localized field has a code of its own, and one error however often the text reads it.
+                HashSet<object?> localized = [];
                 foreach (QueryexDiagnostic diagnostic in verdict.Diagnostics)
                 {
+                    if (PermissionFilterRules.Localized(diagnostic, entity!) is Dictionary<string, object?> field)
+                    {
+                        if (localized.Add(field["field"]))
+                        {
+                            context.Errors.Add(at, AccessCodes.FilterLocalized, field);
+                        }
+
+                        continue;
+                    }
+
                     Dictionary<string, object?> arguments = AccessRefusals.Arguments(("code", diagnostic.Code));
                     foreach (KeyValuePair<string, string> argument in diagnostic.Arguments)
                     {

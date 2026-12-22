@@ -111,7 +111,7 @@ namespace Tellma.Core.Settings
             {
                 Id = TypedSettings.SingleRowId,
                 TenantId = tenant.Id,
-                Name = tenant.Name,
+                Name1 = tenant.Name1,
                 Name2 = codes.Count > 1 ? tenant.Name2 : null,
                 Name3 = codes.Count > 2 ? tenant.Name3 : null,
                 PrimaryLanguage = codes[0],

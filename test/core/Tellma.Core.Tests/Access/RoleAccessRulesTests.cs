@@ -189,6 +189,26 @@ namespace Tellma.Core.Tests.Access
         }
 
         [Theory]
+        [InlineData("Title = 'x' or Title = 'y'", "Title", "Title1, Title2")]
+        [InlineData("Amount > 5 and not (startsWith(kind.label, 'x'))", "Kind.Label", "Kind.Label1")]
+        public async Task A_filter_that_follows_each_users_language_is_refused_once_per_field_with_the_slots_to_name(string filter, string field, string slots)
+        {
+            Permission permission = Permission(Widget, AccessActions.Read, filter);
+
+            ValidationError error = Assert.Single(await SaveErrorsAsync(Admin(), (Private(5, permission), null)));
+
+            Assert.Equal(("[0].Permissions[0].Filter", AccessCodes.FilterLocalized), (error.Path.ToString(), error.Code));
+            Assert.Equal([("field", field), ("slots", slots)], error.Arguments.Select(static argument => (argument.Key, (string?)argument.Value)));
+            Assert.Null(permission.FilterQueryexVersion);
+        }
+
+        [Fact]
+        public async Task A_filter_that_names_the_slots_is_accepted()
+        {
+            Assert.Empty(await SaveAsync(Admin(), (Private(5, Permission(Widget, AccessActions.Read, "Title1 = 'x' or Title2 = 'x' or Kind.Label1 = 'y'")), null)));
+        }
+
+        [Theory]
         [InlineData("")]
         [InlineData("   ")]
         [InlineData("Amount +")]
@@ -250,7 +270,7 @@ namespace Tellma.Core.Tests.Access
             Role narrowed = Administrators(isPublic: false, Permission(Widget, AccessActions.Read, id: WellKnownIds.AdministratorPermissionId));
             Role filtered = Administrators(isPublic: false, Permission("*", Any, Valid, id: WellKnownIds.AdministratorPermissionId), Permission("*", Any));
             Role renamed = Administrators(isPublic: false, Permission("*", Any, id: WellKnownIds.AdministratorPermissionId), Permission(Widget, AccessActions.Read));
-            Role headerOnly = new() { Id = WellKnownIds.AdministratorRoleId, Name = "Administrators" };
+            Role headerOnly = new() { Id = WellKnownIds.AdministratorRoleId, Name1 = "Administrators" };
 
             // Made public, its wildcard grant would reach every user, which the public-role rule refuses too.
             Assert.Equal(
@@ -371,7 +391,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Private(int id, params Permission[] permissions)
         {
-            return new Role { Id = id, Name = "Role", Permissions = permissions };
+            return new Role { Id = id, Name1 = "Role", Permissions = permissions };
         }
 
         /// <summary>A public role.</summary>
@@ -380,7 +400,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Public(int id, params Permission[] permissions)
         {
-            return new Role { Id = id, Name = "Everyone", IsPublic = true, Permissions = permissions };
+            return new Role { Id = id, Name1 = "Everyone", IsPublic = true, Permissions = permissions };
         }
 
         /// <summary>The administrator role.</summary>
@@ -389,7 +409,7 @@ namespace Tellma.Core.Tests.Access
         /// <returns>The role.</returns>
         private static Role Administrators(bool isPublic, params Permission[] permissions)
         {
-            return new Role { Id = WellKnownIds.AdministratorRoleId, Name = "Administrators", IsPublic = isPublic, Permissions = permissions };
+            return new Role { Id = WellKnownIds.AdministratorRoleId, Name1 = "Administrators", IsPublic = isPublic, Permissions = permissions };
         }
 
         /// <summary>The rules under a caller's set, recording what they ask of the engine.</summary>

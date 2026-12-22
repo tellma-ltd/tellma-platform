@@ -259,7 +259,7 @@ namespace Tellma.Core.Tests.Users
                 Id = id,
                 Kind = UserKind.Individual,
                 Email = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"user{id}@example.com"),
-                Name = name,
+                Name1 = name,
                 State = UserState.New,
                 IsActive = true,
             };
@@ -271,7 +271,7 @@ namespace Tellma.Core.Tests.Users
         /// <returns>The account.</returns>
         public static User ServiceAccount(int id, string? subject)
         {
-            return new User { Id = id, Kind = UserKind.Service, Name = "Robot", Subject = subject, State = UserState.New, IsActive = true };
+            return new User { Id = id, Kind = UserKind.Service, Name1 = "Robot", Subject = subject, State = UserState.New, IsActive = true };
         }
 
         /// <inheritdoc />

@@ -36,14 +36,14 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             int role = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Exported role",
+                ["name1"] = "Exported role",
                 ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
             }))).Expect(HttpStatusCode.OK)));
             int user = Assert.Single(Wire.IdsOf((await admin.PostAsync(Tenant, "users/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
                 ["email"] = "exported@example.com",
-                ["name"] = "Exported User",
+                ["name1"] = "Exported User",
                 ["roleMemberships"] = new JsonArray(new JsonObject { ["id"] = 0, ["roleId"] = role }),
             }))).Expect(HttpStatusCode.OK)));
             string byRole = string.Create(CultureInfo.InvariantCulture, $"RoleId = {role}");
@@ -51,7 +51,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             // --- Each stack's export by filter, and its export for import by id ---
             AssertWorkbook(await admin.PostAsync(Tenant, "centers/export", Export(["Code", "Name"], "Code = 'EX-C'")), "Exported center");
             AssertWorkbook(await admin.PostAsync(Tenant, "centers/export-for-import", new JsonObject { ["ids"] = Wire.Array(center) }), "Exported center");
-            AssertWorkbook(await admin.PostAsync(Tenant, "roles/export", Export(["Name"], "Name = 'Exported role'")), "Exported role");
+            AssertWorkbook(await admin.PostAsync(Tenant, "roles/export", Export(["Name1"], "Name1 = 'Exported role'")), "Exported role");
             AssertWorkbook(await admin.PostAsync(Tenant, "roles/export-for-import", new JsonObject { ["ids"] = Wire.Array(role) }), "Exported role");
             AssertWorkbook(await admin.PostAsync(Tenant, "users/export", Export(["Email", "Name"], "Email = 'exported@example.com'")), "exported@example.com");
             AssertWorkbook(await admin.PostAsync(Tenant, "users/export-for-import", new JsonObject { ["ids"] = Wire.Array(user) }), "exported@example.com");
@@ -73,7 +73,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             {
                 ("centers/export/start", Export(["Code"], "Code = 'EX-S'")),
                 ("centers/export-for-import/start", new JsonObject { ["ids"] = Wire.Array(center) }),
-                ("roles/export/start", Export(["Name"], "Name = 'Administrators'")),
+                ("roles/export/start", Export(["Name1"], "Name1 = 'Administrators'")),
                 ("roles/export-for-import/start", new JsonObject { ["ids"] = new JsonArray() }),
                 ("users/export/start", Export(["Email"], "Email = 'exported@example.com'")),
                 ("users/export-for-import/start", new JsonObject { ["ids"] = new JsonArray() }),

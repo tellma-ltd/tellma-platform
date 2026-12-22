@@ -122,7 +122,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             _ = await acme.MigrateAsync();
             await using AcmeHost host = await AcmeHost.StartAsync(acme.Values, new AcmeHostOptions { Map = MapWhoAmI });
             using HttpClient client = host.CreateBrowser(new CookieContainer());
-            int robot = await SaveAsync(host, Live, new User { Kind = UserKind.Service, Name = "Robot" });
+            int robot = await SaveAsync(host, Live, new User { Kind = UserKind.Service, Name1 = "Robot" });
 
             CredentialsResult first = await IssueAsync(host, Live, robot);
 
@@ -239,7 +239,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         /// <returns>The user's id.</returns>
         private static Task<int> SaveIndividualAsync(AcmeHost host, int tenantId, string name, string email)
         {
-            return SaveAsync(host, tenantId, new User { Kind = UserKind.Individual, Name = name, Email = email });
+            return SaveAsync(host, tenantId, new User { Kind = UserKind.Individual, Name1 = name, Email = email });
         }
 
         /// <summary>Saves a new user in a tenant as the system.</summary>

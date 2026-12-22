@@ -110,7 +110,7 @@ const UNMAPPED_PLAN = {
           path: null,
           status: 'Unmapped',
           language: null,
-          suggestions: ['Name'],
+          suggestions: ['Name1'],
         },
       ],
     },

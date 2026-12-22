@@ -33,7 +33,7 @@ namespace Tellma.Core.Tests.Users
                 Kind = UserKind.Individual,
                 Email = "  Ada@Example.COM ",
                 ContactEmail = "   ",
-                Name = "  Ada  ",
+                Name1 = "  Ada  ",
                 Name2 = " آدا ",
                 Name3 = null,
                 ContactMobile = " +971501234567 ",
@@ -46,7 +46,7 @@ namespace Tellma.Core.Tests.Users
 
             Assert.Equal("ada@example.com", user.Email);
             Assert.Null(user.ContactEmail);
-            Assert.Equal("Ada", user.Name);
+            Assert.Equal("Ada", user.Name1);
             Assert.Equal("آدا", user.Name2);
             Assert.Null(user.Name3);
             Assert.Equal("+971501234567", user.ContactMobile);
@@ -58,7 +58,7 @@ namespace Tellma.Core.Tests.Users
         [Fact]
         public void Preprocessing_clears_blank_locale_members()
         {
-            User user = new() { Name = "Ada", PreferredLanguage = " ", PreferredCalendar = "", PreferredRegion = "  " };
+            User user = new() { Name1 = "Ada", PreferredLanguage = " ", PreferredCalendar = "", PreferredRegion = "  " };
 
             UserRules.Preprocess(user);
 
@@ -121,7 +121,7 @@ namespace Tellma.Core.Tests.Users
         [Fact]
         public void The_name_in_a_slot_falls_back_to_the_first_name()
         {
-            User user = new() { Name = "Ada", Name2 = "آدا", Name3 = null };
+            User user = new() { Name1 = "Ada", Name2 = "آدا", Name3 = null };
 
             Assert.Equal("Ada", UserRules.NameIn(user, 0));
             Assert.Equal("آدا", UserRules.NameIn(user, 1));

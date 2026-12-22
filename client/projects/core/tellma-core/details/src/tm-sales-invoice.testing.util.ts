@@ -31,7 +31,7 @@ export const TM_SALES_INVOICE_LABELS: Readonly<Record<string, string>> = {
 export const TM_SALES_INVOICE: TmJsonObject = {
   id: 7,
   code: 'INV-007',
-  name: 'March retainer',
+  name1: 'March retainer',
   isActive: true,
   lines: [
     { id: 21, salesInvoiceId: 7, centerId: 4, description: 'Consulting', amount: '1000.10' },

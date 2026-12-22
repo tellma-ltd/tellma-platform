@@ -219,6 +219,16 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal(2, _rig.Script.RoundTrips);
         }
 
+        [Fact]
+        public async Task Arguments_that_name_a_multilingual_group_are_refused_with_the_reason_and_the_members_path()
+        {
+            BadRequestException refused = await Assert.ThrowsAsync<BadRequestException>(() => RenameAsync(Json(/*lang=json,strict*/ """{ "name": "Short", "priority": 3, "title": "T" }""")));
+
+            Assert.Equal(("localized-member", "arguments.title"), (refused.Arguments["reason"], refused.Arguments["path"]));
+            Assert.Contains("'title1', 'title2' and 'title3'", refused.Detail, StringComparison.Ordinal);
+            Assert.Equal(0, _rig.Script.RoundTrips);
+        }
+
         // --- The method and its persist ---
 
         [Fact]

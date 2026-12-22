@@ -26,9 +26,9 @@ namespace Tellma.Core.Tests.Reports
         // --- Select items by term kind and shape ---
 
         [Theory]
-        [InlineData(MultilingualShape.Primary, "[Id], [Name]", "1")]
-        [InlineData(MultilingualShape.PrimaryAndSecondary, "[Id], [Name], [Name2]", "1,2")]
-        [InlineData(MultilingualShape.All, "[Id], [Name], [Name2], [Name3]", "1,2,3")]
+        [InlineData(MultilingualShape.Primary, "[Id], [Name1]", "1")]
+        [InlineData(MultilingualShape.PrimaryAndSecondary, "[Id], [Name1], [Name2]", "1,2")]
+        [InlineData(MultilingualShape.All, "[Id], [Name1], [Name2], [Name3]", "1,2,3")]
         public void A_text_term_selects_every_twin_the_shape_admits(MultilingualShape shape, string select, string ordinals)
         {
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Name" }"""), shape);
@@ -47,7 +47,7 @@ namespace Tellma.Core.Tests.Reports
                 MultilingualShape.PrimaryAndSecondary);
 
             // The root's key first; then each term's items, the expression as written and every path in the schema's spelling.
-            Assert.Equal("[Id], [Price], [CreatedBy].[Id], [CreatedBy].[Name], [CreatedBy].[Name2], [ImageId], [Image].[Variants], Price * 2, [Kind]", plan.Select);
+            Assert.Equal("[Id], [Price], [CreatedBy].[Id], [CreatedBy].[Name1], [CreatedBy].[Name2], [ImageId], [Image].[Variants], Price * 2, [Kind]", plan.Select);
             Assert.Equal(["1", "2,3,4", "5,6", "7", "8"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
             Assert.Equal(
                 [ReportTermKind.Value, ReportTermKind.Navigation, ReportTermKind.Image, ReportTermKind.Expression, ReportTermKind.Value],
@@ -67,7 +67,7 @@ namespace Tellma.Core.Tests.Reports
         {
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, Summary("""{ "path": "CreatedBy" }, { "path": "Name" }, { "expr": "count()" }"""), MultilingualShape.PrimaryAndSecondary);
 
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Name], [Name2], count()", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), [Name1], [Name2], count()", plan.Select);
             Assert.Equal(["0,1,2", "3,4", "5"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
             Assert.Null(plan.Identity);
             Assert.True(plan.Aggregate);
@@ -106,12 +106,12 @@ namespace Tellma.Core.Tests.Reports
         // --- Ordering per active slot ---
 
         [Theory]
-        [InlineData(1, "[Name], [CreatedBy].[Name] desc")]
-        [InlineData(2, "coalesce([Name2], [Name]), coalesce([CreatedBy].[Name2], [CreatedBy].[Name]) desc")]
-        [InlineData(3, "coalesce([Name3], [Name]), coalesce([CreatedBy].[Name3], [CreatedBy].[Name]) desc")]
+        [InlineData(1, "[Name1], [CreatedBy].[Name1] desc")]
+        [InlineData(2, "coalesce([Name2], [Name1]), coalesce([CreatedBy].[Name2], [CreatedBy].[Name1]) desc")]
+        [InlineData(3, "coalesce([Name3], [Name1]), coalesce([CreatedBy].[Name3], [CreatedBy].[Name1]) desc")]
         public void A_list_orders_a_text_and_a_navigation_by_name_in_the_active_slot(int slot, string orderBy)
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "path": "Image" } ], "orderBy": [ { "term": 0 }, { "term": 1, "desc": true }, { "term": 2 } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "path": "Image" } ], "orderBy": [ { "term": 0 }, { "term": 1, "desc": true }, { "term": 2 } ] } }""";
 
             // An image orders by nothing.
             Assert.Equal(orderBy, fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.All, slot).OrderBy);
@@ -120,30 +120,87 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_slot_the_shape_does_not_admit_orders_by_the_first()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } }""";
 
-            Assert.Equal("[Name]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
+            Assert.Equal("[Name1]", fixture.Plan("fixture.Widget", ReportKind.List, json, MultilingualShape.PrimaryAndSecondary, 3).OrderBy);
+        }
+
+        // --- A text in the reader's language ---
+
+        [Theory]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "Code" } ], "orderBy": [ { "term": 1 } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" } ], "orderBy": [ { "term": 0 } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Code" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name2" } ], "orderBy": [ { "term": 0 } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name1" }, { "expr": "Name2" } ] } """, false)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "expr": "Name" } ] } """, true)]
+        [InlineData(ReportKind.List, """ "filter": "startsWith(CreatedBy.Name, 'a')", "list": { "columns": [ { "path": "Code" } ] } """, true)]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "expr": "Name" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "CreatedBy" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ], "orderBy": [ { "term": 1 } ] } """, false)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Kind" } ], "columns": [ { "expr": "Name" } ], "measures": [ { "expr": "count()" } ] } """, true)]
+        [InlineData(ReportKind.Pivot, """ "pivot": { "rows": [ { "path": "Name" } ], "columns": [ { "path": "CreatedBy" } ], "measures": [ { "expr": "count()" } ] } """, false)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" } } """, true)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" } ], "measure": { "expr": "count()" }, "top": 5 } """, true)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Kind" }, { "path": "Name" } ], "measure": { "expr": "count()" } } """, false)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" }, "orderBy": "measure" } """, false)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "card", "dimensions": [], "measure": { "expr": "count()" } } """, false)]
+        public void A_plan_says_whether_an_expression_or_the_order_of_its_rows_reads_the_readers_language(ReportKind kind, string members, bool localized)
+        {
+            string json = $$"""{ "formatVersion": 2, {{members}} }""";
+
+            Assert.Equal(localized, fixture.Plan("fixture.Widget", kind, json, MultilingualShape.All, 2).Localized);
         }
 
         [Theory]
-        [InlineData(1, "[Name] desc, max([CreatedBy].[Name])")]
-        [InlineData(2, "coalesce(max([Name2]), max([Name])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))")]
+        [InlineData(ReportKind.List, """ "list": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" } ], "orderBy": [ { "term": 0 }, { "term": 1 } ] } """)]
+        [InlineData(ReportKind.Summary, """ "summary": { "columns": [ { "path": "Name" }, { "expr": "count()" } ] } """)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "Name" } ], "measure": { "expr": "count()" } } """)]
+        [InlineData(ReportKind.Chart, """ "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" } ], "measure": { "expr": "count()" } } """)]
+        public void The_order_of_a_tenant_of_one_language_is_every_readers(ReportKind kind, string members)
+        {
+            string json = $$"""{ "formatVersion": 2, {{members}} }""";
+
+            Assert.False(fixture.Plan("fixture.Widget", kind, json, MultilingualShape.Primary, 1).Localized);
+        }
+
+        [Theory]
+        [InlineData(1, "[Name1]")]
+        [InlineData(2, "COALESCE([T].[Name2], [T].[Name1])")]
+        [InlineData(3, "COALESCE([T].[Name3], [T].[Name1])")]
+        public void An_expression_groups_by_the_text_the_reader_sees(int slot, string column)
+        {
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "expr": "Name" }, { "expr": "count()" } ] } }""";
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, json, MultilingualShape.All, slot);
+
+            string sql = Compile(plan.Statement()!).Value!.Sql;
+
+            Assert.Contains("GROUP BY", sql, StringComparison.Ordinal);
+            Assert.Contains(column, sql[sql.IndexOf("GROUP BY", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData(1, "[Name1] desc, max([CreatedBy].[Name1])")]
+        [InlineData(2, "coalesce(max([Name2]), max([Name1])) desc, coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name1]))")]
         public void A_grouping_kind_orders_a_text_by_its_key_in_slot_1_and_else_over_aggregates(int slot, string orderBy)
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "expr": "count()" } ], "orderBy": [ { "term": 0, "desc": true }, { "term": 1 } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "Name" }, { "path": "CreatedBy" }, { "expr": "count()" } ], "orderBy": [ { "term": 0, "desc": true }, { "term": 1 } ] } }""";
 
             Assert.Equal(orderBy, fixture.Plan("fixture.Widget", ReportKind.Summary, json, MultilingualShape.All, slot).OrderBy);
         }
 
         [Theory]
-        [InlineData(ReportKind.List, "[Account].[Code], coalesce([Account].[Name2], [Account].[Name])")]
-        [InlineData(ReportKind.Summary, "max([Account].[Code]), coalesce(max([Account].[Name2]), max([Account].[Name]))")]
+        [InlineData(ReportKind.List, "[Account].[Code], coalesce([Account].[Name2], [Account].[Name1])")]
+        [InlineData(ReportKind.Summary, "max([Account].[Code]), coalesce(max([Account].[Name2]), max([Account].[Name1]))")]
         public void A_navigation_with_a_prefix_orders_by_its_prefix_then_its_name(ReportKind kind, string orderBy)
         {
             // The query model's account renders its code before its name.
             using ServiceProvider provider = TestComposition.Compose(QueryModel.Compose).BuildServiceProvider();
             string block = kind == ReportKind.List ? "list" : "summary";
-            Assert.True(ReportDocuments.TryParse($$"""{ "formatVersion": 1, "{{block}}": { "columns": [ { "path": "Account" } ], "orderBy": [ { "term": 0 } ] } }""", out ReportDocument? document, out _));
+            Assert.True(ReportDocuments.TryParse($$"""{ "formatVersion": 2, "{{block}}": { "columns": [ { "path": "Account" } ], "orderBy": [ { "term": 0 } ] } }""", out ReportDocument? document, out _));
 
             ReportPlanning planning = provider.GetRequiredService<ReportCompiler>().Plan(new ReportPlanRequest(QueryModel.Lines, kind, document!, MultilingualShape.All, 2, QueryexLanguage.Version));
 
@@ -153,8 +210,8 @@ namespace Tellma.Core.Tests.Reports
         }
 
         [Theory]
-        [InlineData(1, "max([CreatedBy].[Name])", "[Name]")]
-        [InlineData(2, "coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name]))", "coalesce(max([Name2]), max([Name]))")]
+        [InlineData(1, "max([CreatedBy].[Name1])", "[Name1]")]
+        [InlineData(2, "coalesce(max([CreatedBy].[Name2]), max([CreatedBy].[Name1]))", "coalesce(max([Name2]), max([Name1]))")]
         public void Without_an_ordering_a_list_takes_its_roots_default_and_a_summary_its_first_grouping_key_as_the_term_orders(int slot, string navigation, string text)
         {
             ReportPlan list = fixture.Plan("fixture.Widget", ReportKind.List, List(/*lang=json,strict*/ """{ "path": "Code" }"""), MultilingualShape.All, slot);
@@ -172,7 +229,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void An_ordering_repeated_orders_once()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "code" } ], "orderBy": [ { "term": 0 }, { "term": 1 }, { "expr": "Price" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" }, { "path": "code" } ], "orderBy": [ { "term": 0 }, { "term": 1 }, { "expr": "Price" } ] } }""";
 
             Assert.Equal("[Code], Price", fixture.Plan("fixture.Widget", ReportKind.List, json).OrderBy);
         }
@@ -188,7 +245,7 @@ namespace Tellma.Core.Tests.Reports
         public void A_lists_page_takes_at_most_what_is_left_of_its_top(int? top, int skip, int? take, int expected)
         {
             string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
 
             ReportStatement statement = plan.Statement(skip: skip, take: take)!;
 
@@ -201,7 +258,7 @@ namespace Tellma.Core.Tests.Reports
         [InlineData(51)]
         public void A_page_at_or_past_the_top_is_empty(int skip)
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ], "top": 50 } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "top": 50 } }""");
 
             Assert.Null(plan.Statement(skip: skip));
         }
@@ -213,7 +270,7 @@ namespace Tellma.Core.Tests.Reports
         public void A_whole_page_probes_one_row_past_it_unless_its_top_fits(int? top, int take, int expected, bool probe)
         {
             string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, $$"""{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ]{{topMember}} } }""");
 
             ReportStatement statement = plan.Statement(take: take, whole: true)!;
 
@@ -223,7 +280,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_whole_page_neither_skips_nor_is_an_exports()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ] } }""");
 
             _ = Assert.Throws<ArgumentException>(() => plan.Statement(skip: 1, whole: true));
             _ = Assert.Throws<ArgumentException>(() => plan.Statement(export: true, whole: true));
@@ -232,7 +289,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void The_select_count_is_the_select_items_the_identity_included()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "list": { "columns": [ { "path": "Code" }, { "path": "Price" } ] } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" }, { "path": "Price" } ] } }""");
 
             Assert.Equal(plan.Select.Split(", ").Length, plan.SelectCount);
             Assert.Equal(3, plan.SelectCount);
@@ -252,7 +309,7 @@ namespace Tellma.Core.Tests.Reports
             int? top, int skip, bool export, int take, bool probe, bool measured)
         {
             string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
-            string json = $$"""{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" }, { "expr": "count()" }, { "expr": "Price * 0" } ], "totals": true{{topMember}} } }""";
+            string json = $$"""{ "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" }, { "expr": "count()" }, { "expr": "Price * 0" } ], "totals": true{{topMember}} } }""";
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, json);
 
             ReportStatement statement = plan.Statement(skip: skip, export: export)!;
@@ -278,16 +335,16 @@ namespace Tellma.Core.Tests.Reports
 
         [Theory]
         [InlineData("\"orderBy\": \"measure\", \"order\": \"desc\"", "sum(Price) desc")]
-        [InlineData("\"orderBy\": \"dimension\", \"order\": \"asc\"", "max([CreatedBy].[Name])")]
-        [InlineData("\"order\": \"desc\"", "max([CreatedBy].[Name]) desc")]
+        [InlineData("\"orderBy\": \"dimension\", \"order\": \"asc\"", "max([CreatedBy].[Name1])")]
+        [InlineData("\"order\": \"desc\"", "max([CreatedBy].[Name1]) desc")]
         public void A_chart_selects_its_keys_labels_and_measure_ordered_by_the_measure_or_its_first_dimension(string order, string orderBy)
         {
             // A navigation dimension orders by its name, as its term does.
-            string json = $$"""{ "formatVersion": 1, "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" }, { "path": "Kind" } ], "measure": { "expr": "sum(Price)" }, {{order}} } }""";
+            string json = $$"""{ "formatVersion": 2, "chart": { "type": "bar", "dimensions": [ { "path": "CreatedBy" }, { "path": "Kind" } ], "measure": { "expr": "sum(Price)" }, {{order}} } }""";
 
             ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, json, MultilingualShape.Primary);
 
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), [Kind], sum(Price)", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), [Kind], sum(Price)", plan.Select);
             Assert.Equal(orderBy, plan.OrderBy);
             Assert.Equal(["0,1", "2", "3"], plan.ColumnOrdinals.Select(static ordinals => string.Join(',', ordinals)));
         }
@@ -298,7 +355,7 @@ namespace Tellma.Core.Tests.Reports
         public void A_chart_takes_its_top_or_one_past_its_cap(int? top, int take, bool probe)
         {
             string topMember = top is int value ? $$""", "top": {{value}}""" : string.Empty;
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, $$"""{ "formatVersion": 1, "chart": { "type": "card", "dimensions": [], "measure": { "expr": "count()" }{{topMember}} } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Chart, $$"""{ "formatVersion": 2, "chart": { "type": "card", "dimensions": [], "measure": { "expr": "count()" }{{topMember}} } }""");
 
             ReportStatement statement = plan.Statement(skip: 7, take: 3)!;
 
@@ -311,7 +368,7 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "pivot": {
                     "rows": [ { "path": "CreatedBy", "attributes": [ { "path": "CreatedBy.Name" }, { "expr": "CreatedBy.Id * 2" } ] } ],
                     "columns": [ { "path": "Kind" }, { "path": "Name" } ],
@@ -325,7 +382,7 @@ namespace Tellma.Core.Tests.Reports
             ReportStatement statement = plan.Statement(skip: 5, take: 5)!;
 
             // A flat navigation's labels and its attributes read as aggregates beside its key; the measures are never selected.
-            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), [Kind], [Name], [Name2], max([CreatedBy].[Name]), max([CreatedBy].[Name2]), max(CreatedBy.Id * 2)", plan.Select);
+            Assert.Equal("[CreatedBy].[Id], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), [Kind], [Name1], [Name2], max([CreatedBy].[Name1]), max([CreatedBy].[Name2]), max(CreatedBy.Id * 2)", plan.Select);
             Assert.Equal("sum(Price), count()", statement.Spec.Measures);
             Assert.Equal("[CreatedBy].[Id]", plan.OrderBy);
             Assert.Equal("count() > 1", plan.Having);
@@ -336,7 +393,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_tree_dimension_selects_its_key_alone_and_leaves_its_labels_and_attributes_to_its_members()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "path": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Parent", "attributes": [ { "path": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""";
             string flat = json.Replace("\"path\": \"Parent\",", "\"path\": \"Parent\", \"tree\": false,", StringComparison.Ordinal);
 
             Assert.Equal("[Parent].[Id]", fixture.Plan("fixture.Node", ReportKind.Pivot, json).Select);
@@ -349,7 +406,7 @@ namespace Tellma.Core.Tests.Reports
         {
             string json = /*lang=json,strict*/ """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "pivot": {
                     "rows": [ { "path": "Parent", "order": "desc", "attributes": [ { "path": "Parent.Name" }, { "expr": "Parent.Id * 2 + Parent.Parent.Id" }, { "path": "Parent.Parent" } ] } ],
                     "columns": [ { "path": "Code" } ],
@@ -380,8 +437,8 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_flat_pivot_plans_no_member_statement_and_a_term_at_fault_plans_no_cube()
         {
-            ReportPlan flat = fixture.Plan("fixture.Node", ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": false } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
-            Assert.True(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent" } ], "columns": [ { "path": "Nope" } ], "measures": [ { "expr": "count()" } ] } }""", out ReportDocument? faulty, out _));
+            ReportPlan flat = fixture.Plan("fixture.Node", ReportKind.Pivot, /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Parent", "tree": false } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
+            Assert.True(ReportDocuments.TryParse(/*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Parent" } ], "columns": [ { "path": "Nope" } ], "measures": [ { "expr": "count()" } ] } }""", out ReportDocument? faulty, out _));
 
             ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Node", ReportKind.Pivot, faulty!, MultilingualShape.All, 1, QueryexLanguage.Version));
 
@@ -398,7 +455,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_run_joins_the_viewers_filter_to_the_documents_under_the_documents_version()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
             var viewer = FilterTree.Leaf("IsActive");
 
             ReportStatement alone = plan.Statement()!;
@@ -414,7 +471,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_blank_filter_or_having_restricts_nothing()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "  ", "summary": { "columns": [ { "path": "Kind" } ], "having": "" } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "  ", "summary": { "columns": [ { "path": "Kind" } ], "having": "" } }""");
 
             Assert.Null(plan.Filter);
             Assert.Null(plan.Having);
@@ -424,7 +481,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_problem_in_a_written_expression_is_at_the_expression_with_its_span_and_one_in_derived_text_spans_the_whole_member()
         {
-            string json = /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "expr": "count()" }, { "path": "Price" }, { "expr": "sum(Price) + nope" } ] } }""";
+            string json = /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Kind" } ], "columns": [], "measures": [ { "expr": "count()" }, { "path": "Price" }, { "expr": "sum(Price) + nope" } ] } }""";
 
             ReportValidation validation = fixture.Check("fixture.Widget", ReportKind.Pivot, json);
 
@@ -436,7 +493,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_problem_in_the_having_is_at_the_having_with_its_span()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 1, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "having": "sum(Price) > nope" } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.Summary, /*lang=json,strict*/ """{ "formatVersion": 2, "summary": { "columns": [ { "path": "Kind" }, { "expr": "sum(Price)" } ], "having": "sum(Price) > nope" } }""");
 
             Assert.Equal([("/summary/having", "QX3001", 13, 4)], Located(plan.Statement()!));
         }
@@ -444,7 +501,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_problem_in_the_documents_filter_beside_a_viewers_is_at_the_filter_with_its_span()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > nope", "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Price > nope", "list": { "columns": [ { "path": "Code" } ] } }""");
             var viewer = FilterTree.And([FilterTree.Leaf("IsActive"), FilterTree.Leaf("Price > 0")]);
 
             // The document's filter is the first conjunct of the run's.
@@ -454,7 +511,7 @@ namespace Tellma.Core.Tests.Reports
         [Fact]
         public void A_problem_in_the_viewers_filter_is_at_the_document_with_no_span()
         {
-            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 1, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
+            ReportPlan plan = fixture.Plan("fixture.Widget", ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "filter": "Price > 0", "list": { "columns": [ { "path": "Code" } ] } }""");
             var viewer = FilterTree.And([FilterTree.Leaf("IsActive"), FilterTree.Leaf("Price > nope")]);
 
             // No member of the document holds the viewer's filter, so no span of it is one an author could edit.
@@ -486,7 +543,7 @@ namespace Tellma.Core.Tests.Reports
             ReportPlan plan = fixture.Plan(
                 "fixture.Node",
                 ReportKind.Pivot,
-                /*lang=json,strict*/ """{ "formatVersion": 1, "pivot": { "rows": [ { "path": "Parent", "tree": false, "attributes": [ { "expr": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
+                /*lang=json,strict*/ """{ "formatVersion": 2, "pivot": { "rows": [ { "path": "Parent", "tree": false, "attributes": [ { "expr": "Parent.Code" } ] } ], "columns": [], "measures": [ { "expr": "count()" } ] } }""");
             int start = plan.Select.IndexOf(Aggregate, StringComparison.Ordinal);
 
             ReportProblem problem = plan.Problem(new QueryexDiagnostic("QX4001", new QueryexSpan(start, Aggregate.Length), "Select", []));
@@ -503,7 +560,7 @@ namespace Tellma.Core.Tests.Reports
 
             ReportPlanning planning = fixture.Compiler.Plan(new ReportPlanRequest("fixture.Widget", ReportKind.List, document!, MultilingualShape.Primary, 1, QueryexLanguage.Version));
 
-            Assert.Equal("[Id], [Name]", planning.Plan!.Select);
+            Assert.Equal("[Id], [Name1]", planning.Plan!.Select);
             Assert.False(planning.Plan.Complete);
             Assert.Equal(
                 [("/list/columns/0/expr", ReportCompiler.ListNotPermitted), ("/list/columns/2/expr", "QX2001")],
@@ -515,18 +572,26 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>Each problem's pointer, engine code and span.</returns>
         private IReadOnlyList<(string Pointer, string Code, int Start, int Length)> Located(ReportStatement statement)
         {
-            QueryexResult<CompiledQuery> compiled = fixture.Engine.CompileQuery(
+            QueryexResult<CompiledQuery> compiled = Compile(statement);
+            return [.. compiled.Diagnostics
+                .Select(statement.Problem)
+                .Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!))];
+        }
+
+        /// <summary>Compiles a run's statement as the run does, for the plan's content slot.</summary>
+        /// <param name="statement">The statement.</param>
+        /// <returns>The compiled statement, or the engine's diagnostics.</returns>
+        private QueryexResult<CompiledQuery> Compile(ReportStatement statement)
+        {
+            return fixture.Engine.CompileQuery(
                 statement.Spec,
                 new QueryCompilationOptions
                 {
                     Schema = fixture.Schemas.Map(MultilingualShape.All).Schema,
                     QueryexVersion = statement.Plan.QueryexVersion,
+                    ContentSlot = statement.Plan.ContentSlot,
                     Limits = QueryexProfiles.ReportLimits,
                 });
-
-            return [.. compiled.Diagnostics
-                .Select(statement.Problem)
-                .Select(static problem => (problem.Pointer, (string)problem.Arguments["code"]!, (int)problem.Arguments["start"]!, (int)problem.Arguments["length"]!))];
         }
 
         /// <summary>A list document over some columns.</summary>
@@ -534,7 +599,7 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>The document.</returns>
         private static string List(string columns)
         {
-            return $$"""{ "formatVersion": 1, "list": { "columns": [ {{columns}} ] } }""";
+            return $$"""{ "formatVersion": 2, "list": { "columns": [ {{columns}} ] } }""";
         }
 
         /// <summary>A summary document over some columns.</summary>
@@ -542,7 +607,7 @@ namespace Tellma.Core.Tests.Reports
         /// <returns>The document.</returns>
         private static string Summary(string columns)
         {
-            return $$"""{ "formatVersion": 1, "summary": { "columns": [ {{columns}} ] } }""";
+            return $$"""{ "formatVersion": 2, "summary": { "columns": [ {{columns}} ] } }""";
         }
     }
 }

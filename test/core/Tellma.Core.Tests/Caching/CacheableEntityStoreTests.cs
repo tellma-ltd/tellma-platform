@@ -86,10 +86,10 @@ namespace Tellma.Core.Tests.Caching
 
             // A tenant with one language reads no twin of the name.
             Assert.Equal(
-                ["Code", "CreatedAt", "CreatedById", "Id", "IsActive", "ModifiedAt", "ModifiedById", "Name"],
+                ["Code", "CreatedAt", "CreatedById", "Id", "IsActive", "ModifiedAt", "ModifiedById", "Name1"],
                 currencies.Select(schemas.GetSchema(MultilingualShape.Primary)).Split(", ").Order(StringComparer.Ordinal));
             Assert.Equal(
-                ["Code", "CreatedAt", "CreatedById", "Id", "IsActive", "ModifiedAt", "ModifiedById", "Name", "Name2", "Name3"],
+                ["Code", "CreatedAt", "CreatedById", "Id", "IsActive", "ModifiedAt", "ModifiedById", "Name1", "Name2", "Name3"],
                 currencies.Select(schemas.GetSchema(MultilingualShape.All)).Split(", ").Order(StringComparer.Ordinal));
         }
 
@@ -470,7 +470,7 @@ namespace Tellma.Core.Tests.Caching
         /// <returns>The rows.</returns>
         private static List<object> Currencies(int count)
         {
-            return [.. Enumerable.Range(1, count).Select(static id => new CmCurrency { Id = id, Code = $"C{id}", Name = $"Currency {id}", IsActive = true })];
+            return [.. Enumerable.Range(1, count).Select(static id => new CmCurrency { Id = id, Code = $"C{id}", Name1 = $"Currency {id}", IsActive = true })];
         }
 
         /// <summary>The last value a gauge reported for the entities kind.</summary>
@@ -602,6 +602,9 @@ namespace Tellma.Core.Tests.Caching
 
             /// <inheritdoc />
             public MultilingualShape Shape => shape;
+
+            /// <inheritdoc />
+            public int ContentSlot => 1;
 
             /// <inheritdoc />
             public int TenantId => 1;

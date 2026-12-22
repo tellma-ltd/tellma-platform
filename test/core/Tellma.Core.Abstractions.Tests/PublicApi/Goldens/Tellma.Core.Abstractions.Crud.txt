@@ -320,7 +320,7 @@ public static class EntityServiceExtensions
     public static Task<AffectedResult> DeleteWithDescendantsAsync<TEntity, TKey>(this EntityService<TEntity, TKey> service, IReadOnlyList<TKey> ids, CancellationToken cancellationToken = default) where TEntity : TreeEntity<TKey> where TKey : struct, IBinaryInteger<TKey>
     public static Task<EntitiesResult<TEntity>> ActivateAsync<TEntity, TKey>(this EntityService<TEntity, TKey> service, IReadOnlyList<TKey> ids, ActionOptions? options = null, CancellationToken cancellationToken = default) where TEntity : Entity<TKey>, IActivatable where TKey : struct, IBinaryInteger<TKey>
     public static Task<EntitiesResult<TEntity>> DeactivateAsync<TEntity, TKey>(this EntityService<TEntity, TKey> service, IReadOnlyList<TKey> ids, ActionOptions? options = null, CancellationToken cancellationToken = default) where TEntity : Entity<TKey>, IActivatable where TKey : struct, IBinaryInteger<TKey>
-    public static Task<QueryRowSet> GetByParentIdsAsync<TEntity, TKey>(this EntityService<TEntity, TKey> service, ParentIdsRequest request, CancellationToken cancellationToken = default) where TEntity : TreeEntity<TKey> where TKey : struct, IBinaryInteger<TKey>
+    public static Task<RowPage> GetByParentIdsAsync<TEntity, TKey>(this EntityService<TEntity, TKey> service, ParentIdsRequest request, CancellationToken cancellationToken = default) where TEntity : TreeEntity<TKey> where TKey : struct, IBinaryInteger<TKey>
 
 [CollectionService]
 public interface IApiActionInterceptor
@@ -363,7 +363,7 @@ public interface IEntityPipeline<TEntity, TKey>
     public Task<EntitiesResult<TEntity>> GetByIdAsync(TKey id, DetailsRequest request, CancellationToken cancellationToken)
     public Task<EntitiesResult<TEntity>> GetByIdsAsync(IReadOnlyList<TKey> ids, DetailsRequest request, CancellationToken cancellationToken)
     public Task<EntitiesResult<TEntity>> SaveAsync(IReadOnlyList<TEntity> entities, SaveOptions options, CancellationToken cancellationToken)
-    public Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
+    public Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken)
     public Task<RowPage> QueryAsync(QueryRequest request, CancellationToken cancellationToken)
     public Task<TResult> ExecuteActionAsync<TResult>(string action, IReadOnlyList<TKey> ids, object? arguments, ActionOptions options, CancellationToken cancellationToken)
 

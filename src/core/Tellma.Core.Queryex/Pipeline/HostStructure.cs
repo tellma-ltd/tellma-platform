@@ -188,6 +188,12 @@ namespace Tellma.Core.Queryex.Pipeline
                     ? Unresolved(index, "ends at a navigation rather than at a property", parameterName)
                     : Unresolved(index, "does not resolve: '" + last + "' is not a property of " + entity.Name, parameterName));
 
+            if (property.IsLocalized)
+            {
+                // The keys are of one column, and which one a localized field reads is the reader's.
+                throw Unresolved(index, "ends at a localized field rather than at one of its slots", parameterName);
+            }
+
             if (!QueryexTypeFacts.IsEquatable(property.Type))
             {
                 // A key set is tested for membership, which asks for equality.

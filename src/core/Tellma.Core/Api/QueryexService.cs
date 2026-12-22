@@ -12,9 +12,11 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
 using Tellma.Core.Crud.Query;
+using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Api
@@ -33,6 +35,7 @@ namespace Tellma.Core.Api
     /// <param name="engine">The query engine.</param>
     /// <param name="schemas">The query schemas, whose widest shape says which roots exist.</param>
     /// <param name="database">The tenant's database, whose schema the clauses compile against.</param>
+    /// <param name="accessor">The request context, whose content slot a localized field reads.</param>
     /// <param name="connection">The scope's connection, whose connected user's set decides each path.</param>
     /// <param name="runner">Runs the prologue-only batch a caller the cache cannot vouch for is confirmed by.</param>
     /// <param name="evaluator">Decides a securable from the connected user's set.</param>
@@ -45,6 +48,7 @@ namespace Tellma.Core.Api
         QueryexEngine engine,
         IQueryexSchemaProvider schemas,
         ITenantDatabase database,
+        IRequestContextAccessor accessor,
         IScopeConnection connection,
         IGuardedBatchRunner runner,
         AccessEvaluator evaluator,
@@ -175,6 +179,7 @@ namespace Tellma.Core.Api
                     QueryexVersion = QueryexLanguage.Version,
                     Parameters = Declarations(discovery, shape.Confirmed),
                     HasUser = database.Context.UserId is not null,
+                    ContentSlot = ContentSlots.Of(accessor.Current),
                     Limits = QueryexProfiles.PipelineLimits,
                 });
             List<QueryDiagnostic> diagnostics = compiled.Value is not null ? [] : [.. QueryDiagnostics
@@ -245,9 +250,17 @@ namespace Tellma.Core.Api
             }
             else if (!verdict.Valid)
             {
-                diagnostics.AddRange(verdict.Diagnostics.Select(diagnostic => QueryWireDiagnostics.ToWire(
-                    diagnostic with { Span = new QueryexSpan(diagnostic.Span.Start + leading, diagnostic.Span.Length) },
-                    map)));
+                foreach (QueryexDiagnostic diagnostic in verdict.Diagnostics)
+                {
+                    // A localized field is refused under the save's own code, at each place the text reads it.
+                    QueryDiagnostic located = QueryWireDiagnostics.ToWire(
+                        diagnostic with { Span = new QueryexSpan(diagnostic.Span.Start + leading, diagnostic.Span.Length) },
+                        map);
+                    diagnostics.Add(PermissionFilterRules.Localized(diagnostic, root) is Dictionary<string, object?> field
+                        ? located with { Code = AccessCodes.FilterLocalized, Arguments = field }
+                        : located);
+                }
+
                 if (diagnostics.Count == 0)
                 {
                     // Refused with no diagnostic to show, as the role save refuses it.

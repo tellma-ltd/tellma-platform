@@ -67,7 +67,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Surface
             _ = (await stepped.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Observed role",
+                ["name1"] = "Observed role",
                 ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
             }))).Expect(HttpStatusCode.OK);
             await AwaitAsync(events, static tags => tags.TryGetValue(ApiTelemetryNames.EventTag, out object? name) && name is string { Length: > 0 });

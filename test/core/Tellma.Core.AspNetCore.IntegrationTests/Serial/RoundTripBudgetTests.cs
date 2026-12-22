@@ -68,9 +68,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
             JsonNode created = await budget.MeasureAsync("centers/save", Wire.Save(CenterOperationTests.Center(-1, "RT-C", "Budget", "Sale", root)), "gl.Center:save", 2);
             int center = Wire.IdsOf(created)[0];
             JsonObject details = Wire.Entities(created)[0];
-            details["name"] = "Budget, edited";
+            details["name1"] = "Budget, edited";
             _ = await budget.MeasureAsync("centers/save", Wire.Save(details), "gl.Center:save", 2);
-            _ = await budget.MeasureAsync("centers/query", Wire.Query("Code,Parent.Name", "Code = 'RT-C'"), "gl.Center:query", 1);
+            _ = await budget.MeasureAsync("centers/query", Wire.Query("Code,Parent.Name1", "Code = 'RT-C'"), "gl.Center:query", 1);
             _ = await budget.MeasureAsync(
                 "centers/get-by-parent-ids", new JsonObject { ["parentIds"] = Wire.Array(root), ["includeRoots"] = true }, "gl.Center:get_by_parent_ids", 1);
             _ = await budget.MeasureAsync("centers/get", new JsonObject { ["id"] = center }, "gl.Center:get", 1);
@@ -85,15 +85,15 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
             JsonNode role = await budget.MeasureAsync("roles/save", Wire.Save(new JsonObject
             {
                 ["id"] = 0,
-                ["name"] = "Budget role",
+                ["name1"] = "Budget role",
                 ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
             }), "core.Role:save", 2);
             int roleId = Wire.IdsOf(role)[0];
             string byRole = string.Create(CultureInfo.InvariantCulture, $"RoleId = {roleId}");
             JsonObject roleDetails = Wire.Entities(role)[0];
-            roleDetails["name"] = "Budget role, edited";
+            roleDetails["name1"] = "Budget role, edited";
             _ = await budget.MeasureAsync("roles/save", Wire.Save(roleDetails), "core.Role:save", 2);
-            _ = await budget.MeasureAsync("roles/query", Wire.Query("Name", "Name = 'Budget role, edited'"), "core.Role:query", 1);
+            _ = await budget.MeasureAsync("roles/query", Wire.Query("Name1", "Name1 = 'Budget role, edited'"), "core.Role:query", 1);
             _ = await budget.MeasureAsync("roles/get", new JsonObject { ["id"] = roleId }, "core.Role:get", 1);
             _ = await budget.MeasureAsync("roles/get-by-ids", Wire.Ids(roleId), "core.Role:get_by_ids", 1);
             _ = await budget.MeasureAsync("permissions/query", Wire.Query("Action", byRole), "core.Permission:query", 1);
@@ -104,12 +104,12 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
 
             // --- Users. Every write loads the user access rules' loads first; an invite or an issue calls the identity engine between its two ---
             JsonNode user = await budget.MeasureAsync(
-                "users/save", Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "budget@example.com", ["name"] = "Budget User" }), "core.User:save", 2);
+                "users/save", Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "budget@example.com", ["name1"] = "Budget User" }), "core.User:save", 2);
             int userId = Wire.IdsOf(user)[0];
             JsonObject userDetails = Wire.Entities(user)[0];
-            userDetails["name"] = "Budget User, edited";
+            userDetails["name1"] = "Budget User, edited";
             _ = await budget.MeasureAsync("users/save", Wire.Save(userDetails), "core.User:save", 2);
-            _ = await budget.MeasureAsync("users/query", Wire.Query("Name", "Email = 'budget@example.com'"), "core.User:query", 1);
+            _ = await budget.MeasureAsync("users/query", Wire.Query("Name1", "Email = 'budget@example.com'"), "core.User:query", 1);
             _ = await budget.MeasureAsync("users/get", new JsonObject { ["id"] = userId }, "core.User:get", 1);
             _ = await budget.MeasureAsync("users/get-by-ids", Wire.Ids(userId), "core.User:get_by_ids", 1);
             _ = await budget.MeasureAsync("users/invite", Wire.Ids(userId), "core.User:action", 2);
@@ -123,15 +123,15 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
             _ = await budget.MeasureAsync("users/deactivate", Wire.Ids(userId), "core.User:action", 2);
             _ = await budget.MeasureAsync("users/activate", Wire.Ids(userId), "core.User:action", 2);
             JsonNode doomed = await budget.SetUpAsync(
-                "users/save", Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "budget-delete@example.com", ["name"] = "Budget Delete" }), "core.User:save");
+                "users/save", Wire.Save(new JsonObject { ["id"] = 0, ["email"] = "budget-delete@example.com", ["name1"] = "Budget Delete" }), "core.User:save");
             _ = await budget.MeasureAsync("users/delete", Wire.Ids(Wire.IdsOf(doomed)[0]), "core.User:delete", 2);
-            JsonNode account = await budget.SetUpAsync("users/save", Wire.Save(new JsonObject { ["id"] = 0, ["kind"] = "Service", ["name"] = "Budget Account" }), "core.User:save");
+            JsonNode account = await budget.SetUpAsync("users/save", Wire.Save(new JsonObject { ["id"] = 0, ["kind"] = "Service", ["name1"] = "Budget Account" }), "core.User:save");
             _ = await budget.MeasureAsync("users/issue-credentials", new JsonObject { ["id"] = Wire.IdsOf(account)[0] }, "core.User:action", 2);
 
             // --- The caller's own routes ---
             JsonNode me = await budget.MeasureAsync("users/me", null, "core.User:me", 1);
             _ = await budget.MeasureAsync(
-                "users/me/save", new JsonObject { ["name"] = "admin", ["modifiedAt"] = me["user"]!["modifiedAt"]!.DeepClone() }, "core.User:me/save", 3);
+                "users/me/save", new JsonObject { ["name1"] = "admin", ["modifiedAt"] = me["user"]!["modifiedAt"]!.DeepClone() }, "core.User:me/save", 3);
             _ = await budget.MeasureAsync("users/me/locale", new JsonObject { ["timeZone"] = "Africa/Addis_Ababa" }, "core.User:me/locale", 1);
             _ = await budget.MeasureAsync(
                 "users/me/preferences/set", new JsonObject { ["items"] = new JsonArray(new JsonObject { ["key"] = "budget", ["value"] = "1" }) }, "core.User:me/preferences/set", 1);

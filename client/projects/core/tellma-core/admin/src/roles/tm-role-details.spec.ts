@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import type { TmJson, TmJsonObject, TmSecurableMetadata } from '@tellma/core';
+import { type TmJson, type TmJsonObject, TmLocalization, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
 import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
@@ -96,7 +96,7 @@ const BAD_FILTER = 'Nmae = 1';
 function role(patch: TmJsonObject = {}): TmJsonObject {
   return {
     id: 5,
-    name: 'Sales',
+    name1: 'Sales',
     code: 'S',
     isPublic: false,
     isActive: true,
@@ -136,7 +136,7 @@ interface TmTestMember {
  * @returns The extra.
  */
 function members(members: readonly TmTestMember[]): TmJson {
-  const columns = ['Id', 'RoleId', 'UserId', 'User.Name', 'User.Email', 'User.ImageId', 'User.IsActive', 'User.State', 'StartsAt', 'EndsAt', 'Notes'];
+  const columns = ['Id', 'RoleId', 'UserId', 'User.Name1', 'User.Email', 'User.ImageId', 'User.IsActive', 'User.State', 'StartsAt', 'EndsAt', 'Notes'];
   return {
     columns: columns.map((name) => ({ name })),
     rows: members.map((member) => [
@@ -230,8 +230,8 @@ describe('the role page', () => {
       ...options,
     });
     rig.names.remember('core.User', [
-      { id: 7, name: 'Huda' },
-      { id: 8, name: 'Omar' },
+      { id: 7, name1: 'Huda' },
+      { id: 8, name1: 'Omar' },
     ]);
     discover = TestBed.inject(TmFakeDiscover);
     const problem: TmQueryexWireDiagnostic = { clause: 'filters[0]', code: 'QX2001', start: 0, length: 4, arguments: { name: 'Nmae' } };
@@ -374,7 +374,7 @@ describe('the role page', () => {
       await start();
       const administrator = role({
         id: 1,
-        name: 'Administrator',
+        name1: 'Administrator',
         permissions: [
           { id: 11, roleId: 1, resource: '*', action: '*', filter: null, filterQueryexVersion: null, notes: null },
           { id: 12, roleId: 1, resource: 'acme.Customer', action: 'Read', filter: null, filterQueryexVersion: null, notes: null },
@@ -563,14 +563,14 @@ describe('the role page', () => {
       await tmSettle();
       expect(discover.requests().at(-1)).toEqual(expect.objectContaining({ root: 'acme.Customer', profile: 'Permission' }));
       expect(await editor.getStatusText()).toBe('Line 1: No field is named Nmae');
-      await editor.setValue('Name = 1');
-      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === 'Name = 1'), 'the check of the fixed filter');
+      await editor.setValue('Name1 = 1');
+      await tmSettleUntil(() => discover.requests().some((request) => request.filters?.[0] === 'Name1 = 1'), 'the check of the fixed filter');
       await tmSettle();
       expect(await editor.getStatusText()).toBe('No problems');
       await grid.commitFilter();
       await tmSettle();
       expect(await grid.getFilterPane()).toBeNull();
-      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(permissions(rendered)[0]!['filter']).toBe('Name1 = 1');
     });
 
     it("opens the last row's Filter pane in the top layer, hosted by its cell, so it spills past the grid's edge", async () => {
@@ -689,10 +689,10 @@ describe('the role page', () => {
       expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
       await edit(rendered);
       await grid.openFilter(0);
-      await (await grid.getFilterEditor()).setValue('Name = 1');
+      await (await grid.getFilterEditor()).setValue('Name1 = 1');
       await grid.commitFilter();
       await tmSettle();
-      expect(permissions(rendered)[0]!['filter']).toBe('Name = 1');
+      expect(permissions(rendered)[0]!['filter']).toBe('Name1 = 1');
       expect(await grid.getDriftBanner()).toBeNull();
       expect(await grid.getStatus(0)).toBeNull();
     });
@@ -781,6 +781,42 @@ describe('the role page', () => {
       await membersTab(rendered);
       const headers = [...(rendered.fixture.nativeElement as HTMLElement).querySelectorAll('tm-role-members [role="columnheader"]')];
       expect(headers.map((header) => header.textContent?.trim()).find((text) => text !== '')).toBe('الاسم');
+    });
+
+    it('reads the members again, quietly, when the names turn to another language, whichever tab shows', async () => {
+      await start({ languages: 2 });
+      const rendered = await render();
+      expect(rendered.details.refreshes()).toEqual([]);
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([{ quiet: true }]);
+      TestBed.inject(TmLocalization).setLanguage('en');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([{ quiet: true }, { quiet: true }]);
+    });
+
+    it('reads the members again when the page comes back from memory after a switch made elsewhere, and not after none', async () => {
+      await start({ languages: 2 });
+      const held = extras();
+      (await render(role(), held)).fixture.destroy();
+
+      // Back in the same language: the members held are in its order.
+      const same = await render(role(), held);
+      expect(same.details.refreshes()).toEqual([]);
+      same.fixture.destroy();
+
+      // Back after a switch on another page: they are in the other language's.
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect((await render(role(), held)).details.refreshes()).toEqual([{ quiet: true }]);
+    });
+
+    it('reads nothing again for a role of one member, whose list has one order', async () => {
+      await start({ languages: 2 });
+      const rendered = await render(role(), { problems: [], members: members([{ id: 81, userId: 7, name: 'Huda' }]) });
+      TestBed.inject(TmLocalization).setLanguage('ar');
+      await tmSettle();
+      expect(rendered.details.refreshes()).toEqual([]);
     });
 
     it('searches a long list by name, and says when the list is cut at 500', async () => {

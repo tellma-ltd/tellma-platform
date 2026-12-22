@@ -25,7 +25,7 @@ namespace Tellma.Core.Tests.Data.Metadata
     {
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -78,7 +78,7 @@ namespace Tellma.Core.Tests.Data.Metadata
     [TableType]
     [Temporal]
     [Cacheable]
-    [DisplayNameSource(nameof(Name), Prefix = nameof(Code))]
+    [DisplayNameSource("Name", Prefix = nameof(Code))]
     public class Account : TopLevelEntity, IActivatable
     {
         [NaturalKey(1)]
@@ -91,7 +91,7 @@ namespace Tellma.Core.Tests.Data.Metadata
         [Multilingual]
         [Unique]
         [Searchable(SearchKind.Prefix)]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 
@@ -156,7 +156,7 @@ namespace Tellma.Core.Tests.Data.Metadata
     {
         public void Configure(EntityTypeBuilder<Account> builder)
         {
-            _ = builder.Property(static account => account.Label).HasComputedColumnSql("[Code] + N' ' + [Name]", stored: true);
+            _ = builder.Property(static account => account.Label).HasComputedColumnSql("[Code] + N' ' + [Name1]", stored: true);
         }
     }
 
@@ -203,7 +203,7 @@ namespace Tellma.Core.Tests.Data.Metadata
 
         [MaxLength(255)]
         [Multilingual]
-        public string Name { get; set; } = null!;
+        public string Name1 { get; set; } = null!;
 
         public string? Name2 { get; set; }
 

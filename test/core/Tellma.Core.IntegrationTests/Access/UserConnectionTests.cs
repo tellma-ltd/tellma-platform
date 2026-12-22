@@ -62,7 +62,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 Assert.Equal(userId, user.UserId);
                 Assert.Equal(UserKind.Individual, user.Kind);
                 Assert.Equal(UserState.Joined, user.State);
-                Assert.Equal("Ada", user.Profile.Name);
+                Assert.Equal("Ada", user.Profile.Name1);
                 Assert.Equal(await TagAsync("permissions"), user.Access.Tag);
                 Assert.Equal(await UserTagAsync(userId, "PermissionsTag"), user.Access.UserTag);
                 Assert.Equal(await UserTagAsync(userId, "PreferencesTag"), user.PreferencesTag);
@@ -120,12 +120,12 @@ namespace Tellma.Core.IntegrationTests.Access
             await WarmAsync(subject);
             await fixture.ExecuteAsync(
                 ConnectDatabase.TenantA,
-                Sql($"UPDATE [core].[Users] SET [Name] = N'Deirdre' WHERE [Id] = {userId}; UPDATE [core].[UserStamps] SET [PreferencesTag] = NEWID() WHERE [UserId] = {userId};"));
+                Sql($"UPDATE [core].[Users] SET [Name1] = N'Deirdre' WHERE [Id] = {userId}; UPDATE [core].[UserStamps] SET [PreferencesTag] = NEWID() WHERE [UserId] = {userId};"));
 
             await using AsyncServiceScope scope = await ScopeAsync(subject);
             (ConnectedUser user, int roundTrips) = await ReadAsync(scope, static (user, outcome) => (user, outcome.RoundTrips));
 
-            Assert.Equal("Deirdre", user.Profile.Name);
+            Assert.Equal("Deirdre", user.Profile.Name1);
             Assert.Equal(1, roundTrips);
             Assert.Equal([AccessTelemetryNames.ResultStaleProfile], Results().Skip(2));
         }
@@ -243,8 +243,8 @@ namespace Tellma.Core.IntegrationTests.Access
             ConnectedUser other = await scope.ServiceProvider.GetRequiredService<IUserConnector>().ConnectAsUserAsync(otherId, Token);
             ConnectedUser next = await ReadAsync(scope, static (user, _) => user);
 
-            Assert.Equal((otherId, "Ned"), (other.UserId, other.Profile.Name));
-            Assert.Equal((callerId, "Max"), (next.UserId, next.Profile.Name));
+            Assert.Equal((otherId, "Ned"), (other.UserId, other.Profile.Name1));
+            Assert.Equal((callerId, "Max"), (next.UserId, next.Profile.Name1));
         }
 
         [Fact]
@@ -282,7 +282,7 @@ namespace Tellma.Core.IntegrationTests.Access
 
             await using AsyncServiceScope next = await ScopeAsync(subject);
             ConnectedUser user = await ReadAsync(next, static (user, _) => user);
-            Assert.Equal((secondId, "Rae"), (user.UserId, user.Profile.Name));
+            Assert.Equal((secondId, "Rae"), (user.UserId, user.Profile.Name1));
         }
 
         [Fact]
@@ -329,7 +329,7 @@ namespace Tellma.Core.IntegrationTests.Access
                 await using AsyncServiceScope job = await ScopeAsync(subject: null, userId: userId);
                 ConnectedUser user = await CurrentAsync(job);
 
-                Assert.Equal((userId, "Una"), (user.UserId, user.Profile.Name));
+                Assert.Equal((userId, "Una"), (user.UserId, user.Profile.Name1));
                 Assert.Equal(2, fixture.Evictor.Evictions);
             }
             finally
@@ -353,7 +353,7 @@ namespace Tellma.Core.IntegrationTests.Access
             ConnectedUser user = await ReadAsync(scope, static (user, _) => user);
 
             Assert.Equal(userId, user.UserId);
-            Assert.Equal("Gil", user.Profile.Name);
+            Assert.Equal("Gil", user.Profile.Name1);
             Assert.Equal([AccessTelemetryNames.VariantUser, AccessTelemetryNames.VariantUser], Variants());
             Assert.Equal(Variants(), ResultVariants());
             Assert.Null(await StampAsync(userId));
@@ -580,8 +580,8 @@ namespace Tellma.Core.IntegrationTests.Access
                 users[1] = await ReadAsync(b, static (user, _) => user);
             }
 
-            Assert.Equal("In A", users[0].Profile.Name);
-            Assert.Equal("In B", users[1].Profile.Name);
+            Assert.Equal("In A", users[0].Profile.Name1);
+            Assert.Equal("In B", users[1].Profile.Name1);
             Assert.Equal(ConnectDatabase.TenantA, users[0].Access.TenantId);
             Assert.Equal(ConnectDatabase.TenantB, users[1].Access.TenantId);
             IVersionTagSnapshots snapshots = fixture.Services.GetRequiredService<IVersionTagSnapshots>();
@@ -705,7 +705,7 @@ namespace Tellma.Core.IntegrationTests.Access
         {
             return fixture.ExecuteAsync(
                 ConnectDatabase.TenantA,
-                $"UPDATE [core].[Settings] SET [Name] = N'{name}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'settings';");
+                $"UPDATE [core].[Settings] SET [Name1] = N'{name}'; UPDATE [core].[VersionTags] SET [Tag] = NEWID() WHERE [Name] = N'settings';");
         }
 
         /// <summary>A tenant-level tag as stored.</summary>

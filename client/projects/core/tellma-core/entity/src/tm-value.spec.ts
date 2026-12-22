@@ -167,7 +167,7 @@ describe('tm-value', () => {
 
   it('shows a related row’s avatar keyed by its record, beside the link to its page', async () => {
     const { show, fixture, rig } = await start();
-    const manager = await show(rig.entities.resolve('test.Center', 'Manager')!, { id: 17, name: 'Farah', name2: null, imageId: 5 });
+    const manager = await show(rig.entities.resolve('test.Center', 'Manager')!, { id: 17, name1: 'Farah', name2: null, imageId: 5 });
     // The users have a details page, so the user's name links to it.
     expect(manager.querySelector('a')?.getAttribute('href')).toBe('/17/users/17');
     expect(manager.querySelector('tm-display-name')?.textContent?.trim()).toBe('Farah');

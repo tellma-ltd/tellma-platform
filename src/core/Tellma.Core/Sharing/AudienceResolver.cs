@@ -163,7 +163,8 @@ namespace Tellma.Core.Sharing
                 _ => null,
             };
 
-            return string.IsNullOrWhiteSpace(twin) ? user.Name : twin;
+            // Every write stores a blank name as null, so null is the only absence.
+            return twin ?? user.Name1;
         }
 
         /// <summary>The shareable entity a resource names.</summary>
@@ -317,7 +318,7 @@ namespace Tellma.Core.Sharing
             {
                 2 => nameof(User.Name2),
                 3 => nameof(User.Name3),
-                _ => nameof(User.Name),
+                _ => nameof(User.Name1),
             });
             BatchResult<RawResult> common = batch.Sql(
                 $"""
@@ -338,7 +339,7 @@ namespace Tellma.Core.Sharing
                 INSERT INTO {listed} ([Id])
                 SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
                 WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
-                ORDER BY COALESCE(NULLIF([u].{twin}, N''), [u].[Name]), [u].[Id];
+                ORDER BY COALESCE([u].{twin}, [u].[Name1]), [u].[Id];
                 SELECT [l].[Id] FROM {listed} AS [l] ORDER BY [l].[Id];
                 INSERT INTO {candidates} ([Id])
                 SELECT [l].[Id] FROM {listed} AS [l] WHERE NOT EXISTS (SELECT 1 FROM {candidates} AS [k] WHERE [k].[Id] = [l].[Id]);
@@ -484,7 +485,7 @@ namespace Tellma.Core.Sharing
                 LEFT JOIN [core].[Roles] AS [o] ON [o].[Id] = [s].[RoleId]
                 WHERE [s].{row} IN (SELECT [Id] FROM {ids})
                 ORDER BY [s].{row}, [s].[Id];
-                SELECT [p].[Id], [p].[RoleId], [o].[Name], [o].[IsPublic], [p].[Resource], [p].[Action], [p].[Filter], [p].[FilterQueryexVersion]
+                SELECT [p].[Id], [p].[RoleId], [o].[Name1], [o].[IsPublic], [p].[Resource], [p].[Action], [p].[Filter], [p].[FilterQueryexVersion]
                 FROM [core].[Permissions] AS [p] JOIN [core].[Roles] AS [o] ON [o].[Id] = [p].[RoleId]
                 WHERE [o].[IsActive] = 1
                   AND ([p].[Resource] IN (SELECT [Id] FROM {names}) OR ([p].[Resource] = '*' AND [p].[Action] IN (SELECT [Id] FROM {actions})))
@@ -762,7 +763,7 @@ namespace Tellma.Core.Sharing
                                 {
                                     Root = read.First.Map.Descriptor(pending.Group.Shape.Entity),
                                     Select = nameof(Entity<>.Id),
-                                    Filter = FilterTree.Leaf(pending.Filter, pending.Version),
+                                    Filter = FilterTree.LanguageNeutral(FilterTree.Leaf(pending.Filter, pending.Version)),
                                     Restrictions = [new KeySetRestriction(nameof(Entity<>.Id), table.Name)],
                                 },
                                 null,

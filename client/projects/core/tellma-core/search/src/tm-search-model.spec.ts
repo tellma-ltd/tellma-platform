@@ -7,7 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { TmEntities, type TmEntitiesChunk } from '@tellma/core';
 import { tmTestEntities } from '@tellma/core-testing';
 
-import { tmEntityRig, tmNumberedSlots } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import {
   TM_SEARCH_EXPRESSION_LABEL,
   tmSearchBadgeTone,
@@ -84,15 +84,12 @@ describe('search model', () => {
       const recorded = tmTestEntities().chunk;
       return {
         ...recorded,
-        entities: recorded.entities.map((entity) => (entity.name === 'acme.Customer' ? { ...entity, naturalKeys: ['Code', 'Name'] } : entity)),
+        entities: recorded.entities.map((entity) => (entity.name === 'acme.Customer' ? { ...entity, naturalKeys: ['Code', 'Name1'] } : entity)),
       };
     };
 
-    it.each([
-      ["the first slot has the group's name", chunk],
-      ['every slot is numbered', () => tmNumberedSlots(chunk())],
-    ])('leave out the slots of the name the display name shows, when %s', async (_, entities) => {
-      await tmEntityRig({ access: { isSystem: true }, languages: 2, chunk: entities() });
+    it('leave out the slots of the name the display name shows', async () => {
+      await tmEntityRig({ access: { isSystem: true }, languages: 2, chunk: chunk() });
       const customers = TestBed.inject(TmEntities).get('acme.Customer');
       expect(tmSearchDefaultColumns(customers, {})).toEqual(['Code', 'Name', 'IsActive']);
       expect(tmSearchTileParts(tmSearchTestSetting('acme.Customer')).subtitle).toBeNull();

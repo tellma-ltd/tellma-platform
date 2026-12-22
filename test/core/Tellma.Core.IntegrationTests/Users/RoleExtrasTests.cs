@@ -62,7 +62,7 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal([Members, Problems], read.Extras!.Keys);
             JsonElement members = read.Extras[Members];
             Assert.Equal([ada, bea], Column(members, "UserId").Select(static value => value.GetInt32()));
-            Assert.Equal(["Page member A", "Page member B"], Column(members, "User.Name").Select(static value => value.GetString()));
+            Assert.Equal(["Page member A", "Page member B"], Column(members, "User.Name1").Select(static value => value.GetString()));
             Assert.All(Column(members, "RoleId"), value => Assert.Equal(role, value.GetInt32()));
 
             // --- The drifted permissions in permission order, the invalid filter with its diagnostic ---
@@ -87,7 +87,7 @@ namespace Tellma.Core.IntegrationTests.Users
             await fixture.SeedMembershipAsync(vis, role, startsAt: "DATEADD(day, 2, SYSDATETIMEOFFSET())");
             await fixture.SeedMembershipAsync(hid, role);
             await fixture.SeedMembershipAsync(ended, role, startsAt: "DATEADD(day, -2, SYSDATETIMEOFFSET())", endsAt: "DATEADD(day, -1, SYSDATETIMEOFFSET())");
-            (_, string subject) = await RoleReaderAsync("Window reader", usersFilter: "Name != 'Window hidden'");
+            (_, string subject) = await RoleReaderAsync("Window reader", usersFilter: "Name1 != 'Window hidden'");
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             EntitiesResult<Role> read = await scope.Roles().GetByIdAsync(role, new DetailsRequest { Include = [Members] }, Token);
@@ -112,7 +112,7 @@ namespace Tellma.Core.IntegrationTests.Users
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             EntitiesResult<Role> read = await scope.Roles().GetByIdAsync(role, new DetailsRequest { Include = [Members] }, Token);
 
-            string?[] names = [.. Column(read.Extras![Members], "User.Name").Select(static value => value.GetString())];
+            string?[] names = [.. Column(read.Extras![Members], "User.Name1").Select(static value => value.GetString())];
             Assert.Equal(500, names.Length);
             Assert.Equal(Name(0), names[0]);
             Assert.Equal(Name(499), names[^1]);
@@ -180,7 +180,7 @@ namespace Tellma.Core.IntegrationTests.Users
             // --- One statement per table, rows in position order ---
             int system = WellKnownIds.SystemUserId;
             int[] ids = [.. Enumerable.Range(0, count).Select(_ => fixture.NextUserId())];
-            StringBuilder users = new("INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ");
+            StringBuilder users = new("INSERT INTO [core].[Users] ([Id], [Kind], [Subject], [Email], [InvitedAt], [JoinedAt], [Name1], [IsActive], [CreatedAt], [CreatedById], [ModifiedAt], [ModifiedById]) VALUES ");
             StringBuilder stamps = new("INSERT INTO [core].[UserStamps] ([UserId]) VALUES ");
             StringBuilder memberships = new("INSERT INTO [core].[RoleMemberships] ([Id], [UserId], [RoleId]) SELECT NEXT VALUE FOR [core].[sq_RoleMemberships], [U].[Id], ");
             _ = memberships.Append(CultureInfo.InvariantCulture, $"{roleId} FROM [core].[Users] AS [U] WHERE [U].[Id] IN (");

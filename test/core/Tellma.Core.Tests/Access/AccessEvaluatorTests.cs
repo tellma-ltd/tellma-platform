@@ -365,7 +365,7 @@ namespace Tellma.Core.Tests.Access
             UserAccess access = await evaluator.GetAccessAsync(TestContext.Current.CancellationToken);
             VersionTag tag = new(Guid.NewGuid());
             MeResult me = MeEnvelope.Of(
-                MeEnvelope.View(new User { Id = Caller, Name = "Ada" }),
+                MeEnvelope.View(new User { Id = Caller, Name1 = "Ada" }),
                 new Dictionary<string, string>(),
                 new VersionTagSnapshot(Acme.Id, new Dictionary<string, VersionTag>(), Start),
                 new UserVersionTagSnapshot(Acme.Id, Caller, tag, tag, Start),

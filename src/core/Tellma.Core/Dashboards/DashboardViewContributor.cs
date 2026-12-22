@@ -55,10 +55,10 @@ namespace Tellma.Core.Dashboards
         private static readonly string[] ReportColumns =
         [
             nameof(Report.Id),
-            nameof(Report.Title),
+            nameof(Report.Title1),
             nameof(Report.Title2),
             nameof(Report.Title3),
-            nameof(Report.Description),
+            nameof(Report.Description1),
             nameof(Report.Description2),
             nameof(Report.Description3),
             nameof(Report.Kind),
@@ -200,10 +200,10 @@ namespace Tellma.Core.Dashboards
                     : [];
                 WidgetReportSummary summary = new(
                     report.Id,
-                    report.Title,
+                    report.Title1,
                     report.Title2,
                     report.Title3,
-                    report.Description,
+                    report.Description1,
                     report.Description2,
                     report.Description3,
                     report.Kind,

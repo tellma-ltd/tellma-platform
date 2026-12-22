@@ -97,8 +97,8 @@ namespace Tellma.Core.Abstractions.Crud
         /// <summary>Reads the children of tree rows, or the roots.</summary>
         /// <param name="request">The parents and the clauses.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
-        /// <returns>The rows.</returns>
-        Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken);
+        /// <returns>The rows, as a page with no count and no ancestors.</returns>
+        Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request, CancellationToken cancellationToken);
 
         /// <summary>Deletes tree rows with their descendants.</summary>
         /// <param name="ids">The rows' ids.</param>

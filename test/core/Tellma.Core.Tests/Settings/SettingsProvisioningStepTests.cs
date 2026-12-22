@@ -54,7 +54,7 @@ namespace Tellma.Core.Tests.Settings
         {
             TypedSettings row = Step().Complete(Tenant, Stamp);
 
-            Assert.Equal((3, "Acme", null, null), (row.TenantId, row.Name, row.Name2, row.Name3));
+            Assert.Equal((3, "Acme", null, null), (row.TenantId, row.Name1, row.Name2, row.Name3));
             Assert.Equal(("en", null, null), (row.PrimaryLanguage, row.SecondaryLanguage, row.TertiaryLanguage));
             Assert.Equal(("gc", null, "UTC"), (row.PrimaryCalendar, row.SecondaryCalendar, row.TimeZone));
             Assert.Equal((TypedSettings.SingleRowId, Stamp), (row.Id, row.ModifiedAt));
@@ -65,13 +65,13 @@ namespace Tellma.Core.Tests.Settings
         {
             TypedSettings two = Step(Seed(["en", "ar"], ["gc", "uq"])).Complete(Tenant, Stamp);
             Assert.Equal(("en", "ar", null), (two.PrimaryLanguage, two.SecondaryLanguage, two.TertiaryLanguage));
-            Assert.Equal(("Acme", "أكمي", null), (two.Name, two.Name2, two.Name3));
+            Assert.Equal(("Acme", "أكمي", null), (two.Name1, two.Name2, two.Name3));
             Assert.Equal(("gc", "uq"), (two.PrimaryCalendar, two.SecondaryCalendar));
 
             // The codes are trimmed, and the primary is the seed's first, whichever it is.
             TypedSettings three = Step(Seed([" ar", "fr ", "en"], ["uq"])).Complete(Tenant, Stamp);
             Assert.Equal(("ar", "fr", "en"), (three.PrimaryLanguage, three.SecondaryLanguage, three.TertiaryLanguage));
-            Assert.Equal(("Acme", "أكمي", "Acmé"), (three.Name, three.Name2, three.Name3));
+            Assert.Equal(("Acme", "أكمي", "Acmé"), (three.Name1, three.Name2, three.Name3));
             Assert.Equal(("uq", null), (three.PrimaryCalendar, three.SecondaryCalendar));
         }
 
@@ -101,7 +101,7 @@ namespace Tellma.Core.Tests.Settings
         /// <returns>The seed.</returns>
         private static TellmaSeedOptions Seed(string[] languages, string[] calendars)
         {
-            TellmaSeedTenant tenant = new() { Id = Tenant.Id, Name = Tenant.Name };
+            TellmaSeedTenant tenant = new() { Id = Tenant.Id, Name = Tenant.Name1 };
             foreach (string language in languages)
             {
                 tenant.Languages.Add(language);

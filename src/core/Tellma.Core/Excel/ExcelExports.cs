@@ -206,7 +206,7 @@ namespace Tellma.Core.Excel
         private (DisplayColumns Columns, ExcelWorkbookPlan Plan) PlanDisplay(EntityMetadata entity, ExportRequest request, ExportSource source, ExcelContext context, int cap)
         {
             var shape = (MultilingualShape)Math.Clamp(context.TenantLanguages.Count, 1, 3);
-            var columns = DisplayColumns.Expand(entity, request.Columns, context, _engine, _schemas.GetSchema(shape), _displayNames);
+            var columns = DisplayColumns.Expand(entity, request.Columns, context, _contexts.ContentSlot, _engine, _schemas.GetSchema(shape), _displayNames);
 
             // A by-query export counts on its first page; ids are capped by their own limit.
             ExcelQuery query = new(

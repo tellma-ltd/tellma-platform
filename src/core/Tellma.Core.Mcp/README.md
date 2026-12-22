@@ -72,7 +72,7 @@ reported by `tellma_whoami`, never by hiding tools. Every input schema is a clos
 | Tool | Does |
 |---|---|
 | `tellma_whoami` | The caller, the tenant (with its category: live or sandbox), the permission matrix per entity, and the version tags. The only tool with an output schema and structured content. |
-| `tellma_describe` | The catalogue of entities (narrowed by `search`), or one entity's columns, navigations and the columns reachable through them, child collections, operations, actions with their argument schemas, and example filters. Entity descriptions are cached per tenant, entity and language under the tenant's settings tag. |
+| `tellma_describe` | The catalogue of entities (narrowed by `search`), or one entity's columns (a multilingual group's own name, which queries read in the reader's language and no save writes, before its numbered slots), navigations and the columns reachable through them, child collections, operations, actions with their argument schemas, and example filters. Entity descriptions are cached per tenant, entity and language under the tenant's settings tag. |
 | `tellma_query` | Rows of a stack or a child entity through the stack's service or the child query service, as a Markdown table or JSON objects, truncated row by row under `MaxToolResultChars`. |
 | `tellma_aggregate` | Grouped totals computed in the database. |
 | `tellma_get` | Whole records by id, each child collection cut to a window at every depth before any JSON is written, or one window of one record's collection. Each piece is written bounded by the room left, so the work follows what the result shows, never what was loaded, and the trailing lines always fit under `MaxToolResultChars`. |

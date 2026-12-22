@@ -20,14 +20,14 @@ import { ɵTM_UNIQUE_LEADER_DOCUMENTS } from '../leader/tm-leader-documents';
  * which takes precedence over an entry here.
  */
 export const TM_DOC_FORMATS: Readonly<Record<string, number>> = Object.freeze({
-  tenants: 1,
+  tenants: 2,
   distribution: 1,
   settings: 1,
-  me: 1,
+  me: 2,
   tenant: 1,
   sync: 1,
   zone: 1,
-  'entity:': 1,
+  'entity:': 2,
   'tree:': 1,
 });
 
