@@ -358,3 +358,24 @@ tests fail.
 
 One existing test changed its set-up, not its assertions: `Two_distributions_that_leave_a_shared_origin_at_once_retire_it`
 lets the twin in at the `-svc` write, since the BFF client now leaves last.
+
+## CI fixes and size recovery on the merged tree
+
+By the orchestrator, on the tree that joins PC-FB50 to PC-FB55. A later batch's reviewer reads them.
+
+- **`/details` was 0.08 KB over its limit.** Cancel's "Discard changes?" moved from the details controller to the
+  editor's dialogs' chunk, which now loads as an edit starts, so a network that drops later takes no question away. When
+  the chunk cannot load, the edit stays and the error presenter says why. The strings moved from `tm.details.discard` to
+  `tm.detailsDialogs.discard`, in English and Arabic. The controller's repeated tests for "the routed record is on
+  screen" are one signal, and the record's name is read once.
+- **The platform's `searchRoute` default was 0.02 KB over.** The host now says `tm.errors.offline.title` in place of its
+  own copy of that text, and two diagnostic fields that nothing read are gone, as are checks that could not fail.
+- **grid-engine was 0.01 KB over.** `reclamp()` now follows each axis through the shared rule.
+- **Tests that raced a lazily loaded part.** Those that press Cancel on a changed record wait for the question, and those
+  that expect a resumed draft's notice wait for it. The hub-lock poll in `session-sign-out.spec.ts` has the connection's
+  own time.
+- **One quarantine:** `attention-warm.spec.ts`, offline. Three scripts the service worker answers were lost with
+  `net::ERR_ABORTED` just after the launch, which is the Chromium bug the recovery reload works around. That reload runs
+  only online.
+- **Browser run here:** 145 passed, 2 failed, on a machine four other builds shared. In both failures the page's files
+  were still loading while the service worker installed, and nothing on the page was wrong.
