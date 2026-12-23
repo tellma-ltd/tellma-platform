@@ -2059,7 +2059,9 @@ export class ɵTmGridCore<T>
     // blur and would wrongly cancel the reclaim (arrows would then scroll the
     // page instead of moving the active cell). Document-level captures so
     // nothing inside the page can hide the signal.
+    let pressed = false; // whether the last press was in the grid and has brought no focus yet
     const onDocumentPointerDown = (event: Event): void => {
+      pressed = deps.host.contains(event.target as Node);
       // A press anywhere drops a context-menu open still waiting for its code
       // (a right-click's own press comes before its contextmenu event).
       this.cancelPendingMenu();
@@ -2072,7 +2074,8 @@ export class ɵTmGridCore<T>
     };
     const onDocumentFocusIn = (event: Event): void => {
       const target = event.target;
-      const entered = !this.gridOwnsFocus;
+      const entered = !this.gridOwnsFocus && !pressed;
+      pressed = false;
       this.gridOwnsFocus =
         target instanceof Element && (deps.host.contains(target) || this.inOverlay(target));
       this.overlayFocus = target instanceof Element && this.inOverlay(target) ? target : null;
@@ -2086,6 +2089,8 @@ export class ɵTmGridCore<T>
         // Rows that open say their keys once each time the keyboard brings
         // focus in, wherever it lands. An `aria-describedby` on the scroller
         // would go unread: focus usually lands straight on the active cell.
+        // A press is told apart by its own mark: the grid moves the focus it
+        // brings from script, which a browser may show as the keyboard's.
         if (entered && untracked(this.rowMode) && target.matches(':focus-visible')) {
           this.announcements.announce('grid.rowActivationHint');
         }
@@ -5275,15 +5280,13 @@ export class ɵTmGridCore<T>
     this.cancelPreload?.();
     this.cancelPreload = null;
     const timeoutMs = injector.get(ɵTM_GRID_EDITING_LOAD_TIMEOUT);
-    let open = true;
     const timer = setTimeout(() => {
       end();
       this.reportLoadFailure(new Error(`tm-grid: no editing code after ${timeoutMs} ms.`));
     }, timeoutMs);
     // Ends this attempt once: its timer, its pending task, the in-flight flag.
     const end = (): void => {
-      if (open) {
-        open = false;
+      if (this.endLoad === end) {
         clearTimeout(timer);
         removeTask();
         this.editingRequested = false;
@@ -5408,14 +5411,7 @@ export class ɵTmGridCore<T>
    * nothing holds it: after the composition's own last input event.
    */
   private installArrivedCode(): void {
-    const code = this.arrivedCode;
-    if (code !== null) {
-      queueMicrotask(() => {
-        if (this.arrivedCode === code) {
-          this.installEditing(code);
-        }
-      });
-    }
+    queueMicrotask(() => this.arrivedCode && this.installEditing(this.arrivedCode));
   }
 
   /**
@@ -5442,16 +5438,14 @@ export class ɵTmGridCore<T>
    * edits the raw text the user typed, which the display text already is.
    */
   editTextOf(cell: TmRowCol): string {
-    const engine = this.engine;
-    const column = untracked(this.columnsInternal)[cell.col];
-    const view = untracked(() => engine.model.rowAt(cell.row));
-    const invalid =
-      view !== null &&
-      column !== undefined &&
-      untracked(() => engine.annotations.invalidInput(view.id, column.id)) !== undefined;
-    return column?.editSeedText !== undefined && !invalid
-      ? column.editSeedText(untracked(() => engine.model.cellValue(cell)))
-      : untracked(() => engine.displayText(cell));
+    return untracked(() => {
+      const engine = this.engine;
+      const target = this.cellTarget(cell);
+      return target?.column.editSeedText !== undefined &&
+        engine.annotations.invalidInput(target.view.id, target.column.id) === undefined
+        ? target.column.editSeedText(engine.model.cellValue(cell))
+        : engine.displayText(cell);
+    });
   }
 
   /**

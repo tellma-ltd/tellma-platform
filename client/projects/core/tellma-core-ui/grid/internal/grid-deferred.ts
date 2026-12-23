@@ -19,10 +19,11 @@ import { ɵTmGridTouchHandles } from './touch-handles';
  * network fails, since that failure is what it recovers from.
  */
 export async function ɵtmGridDeferredParts(): Promise<ɵTmGridDeferredParts> {
-  const { ɵTmGridRecovery } = await import('./grid-recovery');
+  const { ɵTmGridRecovery, ɵTM_GRID_RECOVERY_STRINGS_EN } = await import('./grid-recovery');
   return {
     contextMenu: ɵTmGridContextMenu,
     touchHandles: ɵTmGridTouchHandles,
     recovery: ɵTmGridRecovery,
+    recoveryStrings: ɵTM_GRID_RECOVERY_STRINGS_EN,
   };
 }

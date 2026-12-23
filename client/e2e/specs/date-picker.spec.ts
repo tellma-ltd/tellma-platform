@@ -32,6 +32,10 @@ test.describe('axe floor (popup open included)', () => {
 });
 
 test.describe('the first open on a slow connection', () => {
+  // The development server, with its hot reload, loads deferred blocks with the page, so there the
+  // calendar has no file of its own to hold back. The production build, which CI serves, has one.
+  test.skip(!process.env['CI'], 'the production build alone loads the calendar on demand');
+
   /** The compiled definition of the calendar, which marks the file that holds it. */
   const CALENDAR = /selectors:\s*\[\["tm-date-popup"\]\]/;
 

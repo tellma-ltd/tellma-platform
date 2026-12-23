@@ -53,6 +53,8 @@ export interface ɵTmGridDeferredParts {
   readonly touchHandles: Type<unknown>;
   /** The status band of a grid whose editing code failed to load, which loads that code again. */
   readonly recovery: Type<unknown>;
+  /** The band's English strings, which the locale packs' key check reads: they ship in the band's chunk. */
+  readonly recoveryStrings: Readonly<Record<string, string>>;
 }
 
 /** Loads the grid's deferred parts. */

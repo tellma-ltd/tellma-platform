@@ -17,7 +17,7 @@ import type { ɵTmGridEditingCode, ɵTmGridRecoverySource } from './grid-core';
 // own, which arrives with the deferred one, before anything has failed.
 
 /** The recovery's English strings, under `gridRecovery`; a locale pack carries the same table. */
-const STRINGS = {
+export const ɵTM_GRID_RECOVERY_STRINGS_EN = {
   failed: 'The editor didn’t load, so the text you typed isn’t looked up yet.',
   retry: 'Retry',
   discard: 'Discard',
@@ -143,7 +143,7 @@ export class ɵTmGridRecovery {
   protected readonly discardText = this.translate('gridRecovery.discard');
 
   constructor() {
-    ɵtmRegisterUiStrings('gridRecovery', STRINGS);
+    ɵtmRegisterUiStrings('gridRecovery', ɵTM_GRID_RECOVERY_STRINGS_EN);
 
     // --- The next automatic attempt: each failure starts its wait, and text that no longer waits ends it ---
     effect((onCleanup) => {

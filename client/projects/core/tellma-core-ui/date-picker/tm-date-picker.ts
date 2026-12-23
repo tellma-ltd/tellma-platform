@@ -51,12 +51,10 @@ import {
   type TmOverlaySide,
 } from '@tellma/core-ui/overlay';
 
+import { TM_DATE_POPUP_STRINGS_EN } from './date-popup-strings';
 import { ɵTmDatePopup } from './internal/tm-date-popup';
 
 let nextUniqueId = 0;
-
-/** The control's own English strings, under `datePopup`; a locale pack carries the same table. */
-const STRINGS = { failed: 'The calendar didn’t load. Type the date instead.' };
 
 /** Air kept between the popup and the window edge, when choosing a side and when sliding it inside. */
 const POPUP_VIEWPORT_MARGIN = 8;
@@ -427,7 +425,7 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.rawText.parseErrors;
 
   constructor() {
-    ɵtmRegisterUiStrings('datePopup', STRINGS);
+    ɵtmRegisterUiStrings('datePopup', TM_DATE_POPUP_STRINGS_EN);
     this.cellHost?.register(this);
 
     // A control that goes disabled/readonly while its calendar is open

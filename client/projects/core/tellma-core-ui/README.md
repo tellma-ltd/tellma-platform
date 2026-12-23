@@ -150,9 +150,11 @@ the components ship no hardcoded sizes or colors.
   loader; loaded tables merge with the built-in English and installed locale
   packs. An entry point whose strings only it reads ships them itself (the
   pivot's `TM_PIVOT_STRINGS_EN`, the tiles tree's `TM_TILES_TREE_STRINGS_EN`,
-  the chart's `TM_CHART_STRINGS_EN`)
-  and registers them beside the core table, so they translate and fall
-  back exactly as the core's do. ICU
+  the chart's `TM_CHART_STRINGS_EN`, the date picker's
+  `TM_DATE_POPUP_STRINGS_EN`) and registers them beside the core table, so
+  they translate and fall back exactly as the core's do. The band that
+  loads a grid's editing code again registers its own from its lazy chunk,
+  under `gridRecovery`. ICU
   MessageFormat is interpreted, never compiled to code, so it runs under
   a Content Security Policy without `'unsafe-eval'`. Typed arguments
   (`number`, `date`, `time`) format through `TM_UI_ARGUMENT_FORMATTER`:

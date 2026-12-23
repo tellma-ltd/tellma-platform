@@ -18,6 +18,8 @@ import {
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmInput } from '@tellma/core-ui/input';
 import { TM_CHART_STRINGS_EN } from '@tellma/core-ui/chart';
+import { TM_DATE_POPUP_STRINGS_EN } from '@tellma/core-ui/date-picker';
+import { ɵTM_GRID_DEFERRED } from '@tellma/core-ui/grid';
 import { TM_PIVOT_STRINGS_EN } from '@tellma/core-ui/pivot';
 import { TM_TILES_TREE_STRINGS_EN } from '@tellma/core-ui/tiles-tree';
 
@@ -205,29 +207,38 @@ function sampleParams(args: Map<string, string>): Record<string, unknown> {
  */
 const AMBIENT_ARGS = new Set(['gender']);
 
-/** Every built-in English string: the core table and the tables entry points register beside it. */
-const ENGLISH = {
-  ...TM_UI_STRINGS_EN,
-  pivot: TM_PIVOT_STRINGS_EN,
-  tilesTree: TM_TILES_TREE_STRINGS_EN,
-  chart: TM_CHART_STRINGS_EN,
-};
+/**
+ * Every built-in English string: the core table and the tables entry points
+ * register beside it, the grid's recovery's from the chunk that holds it.
+ */
+async function builtInEnglish(): Promise<Record<string, unknown>> {
+  const { recoveryStrings } = await TestBed.inject(ɵTM_GRID_DEFERRED)();
+  return {
+    ...TM_UI_STRINGS_EN,
+    pivot: TM_PIVOT_STRINGS_EN,
+    tilesTree: TM_TILES_TREE_STRINGS_EN,
+    chart: TM_CHART_STRINGS_EN,
+    datePopup: TM_DATE_POPUP_STRINGS_EN,
+    gridRecovery: recoveryStrings,
+  };
+}
 
 describe('EN↔AR string parity (DoD 18)', () => {
-  it('the Arabic pack covers exactly the built-in English key set', () => {
+  it('the Arabic pack covers exactly the built-in English key set', async () => {
     // A key missing from AR silently falls back to English mid-sentence;
     // a key missing from EN is dead weight the fallback path can't serve.
-    expect(keyPaths(TM_LOCALE_AR_STRINGS)).toEqual(keyPaths(ENGLISH));
+    expect(keyPaths(TM_LOCALE_AR_STRINGS)).toEqual(keyPaths(await builtInEnglish()));
   });
 
-  it('the Arabic message of each key takes exactly the English arguments', () => {
+  it('the Arabic message of each key takes exactly the English arguments', async () => {
     // Matching key paths are not matching MESSAGES: a caller passes the
     // params English asks for, so an argument AR drops silently deletes a
     // number from the sentence, and one AR invents renders as empty text.
+    const table = await builtInEnglish();
     const dropped: string[] = [];
     const invented: string[] = [];
-    for (const path of keyPaths(ENGLISH)) {
-      const english = icuArguments(messageAt(ENGLISH, path));
+    for (const path of keyPaths(table)) {
+      const english = icuArguments(messageAt(table, path));
       const arabic = icuArguments(messageAt(TM_LOCALE_AR_STRINGS, path));
       for (const name of english.keys()) {
         if (!arabic.has(name)) {

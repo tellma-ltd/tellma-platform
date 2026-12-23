@@ -47,5 +47,5 @@ export {
   type ɵTmGridTreeHost,
   type ɵTmGridViewCore,
 } from './internal/grid-core';
-export { ɵTmGridView } from './internal/grid-view';
+export { ɵTM_GRID_DEFERRED, ɵTmGridView } from './internal/grid-view';
 export { ɵTmGridColumnResize } from './internal/column-resize';

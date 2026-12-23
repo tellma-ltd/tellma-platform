@@ -532,13 +532,24 @@ describe('tm-grid row activation', () => {
     await stable(fixture);
     expect(said()).toEqual([hint, hint]);
 
+    // --- A press brings focus in too, and says nothing; the keyboard after it does ---
+    search.focus();
+    press(cellAt(scroller, 1, 1));
+    cellAt(scroller, 1, 1).focus();
+    await stable(fixture);
+    expect(said()).toEqual([hint, hint]);
+    search.focus();
+    active.focus();
+    await stable(fixture);
+    expect(said()).toEqual([hint, hint, hint]);
+
     // --- A grid whose rows do not open says nothing ---
     host.mode.set('none');
     await stable(fixture);
     search.focus();
     active.focus();
     await stable(fixture);
-    expect(said()).toEqual([hint, hint]);
+    expect(said()).toEqual([hint, hint, hint]);
   });
 
   it("keeps every behavior of today with rowActivation 'none'", async () => {

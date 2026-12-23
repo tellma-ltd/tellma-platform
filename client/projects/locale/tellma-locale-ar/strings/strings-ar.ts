@@ -23,9 +23,11 @@ const pressVerb = '{gender, select, female {اضغطي} other {اضغط}}';
 const useVerb = '{gender, select, female {استخدمي} other {استخدم}}';
 
 /**
- * Counted rows with the Arabic plural categories (none reads as `other`). `rowsObject` is the
- * direct object of an imperative (accusative: صفا واحدا); `rowsCounted`
- * follows a «تم …» masdar frame (genitive: صف واحد).
+ * Counted rows with the Arabic plural categories. Throughout this file, a
+ * category worded as `other` is left out, since a count of it then takes
+ * `other`, such as `zero` here. `rowsObject` is the direct object of an
+ * imperative (accusative: صفا واحدا); `rowsCounted` follows a «تم …»
+ * masdar frame (genitive: صف واحد).
  */
 const rowsObject =
   '{count, plural, one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}}';

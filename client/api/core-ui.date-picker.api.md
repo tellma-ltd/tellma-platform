@@ -15,6 +15,11 @@ import { Signal } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
 
 // @public
+export const TM_DATE_POPUP_STRINGS_EN: {
+    failed: string;
+};
+
+// @public
 export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | null> {
     constructor();
     protected readonly activeCalendar: Signal<TmCalendar>;
