@@ -1063,7 +1063,7 @@
           "mutation": true,
           "idempotent": false,
           "destructive": false,
-          "singleTarget": false,
+          "singleTarget": true,
           "supportsFilter": true,
           "result": "own"
         },

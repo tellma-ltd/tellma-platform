@@ -140,7 +140,7 @@ export interface TmActionMetadata {
     readonly labelKey: string;
     readonly mutation: boolean;
     readonly name: string;
-    readonly result: 'entities' | 'none' | 'own';
+    readonly result: 'entities' | 'job' | 'none' | 'own';
     readonly singleTarget: boolean;
     readonly supportsFilter: boolean;
 }

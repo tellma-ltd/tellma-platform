@@ -327,10 +327,10 @@ namespace Tellma.Core.Tests.Client
             return Task.FromResult(new JobAccepted(0, ResourceId: null));
         }
 
-        /// <summary>Finds the job that last touched the customers.</summary>
+        /// <summary>Finds the job that last touched a customer.</summary>
         /// <param name="context">The action's context.</param>
         /// <returns>The job's reference.</returns>
-        [EntityAction("find-job")]
+        [EntityAction("find-job", SingleTarget = true)]
         public Task<CustomerJobReference> FindJobAsync(ActionContext<TCustomer, int> context)
         {
             return Task.FromResult(new CustomerJobReference(0, ResourceId: null));
