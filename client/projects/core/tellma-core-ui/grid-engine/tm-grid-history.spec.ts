@@ -100,6 +100,31 @@ describe('TmGridHistory', () => {
     });
   });
 
+  describe('an entry still waiting for a lookup', () => {
+    it('is not redone once undone: its lookup is withdrawn, and a redo would write the cleared value alone', () => {
+      const h = makeEngine(makeRows(2));
+      const history = h.engine.history;
+      const waiting = history.beginCompound('cellEdit');
+      waiting.applyWrites([write(1, 'a', 'a1', null)]);
+      expect(history.undo()).toBe(true);
+      expect(h.rows()[0]['a']).toBe('a1');
+      expect([history.canRedo(), history.redo()]).toEqual([false, false]);
+      expect(h.rows()[0]['a']).toBe('a1');
+    });
+
+    it('is redone as any other once its lookup has settled', () => {
+      const h = makeEngine(makeRows(1));
+      const history = h.engine.history;
+      const settled = history.beginCompound('cellEdit');
+      settled.applyWrites([write(1, 'a', 'a1', null)]);
+      settled.applyWrites([write(1, 'a', null, 'X')]);
+      settled.finalize();
+      history.undo();
+      expect(history.redo()).toBe(true);
+      expect(h.rows()[0]['a']).toBe('X');
+    });
+  });
+
   describe('capacity', () => {
     it('evicts the oldest entry beyond the cap', () => {
       const h = makeEngine(makeRows(1), { historyCapacity: 3 });

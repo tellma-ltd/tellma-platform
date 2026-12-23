@@ -219,7 +219,7 @@ async function builtInEnglish(): Promise<Record<string, unknown>> {
     tilesTree: TM_TILES_TREE_STRINGS_EN,
     chart: TM_CHART_STRINGS_EN,
     datePopup: TM_DATE_POPUP_STRINGS_EN,
-    gridRecovery: recoveryStrings,
+    gridRecovery: await recoveryStrings(),
   };
 }
 

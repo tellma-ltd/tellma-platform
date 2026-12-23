@@ -3,11 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import type { TmBlobDescriptor, TmEntitiesChunk, TmJsonObject, TmQueryRowSet } from '@tellma/core';
+import { Router } from '@angular/router';
+import type { TmBlobDescriptor, TmEntitiesChunk, TmJson, TmJsonObject, TmQueryRowSet } from '@tellma/core';
+import { TmDrafts } from '@tellma/core/drafts';
 import { TmChildGridHarness, TmDetailsPageHarness, type TmDetailsSummaryHarness, type TmFakeApiCall, tmTestEntities } from '@tellma/core-testing';
-import type { TmGridHarness } from '@tellma/core-ui-testing';
+import { TmConfirmHarness, type TmGridHarness } from '@tellma/core-ui-testing';
 import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
@@ -29,7 +32,11 @@ import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-recor
     <tm-details-card><tm-field path="Code" /></tm-details-card>
     <tm-details-tabs>
       <tm-details-tab id="contacts" collection="Contacts">
-        <ng-template tmDetailsTabContent><tm-child-grid collection="Contacts" [columns]="['Name', 'Amount', 'Center']" /></ng-template>
+        <ng-template tmDetailsTabContent>
+          @if (shown()) {
+            <tm-child-grid collection="Contacts" [columns]="['Name', 'Amount', 'Center']" />
+          }
+        </ng-template>
       </tm-details-tab>
       <tm-details-tab id="general" labelKey="Name">
         <ng-template tmDetailsTabContent><tm-field path="Rank" /></ng-template>
@@ -40,6 +47,9 @@ import { TM_DETAILS_RECORD, type TmDetailsRecordState } from './tm-details-recor
 class TmTestCellsLayout {
   /** The latest instance. */
   static latest: TmTestCellsLayout | null = null;
+
+  /** Whether the layout shows the contacts' grid. */
+  readonly shown = signal(true);
 
   /** The record. */
   readonly details: TmDetailsContext<TmJsonObject> = injectTmDetails<TmJsonObject>();
@@ -136,6 +146,18 @@ describe("the details save flow over a child grid's cells", () => {
    * @returns The grid.
    */
   async function editContacts(declaration: TmEntityRigOptions['customer'] = {}): Promise<TmGridHarness> {
+    await open(declaration);
+    await (await page()).click('edit');
+    return editing();
+  }
+
+  /**
+   * Opens customer 5, in the mode its draft leaves it in.
+   *
+   * @param declaration - More of the customer's declaration.
+   * @param draft - A draft the tab's session storage kept, by its key.
+   */
+  async function open(declaration: TmEntityRigOptions['customer'] = {}, draft?: readonly [string, TmJson]): Promise<void> {
     rig = await tmEntityRig({
       access: { isSystem: true },
       chunk: chunk(),
@@ -145,9 +167,19 @@ describe("the details save flow over a child grid's cells", () => {
     rig.api.respond('customers/get', customer);
     rig.api.respond('customers/save', customer);
     rig.api.respond('centers/query', noCenter);
+    if (draft !== undefined) {
+      TestBed.inject(TmDrafts).save(...draft);
+    }
     await rig.router.navigateByUrl('/17/customers/5');
     await tmSettleUntil(() => TmTestCellsLayout.latest?.details.status() === 'ready', 'the customer lands');
-    await (await page()).click('edit');
+  }
+
+  /**
+   * Waits for the contacts' grid to edit.
+   *
+   * @returns The grid.
+   */
+  async function editing(): Promise<TmGridHarness> {
     await tmSettleUntil(() => document.querySelector('tm-child-grid .tm-grid__row--placeholder') !== null, 'the grid edits');
     await tmSettle();
     return (await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmChildGridHarness)).getGrid();
@@ -242,6 +274,14 @@ describe("the details save flow over a child grid's cells", () => {
     };
   }
 
+  /** Cancels the edit, discarding its changes. */
+  async function cancel(): Promise<void> {
+    const cancelling = details().cancel();
+    await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
+    await cancelling;
+    await tmSettle();
+  }
+
   /** The summary's items. */
   async function items(): Promise<string[]> {
     return (await summary()).getItemTexts();
@@ -325,7 +365,8 @@ describe("the details save flow over a child grid's cells", () => {
     TmTestCellsLayout.latest!.record.uploads.cancel('imageId');
     staged({ id: 900 } as unknown as TmBlobDescriptor);
     expect(await saving).toBe(false);
-    expect(details().dirty()).toBe(false);
+    // Nothing in the working copy changed; the rejected text alone is what the user still has to fix.
+    expect([details().dirty(), contacts()[1]!['centerId']]).toEqual([true, null]);
     expect(await items()).toEqual(['Contacts · row 2 · Center: No Center named ‘Nowhere’']);
     expect(written()).toEqual([]);
   });
@@ -350,6 +391,142 @@ describe("the details save flow over a child grid's cells", () => {
     details().update((record) => ({ ...record, code: null }));
     await (await page()).click('save');
     expect(await items()).toEqual(['Contacts · row 1 · Amount: ‘abc’ is not a valid Amount.', expect.stringMatching(/^Code: /)]);
+  });
+
+  it("refuses on a cell that settled while the form was checked, since the source's own check was skipped for it", async () => {
+    const grid = await editContacts();
+    const validate = vi.fn(() => undefined);
+    Object.assign(TmTestCellsLayout.latest!.record.source, { validate });
+    await type(grid, 0, 1, 'abc');
+    const cells = collection().held;
+    // The text settles right after the first look at the cells, while the checks are under way.
+    Object.assign(collection(), { held: () => (queueMicrotask(() => collection().reset!()), cells()) });
+    expect([await details().save(), written(), validate.mock.calls.length]).toEqual([false, [], 0]);
+    expect(await (await (await summary()).getItems())[0]!.isFixed()).toBe(true);
+    // --- The next Save runs the check, and writes ---
+    Object.assign(collection(), { held: cells });
+    await details().save();
+    expect([written().length, validate.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  // --- Cancel ---
+
+  for (const [row, over] of [[0, 'a filled cell'], [1, 'an empty cell']] as const) {
+    it(`Cancel drops the text rejected over ${over}: the next edit shows the value, and its Save has nothing to refuse`, async () => {
+      const grid = await editContacts();
+      const before = await grid.getCellText(row, 1);
+      await type(grid, row, 1, 'abc');
+      await cancel();
+      expect([details().mode(), details().dirty(), collection().held()]).toEqual(['view', false, []]);
+      await (await page()).click('edit');
+      await editing();
+      expect(await grid.getCellText(row, 1)).toBe(before);
+      expect(await details().save()).toBe(true);
+      expect([details().mode(), written()]).toEqual(['view', []]);
+    });
+  }
+
+  it('Cancel withdraws a lookup in flight: its answer writes nothing into the restored record', async () => {
+    const grid = await editContacts();
+    const answer = holdLookups();
+    await type(grid, 0, 2, 'Nowhere');
+    await cancel();
+    answer();
+    await tmSettle();
+    expect([contacts()[0]!['centerId'], collection().invalid(), collection().pending()]).toEqual([4, 0, 0]);
+  });
+
+  // --- Unsaved work ---
+
+  it('counts text a grid still holds as unsaved work, over an empty cell too: the badge shows and leaving asks', async () => {
+    const grid = await editContacts();
+    expect(details().dirty()).toBe(false);
+    await type(grid, 1, 1, 'abc');
+    expect([contacts()[1]!['amount'], details().dirty()]).toEqual([null, true]);
+    expect(await (await page()).getBadges()).toContain('Unsaved changes');
+    // A navigation held by the question keeps the app unstable, which a harness would wait on.
+    const leaving = TestBed.inject(Router).navigateByUrl('/17/customers/6');
+    await tmSettleUntil(() => document.querySelector('tm-modal-shell') !== null, 'the leave question opens');
+    [...document.querySelectorAll<HTMLButtonElement>('tm-modal-shell button')].find((button) => button.textContent?.trim() === 'Stay')!.click();
+    expect([await leaving, await grid.getCellText(1, 1)]).toEqual([false, 'abc']);
+
+    // --- Nothing is left to lose once the text goes ---
+    await grid.clickCell(1, 1);
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    await tmSettle();
+    expect(collection().held()).toEqual([]);
+  });
+
+  // --- Drafts and grids that go away ---
+
+  /**
+   * Reloads the tab over the draft customer 5's edit left.
+   *
+   * @returns The grid, in the edit the draft resumed.
+   */
+  async function reload(): Promise<TmGridHarness> {
+    const key = TmTestCellsLayout.latest!.record.source.draftKey()!;
+    await tmSettleUntil(() => TestBed.inject(TmDrafts).load(key) !== undefined, 'the draft is written');
+    await tmSettle();
+    const draft = TestBed.inject(TmDrafts).load(key)!;
+    TestBed.resetTestingModule();
+    TmTestCellsLayout.latest = null;
+    await open({}, [key, draft]);
+    await tmSettleUntil(() => document.querySelector('tm-details-notice') !== null, 'the notice shows');
+    return editing();
+  }
+
+  it('a restored draft gives a cell whose text was rejected its base value back, says so, and Save sends that value', async () => {
+    await type(await editContacts(), 0, 1, 'abc');
+    const grid = await reload();
+    expect(await (await page()).getNotice()).toBe("Your unsaved changes were restored. 1 change couldn't be carried over.");
+    expect([contacts()[0]!['amount'], await grid.getCellText(0, 1)]).toEqual(['12.50', '12.50']);
+    await type(grid, 1, 1, '7');
+    await details().save();
+    expect((written()[0]!['contacts'] as TmJsonObject[]).map((contact) => contact['amount'])).toEqual(['12.50', '7']);
+  });
+
+  it('a restored draft gives a cell still being looked up its base value back', async () => {
+    const before = await editContacts();
+    holdLookups();
+    await type(before, 0, 2, 'Nowhere');
+    await reload();
+    expect(contacts()[0]!['centerId']).toBe(4);
+    expect(await (await page()).getNotice()).toContain("1 change couldn't be carried over.");
+  });
+
+  it('a draft says so for a new row too, whose cell has no earlier value', async () => {
+    const before = await editContacts();
+    details().update((record) => ({ ...record, contacts: [...(record['contacts'] as TmJsonObject[]), { id: 'new-1', name: 'Sara', email: null, amount: null, centerId: null }] }));
+    await tmSettle();
+    await type(before, 2, 1, 'abc');
+    await reload();
+    expect(contacts().map((contact) => contact['amount'])).toEqual(['12.50', null, null]);
+    expect(await (await page()).getNotice()).toContain("1 change couldn't be carried over.");
+  });
+
+  it('a record that held only rejected text keeps no draft once the text is gone', async () => {
+    const grid = await editContacts();
+    const key = TmTestCellsLayout.latest!.record.source.draftKey()!;
+    await type(grid, 1, 1, 'abc');
+    await tmSettleUntil(() => TestBed.inject(TmDrafts).load(key) !== undefined, 'the draft is written');
+    collection().reset!();
+    await tmSettle();
+    expect([details().dirty(), TestBed.inject(TmDrafts).load(key)]).toEqual([false, undefined]);
+  });
+
+  it('a grid the layout removes and shows again leaves the base value in the cell whose text went with it', async () => {
+    const grid = await editContacts();
+    await type(grid, 0, 1, 'abc');
+    TmTestCellsLayout.latest!.shown.set(false);
+    await tmSettle();
+    expect(contacts()[0]!['amount']).toBe('12.50');
+    expect(await (await page()).getNotice()).toBe("1 change couldn't be carried over.");
+    TmTestCellsLayout.latest!.shown.set(true);
+    expect(await (await editing()).getCellText(0, 1)).toBe('12.50');
+    await details().save();
+    // The amount is the stored one, so nothing the user did not enter is written.
+    expect(written().flatMap((record) => (record['contacts'] as TmJsonObject[]).map((contact) => contact['amount']))).toEqual(['12.50', null]);
   });
 
   it('commits the text of an open editor before it checks, by the shortcut', async () => {

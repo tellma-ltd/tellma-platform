@@ -307,7 +307,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** Whether the record's data has landed: a read or a save filled it, or it is a new record. */
   readonly landed: WritableSignal<boolean>;
 
-  /** Whether the working copy differs from the base, by reference. */
+  /** Whether there is unsaved work: the working copy differs from the base, by reference, or a collection holds a cell. */
   readonly dirty: Signal<boolean>;
 
   /** The extras, by name. */
@@ -437,8 +437,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     this.form = this.#build(init.rules);
     this.#ruled = init.rules !== undefined;
 
-    // --- Dirty by reference: a write copies the objects on its path, never the base ---
-    this.dirty = computed(() => this.mode() !== 'view' && this.model() !== this.base());
+    // --- Dirty by reference: a write copies the objects on its path, never the base. Text a grid still holds is not in
+    // the working copy, and over an empty cell it changes nothing there, yet leaving would lose it ---
+    this.dirty = computed(() => this.mode() !== 'view' && (this.model() !== this.base() || [...this.collections().values()].some(({ held }) => held().length > 0)));
     this.refused = computed(() => tmDetailsRefused(this.extras(), this.id()));
     const { can } = init.source;
     this.can = {

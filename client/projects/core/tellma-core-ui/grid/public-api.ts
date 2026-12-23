@@ -15,12 +15,14 @@
 //
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
+// First, so that its styles sit beside the view's in the built file: gzip
+// matches repeated text only within 32 KB, and they repeat each other.
+export * from './tm-grid-header-action';
 export * from './tm-grid';
 export * from './tm-grid-base';
 export * from './tm-grid-column';
 export * from './tm-grid-context';
 export * from './tm-grid-driver';
-export * from './tm-grid-header-action';
 export * from './tm-grid-templates';
 export * from './tm-grid-state-store';
 export * from './tm-grid-types';

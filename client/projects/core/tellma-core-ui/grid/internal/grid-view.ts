@@ -39,6 +39,7 @@ import { TmSpinner } from '@tellma/core-ui/spinner';
 import { ɵTmGridFindBar } from './find-bar';
 import type { ɵTmGridViewCore } from './grid-core';
 import { ɵTmGridEndCell } from './grid-end-cell';
+import { ɵtmReloading } from './grid-reload';
 
 /** The ascending sort indicator: a vertical arrow, which never mirrors. */
 const SORT_ASC_GLYPH: TmIconSource = ArrowUp;
@@ -51,22 +52,32 @@ export interface ɵTmGridDeferredParts {
   readonly contextMenu: Type<unknown>;
   /** The coarse-pointer selection handles. */
   readonly touchHandles: Type<unknown>;
-  /** The status band of a grid whose editing code failed to load, which loads that code again. */
+  /** An editable grid's status band until its editing code arrives, which loads that code again after a failure. */
   readonly recovery: Type<unknown>;
-  /** The band's English strings, which the locale packs' key check reads: they ship in the band's chunk. */
-  readonly recoveryStrings: Readonly<Record<string, string>>;
+  /** Loads the band's English strings, which the locale packs' key check reads: they ship in the band's chunk. */
+  recoveryStrings(): Promise<Readonly<Record<string, string>>>;
 }
 
 /** Loads the grid's deferred parts. */
 export type ɵTmGridDeferredLoader = () => Promise<ɵTmGridDeferredParts>;
 
 /**
+ * The wait, in ms, before the view loads the editing code again for waiting
+ * entity text, when that code's recovery failed to load too.
+ */
+const EDITING_RETRY = 4000;
+
+/**
  * The grid's deferred-parts loader: by default the lazy import of their
- * own chunk. Internal; a test replaces it to hold or fail the load.
+ * own chunk, shared by every grid. Internal; a test replaces it to hold or
+ * fail the load.
  */
 export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('TmGridDeferred', {
   providedIn: 'root',
-  factory: () => () => import('./grid-deferred').then((chunk) => chunk.ɵtmGridDeferredParts()),
+  factory: () => {
+    const load = ɵtmReloading(() => import('./grid-deferred'), 'ɵtmGridDeferredParts');
+    return () => load().then((chunk) => chunk.ɵtmGridDeferredParts(ɵtmReloading));
+  },
 });
 
 /**
@@ -689,7 +700,8 @@ export class ɵTmGridView {
   /**
    * Loads the deferred chunk once. A failed load drops the menu open the
    * core holds for it, and the next request (the next right-click or
-   * long-press) loads again.
+   * long-press) loads again. The recovery of the editing code is in this
+   * chunk, so while entity text waits the view loads that code again itself.
    */
   private requestDeferred(): void {
     if (this.deferredRequested || this.destroyed) {
@@ -708,7 +720,13 @@ export class ɵTmGridView {
         () => {
           this.deferredRequested = false;
           if (!this.destroyed) {
-            untracked(this.core).menuLoadFailed();
+            const core = untracked(this.core);
+            core.menuLoadFailed();
+            if (untracked(core.pendingCount) > 0) {
+              // A failure asks for this chunk again (see the effect below); a load that runs, or the
+              // code in place, makes this nothing.
+              setTimeout(() => core.loadEditing(), EDITING_RETRY);
+            }
           }
         },
       );
@@ -753,8 +771,10 @@ export class ɵTmGridView {
     // The deferred chunk: at once when the menu is asked for (a right-click, a long-press or the
     // Menu key before it arrived), the pointer is coarse (the handles show with a selection) or the
     // editing code failed to load (its recovery is there), else once the browser is idle after the first render.
+    // Text that starts to wait for that code asks again too.
     effect(() => {
       const core = this.core();
+      core.pendingCount();
       if (core.menuWanted() || core.coarsePointer() || core.editingFailure() !== null) {
         untracked(() => this.requestDeferred());
       }

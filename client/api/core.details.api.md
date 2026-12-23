@@ -145,6 +145,7 @@ export interface TmDetailsCollectionRef {
     readonly invalid: Signal<number>;
     readonly pending: Signal<number>;
     readonly ready: Signal<boolean>;
+    reset?(): void;
     reveal(rowId: TmId, options?: {
         readonly flash?: boolean;
         readonly column?: string;

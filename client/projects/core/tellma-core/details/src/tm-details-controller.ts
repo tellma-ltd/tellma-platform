@@ -202,8 +202,8 @@ const loadRestore = (): Promise<typeof import('./tm-details-restore')> =>
   import('./tm-details-restore').then((chunk) => (restoreModule = chunk));
 
 /**
- * Loads the draft's chunk, which a record loads as it enters edit or create
- * mode, and an open whose key holds a draft.
+ * Loads the draft writer's chunk, which a record loads as it enters edit or
+ * create mode.
  *
  * @returns The chunk's exports.
  */
@@ -1125,6 +1125,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // The working copy returns to the base, so the page is clean whether it leaves or shows the server copy;
     // an edit's base may carry a resumed draft's older stamp, so view mode shows the server copy itself.
     record.model.set((record.mode() === 'edit' ? record.entity() : undefined) ?? record.base() ?? record.model());
+    // The grids' rejected text goes too, or it would show over the restored values in the next edit and hold its Save.
+    record.collections().forEach((collection) => collection.reset?.());
     record.form().reset();
     if (record.mode() === 'create') {
       await this.#leave(record);
@@ -1451,7 +1453,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
-   * Resumes a draft once the draft's chunk has loaded; if it cannot load,
+   * Resumes a draft once the chunk that does so has loaded; if it cannot load,
    * the record opens as if there were none, and the draft stays for a later
    * open.
    *
@@ -1460,9 +1462,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * @param fresh - The fresh read of an edited record; `null` for a create.
    */
   async #resume(record: TmDetailsRecordState<T>, draft: TmDetailsDraft, fresh: TmDetailsRecord<T> | null): Promise<void> {
-    let chunk: typeof import('./tm-details-draft');
+    let chunk: typeof import('./tm-details-resume');
     try {
-      chunk = await loadDraft();
+      chunk = await import('./tm-details-resume');
     } catch {
       if (!this.#destroyed && this.#record() === record) {
         if (fresh === null) {

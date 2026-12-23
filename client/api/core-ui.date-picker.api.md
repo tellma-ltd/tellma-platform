@@ -52,13 +52,15 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     readonly localizedErrors: () => readonly TmFieldError[];
     readonly maxDate: _angular_core.InputSignal<string | undefined>;
     readonly minDate: _angular_core.InputSignal<string | undefined>;
-    protected onBlur(event: FocusEvent): void;
+    protected onBlur(): void;
     onContainerClick(): void;
     protected onFocus(): void;
+    protected onFocusOut(event: FocusEvent): void;
     protected onInput(): void;
     protected onInputKeydown(event: KeyboardEvent): void;
+    protected onKeydown(event: KeyboardEvent): void;
     protected onPopupSelect(iso: string | null): void;
-    protected onToggleClick(): void;
+    protected onToggleClick(event: Event): void;
     openPopup(): void;
     readonly ownsChrome = false;
     readonly ownsErrorIcon = true;

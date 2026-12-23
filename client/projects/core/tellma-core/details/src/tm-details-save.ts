@@ -223,10 +223,9 @@ class TmDetailsSaveRun<T> {
     if (untracked(uploads.failed).size > 0) {
       return this.#uploadFailed();
     }
-    // --- A clean edit returns to view mode and sends nothing; an upload in flight is a change still arriving, and
-    // rejected text in a cell that was empty leaves the record clean, yet the user still has it to fix ---
+    // --- A clean edit returns to view mode and sends nothing; an upload in flight is a change still arriving ---
     const running = untracked(uploads.running).size > 0;
-    const clean = (): boolean => this.#mode === 'edit' && !untracked(record.dirty) && this.#cellProblems().length === 0;
+    const clean = (): boolean => this.#mode === 'edit' && !untracked(record.dirty);
     if (!running && clean()) {
       this.#host.leaveClean(record);
       return true;
@@ -260,7 +259,8 @@ class TmDetailsSaveRun<T> {
     // --- Step 3: the client's checks; any error opens the summary and nothing is sent ---
     const source = record.source;
     // A held cell's value is its cleared one, which the source would judge as if the user had entered it.
-    const checking = this.#cellProblems().length > 0 ? undefined : source.validate?.(untracked(record.model));
+    let cells = this.#cellProblems();
+    const checking = cells.length > 0 ? undefined : source.validate?.(untracked(record.model));
     if (checking instanceof Promise && !running) {
       // A check that answers later holds the page inert under the overlay, so the body sent is the copy it checked.
       this.#hold(signal(this.#text('saving')));
@@ -270,9 +270,10 @@ class TmDetailsSaveRun<T> {
     let valid = false;
     await submit(record.form as FieldTree<unknown>, { action: () => ((valid = true), Promise.resolve(undefined)) });
     // A source problem on the record itself sits on no field, so the form alone cannot refuse it.
-    // The cells are read last, since one may have changed while a check answered; a cell's own problem replaces what
-    // the form says of its cleared value, such as that it is required.
-    const cells = this.#cellProblems();
+    // The cells are read last, since one may have changed while a check answered; one that held a value back before it
+    // refuses even so, since the source has not checked the value it now has. A cell's own problem replaces what the
+    // form says of its cleared value, such as that it is required.
+    cells = cells.length > 0 ? cells : this.#cellProblems();
     if (!valid || placed.length > 0 || cells.length > 0) {
       const held = new Set(cells.map((cell) => cell.json.join('.')));
       const found = [...cells, ...[...placed, ...this.#clientProblems()].filter((problem) => !held.has(problem.json.join('.')))];

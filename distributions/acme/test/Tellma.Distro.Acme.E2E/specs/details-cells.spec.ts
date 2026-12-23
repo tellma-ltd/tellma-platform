@@ -20,7 +20,8 @@ import {
 // An invoice line whose cell holds no value to save (spec 0031 §4.1, §8.1):
 // an amount that is no number, which Save refuses from another tab and whose
 // summary item goes to; and a center typed while the grid's editing code
-// fails to load, which the grid loads again by itself and then looks up. No
+// fails to load, alone or with the chunk of its recovery, which the grid
+// loads again by itself and then looks up. No
 // flow here saves, so every project shares one invoice.
 
 /** The open invoice the flows edit, by serial number. */
@@ -28,6 +29,9 @@ const INVOICE = 9;
 
 /** The compiled definition of the grid's status bar, which marks the chunk that holds its editing code. */
 const EDITING_CODE = 'selectors:[["tm-grid-status-bar"]]';
+
+/** The compiled definition of the grid's context menu, which marks the chunk that also holds the recovery's band. */
+const DEFERRED_PARTS = 'selectors:[["tm-grid-context-menu"]]';
 
 /** The texts the flows match, in each language. */
 const TEXT: Readonly<Record<AcmeLanguage, { amount: RegExp; discard: string; stalled: RegExp }>> = {
@@ -98,20 +102,24 @@ test.describe('an invoice line that holds no value to save', () => {
      * Fails the chunk that holds the grid's editing code until told to stop.
      *
      * @param page - The page.
-     * @returns The requests for it, and what ends the failure.
+     * @param also - The mark of another chunk to fail with it.
+     * @returns The queries of the requests for the editing code, and what ends the failure.
      */
     async function failEditingCode(
       page: Page,
+      also?: string,
     ): Promise<{ readonly asked: string[]; readonly restore: () => void }> {
       const asked: string[] = [];
       let down = true;
       await page.route(/\/chunk-[^/]+\.js(?:\?.*)?$/, async (route) => {
         const response = await route.fetch();
-        if ((await response.text()).includes(EDITING_CODE)) {
+        const text = await response.text();
+        const editing = text.includes(EDITING_CODE);
+        if (editing) {
           asked.push(new URL(route.request().url()).search);
-          if (down) {
-            return route.abort('internetdisconnected');
-          }
+        }
+        if (down && (editing || (also !== undefined && text.includes(also)))) {
+          return route.abort('internetdisconnected');
         }
         return route.fulfill({ response });
       });
@@ -136,6 +144,8 @@ test.describe('an invoice line that holds no value to save', () => {
       const client = (await call).headers()['tellma-client']!;
       const id = await invoiceId(page, client, INVOICE);
       await page.goto(`/1/sales-invoices/${id}`);
+      // A cold start with every chunk passing through the route above can outlast the usual wait.
+      await expect(page.locator(DETAILS.title)).toBeVisible({ timeout: 30_000 });
       await landed(page);
       await enterEdit(page);
       await expect(page.locator('tm-child-grid .tm-grid__row--placeholder')).toBeVisible();
@@ -158,6 +168,22 @@ test.describe('an invoice line that holds no value to save', () => {
       await expect(page.locator('tm-grid-status-bar')).toBeVisible({ timeout: 15_000 });
       expect(code.asked[0]).toBe('');
       expect(code.asked.at(-1)).toMatch(/^\?retry=\d+$/);
+      await expect(cell).toHaveClass(/tm-grid__cell--error/);
+      await expect(cell).toHaveText('No such center');
+    });
+
+    test('the grid finds its way back when the chunk of its recovery failed too', async ({
+      page,
+      cast,
+    }) => {
+      const code = await failEditingCode(page, DEFERRED_PARTS);
+      const { cell } = await typeCenter(page, cast.admin);
+      // --- Neither file arrived: the text waits, and nothing can say so yet ---
+      await expect(page.locator('tm-grid-recovery')).toHaveCount(0);
+
+      // --- The network is back: the grid gets its deferred chunk by itself, whose recovery loads the code ---
+      code.restore();
+      await expect(page.locator('tm-grid-status-bar')).toBeVisible({ timeout: 20_000 });
       await expect(cell).toHaveClass(/tm-grid__cell--error/);
       await expect(cell).toHaveText('No such center');
     });

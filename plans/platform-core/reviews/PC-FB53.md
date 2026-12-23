@@ -29,7 +29,10 @@ says nothing on these points and needed no change.
 - The summary names each cell (collection, row, column, reason) and reveals it, in a hidden tab too. A cell's
   own problem replaces what the form says of its cleared value ("required").
 
-**Tests.** `tm-details-save-cells.spec.ts` (10), `tm-grid-held-cells.spec.ts` (3), and Acme's
+- After review 1: Cancel drops what the grids hold; a draft, and a grid that goes away, never leave a cleared value
+  behind for a stored cell; and a held cell counts as unsaved work everywhere (R1-1, R1-2, R1-9).
+
+**Tests.** `tm-details-save-cells.spec.ts` (20), `tm-grid-held-cells.spec.ts` (4), `tm-details-draft.spec.ts`, and Acme's
 `details-cells.spec.ts` in English and Arabic.
 
 ### PC-F337: a pending entity draft recovers the editing code
@@ -38,12 +41,14 @@ says nothing on these points and needed no change.
 edit again. Asking again did not help either: a browser keeps a module's failure for the life of the document,
 so a repeated `import()` fails with no request.
 
-**The fix.** `grid-recovery.ts`, a chunk of its own that is in memory before anything fails:
+**The fix.** `grid-recovery.ts`, a chunk of its own that an editable grid loads before anything fails:
 
 - While entity text waits, it tries again after 1, 2 and 4 seconds, one attempt at a time. The text stays in
   its cell.
 - An attempt asks for the failed file under a new address (`?retry=n`), since the old address answers from the
-  browser's memory.
+  browser's memory. One loader, `ɵtmReloading`, does this for the editing code, the deferred parts and the recovery.
+- If the deferred parts failed too, the grid tries the editing code every 4 s while text waits, and each failure asks
+  for the deferred parts again, so the band arrives once the network is back (R1-4).
 - When all three fail, a band under the grid says so (`role="alert"`) with **Retry** and **Discard**. Discard
   puts back the value each cell had before its first replaced text. Nothing reloads the page.
 - Item 1's gate holds Save throughout.
@@ -75,7 +80,8 @@ fix. The Arabic parity test did not know the two new string tables; they are now
 1. **The gate reads the named cells, not the two counts** (spec 0031 §8.1 says "from the counts"). `held` is a
    required member, so a layout's own grid cannot register counts and leave its cells unnamed. `pending` and
    `invalid` stay, as §4.1 lists them.
-2. **A clean record with a held cell is not clean.** Save refuses instead of returning to view mode.
+2. **A record with a held cell is not clean.** Save refuses instead of returning to view mode, and since review 1
+   `record.dirty` itself says so, for the leave guard, the picker's dismissal and the Unsaved badge too.
 3. **An editor still open is committed first**, so Mod+S judges and sends the text the user sees.
 4. **The source's check is skipped while a cell is held**: it would judge the cleared value. The form's rules
    still run, so the summary lists other errors in the same pass.
@@ -83,36 +89,55 @@ fix. The Arabic parity test did not know the two new string tables; they are now
 6. **Recovery's numbers and words**: three attempts, after 1, 2 and 4 s; "The editor didn't load, so the text you
    typed isn't looked up yet."
 7. **Discard restores the entity's own cell only.** Members the user's pick had cleared are not put back.
-8. **A new lazy chunk, `grid-recovery`, with a ceiling of 2 KB** (measures 1.66 KB). `grid-deferred` had no room for
-   it under its 3 KB. This is a new line in the size table, not a raised limit.
+8. **Two new lazy chunks, each a new line in the size table; no limit was raised.** `grid-recovery`, ceiling 2 KB
+   (measures 1.55), because `grid-deferred` had no room for it under its 3 KB. And since review 1 `tm-details-resume`,
+   ceiling 2 KB (measures 1.81): `tm-details-draft` came to 3.27 KB of its 3 with R1-2, so the restore, which only an
+   open with a stored draft needs, moved out of it. The writer's ceiling went down with it, from 3 to 2.5 KB
+   (measures 1.93). An open with a draft now loads two files instead of one; every other edit loads less.
 9. **The date popup closes when focus moves to another control.** Otherwise a late calendar would take focus.
 10. **`--grid-emphasis-bg` is `surface.sunken`**, the value the pivot's totals already use.
 11. **The current link's look** (bar and weight) is mine; no design names one.
+12. **The notice counts dropped texts in the draft's existing sentence** for values that did not carry over. Room in
+    the Arabic strings chunk (1.99 of 2 KB) did not allow a sentence of its own.
 
 ### Limits I know of
 
-- Recovery cannot help where the browser names no failed file (WebKit) or where a file the chunk depends on
-  failed: only a new document loads those. The three attempts then fail and the user gets Retry and Discard.
-- If the recovery chunk itself never arrived, the grid tries again only at the next edit, as before. Save still
-  refuses.
-- Rejected text is not in a restored draft, and it goes with a grid that is destroyed.
+- Recovery cannot help where the browser names no failed file (WebKit) or names one the chunk depends on (Firefox
+  names the dependency that failed): only a new document loads those. The three attempts then fail and the user gets
+  Retry and Discard. If the deferred parts are what cannot load, there is no band; the text stays and Save refuses.
+- Rejected text is not in a restored draft, and it goes with a grid that is destroyed. A stored row's cell takes its
+  value from before the edit; a new row's has none, so it is blank. The notice counts both.
+- **Undoing a value written over a waiting text leaves a blank cell that nothing holds.** Type an unknown entity over
+  A, then paste a known one over it while the first still waits, then undo once: the undo writes the cleared value the
+  paste replaced, and Save would send it. A second undo restores A. It predates the batch, and closing it takes more
+  than the 0.01 KB left in the grid engine. I found it while fixing R1-8 and did not fix it.
 
 ### Changed assertions
 
 The row hint's old tests asserted `aria-describedby` on the scroller, and the totals row's browser test
 asserted `--surface-subtle`. The rulings replace both, so the tests now assert the new behaviour.
 
+In review round 1, one assertion of this batch's own `tm-details-save-cells.spec.ts` changed: `dirty()` with rejected
+text over an empty cell was false and is now true, which is R1-9.
+
 ## Spec sentences to change
 
 - **0031 §4.1**: add `held: Signal<readonly TmDetailsHeldCell[]>` and `commitEdit?(): void` to
-  `TmDetailsCollectionRef`.
+  `TmDetailsCollectionRef`, and `reset?(): void`, which Cancel calls. `dirty` is "the working copy differs from the
+  base, or a registered collection holds a cell".
 - **0031 §8.1 step 1**: "In edit mode, Save commits any open grid editor. Then, on a clean record with no upload
   running and no held cell, it returns to view mode…"
 - **0031 §8.1 step 3**: "from the counts" becomes "from the cells each collection registers"; add "The source's
   check is skipped while a cell is held", and "The cells are read again after `beforeSave`."
 - **0004**: `TmGrid` gains `heldCells` and `commitEdit()`.
 - **0010 §C.15**: "three attempts, after 1, 2 and 4 seconds", and what Discard restores.
-- **0010 §C.11**: a row for the `grid-recovery` chunk of `./grid`, 2 KB, loaded with `grid-deferred`.
+- **0010 §C.11**: a row for the `grid-recovery` chunk of `./grid`, 2 KB, loaded by editable grids after
+  `grid-deferred`; a row for the `tm-details-resume` chunk of `./details`, 2 KB; `tm-details-draft` at 2.5 KB.
+- **0031 §11.1**: "A cell whose grid holds its text keeps its base value in the draft, and `unkept` counts such
+  cells." **§11.2**: the notice adds them to the values that did not carry over. The same holds within a page when a
+  collection's grid goes away.
+- **0004 §5.1**: `clearHistory()` also drops rejected text and the lookups in flight; an undone commit whose lookup
+  was still open is not redone.
 - **0010 §C.6**: `--grid-emphasis-bg` is `surface.sunken`.
 - **0005 §6.4**: the frame while loading, the failure message, and the close when focus moves on.
 
@@ -120,25 +145,29 @@ asserted `--surface-subtle`. The rulings replace both, so the tests now assert t
 
 gzip KB, before and after. No limit was raised.
 
-| Measure | Before | After | Limit |
-|---|---|---|---|
-| grid | 41.83 | 41.89 | 41.9 |
-| grid-deferred chunk | 2.61 | 2.73 | 3 |
-| grid-recovery chunk | none | 1.66 | 2 (new) |
-| details | 30.24 | 30.32 | 30.5 |
-| tm-details-save chunk | 6.77 | 6.98 | 7 |
-| tm-child-grid-view chunk | 3.15 | 3.16 | 3.5 |
-| admin | 32.10 | 32.12 | 32.5 |
-| tm-role-permissions chunk | 8.57 | 8.59 | 9 |
-| date-picker | 9.47 | 9.82 | 12.84 |
-| menu | 7.40 | 7.41 | 7.41 |
-| core-ui-tokens | 7.48 | 7.49 | 8 |
-| locale-ar/strings | 5.96 | 5.97 | 6 |
-| locale-ar/details-strings | 1.97 | 1.99 | 2 |
-| Acme searchRoute | 121.79 | 121.81 | 122 |
-| Acme detailsRoute | 93.97 | 94.02 | 94.5 |
-| Acme initialJs | 243.82 | 243.70 | warns at 244 |
-| Acme first frame | 56.26 | 56.17 | 56.5 |
+| Measure | Base | First commit | After review 1 | Limit |
+|---|---|---|---|---|
+| grid | 41.83 | 41.89 | 41.88 | 41.9 |
+| grid-deferred chunk | 2.61 | 2.73 | 2.94 | 3 |
+| grid-recovery chunk | none | 1.66 | 1.55 | 2 (new) |
+| grid-engine | 15.01 | 15.01 | 15.03 | 15.04 |
+| details | 30.24 | 30.32 | 30.40 | 30.5 |
+| tm-details-save chunk | 6.77 | 6.98 | 6.97 | 7 |
+| tm-details-draft chunk | 2.92 | 2.92 | 1.93 | 2.5 (was 3) |
+| tm-details-resume chunk | none | none | 1.81 | 2 (new) |
+| tm-details-page-context chunk | 1.85 | 1.85 | 1.86 | 2 |
+| tm-child-grid-view chunk | 3.15 | 3.16 | 3.16 | 3.5 |
+| admin | 32.10 | 32.12 | 32.12 | 32.5 |
+| tm-role-permissions chunk | 8.57 | 8.59 | 8.59 | 9 |
+| date-picker | 9.47 | 9.82 | 9.86 | 12.84 |
+| menu | 7.40 | 7.41 | 7.41 | 7.41 |
+| core-ui-tokens | 7.48 | 7.49 | 7.49 | 8 |
+| locale-ar/strings | 5.96 | 5.97 | 5.97 | 6 |
+| locale-ar/details-strings | 1.97 | 1.99 | 1.99 | 2 |
+| Acme searchRoute | 121.79 | 121.81 | 121.86 | 122 |
+| Acme detailsRoute | 93.97 | 94.02 | 94.17 | 94.5 |
+| Acme initialJs | 243.82 | 243.70 | 243.70 | warns at 244 |
+| Acme first frame | 56.26 | 56.17 | 56.18 | 56.5 |
 
 The Acme "before" figures are the brief's. **`tm-details-save` and the grid have about 0.02 KB left**, and PC-FB52
 also changes `tm-details-save.ts`: measure that chunk when the two meet.
@@ -149,7 +178,9 @@ copied for collections; the text an editor opens on looked its cell up by hand; 
 
 ## Checks
 
-Run on the final code (c4d78ce66), except where a line says otherwise. The machine was at 90 to 100 % CPU
+The checks of review round 1 are under Responses. These are the first commit's.
+
+Run on its final code (c4d78ce66), except where a line says otherwise. The machine was at 90 to 100 % CPU
 throughout, from other work.
 
 **Passed**
@@ -192,8 +223,8 @@ stashed or changed.
 
 1. `tm-details-save.ts`, `#steps`: any path to `#write` that does not pass `#cellProblems`. A Retry or an
    Overwrite re-sends a body that already passed.
-2. `ɵtmReloadEditingCode`: the second copy of the editing module under `?retry=n`. It shares its dependencies
-   with the page, and every grid in the document then shares that one copy (`recovered`).
+2. `ɵtmReloading` (`grid-reload.ts`): the second copy of a module under `?retry=n`. It shares its dependencies
+   with the page, and every grid in the document then shares that one copy.
 3. `ɵTmGridRecovery` when an undo, a read-only flip or a destroyed grid arrives between two attempts.
 4. The error tally's shared map (`erroredCells`) and the chip's jump order, which replaced two walks.
 5. The press mark in the grid's `focusin` handler: any focus move clears it, but a press that moves no focus
@@ -203,4 +234,195 @@ stashed or changed.
 
 ### Findings
 
+Read only, over a5b0e1b01...67731b459; nothing was built or run. Blocking 0, major 4, minor 5. Paths are under
+`client/projects/core/`; `ui` is `tellma-core-ui`, `details` is `tellma-core/details/src`.
+
+**R1-1 (major). After Cancel, the rejected text comes back in the next edit and now holds Save.**
+`details/tm-details-save.ts:229, 275`; `details/tm-details-controller.ts:1127-1128` (Cancel);
+`ui/grid-engine/tm-grid-engine.ts:551` (a reconcile prunes only rows and columns that are gone).
+The grid keeps its invalid-input map across a mode flip (spec 0004 §5.1), and Cancel never clears it. Scenario: type
+"abc" over 12.50, Cancel, Discard changes, then Edit. The working copy holds 12.50 again, but the cell shows "abc" in
+error. Before this batch Save on that untouched record returned to view mode; now it refuses, and so does a save of any
+other change. The number the user must retype is not on screen, and Delete writes `null` over a good value. No test
+covers Cancel.
+Fix: clear the held cells when an edit is cancelled. `TmGrid.clearHistory()` is documented for "save/cancel moments" and
+no page calls it: have it clear the annotations too, add an optional reset to what `ɵtmGridCells` registers, and call it
+in `cancel()`. Test: reject, Cancel, Edit, then Save returns to view mode, over a filled and over an empty cell.
+Bytes: `details` has 0.18 KB. The grid has 0.01 KB: `isCellInError` could read the new `erroredCells` map instead of
+looking in both places (check its read-only cells). Remounting the child grid on Cancel costs the grid nothing, but
+loses its scroll.
+
+**R1-2 (major). A reload turns a held cell into its cleared value, which Save then sends.**
+`details/tm-details-draft.ts:383-404` (the writer), `:425-437` (every change saves the draft).
+The draft stores the working copy, where a held cell is already `null`, and nothing says so. Scenario: type "abc" over
+12.50, or a center still being looked up, then reload, or sign in again after the session ends. The draft resumes, the
+notice says the changes were restored, the cell is blank with no error, and Save writes `null`. This is the loss #131
+is about, one reload later. "Limits I know of" mentions the lost text, not that the cleared value is then saved. The
+same happens within one page if a layout removes a collection's grid and shows it again: the registration goes, the
+`null` stays.
+Fix: in the draft writer, give each held cell of a stored row its base value; for a new row there is none, so say in the
+notice that text was dropped, as `withheld` does for secrets. Test: reject, restore the draft, Save sends 12.50.
+Bytes: the `tm-details-draft` ceiling is 3 KB; its last noted size is 2.75 KB. Measure it.
+
+**R1-3 (major). Opened by its button, the loading or failed date popup ignores Escape, and a late calendar steals focus.**
+`ui/date-picker/tm-date-picker.ts:480-481` (blur and keydown on the input only), `:676-686`, `:792`.
+A click on the calendar button leaves focus on the button, or on the body in Safari. Escape is handled only by the input
+and by the calendar, and the overlay sets `disableClose`, so during the load Escape does nothing; after a failed load it
+never does. Tab from the button moves to the next control without a blur of the input, so the popup stays open and the
+calendar then takes focus from there: deviation 9's own case. The ruling asks that Escape dismiss during loading. The
+unit and browser tests open with Alt+ArrowDown only.
+Fix: handle Escape and the focus-moved-on check on the host (`keydown`, `focusout`) rather than on the input; focusing
+the input instead would raise a touch keyboard. Add both cases opened by the button. Bytes: 9.82 of 12.84 KB.
+
+**R1-4 (major). When the deferred chunk fails with the editing chunk, there is no recovery at all, for good.**
+`ui/grid/internal/grid-view.ts:694-715, 756-760`; `ui/grid/internal/grid-deferred.ts:19-29`.
+Both chunks are asked for in the idle time after the same first render, so a network drop loses both: the likeliest
+failure. The band is then empty, with no retry, no Retry and no Discard, while Save answers "Not ready to save yet." The
+notes say the grid tries again at the next edit. It does, but by a plain `import()` of the same address, which the
+browser answers from the remembered failure, as this batch found for the editing code. So it never recovers until the
+page is reloaded, even with the network back; the user can only clear or undo the cell. The Acme test fails the editing
+chunk alone.
+Fix: load the deferred file again under a new address too, when its load failed. Add a test that fails both chunks.
+Bytes: about 0.1 KB in the grid, which has 0.01 KB. This needs trims or an owner-approved raise. #131 itself named the
+deferred chunk as the place, so accepting the limit is also the owner's choice to make, with the notes corrected.
+
+**R1-5 (minor). A failed recovery chunk takes the context menu and the touch handles with it.**
+`ui/grid/internal/grid-deferred.ts:21`.
+The parts now wait for a second file, one after the other. If `grid-recovery` alone fails, the whole load rejects and the
+menu cannot open for the life of the document. Read-only grids, the search page's among them, depend on this file and
+download it though they never use it.
+Fix: catch that import's failure and return the other parts, with `recovery` optional. Bytes: the chunk has 0.27 KB.
+
+**R1-6 (minor). A lookup that settles during the checks lets a save through without the source's check.**
+`details/tm-details-save.ts:263, 275`.
+The source's check is skipped when a cell is held at line 263, and the cells are read again after two awaits. A pick that
+resolves in between, as one whose search had already answered can when Mod+S commits it, leaves `cells` empty, so the
+write goes out though `source.validate` never ran. Today only the settings source has one, and it has no grid, so
+nothing in the product reaches this yet; `validate` is public.
+Fix: keep the first list and refuse on it when it was not empty; the item then shows Fixed. Bytes: a few, of 0.02 KB
+left in the save chunk, which PC-FB52 shares. If it does not fit, bytes could come from the two
+near-identical `clean()` branches at 230-233 and 252-256.
+
+**R1-7 (minor). Discard can put back an older value than the one the text replaced.**
+`ui/grid/internal/grid-recovery.ts`, `discard()`, the `before` map.
+The first waiting text's value wins for a cell even when that text was superseded by a real edit. Scenario: "Bob" typed
+over 11 waits; a fill-down or a resolved paste sets the cell to 12; "Zed" is typed over that. Discard writes 11, a value
+the user had replaced, and says only that typed text was discarded.
+Fix: take the later value when it is not the cleared one: `if (!before.has(cell) || value !== null)`. A cell whose text
+waits always holds the cleared value, so the chained case still works. Add the case to the Discard test.
+Bytes: the chunk has 0.34 KB.
+
+**R1-8 (minor). Undo then redo of a pending text leaves the cleared value with nothing holding it.**
+`ui/grid-engine/tm-grid-history.ts:427-464`.
+Undoing a waiting commit withdraws its request, but the entry still goes on the redo stack with its write of the cleared
+value. Redo applies that write with no pending mark, so the cell is blank, `heldCells` is empty and Save sends `null`.
+It predates the batch, but it is a path past the new gate, and Mod+Z is what a stuck user will try.
+Fix: do not push an entry that was still open onto the redo stack. Bytes: a few in the grid, see R1-1.
+
+**R1-9 (minor). Leaving the page still drops rejected text with no question when the record is otherwise clean.**
+`details/tm-details-controller.ts:1007`; `details/tm-details-picker-page.ts:167, 213`.
+Deviation 2 makes a record with a held cell not clean, but for Save only. The leave guard, the picker's dismissal and the
+Unsaved badge still read `record.dirty()`, so "abc" typed over an empty amount goes without a word on Back. The ruling
+speaks of Save only: fix it here by counting held cells in those readers (`details` has 0.18 KB), or record it as an item.
+
+**Checked and found sound**
+
+- *Every write path.* The button, the shortcut, `save()`, Try again and the picker's page all go through `#steps`.
+  Overwrite and a confirmed warning resend a body that passed the gate, behind a modal dialog. The cells are read again
+  after the upload wait, the source's check and `beforeSave`, with nothing awaited between the last read and the write.
+- *Blocking for ever.* Held cells come from the bound rows, so collapsed rows are listed and removed rows are not. A
+  read-only flip withdraws pending cells. A cell turned read-only releases Save by deviation 5 and writes its cleared
+  value; no column of the three registered collections turns read-only over rejected text today. The naming and the
+  reveal work for the child grid, the permissions and the memberships.
+- *Deviation 4* is right apart from R1-6. *Deviation 7*: the only `dependentEdits` in the product is the permissions'
+  Resource, which is not an entity column, so no user meets it; undo after Discard replays the entry in full.
+- *The second copy of the module.* It is evaluated only when the first never was, or its classes stay with one grid; the
+  shared chunks it imports keep their addresses, so tokens and signals are the same. The worker matches the file without
+  its query, checks the same hash and fetches it from the network, since its cache lookup does keep the query. The
+  policy is `script-src 'self'`, and the address comes from the browser's own message.
+- *Attempts and timers* stop on arrival, undo, a read-only flip and destruction. A timed-out load that rejects late can
+  only cost one attempt.
+- *The merged grid code* changes no behaviour I could find: the error tally and its order, the messages' keys, the
+  attribution of a row's error, `editTextOf`, `installArrivedCode` and the attempt's single end.
+- *The row hint, the tint, the menu's bar and the Arabic plurals* match the rulings. A press that moves no focus leaves
+  its mark set, so one later entry from the browser's own chrome can go unsaid; not worth bytes.
+- *Slow machines.* The Acme recovery test must bring the network back within about 7 s of the commit, or the attempts run
+  out and it fails; it has room, but it is the first to suspect if it flakes.
+
+**Acme `search-page.spec.ts:41`.** Nothing in this diff can hold the results region busy. `aria-busy` follows the rows'
+read alone (`tm-search-host.ts:1379`), which waits for no grid chunk, and a read-only grid never loads the editing code,
+so the recovery never acts there. What did change is timing: once the grid has rendered and the browser is idle, the page
+asks for `grid-deferred` and then, after it, for `grid-recovery`, one more file than before. That pair is a pending task,
+and the service worker registers once the app is stable (`tm-updates.ts:192`), so the worker can take over one round trip
+later than on the base. The failures began as the worker took over, so the diff may move that moment, though it does not
+cause the stall. Only a run of the base under the same load can settle it. If R1-5's fix also left the recovery file
+to editable grids, the difference would go.
+
 ### Responses
+
+All nine are fixed. No limit was raised. I took each rule out and saw its unit test fail. The new
+browser tests were run only with the rules in.
+
+**R1-1. Fixed as proposed.** `clearHistory()` also withdraws the lookups in flight and clears the rejected text;
+`ɵtmGridCells` registers it as `reset`, and `cancel()` calls it for every registered collection. Tests: reject, Cancel,
+Edit, Save, over a filled and over an empty cell.
+
+**R1-2. Fixed, and extended to the grid that goes away.** The draft writer gives each held cell of a stored row its
+base value, for rejected text and for a lookup in flight, and counts the texts in `unkept`; the notice adds them to the
+values that did not carry over. For a new row there is no earlier value, so the notice is all there is. The same rule runs
+within the page when a collection's grid is removed or replaced. An edit that held only such text keeps no draft once the
+text is gone. Tests: a restored draft with rejected text, whose Save sends 12.5; one with a lookup in flight; a new row; a
+grid the layout removes and shows again. This took the draft's chunk to 3.27 KB of 3, so the restore is a chunk of its own now
+(deviation 8).
+
+**R1-3. Fixed as proposed.** Escape and the moved-on check are on the host. A click on the button also focuses it, since
+Safari leaves focus on the body, where no host handler hears a key. The input is not focused, so no touch keyboard rises.
+Tests opened by the button: Escape while loading and after a failure, and Tab moving on, as unit and browser tests.
+
+**R1-4. Fixed; the bytes were found.** The grid measures 41.88 KB of 41.9, less than before the round. The loader now asks for the
+deferred parts under a new address after a failure, as it does for the editing code, and the grid keeps asking every 4 s
+while text waits. Most of the bytes came from the order of the entry's exports (157 B: gzip looks back 32 KB, and the header
+action now sits near the code it resembles), the rest from code said twice and three CSS declarations that did nothing.
+One thing differs from the finding: **Firefox names the dependency that failed, not the file asked for**, so the loader
+checks that what it loaded is the right file. There the retry cannot help, as in WebKit, and the notes say so. Tests: both chunks
+failing in Acme's browser test, and the loader and the retry as unit tests.
+
+**R1-5. Fixed as proposed.** The recovery is loaded by the band, which only an editable grid renders, and its failure is
+caught there, so the menu and the touch handles never depend on it. The search page no longer downloads it. Tests: a
+read-only grid asks for no recovery, and a band whose chunk fails renders nothing and breaks nothing.
+
+**R1-6. Fixed as proposed.** The first list is kept and refused on. The bytes came from `clean()`, which no longer reads
+the cells, since R1-9 puts them in `dirty`; the save chunk is 0.01 KB smaller than before the round. Joining the two `clean()` branches
+made the chunk 2 bytes larger, so I left them.
+
+**R1-7. Fixed, with one difference.** The later value is taken unless it is the column's own cleared value, rather than
+`null`: a column may name another `clearedValue`. The Discard test has the case.
+
+**R1-8. Fixed as proposed.** An undone entry that was still open does not go on the redo stack. While testing it I found
+a neighbour that is not fixed: see "Undoing a value written over a waiting text" under Limits.
+
+**R1-9. Fixed here.** `record.dirty` counts the held cells of every registered collection, so the leave guard, the
+picker's dismissal, the Unsaved badge and Save share one reading. Test: rejected text over an empty cell shows the badge and
+asks before leaving.
+
+#### Checks of round 1
+
+Run on the final code, on a machine loaded by three other agents.
+
+- `build`, `size:check`, `lint`, `typecheck`, `typecheck:emitted`, `api:check` and `lint:test` (624 of 624) pass. Four API
+  reports changed: `core-ui.date-picker`, `core-ui.grid-engine`, `core` and `core.details`.
+- Unit tests: core-ui 2932 of 2932; core's details, admin and search 1232 of 1232; locale-ar 13 of 13. An earlier run of
+  the details specs beside the client build failed 3 of 391, each on a wait of about 4 s or a flash that had ended:
+  the kit's "renders the editable ones as controls", the pager's "steps from record 52" and the restore's "opens the tab
+  of a link's child row". They pass in the run of 1232.
+- Showcase browser tests on the production build, Chromium: 302 of 302 (the date picker specs and 14 grid specs, among them
+  lazy editing, editing, entity, errors, date, menu, touch, clipboard and keyboard).
+- Acme Release build with its budgets: 0 errors, 0 warnings.
+- Acme browser tests, English and Arabic, SQL in a container: `details-cells`, `details-save` and `search-page` gave 22 of
+  24. Two Arabic tests of `details-cells` that fail the editing code stopped at their first step: the record's title was
+  not there after 5 s. Those tests open the app cold with the worker blocked and every chunk passing through the test's
+  own route. That one wait is now 30 s, and the file alone then passed 8 of 8. The product's own waits are not touched.
+- `search-page.spec.ts:41` passed once in each language, so there is no trace to show. Two runs do not prove it is
+  cured, though R1-5 removed the extra file the reviewer named.
+
+**Not run**: Firefox and WebKit, `core` in full, and .NET tests (no .NET code changed).

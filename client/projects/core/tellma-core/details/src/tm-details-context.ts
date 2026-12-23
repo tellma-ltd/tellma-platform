@@ -90,6 +90,8 @@ export interface TmDetailsCollectionRef {
   readonly held: Signal<readonly TmDetailsHeldCell[]>;
   /** Commits the editor open in it, so a Save by its shortcut sends the text the user sees; nothing to commit when absent. */
   commitEdit?(): void;
+  /** Drops the cells it holds, their text and their lookups, with its undo history, as Cancel ends the edit; nothing to drop when absent. */
+  reset?(): void;
   /**
    * Scrolls a row into view, and focuses its cell with `column`.
    *
@@ -171,7 +173,7 @@ export interface TmDetailsContext<T = TmJsonObject> {
   readonly model: Signal<T>;
   /** The Signal Forms tree over the working copy. */
   readonly form: FieldTree<T>;
-  /** Whether the working copy differs from the base: an edit wrote to it. */
+  /** Whether the record has unsaved work: its working copy differs from the base, or a cell of a registered collection holds text that is not in it yet. */
   readonly dirty: Signal<boolean>;
   /** Whether a write is in flight. */
   readonly busy: Signal<boolean>;

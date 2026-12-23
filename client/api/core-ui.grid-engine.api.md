@@ -33,6 +33,7 @@ export function tmComputeAxisWindow(args: TmAxisWindowArgs): TmAxisWindow;
 export class TmGridCellAnnotations {
     bumpRowToken(rowId: TmRowId): number;
     bumpToken(rowId: TmRowId, columnId: string): number;
+    clearInvalid(): void;
     currentToken(rowId: TmRowId, columnId: string): number;
     invalidCells(): readonly TmGridCellRef[];
     readonly invalidCount: Signal<number>;
@@ -240,6 +241,7 @@ export class TmGridEngine<T = unknown> {
     applyTransaction(edits: readonly TmCellEdit[], opts?: {
         label?: string;
     }): void;
+    clearHistory(): void;
     clearSelection(): void;
     clickCell(cell: TmRowCol, opts?: {
         shift?: boolean;

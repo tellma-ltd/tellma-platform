@@ -126,6 +126,7 @@ import {
   type TmGridHeaderMotion,
   type TmGridIntent,
 } from './grid-keymap';
+import { ɵtmReloading } from './grid-reload';
 import { ɵTM_GRID_HEADER_ACTIVITY, type ɵTmGridHeaderActivity } from './header-activity';
 
 /**
@@ -173,12 +174,10 @@ export interface ɵTmGridRecoverySource {
   readonly deferredLabels: WritableSignal<readonly ɵTmGridDeferredLabel[]>;
   /** Count of cells awaiting a resolution. */
   readonly pendingCount: Signal<number>;
-  /** The engine, whose clipboard settles a commit's request. */
-  readonly engine: Pick<TmGridEngine, 'clipboard'>;
-  /** Loads the code, one attempt at a time; `reload` makes the attempt from the grid's own loader. */
-  loadEditing(
-    reload?: (load: () => Promise<ɵTmGridEditingCode>) => Promise<ɵTmGridEditingCode>,
-  ): void;
+  /** The engine, whose clipboard settles a commit's request, and whose columns say what a waiting cell holds. */
+  readonly engine: Pick<TmGridEngine, 'clipboard' | 'model'>;
+  /** Loads the code, one attempt at a time. */
+  loadEditing(): void;
   /** Focuses the grid. */
   focus(): void;
 }
@@ -190,7 +189,10 @@ export interface ɵTmGridRecoverySource {
  */
 export const ɵTM_GRID_EDITING_LOADER = new InjectionToken<() => Promise<ɵTmGridEditingCode>>(
   'ɵTM_GRID_EDITING_LOADER',
-  { providedIn: 'root', factory: () => () => import('@tellma/core-ui/grid-editing') },
+  {
+    providedIn: 'root',
+    factory: () => ɵtmReloading(() => import('@tellma/core-ui/grid-editing'), 'ɵTmGridEditing'),
+  },
 );
 
 /**
@@ -828,7 +830,9 @@ export interface ɵTmGridCoreDeps<T> {
   /** The `rowDeletable` input: which rows the delete commands may remove. */
   readonly rowDeletable?: Signal<((row: T) => boolean) | undefined>;
   /** The `dependentEdits` input: the edits that follow from a cell write. */
-  readonly dependentEdits?: Signal<((edit: TmCellEdit, row: T) => readonly TmCellEdit[]) | undefined>;
+  readonly dependentEdits?: Signal<
+    ((edit: TmCellEdit, row: T) => readonly TmCellEdit[]) | undefined
+  >;
   /** The loading flag. */
   readonly loading: Signal<boolean>;
   /** Whether the find bar is enabled. */
@@ -1058,6 +1062,8 @@ export interface ɵTmGridViewCore {
    * dropped, and the next one asks for the code again.
    */
   menuLoadFailed(): void;
+  /** Loads the editing code, one attempt at a time; nothing to do while a load runs or once the code is in place. */
+  loadEditing(): void;
   /** The scroller's scroll handler. */
   onScroll(event: Event): void;
   /** The scroller's keydown handler. */
@@ -1198,7 +1204,10 @@ export class ɵTmGridCore<T>
   private dragCleanup: (() => void) | null = null;
   private menuRef: TmMenu | null = null;
   /** A context-menu open asked for before the menu attached; it opens on attach. */
-  private pendingMenuOpen: { readonly anchor: TmMenuAnchor; readonly options: TmMenuOpenOptions | undefined } | null = null;
+  private pendingMenuOpen: {
+    readonly anchor: TmMenuAnchor;
+    readonly options: TmMenuOpenOptions | undefined;
+  } | null = null;
   /** Whether the context menu was asked for before it attached. */
   private readonly menuWantedSignal = signal(false);
   /** Whether the context menu was asked for: the view loads it then. */
@@ -1313,6 +1322,8 @@ export class ɵTmGridCore<T>
   >;
   /** Field-validation-errored cells keyed for dedupe with invalid inputs. */
   private readonly fieldErrorCells: Signal<ReadonlyMap<string, FieldErrorCell>>;
+  /** Every errored cell once, whether its field or its rejected text is at fault, keyed as `fieldErrorCells`. */
+  private readonly erroredCells: Signal<ReadonlyMap<string, FieldErrorCell>>;
   /** Every errored cell by identity (collapsed ones included), the jump order. */
   private readonly errorCellRefs: Signal<readonly FieldErrorCell[]>;
   /** The active cell's raw field errors (feeds the localized overlay message). */
@@ -1814,16 +1825,8 @@ export class ɵTmGridCore<T>
     this.checkAllState = computed(() => {
       const selected = deps.selectedIds();
       const rows = this.rows();
-      if (rows.length === 0 || selected.size === 0) {
-        return 'none';
-      }
       const rowIdOf = deps.rowId();
-      let checked = 0;
-      for (const row of rows) {
-        if (selected.has(rowIdOf(row))) {
-          checked += 1;
-        }
-      }
+      const checked = selected.size && rows.filter((row) => selected.has(rowIdOf(row))).length;
       return checked === 0 ? 'none' : checked === rows.length ? 'all' : 'mixed';
     });
 
@@ -1859,13 +1862,10 @@ export class ɵTmGridCore<T>
     this.findOpen = this.findOpenSignal.asReadonly();
     this.findQuery = this.findQuerySignal.asReadonly();
     this.findMatchCount = computed(() => this.findMatchesSignal().length);
-    this.findMatchKeys = computed(() => {
-      const keys = new Set<string>();
-      for (const match of this.findMatchesSignal()) {
-        keys.add(errorCellKey(match.rowId, match.columnId));
-      }
-      return keys;
-    });
+    this.findMatchKeys = computed(
+      () =>
+        new Set(this.findMatchesSignal().map((match) => errorCellKey(match.rowId, match.columnId))),
+    );
     this.activeFindMatchSignal = computed(
       () => this.findMatchesSignal()[this.findActiveIndexSignal()] ?? null,
     );
@@ -1949,8 +1949,7 @@ export class ɵTmGridCore<T>
       }
       return map;
     });
-    // Every errored cell once, whether its field or its rejected text is at fault.
-    const erroredCells = computed(() => {
+    this.erroredCells = computed(() => {
       const cells = new Map(this.fieldErrorCells());
       for (const { rowId, columnId } of this.engine.annotations.invalidCells()) {
         if (this.errorCellEditable(rowId, columnId)) {
@@ -1959,13 +1958,15 @@ export class ɵTmGridCore<T>
       }
       return cells;
     });
-    this.errorCount = computed(() => erroredCells().size);
+    this.errorCount = computed(() => this.erroredCells().size);
     this.pendingCount = computed(() => this.engine.annotations.pendingCount());
     this.heldCells = computed(() => {
       const { annotations } = this.engine;
       const held: TmGridHeldCell[] = [];
       // The usual case walks no row.
-      for (const row of annotations.pendingCount() + annotations.invalidCount() ? this.rows() : []) {
+      for (const row of annotations.pendingCount() + annotations.invalidCount()
+        ? this.rows()
+        : []) {
         const rowId = this.deps.rowId()(row);
         for (const column of this.columnsInternal()) {
           const invalid = annotations.invalidInput(rowId, column.id);
@@ -1984,7 +1985,7 @@ export class ɵTmGridCore<T>
       // A stable order over ALL errored cells — collapsed-subtree rows
       // included, so the jump can reach them (the chip's count already does)
       // — by row model order, then column index.
-      return [...erroredCells().values()].sort(
+      return [...this.erroredCells().values()].sort(
         (a, b) =>
           model.modelIndexOfRow(a.rowId) - model.modelIndexOfRow(b.rowId) ||
           model.columnIndexOf(a.columnId) - model.columnIndexOf(b.columnId),
@@ -2001,24 +2002,16 @@ export class ɵTmGridCore<T>
         return [];
       }
       const { view, column } = target;
-      const rowField = ɵtmRowField(tree, view.modelIndex);
-      if (rowField === undefined) {
-        return [];
-      }
       const columns = this.columnsInternal();
       // The row's aggregated errors, narrowed to the ones this milestone
       // attributes to the active cell (same attribution as the tally) — and
       // only touched fields, so a fresh new row's active cell stays quiet
       // until edited (matches the tally's touched gate).
-      return rowField()
-        .errorSummary()
-        .filter((error) => {
-          const field = error.fieldTree();
-          return (
-            this.errorDisplay(fieldErrorState(field)) &&
-            this.attributeErrorColumn(error, columns).id === column.id
-          );
-        });
+      return (ɵtmRowField(tree, view.modelIndex)?.().errorSummary() ?? []).filter(
+        (error) =>
+          this.errorDisplay(fieldErrorState(error.fieldTree())) &&
+          this.attributeErrorColumn(error, columns).id === column.id,
+      );
     });
     this.activeCellResolvedErrors = tmResolveFieldErrors(
       this.activeCellFieldErrors,
@@ -2065,26 +2058,26 @@ export class ɵTmGridCore<T>
       // A press anywhere drops a context-menu open still waiting for its code
       // (a right-click's own press comes before its contextmenu event).
       this.cancelPendingMenu();
-      if (event.target instanceof Node && !deps.host.contains(event.target)) {
+      if (pressed) {
+        this.hurryPreload(); // a press inside: the next key may need the editing code
+      } else {
         this.lastOutsidePointerDown = Date.now();
         this.gridOwnsFocus = false; // the user is interacting outside the grid
-      } else if (event.target instanceof Node) {
-        this.hurryPreload(); // a press inside: the next key may need the editing code
       }
     };
     const onDocumentFocusIn = (event: Event): void => {
-      const target = event.target;
+      const target = event.target instanceof Element ? event.target : null;
+      const inside = target !== null && deps.host.contains(target);
       const entered = !this.gridOwnsFocus && !pressed;
       pressed = false;
-      this.gridOwnsFocus =
-        target instanceof Element && (deps.host.contains(target) || this.inOverlay(target));
-      this.overlayFocus = target instanceof Element && this.inOverlay(target) ? target : null;
-      if (target instanceof Element) {
+      this.overlayFocus = target !== null && this.inOverlay(target) ? target : null;
+      this.gridOwnsFocus = inside || this.overlayFocus !== null;
+      if (target !== null) {
         this.trackHeaderFocus(target);
       }
       // Focus arriving in the grid (a press, Tab, or code) may be followed at
       // once by a key that needs the editing code.
-      if (target instanceof Element && deps.host.contains(target)) {
+      if (inside) {
         this.hurryPreload();
         // Rows that open say their keys once each time the keyboard brings
         // focus in, wherever it lands. An `aria-describedby` on the scroller
@@ -2249,9 +2242,9 @@ export class ɵTmGridCore<T>
     return reversed === -1 ? refs.length - 1 : refs.length - 1 - reversed;
   }
 
-  /** Drops the user-visible undo history (consumer save/cancel moments). */
+  /** Drops the undo history and what the cells hold in place of a value (consumer save/cancel moments). */
   clearHistory(): void {
-    this.engineInstance?.history.clear();
+    this.engineInstance?.clearHistory();
     this.handle?.clearHistory();
   }
 
@@ -2882,9 +2875,7 @@ export class ɵTmGridCore<T>
    * as Enter does on a cell's content.
    */
   private activateHeaderContent(slot: number): void {
-    const element = untracked(this.scrollerSignal)?.querySelector(headerSlotSelector(slot));
-    const candidates = element?.querySelectorAll<HTMLElement>(HEADER_CONTENT_SELECTOR) ?? [];
-    const content = [...candidates].find((candidate) => !this.inOverlay(candidate));
+    const content = this.inHeader(slot, HEADER_CONTENT_SELECTOR);
     if (content?.matches('a[href], button')) {
       content.click();
     } else {
@@ -2894,11 +2885,16 @@ export class ɵTmGridCore<T>
 
   /** Clicks a header's first action (outside any overlay it opened); whether it had one. */
   private clickHeaderAction(slot: number): boolean {
-    const element = untracked(this.scrollerSignal)?.querySelector(headerSlotSelector(slot));
-    const actions = element?.querySelectorAll<HTMLElement>(HEADER_ACTION_SELECTOR) ?? [];
-    const action = [...actions].find((candidate) => !this.inOverlay(candidate));
+    const action = this.inHeader(slot, HEADER_ACTION_SELECTOR);
     action?.click();
     return action !== undefined;
+  }
+
+  /** The first element in a header that a selector matches, outside any overlay it opened. */
+  private inHeader(slot: number, selector: string): HTMLElement | undefined {
+    const element = untracked(this.scrollerSignal)?.querySelector(headerSlotSelector(slot));
+    const found = element?.querySelectorAll<HTMLElement>(selector) ?? [];
+    return [...found].find((candidate) => !this.inOverlay(candidate));
   }
 
   /**
@@ -2972,13 +2968,7 @@ export class ɵTmGridCore<T>
         this.requestFocusActive();
         return true;
       }
-      const vertical =
-        !intent.jump &&
-        (intent.motion === 'up' ||
-          intent.motion === 'down' ||
-          intent.motion === 'pageUp' ||
-          intent.motion === 'pageDown');
-      if (!vertical) {
+      if (intent.jump || !['up', 'down', 'pageUp', 'pageDown'].includes(intent.motion)) {
         this.rowEndFocusSignal.set(false);
       }
       return null;
@@ -3231,14 +3221,10 @@ export class ɵTmGridCore<T>
     if (this.inOverlay(target)) {
       return; // a cell-anchored overlay surface (see `inOverlay`)
     }
-    if (target.closest('[data-tm-resize]') !== null) {
-      return; // the resize controller owns the gesture
-    }
-    if (target.closest('[data-tm-handle]') !== null) {
-      return; // the touch handle owns its gesture (beginHandleDrag)
-    }
-    if (target.closest('[data-tm-editor]') !== null) {
-      return; // presses inside the open editor keep their native semantics
+    if (target.closest('[data-tm-resize], [data-tm-handle], [data-tm-editor]') !== null) {
+      // The resize controller and the touch handle (beginHandleDrag) own their gestures, and
+      // presses inside the open editor keep their native semantics.
+      return;
     }
     if (target.closest('[data-tm-checkcell], [data-tm-checkhdr]') !== null) {
       // Checkbox chrome (§8.8) toggles on CLICK (a pan never synthesizes
@@ -3646,7 +3632,10 @@ export class ɵTmGridCore<T>
     // contextmenu; if that one lands here (focus still on the scroller), just
     // swallow it — the menu is already open, reopening would flicker/re-anchor.
     // An open asked for before the menu arrived is in flight the same way.
-    if ((menu !== null && untracked(menu.isOpen)) || (menu === null && this.pendingMenuOpen !== null)) {
+    if (
+      (menu !== null && untracked(menu.isOpen)) ||
+      (menu === null && this.pendingMenuOpen !== null)
+    ) {
       return;
     }
     if (untracked(() => this.engine.edit.session()) !== null) {
@@ -3657,7 +3646,9 @@ export class ɵTmGridCore<T>
     const element = this.activeCellElement();
     // The keyboard's menu names the active cell's row, except on a column
     // header, whose selection made a data cell active: that menu names none.
-    this.noteMenuRow(keyboardSourced && (target?.closest('[data-tm-colhdr]') ?? null) === null ? element : target);
+    this.noteMenuRow(
+      keyboardSourced && (target?.closest('[data-tm-colhdr]') ?? null) === null ? element : target,
+    );
     const anchor =
       keyboardSourced && element !== null
         ? element.getBoundingClientRect()
@@ -3749,8 +3740,12 @@ export class ɵTmGridCore<T>
    * @param target - The pressed element, or the active cell's (the row-end cell's while it holds the ring) for the keyboard.
    */
   private noteMenuRow(target: Element | null): void {
-    const row = Number(target?.closest('[data-tm-rowhdr], [data-tm-cell]')?.getAttribute('data-row') ?? NaN);
-    this.menuRowIdSignal.set(Number.isInteger(row) ? (untracked(() => this.engine.model.rowAt(row))?.id ?? null) : null);
+    const row = Number(
+      target?.closest('[data-tm-rowhdr], [data-tm-cell]')?.getAttribute('data-row') ?? NaN,
+    );
+    this.menuRowIdSignal.set(
+      Number.isInteger(row) ? (untracked(() => this.engine.model.rowAt(row))?.id ?? null) : null,
+    );
   }
 
   /**
@@ -4005,7 +4000,8 @@ export class ɵTmGridCore<T>
       editable: () => this.editable(),
       canAddRows: () => this.deps.newRow() !== undefined,
       rowDeletable: (row) => untracked(() => this.deps.rowDeletable?.())?.(row) ?? true,
-      dependentEdits: (edit, row) => untracked(() => this.deps.dependentEdits?.())?.(edit, row) ?? [],
+      dependentEdits: (edit, row) =>
+        untracked(() => this.deps.dependentEdits?.())?.(edit, row) ?? [],
       locale: () => this.deps.locale(),
       calendar: () => this.deps.calendar().id,
       tenantId: () => this.deps.tenantId(),
@@ -4571,9 +4567,7 @@ export class ɵTmGridCore<T>
             (session !== null &&
               session.cell.row === viewIndex &&
               session.columnId === column.id) ||
-            (popupView !== null &&
-              popupView.row === viewIndex &&
-              popupView.columnId === column.id),
+            (popupView !== null && popupView.row === viewIndex && popupView.columnId === column.id),
           invalid,
           // The placeholder row included: its cells in readonly COLUMNS are
           // just as uneditable before materialization as after, and styling
@@ -5263,12 +5257,9 @@ export class ɵTmGridCore<T>
    * the code is installed (see `installEditing`). A failure or a timeout
    * leaves any draft open and usable, reports the error once per grid, and
    * lets the next gesture ask again; while entity text waits for the code,
-   * the recovery in the deferred chunk asks again by itself, through
-   * `reload`, which makes the attempt from the grid's own loader.
+   * the recovery in the deferred chunk asks again by itself.
    */
-  loadEditing(
-    reload?: (load: () => Promise<ɵTmGridEditingCode>) => Promise<ɵTmGridEditingCode>,
-  ): void {
+  loadEditing(): void {
     if (this.editing !== null || this.editingRequested || this.destroyed) {
       return;
     }
@@ -5296,8 +5287,7 @@ export class ɵTmGridCore<T>
     this.endLoad = end;
     // A loader that throws at once fails the promise, as one that rejects does.
     const loading = new Promise<ɵTmGridEditingCode>((resolve) => {
-      const load = injector.get(ɵTM_GRID_EDITING_LOADER);
-      resolve(reload === undefined ? load() : reload(load));
+      resolve(injector.get(ɵTM_GRID_EDITING_LOADER)());
     });
     loading.then(
       (code) => {
@@ -6455,19 +6445,15 @@ export class ɵTmGridCore<T>
         const session = this.engine.edit.session();
         const popupView = this.popupViewSignal();
         const rowEndActive = this.rowEndActive();
-        this.fieldErrorCells();
+        const target = this.cellTarget(active);
+        const errored =
+          target !== null &&
+          this.erroredCells().has(errorCellKey(target.view.id, target.column.id));
         untracked(() => {
           let element: Element | null = null;
           // A popup pane, open or read-only, shows its editor's own
           // diagnostics: the cell's popover stays closed (spec 0010 §C.15).
-          if (
-            editable &&
-            session === null &&
-            popupView === null &&
-            active !== null &&
-            !rowEndActive &&
-            this.isCellInError(active)
-          ) {
+          if (editable && session === null && popupView === null && !rowEndActive && errored) {
             element = this.activeCellElement();
           }
           if (untracked(this.errorAnchorSignal) !== element) {
@@ -6879,18 +6865,6 @@ export class ɵTmGridCore<T>
     const view = cell && this.engine.model.rowAt(cell.row);
     const column = cell && this.columnsInternal()[cell.col];
     return view && column ? { view, column } : null;
-  }
-
-  /** Whether a cell is errored (invalid input or field-invalid), untracked. */
-  private isCellInError(cell: TmRowCol): boolean {
-    return untracked(() => {
-      const target = this.cellTarget(cell);
-      return (
-        target !== null &&
-        (this.engine.annotations.invalidInput(target.view.id, target.column.id) !== undefined ||
-          this.fieldErrorCells().has(errorCellKey(target.view.id, target.column.id)))
-      );
-    });
   }
 
   private onDestroy(): void {

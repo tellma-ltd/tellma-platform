@@ -392,8 +392,9 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
   }
 
   /**
-   * Drops the undo/redo history — the consumer calls it at save/cancel
-   * moments and on wholesale reloads.
+   * Drops the undo/redo history, and with it the rejected text and the
+   * lookups in flight its cells hold in place of a value — the consumer
+   * calls it at save/cancel moments and on wholesale reloads.
    */
   clearHistory(): void {
     this.core.clearHistory();

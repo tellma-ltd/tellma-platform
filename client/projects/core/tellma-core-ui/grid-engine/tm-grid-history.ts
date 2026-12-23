@@ -454,7 +454,12 @@ export class TmGridHistory<T = unknown> {
       );
       return true;
     }
-    this.redoStack.push(entry);
+    // An entry still waiting for a lookup is not redone: its lookup is
+    // withdrawn, so a redo would write the cleared value with nothing to say
+    // that a value is still to come.
+    if (!wasOpen) {
+      this.redoStack.push(entry);
+    }
     this.version.update((v) => v + 1);
     this.options.host?.onNotice?.({ kind: 'undoApplied', opKind: entry.kind, skippedRows: skipped });
     return true;

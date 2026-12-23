@@ -3,14 +3,20 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { Component, ErrorHandler, signal, viewChild } from '@angular/core';
+import { Component, ErrorHandler, input, signal, type Type, viewChild } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { form } from '@angular/forms/signals';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 
-import { ɵTM_GRID_EDITING_LOADER, type ɵTmGridEditingCode } from './internal/grid-core';
-import { ɵtmReloadEditingCode } from './internal/grid-recovery';
+import {
+  ɵTM_GRID_EDITING_LOADER,
+  type ɵTmGridEditingCode,
+  type ɵTmGridRecoverySource,
+} from './internal/grid-core';
+import { ɵtmGridDeferredParts, ɵTmGridRecoveryBand } from './internal/grid-deferred';
+import { ɵtmReloading } from './internal/grid-reload';
+import { ɵTM_GRID_DEFERRED, type ɵTmGridDeferredParts } from './internal/grid-view';
 import { TmGrid } from './tm-grid';
 import { TmGridColumn } from './tm-grid-column';
 
@@ -47,7 +53,13 @@ const AGENTS: readonly Agent[] = [
 @Component({
   imports: [TmGrid, TmGridColumn],
   template: `
-    <tm-grid gridId="recovery" [field]="f" [rowId]="rowId" style="block-size: 240px">
+    <tm-grid
+      gridId="recovery"
+      [field]="f"
+      [rowId]="rowId"
+      [readonly]="readonly()"
+      style="block-size: 240px"
+    >
       <tm-grid-column
         key="agentId"
         type="entity"
@@ -72,6 +84,8 @@ class RecoveryHost {
   ]);
   /** The field tree the grid edits. */
   readonly f = form(this.model);
+  /** Whether the grid is read-only. */
+  readonly readonly = signal(false);
   /** Reads a row's identity. */
   readonly rowId = (row: Line): number => row.id;
   /** Finds the agents whose label contains the query. */
@@ -187,9 +201,11 @@ describe('tm-grid recovery of its editing code', () => {
     await import('@tellma/core-ui/grid-editing');
     fixture = TestBed.createComponent(RecoveryHost);
     await fixture.whenStable();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await fixture.whenStable();
-    expect(root().querySelector('tm-grid-recovery')).not.toBeNull();
+    // The band asks for the recovery's own chunk as it renders.
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(root().querySelector('tm-grid-recovery')).not.toBeNull();
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     root().querySelector<HTMLElement>('.tm-grid__scroller')!.focus();
     press('ArrowDown');
@@ -287,6 +303,41 @@ describe('tm-grid recovery of its editing code', () => {
     expect(loader.calls).toBe(calls);
   });
 
+  it('Discard puts back a value that an edit set between two waiting texts, not the one before it', async () => {
+    await draft('Bob');
+    // An edit in between, as a fill or a resolved paste makes: the cell holds Bob's id, so "Dana" replaces it.
+    fixture.componentInstance.grid().applyTransaction([{ rowId: 1, key: 'agentId', value: 12 }]);
+    press('ArrowUp');
+    await pass();
+    await draft('Dana');
+    expect(fixture.componentInstance.model()[0]!.agentId).toBeNull();
+    await pass(1000);
+    await pass(2000);
+    await pass(4000);
+    button('Discard').click();
+    await pass();
+    expect(fixture.componentInstance.model()[0]!.agentId).toBe(12);
+  });
+
+  it('an undone commit is not redone: its lookup is withdrawn, so nothing would hold the cleared value', async () => {
+    const chord = (key: string): void => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key,
+          code: `Key${key.toUpperCase()}`,
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+    };
+    await draft('Bob');
+    chord('z');
+    await pass();
+    chord('y');
+    await pass();
+    expect([fixture.componentInstance.model()[0]!.agentId, cell(0, 0)]).toEqual([11, 'Alice']);
+  });
+
   it('an undone commit no longer waits', async () => {
     await draft('Bob');
     document.activeElement!.dispatchEvent(
@@ -307,27 +358,210 @@ describe('tm-grid recovery of its editing code', () => {
   });
 });
 
-describe('ɵtmReloadEditingCode', () => {
-  it("uses the grid's own loader for an error that names no file", async () => {
-    const code = {} as ɵTmGridEditingCode;
-    const load = vi.fn(() => Promise.resolve(code));
-    expect(await ɵtmReloadEditingCode(new Error('No editing code after 50 ms.'), load)).toBe(code);
+describe('tm-grid recovery when its own chunk fails, or is not wanted', () => {
+  /** Renders a grid over the deferred parts whose band is `band`, and waits until they arrived. */
+  async function mount(
+    readonly: boolean,
+    band: Type<unknown>,
+  ): Promise<ComponentFixture<RecoveryHost>> {
+    const parts = await TestBed.inject(ɵTM_GRID_DEFERRED)();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideTellmaUi(),
+        {
+          provide: ɵTM_GRID_DEFERRED,
+          useValue: () => Promise.resolve({ ...parts, recovery: band }),
+        },
+        { provide: ɵTM_GRID_EDITING_LOADER, useValue: new FlakyLoader().load },
+        { provide: ErrorHandler, useValue: { handleError: () => undefined } },
+      ],
+      rethrowApplicationErrors: false,
+    });
+    const fixture = TestBed.createComponent(RecoveryHost);
+    fixture.componentInstance.readonly.set(readonly);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  /** A band that counts its renders, and holds nothing. */
+  @Component({ selector: 'tm-test-band', template: '' })
+  class Band {
+    /** The bands rendered. */
+    static made = 0;
+    /** The grid. */
+    readonly core = input<unknown>();
+    constructor() {
+      Band.made += 1;
+    }
+  }
+
+  beforeEach(() => (Band.made = 0));
+
+  it('a read-only grid renders no band, so it never asks for the chunk; an editable one does', async () => {
+    await mount(true, Band);
+    expect(Band.made).toBe(0);
+    TestBed.resetTestingModule();
+    await mount(false, Band);
+    expect(Band.made).toBe(1);
+  });
+
+  it('a band whose chunk fails renders nothing and breaks nothing, and asks again as the editing code fails again', async () => {
+    let online = false;
+    @Component({ selector: 'tm-test-recovered', template: 'Recovered' })
+    class Recovered {
+      /** The grid. */
+      readonly core = input<unknown>();
+    }
+    const load = vi.fn(() =>
+      online
+        ? Promise.resolve({ ɵTmGridRecovery: Recovered })
+        : Promise.reject(new Error('The file did not arrive.')),
+    );
+    const failure = signal<unknown>(new Error('The editing code failed.'));
+    @Component({
+      imports: [ɵTmGridRecoveryBand],
+      template: `<tm-grid-recovery-band [core]="core" />`,
+    })
+    class BandHost {
+      /** The grid, as far as the band reads it. */
+      readonly core = { editingFailure: failure } as unknown as ɵTmGridRecoverySource;
+    }
+    // The parts take the grid's loader of lazy files; this one loads what the test says.
+    const { recovery } = ɵtmGridDeferredParts((() => load) as unknown as typeof ɵtmReloading);
+    expect(recovery).toBe(ɵTmGridRecoveryBand);
+    TestBed.configureTestingModule({ providers: [provideTellmaUi()] });
+    const fixture = TestBed.createComponent(BandHost);
+    await fixture.whenStable();
+    expect([load.mock.calls.length, fixture.nativeElement.textContent]).toEqual([1, '']);
+    online = true;
+    failure.set(new Error('It failed again.'));
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toBe('Recovered');
+    });
+  });
+});
+
+describe('tm-grid recovery when its deferred chunk fails too', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('loads the code again by itself while entity text waits, and only then, asking for that chunk after each failure', async () => {
+    const parts = await TestBed.inject(ɵTM_GRID_DEFERRED)();
+    await parts.recoveryStrings();
+    TestBed.resetTestingModule();
+    let online = false;
+    const deferred = vi.fn((): Promise<ɵTmGridDeferredParts> =>
+      online ? Promise.resolve(parts) : Promise.reject(new Error('The file did not arrive.')),
+    );
+    const loader = new FlakyLoader();
+    TestBed.configureTestingModule({
+      providers: [
+        provideTellmaUi(),
+        { provide: ɵTM_GRID_DEFERRED, useValue: deferred },
+        { provide: ɵTM_GRID_EDITING_LOADER, useValue: loader.load },
+        { provide: ErrorHandler, useValue: { handleError: () => undefined } },
+      ],
+      rethrowApplicationErrors: false,
+    });
+    const fixture = TestBed.createComponent(RecoveryHost);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fixture.whenStable();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pass = async (ms = 0): Promise<void> => {
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    const root = fixture.nativeElement as HTMLElement;
+
+    // --- Both files failed, and nothing waits: nothing is asked for ---
+    await pass(60_000);
+    const before = deferred.mock.calls.length;
+    await pass(60_000);
+    expect([deferred.mock.calls.length, loader.calls]).toEqual([before, 1]);
+
+    // --- Entity text waits: both are asked for again, one round at a time, until they arrive ---
+    root.querySelector<HTMLElement>('.tm-grid__scroller')!.focus();
+    const press = (key: string): void => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    };
+    press('ArrowDown');
+    await pass();
+    press('F2');
+    const input = root.querySelector<HTMLInputElement>('input[data-tm-draft]')!;
+    input.value = 'Bob';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    press('Enter');
+    await pass();
+    await pass();
+    const typed = [loader.calls, deferred.mock.calls.length];
+    for (let round = 0; round < 2; round++) {
+      await pass(4000);
+      await pass();
+    }
+    expect([loader.calls, deferred.mock.calls.length]).toEqual(typed.map((calls) => calls + 2));
+    expect(root.querySelector('tm-grid-recovery')).toBeNull();
+
+    // --- The network is back: the next round loads the code, which looks the text up ---
+    online = true;
+    loader.works = true;
+    await pass(4000);
+    await vi.waitFor(async () => {
+      await pass(100);
+      expect(fixture.componentInstance.model()[0]!.agentId).toBe(12);
+    });
+    const arrived = deferred.mock.calls.length;
+    await pass(60_000);
+    expect(deferred.mock.calls.length).toBe(arrived);
+  });
+});
+
+describe('ɵtmReloading', () => {
+  it('shares one load among its callers, and keeps the one that succeeded', async () => {
+    const file = { part: 1 };
+    const load = vi.fn(() => Promise.resolve(file));
+    const reload = ɵtmReloading(load, 'part');
+    expect(await Promise.all([reload(), reload()])).toEqual([file, file]);
+    expect(await reload()).toBe(file);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('loads as before after an error that names no file, or a module that is not the file', async () => {
+    const load = vi
+      .fn<() => Promise<{ readonly part?: number }>>()
+      .mockRejectedValueOnce(new Error('The network dropped.'))
+      .mockResolvedValueOnce({})
+      .mockResolvedValue({ part: 1 });
+    const reload = ɵtmReloading(load, 'part');
+    await expect(reload()).rejects.toThrow('The network dropped.');
+    await expect(reload()).rejects.toThrow('no part');
+    expect(await reload()).toEqual({ part: 1 });
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
   it('asks for the file the browser named, under a new address each time', async () => {
-    const load = vi.fn();
     const url = `${location.origin}/no-such-file.js`;
-    let error: unknown = new TypeError(`Failed to fetch dynamically imported module: ${url}`);
+    const load = vi.fn((): Promise<{ readonly part: number }> =>
+      Promise.reject(new TypeError(`Failed to fetch dynamically imported module: ${url}`)),
+    );
+    const reload = ɵtmReloading(load, 'part');
+    await reload().catch(() => undefined);
     const asked: string[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       // Each failure names the address that attempt asked for.
-      error = await ɵtmReloadEditingCode(error, load).catch((failure: unknown) => failure);
-      asked.push(String(error).slice(String(error).indexOf(url)));
+      const error = String(await reload().catch((failure: unknown) => failure));
+      asked.push(error.slice(error.indexOf(url)));
     }
     expect(asked[0]).toMatch(/no-such-file\.js\?retry=\d+$/);
     expect(asked[1]).toMatch(/no-such-file\.js\?retry=\d+$/);
     expect(asked[1]).not.toBe(asked[0]);
-    expect(load).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

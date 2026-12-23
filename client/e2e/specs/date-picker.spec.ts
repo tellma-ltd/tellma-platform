@@ -42,6 +42,26 @@ test.describe('the first open on a slow connection', () => {
   /** The popup while its calendar's code loads. */
   const shell = (page: Page) => page.locator('.tm-date-picker__shell');
 
+  /** The showcase's first date field: its input, and the button that opens its calendar. */
+  const field = (page: Page) => {
+    const picker = page.getByTestId('picker-due');
+    return {
+      input: picker.locator('.tm-date-picker__input'),
+      button: picker.locator('.tm-date-picker__toggle'),
+    };
+  };
+
+  /** Fails the calendar's code. */
+  async function failCalendar(page: Page): Promise<void> {
+    await page.route(/\.js(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      if (CALENDAR.test(await response.text())) {
+        return route.abort('internetdisconnected');
+      }
+      return route.fulfill({ response });
+    });
+  }
+
   /** Holds the calendar's code back until the returned function is called. */
   async function holdCalendar(page: Page): Promise<() => void> {
     let release: () => void = () => undefined;
@@ -101,6 +121,44 @@ test.describe('the first open on a slow connection', () => {
     await page.waitForTimeout(300);
     await expect(popup(page)).toHaveCount(0);
     await expect(input).toBeFocused();
+  });
+
+  for (const state of ['loading', 'failed'] as const) {
+    test(`opened by its button and ${state}, Escape dismisses it`, async ({ page }) => {
+      await (state === 'loading' ? holdCalendar(page) : failCalendar(page));
+      await page.goto(storyUrl('date-picker'));
+      const { input, button } = field(page);
+      await button.click();
+      await expect(shell(page)).toBeVisible();
+      if (state === 'failed') {
+        await expect(shell(page).getByRole('alert')).toBeVisible();
+      }
+      await expect(button).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(shell(page)).toHaveCount(0);
+      await expect(input).toBeFocused();
+    });
+  }
+
+  test('opened by its button, it closes as Tab moves on, and a late calendar takes no focus', async ({
+    page,
+  }) => {
+    const release = await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const { button } = field(page);
+    await button.click();
+    await expect(shell(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(shell(page)).toHaveCount(0);
+
+    const landed = page.waitForResponse(
+      async (response) => response.url().includes('.js') && CALENDAR.test(await response.text()),
+    );
+    release();
+    await landed;
+    await page.waitForTimeout(300);
+    await expect(popup(page)).toHaveCount(0);
+    await expect(button).not.toBeFocused();
   });
 });
 

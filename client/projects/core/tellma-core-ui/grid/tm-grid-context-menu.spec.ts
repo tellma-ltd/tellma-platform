@@ -8,6 +8,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 
+import { ɵtmReloading } from './internal/grid-reload';
 import { ɵTM_GRID_DEFERRED, type ɵTmGridDeferredLoader, type ɵTmGridDeferredParts } from './internal/grid-view';
 import { TmGrid } from './tm-grid';
 import { TmGridColumn } from './tm-grid-column';
@@ -92,7 +93,7 @@ async function until(condition: () => boolean, what: string): Promise<void> {
  * @returns The parts.
  */
 async function realParts(): Promise<ɵTmGridDeferredParts> {
-  return (await import('./internal/grid-deferred')).ɵtmGridDeferredParts();
+  return (await import('./internal/grid-deferred')).ɵtmGridDeferredParts(ɵtmReloading);
 }
 
 /**

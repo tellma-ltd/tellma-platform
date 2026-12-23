@@ -529,8 +529,8 @@ describe('tm-date-picker while its calendar loads', () => {
     readonly render: (state: DeferBlockState) => Promise<void>;
   }
 
-  /** Renders the page and opens the popup, its calendar not loaded. */
-  async function openLoading(): Promise<Loading> {
+  /** Renders the page and opens the popup by the keyboard or by its button, its calendar not loaded. */
+  async function openLoading(by: 'key' | 'button' = 'key'): Promise<Loading> {
     TestBed.configureTestingModule({
       providers: [provideTellmaUi({ availableLangs: ['en', 'ar'] })],
       deferBlockBehavior: DeferBlockBehavior.Manual,
@@ -538,8 +538,13 @@ describe('tm-date-picker while its calendar loads', () => {
     const fixture = TestBed.createComponent(Host);
     await fixture.whenStable();
     const input = fixture.nativeElement.querySelector('.tm-date-picker__input') as HTMLInputElement;
-    input.focus();
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    if (by === 'key') {
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    } else {
+      // A scripted click moves no focus, as Safari's own click on a button does not.
+      toggle(input).click();
+    }
     fixture.detectChanges();
     const render = async (state: DeferBlockState): Promise<void> => {
       const [block] = (await fixture.getDeferBlocks()) as [DeferBlockFixture];
@@ -548,6 +553,10 @@ describe('tm-date-picker while its calendar loads', () => {
     };
     return { fixture, input, render };
   }
+
+  /** The control's calendar button. */
+  const toggle = (input: HTMLInputElement): HTMLButtonElement =>
+    input.parentElement!.querySelector<HTMLButtonElement>('.tm-date-picker__toggle')!;
 
   /** The popup's element, whichever state it is in. */
   const popup = (input: HTMLInputElement): HTMLElement | null =>
@@ -591,6 +600,42 @@ describe('tm-date-picker while its calendar loads', () => {
     expect(popup(input)).toBeNull();
     expect(document.activeElement).toBe(next);
     next.remove();
+  });
+
+  for (const state of ['loading', 'failed'] as const) {
+    it(`opened by its button and ${state}, it closes on Escape, which goes no further`, async () => {
+      const { fixture, input, render } = await openLoading('button');
+      if (state === 'failed') {
+        await render(DeferBlockState.Error);
+      }
+      expect(document.activeElement).toBe(toggle(input));
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(escape);
+      await fixture.whenStable();
+      expect([popup(input), escape.defaultPrevented]).toEqual([null, true]);
+      expect(document.activeElement).toBe(input);
+    });
+  }
+
+  it('opened by its button, it closes when focus moves on, so a late calendar takes no focus', async () => {
+    const { fixture, input } = await openLoading('button');
+    // The input is part of the same control.
+    input.focus();
+    await fixture.whenStable();
+    expect(popup(input)).not.toBeNull();
+    toggle(input).focus();
+    const next = document.body.appendChild(document.createElement('button'));
+    next.focus();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(document.activeElement).toBe(next);
+    next.remove();
+  });
+
+  it('opened by its button, it still gives way to the calendar, which takes focus', async () => {
+    const { input, render } = await openLoading('button');
+    await render(DeferBlockState.Complete);
+    expect(popup(input)!.contains(document.activeElement)).toBe(true);
   });
 
   it('says so when the calendar does not load, and typing still works', async () => {

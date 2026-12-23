@@ -9,12 +9,12 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { TM_UI_TRANSLATE, ɵtmRegisterUiStrings } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 
-import type { ɵTmGridEditingCode, ɵTmGridRecoverySource } from './grid-core';
+import type { ɵTmGridRecoverySource } from './grid-core';
 
 // The editable grid's way back from an editing chunk that failed to load
 // while entity text waits for it: the text cannot be looked up without that
 // chunk, so its cells stay pending and hold every save. It is a chunk of its
-// own, which arrives with the deferred one, before anything has failed.
+// own, which an editable grid's band asks for before anything has failed.
 
 /** The recovery's English strings, under `gridRecovery`; a locale pack carries the same table. */
 export const ɵTM_GRID_RECOVERY_STRINGS_EN = {
@@ -26,47 +26,6 @@ export const ɵTM_GRID_RECOVERY_STRINGS_EN = {
 
 /** The waits before each automatic attempt, in ms: three attempts, each after twice the wait before it. */
 const WAITS: readonly number[] = [1000, 2000, 4000];
-
-/** The attempts made in this document, so that no two ask for the same address. */
-let asked = 0;
-
-/** The editing code an attempt loaded under a new address, which every later attempt shares. */
-let recovered: Promise<ɵTmGridEditingCode> | null = null;
-
-/**
- * Loads the editing code again after a failed load. A browser keeps a
- * module's failure for the life of its document and answers a repeated
- * import from it, without a request, so the attempt asks for the file the
- * browser named under a new address: the server ignores the query. Where
- * the browser named no file (WebKit), or named one that is not the editing
- * code (a file it depends on), only a new document can load it, and the
- * attempt fails as before.
- *
- * @param error - The failed load's error.
- * @param load - The grid's own loader, for an error that names no file, such as a timeout.
- * @returns The editing code.
- */
-export function ɵtmReloadEditingCode(
-  error: unknown,
-  load: () => Promise<ɵTmGridEditingCode>,
-): Promise<ɵTmGridEditingCode> {
-  if (recovered !== null) {
-    return recovered;
-  }
-  const url = /https?:\/\/[^\s?]+\.m?js/.exec(String(error))?.[0];
-  if (url === undefined) {
-    return load();
-  }
-  return import(/* @vite-ignore */ `${url}?retry=${++asked}`).then(
-    (code: Partial<ɵTmGridEditingCode>) => {
-      if (code.ɵTmGridEditing === undefined || code.ɵTmGridStatusBar === undefined) {
-        throw error;
-      }
-      recovered = Promise.resolve(code as ɵTmGridEditingCode);
-      return recovered;
-    },
-  );
-}
 
 /**
  * Loads the grid's editing code again while entity text waits for it: at
@@ -168,21 +127,26 @@ export class ɵTmGridRecovery {
   }
 
   /**
-   * Drops the waiting text: each cell takes back the value the text
-   * replaced, the first of several typed into one cell.
+   * Drops the waiting text: each cell takes back the last value it held
+   * that was not itself waiting text.
    */
   protected discard(): void {
     const core = this.core();
+    const { model, clipboard } = core.engine;
+    const cleared = (columnId: string): unknown =>
+      model.columnAt(model.columnIndexOf(columnId))?.clearedValue;
     const before = new Map<string, unknown>();
     for (const { request, text, rowId, value } of core.deferredLabels()) {
       const cell = `${typeof rowId} ${rowId} ${request.columnId}`;
       if (request.context.signal.aborted) {
         continue; // undone: its cell already holds its earlier value
       }
-      if (!before.has(cell)) {
+      // A cell whose text still waits holds its cleared value, so a later text over one takes the first's.
+      // Any other value came from an edit in between, which is what this text replaced.
+      if (!before.has(cell) || !Object.is(value, cleared(request.columnId))) {
         before.set(cell, value);
       }
-      core.engine.clipboard.applyResolution(
+      clipboard.applyResolution(
         request.id,
         new Map([[text, { value: before.get(cell) }]]),
       );
@@ -195,9 +159,7 @@ export class ɵTmGridRecovery {
 
   /** Makes one attempt; the grid ignores it while another load runs. */
   private attempt(): void {
-    const core = this.core();
-    const failure = untracked(core.editingFailure);
     this.attempts.update((count) => count + 1);
-    core.loadEditing((load) => ɵtmReloadEditingCode(failure, load));
+    this.core().loadEditing();
   }
 }

@@ -127,6 +127,39 @@ describe('tm-grid held cells', () => {
     expect(host.grid().heldCells().map(({ column }) => column)).toEqual(['agentId']);
   });
 
+  it('clearHistory drops the rejected text and the lookups in flight, so each cell shows its value again', async () => {
+    const { host, harness } = await start();
+    await harness.openEditor(0, 0, 'type', 'abc');
+    await harness.commitEditor();
+    for (const key of ['ArrowUp', 'ArrowRight']) {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+      await harness.getRowCount();
+    }
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Bob');
+    document.querySelector('.tm-grid__scroller')!.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+    await vi.waitFor(() => expect(host.grid().heldCells().length).toBe(2));
+
+    // --- Cancel: the page puts the rows back, then clears the grid ---
+    host.model.set([
+      { id: 1, amount: 5, agentId: null },
+      { id: 2, amount: null, agentId: null },
+    ]);
+    host.grid().clearHistory();
+    expect(await harness.getCellText(0, 0)).toBe('5');
+    expect(await harness.getCellText(0, 1)).toBe('');
+    expect([host.grid().heldCells(), host.grid().pendingCount()]).toEqual([[], 0]);
+
+    // --- The lookup that answers late writes nothing ---
+    host.answer(new Map([['Bob', { value: 12 }]]));
+    await harness.getRowCount();
+    expect(host.model()[0]).toMatchObject({ id: 1, amount: 5, agentId: null });
+  });
+
   it('commitEdit commits the open editor and keeps focus on its cell', async () => {
     const { host, harness } = await start();
     await harness.openEditor(1, 0, 'type', '42');

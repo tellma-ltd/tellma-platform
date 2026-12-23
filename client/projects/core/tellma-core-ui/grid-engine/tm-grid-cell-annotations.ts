@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { computed, signal, untracked, type Signal } from '@angular/core';
+import { computed, signal, untracked, type Signal, type WritableSignal } from '@angular/core';
 
 import type { TmRowId } from '@tellma/core-ui/contracts';
 
@@ -168,31 +168,32 @@ export class TmGridCellAnnotations {
     this.pendingMap.set(next);
   }
 
+  /** Drops every invalid input: the text goes, and each cell shows its value. */
+  clearInvalid(): void {
+    this.invalidMap.set(new Map());
+  }
+
   /**
    * Drops invalid-input and pending entries whose row or column no longer
    * exists — called after an external data change reconciles.
    */
   prune(model: Pick<TmGridDataModel, 'modelIndexOfRow' | 'columnIndexOf'>): void {
-    const invalid = untracked(this.invalidMap);
-    const survivingInvalid = new Map(
-      [...invalid].filter(
-        ([, entry]) =>
-          model.modelIndexOfRow(entry.rowId) !== -1 && model.columnIndexOf(entry.columnId) !== -1,
-      ),
-    );
-    if (survivingInvalid.size !== invalid.size) {
-      this.invalidMap.set(survivingInvalid);
-    }
-    const pending = untracked(this.pendingMap);
-    const survivingPending = new Map(
-      [...pending].filter(
-        ([, entry]) =>
-          model.modelIndexOfRow(entry.rowId) !== -1 && model.columnIndexOf(entry.columnId) !== -1,
-      ),
-    );
-    if (survivingPending.size !== pending.size) {
-      this.pendingMap.set(survivingPending);
-    }
+    const pruneMap = <E extends TmGridCellRef>(
+      cells: WritableSignal<ReadonlyMap<string, E>>,
+    ): void => {
+      const current = untracked(cells);
+      const surviving = new Map(
+        [...current].filter(
+          ([, entry]) =>
+            model.modelIndexOfRow(entry.rowId) !== -1 && model.columnIndexOf(entry.columnId) !== -1,
+        ),
+      );
+      if (surviving.size !== current.size) {
+        cells.set(surviving);
+      }
+    };
+    pruneMap(this.invalidMap);
+    pruneMap(this.pendingMap);
     // Sequence tokens: drop vanished rows entirely (and vanished columns
     // within surviving rows) so the maps stay bounded across many deletes.
     for (const rowId of [...this.cellTokens.keys()]) {

@@ -117,7 +117,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
       [attr.aria-busy]="pending() ? 'true' : null"
       (input)="onInput()"
       (focus)="onFocus()"
-      (blur)="onBlur($event)"
+      (blur)="onBlur()"
       (keydown)="onInputKeydown($event)"
     />
     <!-- Drawn HERE, not by the enclosing field: appended after this whole
@@ -132,7 +132,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
       tabindex="-1"
       [disabled]="disabled() || readonly()"
       [attr.aria-label]="toggleLabel()"
-      (click)="onToggleClick()"
+      (click)="onToggleClick($event)"
     >
       <tm-icon [svg]="glyphs.calendar" />
     </button>
@@ -159,7 +159,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
       } @placeholder {
         <!-- The popup while the calendar's code loads: the same dialog at the same size, so the
              key that opened it is answered in its frame and nothing resizes when the calendar
-             draws. Focus stays in the input until then. -->
+             draws. Focus stays in the input, or on the button that opened it, until then. -->
         <div
           class="tm-date-picker__shell"
           role="dialog"
@@ -185,6 +185,8 @@ const POPUP_VIEWPORT_MARGIN = 8;
     class: 'tm-date-picker',
     '[class.tm-date-picker--disabled]': 'disabled()',
     '[class.tm-date-picker--invalid]': 'showsInvalid()',
+    '(keydown)': 'onKeydown($event)',
+    '(focusout)': 'onFocusOut($event)',
   },
 })
 export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | null> {
@@ -672,10 +674,13 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.focused.set(true);
   }
 
-  /** Blur commit: canonical reformat, only when the text actually changed. */
-  protected onBlur(event: FocusEvent): void {
-    // While the calendar's code loads, focus is still in the input. Once it moves on to another
-    // control the popup closes, or the calendar would arrive and take focus away from there.
+  /**
+   * Focus leaving the control, the input or the calendar button. While the
+   * calendar's code loads, or once it has failed to, focus is still in one of
+   * them. Once it moves on to another control the popup closes, or the
+   * calendar would arrive and take focus away from there.
+   */
+  protected onFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
     if (
       next instanceof Element &&
@@ -684,6 +689,10 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     ) {
       this.closePopup(false);
     }
+  }
+
+  /** Blur commit: canonical reformat, only when the text actually changed. */
+  protected onBlur(): void {
     if (this.cellHost === null && this.elementOrThrow.value !== this.textAtFocus) {
       this.commitTypedText();
     }
@@ -692,10 +701,20 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.touch.emit();
   }
 
+  /** Escape closes the popup from the input and from the calendar button alike; an open calendar handles its own. */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && untracked(this.popupOpen)) {
+      // Stage-1 Esc: close the popup only; a grid's second Esc cancels the
+      // session (its handler acts only on keys the editor left alone).
+      event.preventDefault();
+      this.closePopup(true);
+    }
+  }
+
   /**
-   * Keyboard: Enter commits typed text (standalone; a grid owns Enter);
-   * `Alt+ArrowDown` — and plain `ArrowDown` standalone — opens the popup;
-   * `Alt+ArrowUp` and `Esc` close it.
+   * The input's keys: Enter commits typed text (standalone; a grid owns
+   * Enter); `Alt+ArrowDown` — and plain `ArrowDown` standalone — opens the
+   * popup; `Alt+ArrowUp` closes it.
    */
   protected onInputKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter' && this.cellHost === null) {
@@ -713,13 +732,6 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
       } else {
         this.closePopup(true);
       }
-      return;
-    }
-    if (event.key === 'Escape' && untracked(this.popupOpen)) {
-      // Stage-1 Esc: close the popup only; a grid's second Esc cancels the
-      // session (its handler acts only on keys the editor left alone).
-      event.preventDefault();
-      this.closePopup(true);
     }
   }
 
@@ -789,10 +801,13 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   }
 
   /** The calendar button: toggles the popup (pointer/AT path; never a tab stop). */
-  protected onToggleClick(): void {
+  protected onToggleClick(event: Event): void {
     if (untracked(this.popupOpen)) {
       this.closePopup(true);
     } else {
+      // Safari gives a pressed button no focus, which would leave Escape and the next Tab unheard
+      // until the calendar arrives. The input is not focused instead: that raises a touch keyboard.
+      (event.currentTarget as HTMLElement).focus({ preventScroll: true });
       this.openPopup();
     }
   }
