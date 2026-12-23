@@ -2442,7 +2442,7 @@
     <value>{reason, select, InsertMode {تُضاف سجلات جديدة، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.} NoManifest {لم يُصدَّر هذا الملف للاستيراد، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.} other {صُدِّر هذا الملف من منشأة أخرى، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.}}</value>
   </data>
   <data name="Excel_Import_TooLargeForSynchronous" xml:space="preserve">
-    <value>هذا الملف أكبر من أن يُستورد أثناء انتظارك: {rows, number} صفًا و{bytes, number} بايت، والحد الأقصى {maxRows, number} صفًا و{maxBytes, number} بايت. استورده في الخلفية بدلًا من ذلك.</value>
+    <value>هذا الملف أكبر من أن يُستورد أثناء انتظارك: {rows, number} صفًا و{bytes, number} بايت، والحد الأقصى {maxRows, number} صفًا و{maxBytes, number} بايت. يمكن استيراده في الخلفية، إلا إذا كان الاستيراد يتطلب تسجيل دخول حديثًا، فعندها قسّم الملف.</value>
   </data>
   <data name="Excel_Import_OwnerSheetAbsent" xml:space="preserve">
     <value>تتبع صفوف هذه الورقة صفوفَ ورقة أخرى مفقودة من المصنف أو ليس فيها عمود المعرّف.</value>

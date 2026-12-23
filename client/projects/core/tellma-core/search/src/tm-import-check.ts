@@ -31,7 +31,10 @@ import { ɵtmImportCount, ɵtmImportItems, ɵtmImportText, ɵtmImportTexts } fro
 // choice among its suggestions or Ignore for each unmapped one (a choice
 // inspects the file again), Ignore every unmapped column, the mode with the
 // row key the update modes match rows by, the warnings, and for a large file
-// the note that it imports in the background with All or nothing. The
+// the note that it imports in the background, with All or nothing, or the
+// word that it is saved in parts where the server allows no such run. A
+// large file whose import needs the user's sign-in as it runs may not go to
+// the background: the step says to split it, and Import stays disabled. The
 // dialog owns the state; the step reads and writes it through its model.
 
 /** How an import adds and updates rows, as the wire names it. Internal. */
@@ -65,6 +68,8 @@ export interface ɵTmImportCheckModel {
   readonly rowKey: WritableSignal<string | null>;
   /** Whether a background import runs all or nothing. */
   readonly atomic: WritableSignal<boolean>;
+  /** Whether the file must be split: it is large, and its import never runs in the background. */
+  readonly split: Signal<boolean>;
   /** Whether an inspection runs. */
   readonly inspecting: Signal<boolean>;
   /** Whether an upload's or an import's write is in flight. */
@@ -131,7 +136,7 @@ interface TmImportColumnLine {
   readonly column: string;
   /** The column's letter and header, as the line labels it. */
   readonly label: string;
-  /** What it imports into, or why it imports nothing; `null` while it offers a choice. */
+  /** What it imports into, or why it imports nothing; a line that offers a choice shows that instead. */
   readonly text: string | null;
   /** The choice the line offers: the value chosen and the suggestions; `null` for none. */
   readonly choice: { readonly value: string | undefined; readonly options: readonly string[] } | null;
@@ -140,28 +145,35 @@ interface TmImportColumnLine {
 /** The value of a column's choice that ignores it; a path is never empty. */
 const IGNORE = '';
 
-/** The modes in the order the step offers them, with their labels' keys. */
-const MODES: readonly { readonly mode: ɵTmImportMode; readonly labelKey: string }[] = [
-  { mode: 'Insert', labelKey: 'insert' },
-  { mode: 'Update', labelKey: 'update' },
-  { mode: 'Upsert', labelKey: 'upsert' },
-];
+/** The modes in the order the step offers them; each one's label's key is its name in lower case. */
+const MODES: readonly ɵTmImportMode[] = ['Insert', 'Update', 'Upsert'];
 
-/** The sheets' statuses' labels' keys. */
-const SHEET_STATUS: Readonly<Record<string, string>> = {
-  Parent: 'sheetParent',
-  Child: 'sheetChild',
-  Manifest: 'sheetManifest',
-  Ignored: 'sheetIgnored',
-  Duplicate: 'sheetDuplicate',
-};
+/** The sheets' statuses with a label of their own, whose key is `sheet` and the status; any other sheet reads as an ignored one. */
+const SHEET_STATUS: readonly string[] = ['Parent', 'Child', 'Manifest', 'Duplicate'];
 
-/** The columns' statuses that import nothing, with their labels' keys. */
-const COLUMN_STATUS: Readonly<Record<string, string>> = {
-  Ignored: 'columnIgnored',
-  Duplicate: 'columnDuplicate',
-  ServerOwned: 'columnServerOwned',
-};
+/** The columns' statuses that import nothing; each one's label's key is `column` and the status. */
+const COLUMN_STATUS: readonly string[] = ['Ignored', 'Duplicate', 'ServerOwned'];
+
+/**
+ * Whether a sheet's rows import, rather than only show in the plan.
+ *
+ * @param sheet - The sheet.
+ * @returns Whether they do.
+ */
+function imports(sheet: TmImportPlanSheet): boolean {
+  return sheet.status === 'Parent' || sheet.status === 'Child';
+}
+
+/**
+ * A name with its detail in brackets, or the name alone.
+ *
+ * @param name - The name.
+ * @param detail - The detail; empty or `null` for none.
+ * @returns The text.
+ */
+function named(name: string, detail: string | null): string {
+  return detail ? `${name} (${detail})` : name;
+}
 
 /**
  * The plan `inspect-import` answered.
@@ -329,8 +341,8 @@ function planOf(body: TmJsonObject): TmImportPlan {
           </tm-checkbox>
         }
         <tm-radio-group data-tm-import-mode [ariaLabel]="text('mode')" [value]="model().mode()" (valueChange)="model().mode.set($event ?? 'Insert')">
-          @for (option of modes; track option.mode) {
-            <tm-radio [value]="option.mode" [label]="text(option.labelKey)" [disabled]="option.mode !== 'Insert' && plan.rowKeyCandidates.length === 0" />
+          @for (option of modes; track option) {
+            <tm-radio [value]="option" [label]="text(option.toLowerCase())" [disabled]="option !== 'Insert' && plan.rowKeyCandidates.length === 0" />
           }
         </tm-radio-group>
         @if (model().mode() !== 'Insert' && plan.rowKeyCandidates.length > 0) {
@@ -346,14 +358,14 @@ function planOf(body: TmJsonObject): TmImportPlan {
             }
           </tm-select>
         }
-        @if (plan.requiresBackground) {
-          <p data-tm-import-background>{{ text('background') }}</p>
-          @if (plan.atomicAllowed) {
-            <tm-checkbox data-tm-import-atomic [checked]="model().atomic()" (checkedChange)="model().atomic.set($event)">
-              {{ text('atomic') }}
-              <span class="tm-import-check__muted"> · {{ text('atomicHint') }}</span>
-            </tm-checkbox>
-          }
+        @if (large(); as key) {
+          <p [attr.data-tm-import-large]="key">{{ text(key) }}</p>
+        }
+        @if (large() === 'background') {
+          <tm-checkbox data-tm-import-atomic [checked]="model().atomic()" (checkedChange)="model().atomic.set($event)">
+            {{ text('atomic') }}
+            <span class="tm-import-check__muted"> · {{ text('atomicHint') }}</span>
+          </tm-checkbox>
         }
       </div>
 
@@ -411,20 +423,20 @@ export class ɵTmImportCheck {
   protected readonly columns = computed<readonly TmImportColumnLine[]>(() => {
     const choices = this.model().choices();
     return (this.plan()?.sheets ?? [])
-      .filter((sheet) => sheet.status === 'Parent' || sheet.status === 'Child')
+      .filter(imports)
       .flatMap((sheet) =>
         sheet.columns.map((column) => {
           const key = `${sheet.sheet}\n${column.column}`;
           const chosen = choices.get(key);
-          const label = column.header === '' ? column.column : `${column.column} (${column.header})`;
+          const status = column.status;
+          const label = named(column.column, column.header);
           // A column that came unmapped keeps its choice through every inspection after it.
           const choice =
-            column.status === 'Unmapped' || chosen !== undefined
-              ? { value: chosen === undefined ? undefined : (chosen.path ?? IGNORE), options: chosen?.suggestions ?? column.suggestions }
+            status === 'Unmapped' || chosen !== undefined
+              ? { value: chosen && (chosen.path ?? IGNORE), options: chosen?.suggestions ?? column.suggestions }
               : null;
-          const into = column.path === null ? null : column.language === null ? column.path : `${column.path} (${column.language})`;
-          const status = COLUMN_STATUS[column.status];
-          return { key, sheet: sheet.sheet, column: column.column, label, choice, text: choice !== null ? null : status !== undefined ? this.text(status) : into };
+          const into = column.path && named(column.path, column.language);
+          return { key, sheet: sheet.sheet, column: column.column, label, choice, text: COLUMN_STATUS.includes(status) ? this.text(`column${status}`) : into };
         }),
       );
   });
@@ -432,8 +444,24 @@ export class ɵTmImportCheck {
   /** Whether a column still maps to nothing and has no choice. */
   protected readonly unmapped = computed(() => this.columns().some((line) => line.choice !== null && line.choice.value === undefined));
 
-  /** Why Import may not run yet: an unmapped column with no choice and no Ignore every unmapped column; `null` when it may. */
-  protected readonly blocked = computed(() => (this.unmapped() && !this.model().ignoreUnmapped() ? this.text('unresolved') : null));
+  /**
+   * What the step says of a large file, as its string's key: `split` for one
+   * to split, `background` for one the background may import all or nothing,
+   * and `parts` for one it imports only in parts; `null` for a file that
+   * imports here.
+   */
+  protected readonly large = computed(() => {
+    const plan = this.plan();
+    return !plan?.requiresBackground ? null : this.model().split() ? 'split' : plan.atomicAllowed ? 'background' : 'parts';
+  });
+
+  /**
+   * Why Import may not run yet: a file to split, or an unmapped column with
+   * no choice and no Ignore every unmapped column; `null` when it may.
+   */
+  protected readonly blocked = computed(() =>
+    this.large() === 'split' ? this.text('split') : this.unmapped() && !this.model().ignoreUnmapped() ? this.text('unresolved') : null,
+  );
 
   /** The plan's warnings, each with the sheet and row it is at. */
   protected readonly warnings = computed(() =>
@@ -468,8 +496,8 @@ export class ɵTmImportCheck {
    * @returns The line.
    */
   protected sheetLabel(sheet: TmImportPlanSheet): string {
-    const status = this.text(SHEET_STATUS[sheet.status] ?? 'sheetIgnored');
-    return sheet.status === 'Parent' || sheet.status === 'Child' ? `${status} · ${this.text('sheetRows', { n: sheet.rows })}` : status;
+    const status = this.text(`sheet${SHEET_STATUS.includes(sheet.status) ? sheet.status : 'Ignored'}`);
+    return imports(sheet) ? `${status} · ${this.text('sheetRows', { n: sheet.rows })}` : status;
   }
 
   /**
@@ -497,11 +525,7 @@ export class ɵTmImportCheck {
    * @returns The message.
    */
   #message(item: TmJsonObject): string {
-    const message = ɵtmImportText(item['message']);
-    if (message !== null && message !== '') {
-      return message;
-    }
     const code = ɵtmImportText(item['code']) ?? '';
-    return this.#serverText.error({ ...item, code, message: code } as TmProblemError, this.model().entity)();
+    return ɵtmImportText(item['message']) || this.#serverText.error({ ...item, code, message: code } as TmProblemError, this.model().entity)();
   }
 }

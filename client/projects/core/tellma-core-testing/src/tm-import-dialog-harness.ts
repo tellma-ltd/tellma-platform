@@ -222,7 +222,25 @@ export class TmImportDialogHarness extends ComponentHarness {
    * @returns Whether it does.
    */
   async isBackground(): Promise<boolean> {
-    return (await this.locatorForOptional('[data-tm-import-background]')()) !== null;
+    return (await this.locatorForOptional('[data-tm-import-large=background], [data-tm-import-large=parts]')()) !== null;
+  }
+
+  /**
+   * Whether the check step says a background import of the file is saved in parts.
+   *
+   * @returns Whether it does.
+   */
+  async isSavedInParts(): Promise<boolean> {
+    return (await this.locatorForOptional('[data-tm-import-large=parts]')()) !== null;
+  }
+
+  /**
+   * What the check step says of a file that must be split, since its import never runs in the background.
+   *
+   * @returns The explanation; `null` for a file that may import.
+   */
+  async getSplit(): Promise<string | null> {
+    return (await (await this.locatorForOptional('[data-tm-import-large=split]')())?.text()) ?? null;
   }
 
   /**

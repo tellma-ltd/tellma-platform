@@ -2442,7 +2442,7 @@
     <value>{reason, select, InsertMode {New records are being added, so the {path} column isn’t used to find existing records.} NoManifest {This file wasn’t exported for import, so the {path} column isn’t used to find existing records.} other {This file was exported from another tenant, so the {path} column isn’t used to find existing records.}}</value>
   </data>
   <data name="Excel_Import_TooLargeForSynchronous" xml:space="preserve">
-    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. Import it in the background instead.</value>
+    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. An import in the background can take it, unless the import needs a recent sign-in; then split the file.</value>
   </data>
   <data name="Excel_Import_OwnerSheetAbsent" xml:space="preserve">
     <value>The rows of this sheet belong to rows of another sheet, which the workbook is missing or which has no Id column.</value>
