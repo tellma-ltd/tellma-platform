@@ -390,6 +390,23 @@ describe('TmGridEngine', () => {
       expect(h.engine.nav.enterTarget(false)).toEqual({ row: 1, col: 1 });
     });
 
+    it('keeps the active cell on its row and in the selection when one refresh changes the columns and the rows', () => {
+      const h = makeEngine(makeRows(6));
+      h.engine.clickCell({ row: 4, col: 2 });
+      // Rows 3 to 5 and the last two columns are left, so the cell's old indexes are both past the end.
+      h.refresh([{ key: 'b' }, { key: 'c' }], makeRows(6).slice(2, 5));
+      expect(h.engine.nav.activeCell()).toEqual({ row: 2, col: 1 });
+      expect(h.engine.selection.activeRect()).toEqual({ top: 2, bottom: 2, left: 1, right: 1 });
+    });
+
+    it('keeps the active cell on its column when the rows are reconciled first', () => {
+      const h = makeEngine(makeRows(6));
+      h.engine.clickCell({ row: 4, col: 2 });
+      h.refresh([{ key: 'c' }, { key: 'b' }], makeRows(6).slice(2, 5), 'rows first');
+      expect(h.engine.nav.activeCell()).toEqual({ row: 2, col: 0 });
+      expect(h.engine.selection.activeRect()).toEqual({ top: 2, bottom: 2, left: 0, right: 0 });
+    });
+
     it('does nothing when no column moves, so nothing re-renders or re-announces', () => {
       const h = makeEngine(makeRows(2));
       h.engine.clickCell({ row: 0, col: 1 });

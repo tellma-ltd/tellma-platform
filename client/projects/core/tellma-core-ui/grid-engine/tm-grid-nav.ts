@@ -87,6 +87,30 @@ export class TmGridNav {
   }
 
   /**
+   * Moves the active cell along one axis after its rows or its columns
+   * changed, clamped to that axis alone: when both changed, the other index
+   * still counts the old ones until its own reconcile resolves it.
+   *
+   * @param axis - The axis that changed.
+   * @param index - The cell's new index on it, or -1 when nothing it stood near is left, which only clamps.
+   */
+  follow(axis: keyof TmRowCol, index: number): void {
+    const active = untracked(this.activeCellSignal);
+    if (active === null) {
+      return;
+    }
+    const count = untracked(() => (axis === 'row' ? this.model.viewRowCount() : this.model.columnCount()));
+    if (count === 0) {
+      this.activeCellSignal.set(null);
+      return;
+    }
+    const next = Math.min(Math.max(0, index === -1 ? active[axis] : index), count - 1);
+    if (index !== -1 || next !== active[axis]) {
+      this.activeCellSignal.set({ ...active, [axis]: next });
+    }
+  }
+
+  /**
    * Computes the destination of a motion from a cell — no state change.
    * `jump` applies the data-edge semantics to the four arrow motions: from
    * inside a contiguous data run, its far edge; from its edge or from an

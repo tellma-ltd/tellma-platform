@@ -30,7 +30,7 @@ const TABBABLE = [
 /**
  * Keeps a scrolling region reachable from the keyboard: a tab stop while it scrolls with nothing in it the
  * keyboard reaches, and otherwise at its resting tab index. It follows the region's size and its content, and
- * counts no control that is hidden or inert.
+ * counts no control that is hidden, or inert within the region.
  *
  * @param region - The scrolling region.
  * @param rest - The region's tab index while it needs none of its own: `-1` to stay a target that script and
@@ -41,8 +41,10 @@ export function tmScrollReach(region: HTMLElement, rest: -1 | null): () => void 
   // --- The tab index the region needs now ---
   const update = (): void => {
     const scrolls = region.scrollHeight > region.clientHeight || region.scrollWidth > region.clientWidth;
-    // A control kept in the page out of sight, such as in a section shown before this one, is no way in.
-    const reached = (control: Element): boolean => control.checkVisibility({ visibilityProperty: true }) && control.closest('[inert]') === null;
+    // A control kept in the page out of sight, such as in a section shown before this one, is no way in. An overlay
+    // that makes the whole region inert says nothing about its content: the region answers for when it lifts.
+    const reached = (control: Element): boolean =>
+      control.checkVisibility({ visibilityProperty: true }) && (control.closest('[inert]')?.contains(region) ?? true);
     const next = scrolls && ![...region.querySelectorAll(TABBABLE)].some(reached) ? 0 : rest;
     if (next === null) {
       region.removeAttribute('tabindex');

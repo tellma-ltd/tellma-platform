@@ -64,9 +64,10 @@ export interface TmHubSink {
   /**
    * The server ended the session or the user's access to the tenant.
    *
-   * @param reason - Why.
+   * @param reason - Why; `session-replaced` when a sign-in in this browser put a new session in the ended one's place.
+   * @param sh - The handle of the session that ended, when the server named one.
    */
-  ended(reason: 'session-terminated' | 'access-revoked' | 'tenant-unavailable'): void;
+  ended(reason: 'session-terminated' | 'session-replaced' | 'access-revoked' | 'tenant-unavailable', sh?: string): void;
 }
 
 /** A realtime connection, as the leader tab drives it. Internal. */

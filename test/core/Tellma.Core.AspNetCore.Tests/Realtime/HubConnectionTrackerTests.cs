@@ -64,6 +64,7 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
                 Assert.Equal("session.ended", Envelope.Name(envelope));
                 Assert.Equal(tenantId, Envelope.TenantId(envelope));
                 Assert.Equal("session-terminated", Envelope.Payload(envelope, "reason"));
+                Assert.Equal(ending.Handle, Envelope.Payload(envelope, "sessionHandle"));
                 _ = await client.ClosedAsync();
             }
 
@@ -74,6 +75,49 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
                 .Where(static m => Equals(m.Tags[RealtimeTelemetryNames.ReasonTag], "session-terminated"))
                 .Sum(static m => m.Value));
             Assert.Equal(2, logs.Events.Count(static e => e.EventName == "HubConnectionsClosed" && e.Members["Reason"] == "session-terminated"));
+        }
+
+        [Fact]
+        public async Task A_session_a_sign_in_replaced_is_told_so_with_its_handle_and_closed()
+        {
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync();
+            using MetricCollector<long> closes = HubConnectTests.Collect(host, RealtimeTelemetryNames.Closes);
+            TestSession replaced = host.Session("ann");
+            await using HubClient client = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, replaced.Cookie);
+
+            await host.Services.GetRequiredService<HubConnectionTracker>().SessionsReplacedAsync("ann", [replaced.Handle]);
+
+            JsonElement envelope = await client.NextAsync();
+            Assert.Equal("session.ended", Envelope.Name(envelope));
+            Assert.Equal("session-replaced", Envelope.Payload(envelope, "reason"));
+            Assert.Equal(replaced.Handle, Envelope.Payload(envelope, "sessionHandle"));
+            _ = await client.ClosedAsync();
+            Assert.Equal(1, Closed(closes, "session-replaced", RealtimeMetrics.ToldValue));
+        }
+
+        [Fact]
+        public async Task A_connection_joining_late_under_a_replaced_session_is_told_so_unless_the_session_was_also_terminated()
+        {
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync();
+            TestSession session = host.Session("ann");
+            HubConnectionTracker tracker = host.Services.GetRequiredService<HubConnectionTracker>();
+            await tracker.SessionsReplacedAsync("ann", [session.Handle]);
+
+            // --- The handshake was under way when the sign-in replaced the session ---
+            await using (HubClient late = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie))
+            {
+                JsonElement envelope = await late.NextAsync();
+                Assert.Equal("session-replaced", Envelope.Payload(envelope, "reason"));
+                Assert.Equal(session.Handle, Envelope.Payload(envelope, "sessionHandle"));
+                _ = await late.ClosedAsync();
+            }
+
+            // --- A real termination wins: its user must be signed out ---
+            await tracker.SessionsTerminatedAsync("ann", [session.Handle]);
+            await using HubClient later = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie);
+            Assert.Equal("session-terminated", Envelope.Payload(await later.NextAsync(), "reason"));
+            _ = await later.ClosedAsync();
+            Assert.Equal(0, tracker.Count);
         }
 
         [Fact]
@@ -287,6 +331,72 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
             Assert.Equal(2, Closed(closes, "access-revoked", RealtimeMetrics.UntoldValue));
             Assert.Empty(events.GetMeasurementSnapshot());
             Assert.Equal(2, logs.Events.Count(static e => e.EventName == "ClientEventFailed"));
+        }
+
+        [Fact]
+        public async Task An_ended_session_s_tenants_are_told_side_by_side()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TestSession session = host.Session("ann");
+            await using HubClient active = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Active, session.Cookie);
+            await using HubClient other = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Other, session.Cookie);
+            manager!.StalledConnections[active.Connection.ConnectionId!] = true;
+            manager.StalledConnections[other.Connection.ConnectionId!] = true;
+
+            // The second tenant's send starts while the first one's still waits on its bound, so a
+            // sign-in that replaces the session waits for one bound, not one per tenant.
+            await Patience.WaitAsync(host.Services.GetRequiredService<HubConnectionTracker>().SessionsReplacedAsync("ann", [session.Handle]));
+            RecordingLifetimeManager.StalledSend[] stalled = [.. manager.StalledSends];
+            Assert.Equal(2, stalled.Length);
+            Assert.True(stalled[1].EarlierStillWaiting, "The second tenant was told only after the first tenant's send had reached its bound.");
+            _ = await active.ClosedAsync();
+            _ = await other.ClosedAsync();
+        }
+
+        [Fact]
+        public async Task An_ended_session_tells_no_more_tenants_at_once_than_its_limit_and_misses_none()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TenantDescriptor tenant = host.Services.GetRequiredService<ITenantRegistry>().Find(RealtimeTestHost.Active)!.Descriptor;
+            int[] tenants = [.. Enumerable.Range(1, HubConnectionTracker.GroupsAtOnce + 3)];
+            host.Memberships.Memberships["ann"] = [.. tenants.Select(id => new TenantMembership(tenant with { Id = id }, IsActive: true, DateTimeOffset.UtcNow))];
+            manager!.StallGroupSends = true;
+
+            // --- Every send stalls until its bound, so the sends that run together show together ---
+            await Patience.WaitAsync(host.Services.GetRequiredService<HubConnectionTracker>().SessionsTerminatedAsync("ann", ["handle-1"]));
+
+            Assert.InRange(manager.StalledGroupSendsAtOnce, 2, HubConnectionTracker.GroupsAtOnce);
+            Assert.Equal(
+                tenants.Select(static id => HubGroups.Session(id, "handle-1")).Order(StringComparer.Ordinal),
+                manager.GroupSends.Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_send_that_fails_in_one_tenant_leaves_the_session_s_other_tenants_told()
+        {
+            RecordingLifetimeManager? manager = null;
+            await using TellmaTestHost host = await RealtimeTestHost.StartAsync(options => manager = RecordingLifetimeManager.Compose(options));
+            TestSession session = host.Session("ann");
+            ITenantRegistry registry = host.Services.GetRequiredService<ITenantRegistry>();
+            host.Memberships.Memberships["ann"] =
+            [
+                .. new[] { RealtimeTestHost.Active, RealtimeTestHost.Other }
+                    .Select(id => new TenantMembership(registry.Find(id)!.Descriptor, IsActive: true, DateTimeOffset.UtcNow)),
+            ];
+            await using HubClient client = await RealtimeTestHost.ConnectAsync(host, RealtimeTestHost.Other, session.Cookie);
+
+            // Forget the connection, as if another instance hosted it: only its tenant's group reaches it.
+            HubConnectionTracker tracker = host.Services.GetRequiredService<HubConnectionTracker>();
+            await HubConnectTests.WaitUntilAsync(() => tracker.Count == 1);
+            _ = tracker.Remove(Assert.Single(tracker.ConnectionIds));
+            manager!.FailingGroup = HubGroups.Session(RealtimeTestHost.Active, session.Handle);
+
+            await tracker.SessionsReplacedAsync("ann", [session.Handle]);
+
+            Assert.Contains(manager.FailingGroup, manager.GroupSends);
+            Assert.Equal("session-replaced", Envelope.Payload(await client.NextAsync(), "reason"));
         }
 
         [Fact]

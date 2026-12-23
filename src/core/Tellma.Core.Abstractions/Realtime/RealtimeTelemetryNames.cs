@@ -39,7 +39,7 @@ namespace Tellma.Core.Abstractions.Realtime
         /// <summary>The connect outcome tag: <c>connected</c>, <c>refused</c> or <c>invocation-refused</c>.</summary>
         public const string OutcomeTag = "outcome";
 
-        /// <summary>The close reason tag: <c>session-terminated</c>, <c>access-revoked</c> or <c>tenant-unavailable</c>.</summary>
+        /// <summary>The close reason tag: <c>session-terminated</c>, <c>session-replaced</c>, <c>access-revoked</c> or <c>tenant-unavailable</c>.</summary>
         public const string ReasonTag = "reason";
 
         /// <summary>

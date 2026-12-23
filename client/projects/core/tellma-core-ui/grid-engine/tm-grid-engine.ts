@@ -618,6 +618,8 @@ export class TmGridEngine<T = unknown> {
    * Moves the ranges, the active cell and the Tab run's origin along an axis
    * whose rows or columns changed. `count` is how many there were, the
    * placeholder row aside, and `resolve` gives an old index's new one, or -1.
+   * Only that axis moves or clamps: one refresh can change both, and the
+   * other index then still counts the old rows or columns.
    */
   private followCells(
     axis: keyof TmRowCol,
@@ -633,12 +635,8 @@ export class TmGridEngine<T = unknown> {
       // the nearest surviving one in the old order — instead of holding the
       // stale index; with none left the cell only clamps.
       const from = active[axis];
-      const index = tmNearestSurvivor(from, 0, Math.max(count - 1, from), resolve);
-      if (index !== -1) {
-        this.nav.setActive({ ...active, [axis]: index }, { keepTabRun: true });
-      }
+      this.nav.follow(axis, tmNearestSurvivor(from, 0, Math.max(count - 1, from), resolve));
     }
-    this.nav.reclamp();
     // A structural change can leave the active cell with NO selection covering
     // it — a row delete drops its range entirely (remap resolves nothing). Re-
     // establish a 1×1 selection at the settled active cell so the moved-down

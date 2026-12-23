@@ -144,6 +144,8 @@ export interface TestHarness {
   externalChange(next: readonly TestRow[]): void;
   /** Reconciles after the column set changed (the component-layer effect). */
   columnChange(next: readonly TestColumnSpec[]): void;
+  /** Reconciles after one refresh changed both, the columns first as the component layer does, or the rows. */
+  refresh(columns: readonly TestColumnSpec[], rows: readonly TestRow[], order?: 'rows first'): void;
 }
 
 /** Options of {@link makeEngine}. */
@@ -218,6 +220,17 @@ export function makeEngine(
     columnChange: (next) => {
       columns.set(makeColumns(next));
       engine.reconcileColumns();
+    },
+    refresh: (nextColumns, nextRows, order) => {
+      columns.set(makeColumns(nextColumns));
+      rows.set(nextRows);
+      if (order === 'rows first') {
+        engine.reconcile();
+        engine.reconcileColumns();
+      } else {
+        engine.reconcileColumns();
+        engine.reconcile();
+      }
     },
   };
 }

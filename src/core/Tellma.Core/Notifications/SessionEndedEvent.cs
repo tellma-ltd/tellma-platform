@@ -18,6 +18,12 @@ namespace Tellma.Core.Notifications
         /// <summary>The reason of a session that ended: a sign-out, a back-channel logout or a revocation.</summary>
         public const string SessionTerminated = "session-terminated";
 
+        /// <summary>
+        ///     The reason of a session that a sign-in in the same browser replaced, such as a step-up: the
+        ///     client connects again under the new session once its cookie arrives, and signs no one out.
+        /// </summary>
+        public const string SessionReplaced = "session-replaced";
+
         /// <summary>The reason of a user whose access to the tenant was revoked: a deactivation.</summary>
         public const string AccessRevoked = "access-revoked";
 
@@ -27,5 +33,9 @@ namespace Tellma.Core.Notifications
 
     /// <summary>The <c>session.ended</c> event's payload.</summary>
     /// <param name="Reason">Why the connection closes: one of the reasons of <see cref="SessionEndedEvent" />.</param>
-    internal sealed record SessionEndedPayload(string Reason);
+    /// <param name="SessionHandle">
+    ///     The handle of the session that ended, never its key, so a client that already holds a newer
+    ///     session tells the two apart; null when no session ended.
+    /// </param>
+    internal sealed record SessionEndedPayload(string Reason, string? SessionHandle = null);
 }

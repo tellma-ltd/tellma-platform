@@ -386,6 +386,25 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-603 — The window runs to midnight of 2026-12-24; small fixes share a CI run (2026-12-22)
+
+Ahmad, 2026-12-22, about 10:55, verbatim: "The deadline is extended until midnight of Dec 24. Pick up whatever work you can complete by then. Batch the
+smaller fixes together so that we are not waiting for a CI round for each one."
+
+- **Deadline.** Read as the end of the 24th. Code is to be on `platform-core` by that evening, which is kept for the spec corrections and the final nightly.
+- **A small fix gets no branch or CI run of its own.** It rides in the next batch. The one exception is a fix that `platform-core` needs to be green.
+- **Batches that are ready together integrate together:** each is reviewed on its own, then they are merged into one branch for one integrate push, one CI
+  run and one landing.
+- **Unchanged:** at most four agents at a time, one reviewer per batch, issues closed when their fix is on `platform-core`.
+- **`pnpm run lint:test` joins the client checks an implementer runs before a push.** It holds the boot script's size, and PC-FB54's first CI run was red on that alone
+  (51169521120).
+- **Values the rulings left open** (mine, until Ahmad says otherwise): a job may be interrupted 20 times before it fails, one constant for all handlers
+  (#123); a held lease may be renewed for 15 minutes past MaxStaleness, as an option (#123). #132 covers saves; for actions and deletes only the honest
+  part applies, no retry offered when the outcome is unknown.
+- **#135 joins PC-FB53** (PC-F338), as far as it needs no designer.
+- **Order.** First PC-FB54 (running), PC-FB52 (#132, #130, #68, #110), PC-FB50 (#144, #123, #126) and PC-FB53 (#131). Then PC-FB55 (#120), PC-FB51 (#121,
+  #65) and PC-FB56 (#140, #141, #129, PC-F331 and small ones). Then what still fits. New batches start after the usage reset at 12:00 on the 22nd.
+
 ## D-602 — platform-core red on the sign-out race; order of work until the usage reset (2026-12-22)
 
 - **Red CI on platform-core** (heads fabe4b37 and b8fbb6fb, acme-client ubuntu shard 3, `session-sign-out.spec.ts:488`). The

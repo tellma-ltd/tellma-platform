@@ -113,11 +113,12 @@ export class TmFakeHubConnection implements TmHubConnection {
    * longer connected, then the end.
    *
    * @param reason - Why the server ended it.
+   * @param sh - The handle of the session that ended, as the server names it when a session ends.
    */
-  end(reason: TmFakeHubEndReason): void {
-    this.emit('session.ended', { reason });
+  end(reason: TmFakeHubEndReason, sh?: string): void {
+    this.emit('session.ended', sh === undefined ? { reason } : { reason, sessionHandle: sh });
     this.sink.state('reconnecting');
-    this.sink.ended(reason);
+    this.sink.ended(reason, sh);
   }
 }
 

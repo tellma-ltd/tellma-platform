@@ -289,17 +289,13 @@ export class TmLeadership {
    */
   stop(): Promise<void> {
     this.#stopped = true;
-    this.#generation++;
     this.#abort.abort();
     this.#realtime.destroy();
     this.#asking.destroy();
-    this.#resume?.destroy();
     clearTimeout(this.#timer);
     clearTimeout(this.#probeTimer);
     this.#reads.forEach((reads) => clearTimeout(reads.timer));
-    const hub = this.#hub;
-    this.#hub = null;
-    return hub === null ? Promise.resolve() : hub.stop().catch((error: unknown) => this.#telemetry.error(error, { where: 'tm-leader' }));
+    return this.#disconnect();
   }
 
   // --- The connection ---
@@ -310,7 +306,7 @@ export class TmLeadership {
       return;
     }
     if (!realtime) {
-      this.#disconnect();
+      void this.#disconnect();
       this.#set('disabled');
     } else if (this.#state === 'disabled' || (this.#hub === null && !this.#loading)) {
       this.#set('connecting');
@@ -331,7 +327,7 @@ export class TmLeadership {
     factory(this.#t, this.#sink(generation), this.#injector).then(
       (hub) => {
         this.#loading = false;
-        if (generation !== this.#generation || this.#state === 'disabled') {
+        if (generation !== this.#generation) {
           // The leadership ended, or realtime went off, while it loaded.
           void hub.stop();
         } else {
@@ -346,20 +342,34 @@ export class TmLeadership {
     );
   }
 
-  /** Stops the connection, whose reports are ignored from now on. */
-  #disconnect(): void {
+  /**
+   * Stops the connection, whose reports are ignored from now on.
+   *
+   * @returns A promise that settles once it is closed.
+   */
+  #disconnect(): Promise<void> {
     this.#generation++;
     this.#loading = false;
     this.#resume?.destroy();
     this.#resume = null;
-    const hub = this.#hub;
+    const closed = this.#close();
     this.#hub = null;
-    void hub?.stop().catch((error: unknown) => this.#telemetry.error(error, { where: 'tm-leader' }));
+    return closed;
+  }
+
+  /** Closes the connection, when there is one; a failure is reported. */
+  async #close(): Promise<void> {
+    try {
+      await this.#hub?.stop();
+    } catch (error) {
+      this.#telemetry.error(error, { where: 'tm-leader' });
+    }
   }
 
   /** The sink a connection reports to; a connection stopped since is ignored. */
   #sink(generation: number): TmHubSink {
-    const live = (): boolean => !this.#stopped && generation === this.#generation;
+    // Stopping the connection, or the leadership, ends its generation.
+    const live = (): boolean => generation === this.#generation;
     return {
       event: (event) => {
         if (live()) {
@@ -381,15 +391,33 @@ export class TmLeadership {
           this.#terminal(generation);
         }
       },
-      ended: (reason) => {
-        if (live() && reason === 'session-terminated') {
+      ended: (reason, sh) => {
+        if (!live()) {
+          return;
+        }
+        const paths = this.#injector.get(ɵTmSessionPaths);
+        if (reason === 'session-terminated') {
           // The session ended elsewhere (spec 0024 §8.5): every tab signs out.
-          this.#injector.get(ɵTmSessionPaths).ɵsignedOutElsewhere();
-        } else if (live()) {
-          // The server ended the user's access to the tenant: the connection
-          // stops, and a sync decides what the user sees; the connection
-          // starts again only once it has closed.
-          const stopped = this.#hub?.stop().catch((error: unknown) => this.#telemetry.error(error, { where: 'tm-leader' }));
+          paths.ɵsignedOutElsewhere(sh);
+          return;
+        }
+        // Whatever starts the connection again waits until it has closed.
+        const stopped = this.#close();
+        if (reason === 'session-replaced') {
+          // A sign-in in this browser put a new session in its place, for the
+          // same user or another: the connection starts again under it. The
+          // server tells the hub before the sign-in's answer brings the new
+          // cookie, so the restart waits for the cookie. One that does not
+          // come in time leaves the decision to the negotiate. The closed
+          // connection signals nothing more, so only its end cancels this.
+          void stopped.then(() => paths.ɵrenewed(sh)).then(() => {
+            if (live()) {
+              this.#hub?.start();
+            }
+          });
+        } else {
+          // The server ended the user's access to the tenant: a sync decides
+          // what the user sees.
           this.#terminal(generation, stopped);
         }
       },
@@ -412,7 +440,7 @@ export class TmLeadership {
     const sync = this.#store.doc<ɵTmSyncDoc>(this.#partition, 'sync');
     void stopped.then(() => {
       // A later signal's wait replaces this one's; a connection stopped since never restarts.
-      if (this.#stopped || generation !== this.#generation || signal !== this.#signals) {
+      if (generation !== this.#generation || signal !== this.#signals) {
         return;
       }
       const resume = (this.#resume = effect(
