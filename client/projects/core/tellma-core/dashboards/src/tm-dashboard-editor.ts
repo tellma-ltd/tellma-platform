@@ -260,6 +260,17 @@ function placed(row: TmJsonObject, box: { readonly x: number; readonly y: number
 }
 
 /**
+ * A working copy's widget rows.
+ *
+ * @param model - The working copy.
+ * @returns Its rows, none before it has any.
+ */
+function widgetRows(model: TmJsonObject | null | undefined): readonly TmJsonObject[] {
+  const rows = model?.['widgets'];
+  return Array.isArray(rows) ? (rows as readonly TmJsonObject[]) : [];
+}
+
+/**
  * A widget row's settings, parsed.
  *
  * @param row - The row.
@@ -685,10 +696,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   protected readonly canvasLabel = computed(() => this.text('canvas', { title: this.label() }));
 
   /** The working copy's widget rows. */
-  readonly #rows: Signal<readonly TmJsonObject[]> = computed(() => {
-    const rows = this.details.model()?.['widgets'];
-    return Array.isArray(rows) ? (rows as readonly TmJsonObject[]) : [];
-  });
+  readonly #rows: Signal<readonly TmJsonObject[]> = computed(() => widgetRows(this.details.model()));
 
   /** Each widget's tile, by key: resolved again as the copy changes, the same model kept while nothing it shows changed. */
   readonly #tiles: Signal<ReadonlyMap<string, TmTileModel>> = computed(() => {
@@ -1281,8 +1289,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
    */
   #write(next: readonly TmDashboardWidgetModel[], op: 'move' | 'resize', via: 'pointer' | 'keyboard' | 'menu', key: string): void {
     this.details.update((model) => {
-      const rows = Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : [];
-      return { ...model, widgets: rows.map((row, index) => placed(row, next[index])) };
+      return { ...model, widgets: widgetRows(model).map((row, index) => placed(row, next[index])) };
     });
     this.#edited(op, via);
     const widget = next.find((candidate) => candidate.key === key);
@@ -1309,8 +1316,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
     }
     const title = untracked(this.#tiles).get(key)?.title ?? '';
     this.details.update((model) => {
-      const rows = Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : [];
-      return { ...model, widgets: rows.filter((_, row) => row !== index) };
+      return { ...model, widgets: widgetRows(model).filter((_, row) => row !== index) };
     });
     this.#edited('remove', via);
     void this.#announcer.announce(this.text('removed', { title }), 'polite');
@@ -1372,7 +1378,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
    * with a required parameter that nothing feeds opens its dialog at once.
    */
   async addWidget(): Promise<void> {
-    const gallery = await this.#load(() => import('./tm-dashboard-gallery').then((module) => module.ɵTmDashboardGallery));
+    const gallery = await this.#load(() => import('./tm-dashboard-gallery').then((module) => module.ɵTmDashboardGallery), []);
     if (gallery === null) {
       return;
     }
@@ -1410,8 +1416,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
     const appended = [...widgets, { key, type: choice.type, x: 0, y: bottom, w: size.w, h: size.h }];
     const next = tmMoveWidget(appended, key, 0, bottom);
     this.details.update((model) => {
-      const rows = [...(Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : []), row];
-      return { ...model, widgets: rows.map((each, index) => placed(each, next[index])) };
+      return { ...model, widgets: [...widgetRows(model), row].map((each, index) => placed(each, next[index])) };
     });
     this.#edited('add', 'menu');
     this.#focusGrip(key, true);
@@ -1438,10 +1443,10 @@ export class TmDashboardEditor implements ɵTmDashboard {
    */
   async editWidget(key: string, focus?: string): Promise<void> {
     // A report a failed read left unknown is read again, so the dialog shows its parameters.
-    const [dialog] = await Promise.all([
-      this.#load(() => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog)),
-      untracked(() => this.#need(this.widgets().filter((widget) => widget.key === key))),
-    ]);
+    const dialog = await this.#load(
+      () => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog),
+      untracked(this.widgets).filter((widget) => widget.key === key),
+    );
     const index = untracked(this.widgets).findIndex((widget) => widget.key === key);
     const tile = untracked(this.#tiles).get(key);
     if (dialog === null || index < 0 || tile === undefined) {
@@ -1469,7 +1474,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
    */
   async openSettings(focus?: string): Promise<void> {
     // The reports a failed read left unknown are read again, so the parameters' warnings name their tiles.
-    const [dialog] = await Promise.all([this.#load(() => import('./tm-dashboard-settings').then((module) => module.ɵTmDashboardSettings)), untracked(() => this.#need(this.widgets()))]);
+    const dialog = await this.#load(() => import('./tm-dashboard-settings').then((module) => module.ɵTmDashboardSettings));
     if (dialog === null) {
       return;
     }
@@ -1527,7 +1532,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
     const keys = untracked(this.widgets).map((widget) => widget.key);
     return {
       ...model,
-      widgets: (Array.isArray(model['widgets']) ? (model['widgets'] as readonly TmJsonObject[]) : []).map((row, index) => {
+      widgets: widgetRows(model).map((row, index) => {
         const settings = settingsOf(row);
         const next = rebound(settings, from.toLowerCase(), to, untracked(this.#tiles).get(keys[index] ?? '')?.report?.parameters);
         return next === settings ? row : { ...row, settingsJson: next === null ? null : JSON.stringify(next) };
@@ -1623,14 +1628,17 @@ export class TmDashboardEditor implements ɵTmDashboard {
   }
 
   /**
-   * Loads a part of the editor that is a chunk of its own; a failure says so.
+   * Loads a part of the editor that is a chunk of its own, beside the
+   * reports it shows that nothing describes yet; a failure says so.
    *
    * @param load - The chunk's loader.
-   * @returns The component; `null` when the chunk did not load.
+   * @param widgets - The widgets whose reports the part shows; every one when omitted.
+   * @returns The component; `null` when the chunk did not load, or the user left meanwhile, over whose next page no dialog opens.
    */
-  async #load(load: () => Promise<Type<unknown>>): Promise<Type<unknown> | null> {
+  async #load(load: () => Promise<Type<unknown>>, widgets = untracked(this.widgets)): Promise<Type<unknown> | null> {
     try {
-      return await load();
+      const [type] = await Promise.all([load(), untracked(() => this.#need(widgets))]);
+      return this.#destroyRef.destroyed ? null : type;
     } catch {
       void this.#announcer.announce(this.text('loadFailed'), 'assertive');
       return null;

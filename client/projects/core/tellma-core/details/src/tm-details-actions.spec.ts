@@ -717,7 +717,8 @@ describe("the details page's record actions", () => {
         ɵtmDetailsActionRunLoader.load = load;
       }
 
-      expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' });
+      // The answer does not wait for the presenter's own chunk.
+      await vi.waitFor(() => expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' }));
       expect(TmTestActionsLayout.latest!.details.busy()).toBe(false);
       expect(calls('customers/deactivate')).toEqual([]);
       expect(await page.isEnabled('edit')).toBe(true);

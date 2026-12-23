@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { effect, type Injector, untracked } from '@angular/core';
+import { effect, type EnvironmentInjector, type Injector, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
 import {
@@ -32,6 +32,7 @@ import {
 } from '@tellma/core/entity';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 
+import { tmPresentError } from './tm-details-present';
 import type { TmDetailsRecordState } from './tm-details-record';
 import type { TmDetailsRecord } from './tm-details-source';
 
@@ -49,7 +50,7 @@ import type { TmDetailsRecord } from './tm-details-source';
 /** What the record's actions read from their host and ask of it. Internal: the record's actions build it over the details host. */
 export interface TmDetailsActionHost<T> {
   /** The app's injector, which outlives the page. */
-  readonly injector: Injector;
+  readonly injector: EnvironmentInjector;
   /** Whether the host is the routed details page, whose crumb leads to the entity's list. */
   readonly routed: boolean;
   /** The URL of the list the record belongs to, where the crumb leads: the one the page was opened from, else the entity's search page. */
@@ -321,7 +322,7 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
     return { outcome: 'failed', error };
   }
   host.wrote(error);
-  void present(injector, error, record.descriptor.name);
+  void tmPresentError(injector, error, { kind: 'action', entity: record.descriptor.name });
   track(injector, id, 'error');
   return { outcome: 'failed', error };
 }
@@ -357,18 +358,6 @@ function adopt<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>,
     // A read sent before the write would land over the read-back; a newer read supersedes it.
     host.refresh();
   }
-}
-
-/**
- * Shows an action's failure through the error presenter, loaded on first use.
- *
- * @param injector - The app's injector.
- * @param error - The failure.
- * @param entity - The entity the action ran on.
- */
-async function present(injector: Injector, error: TmApiError, entity: string): Promise<void> {
-  const { TmErrorPresenter } = await import('@tellma/core/errors');
-  await injector.get(TmErrorPresenter).present(error, { kind: 'action', entity });
 }
 
 /**

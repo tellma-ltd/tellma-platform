@@ -58,7 +58,8 @@ import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsRefr
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
-import { type TmDetailsHostView, TmDetailsRecordState } from './tm-details-record';
+import { tmPresentError } from './tm-details-present';
+import { type TmDetailsHostView, TmDetailsRecordState, type TmDetailsScroll, type TmDetailsViewState } from './tm-details-record';
 import type { TmDetailsLinkHost, TmDetailsRecall } from './tm-details-restore';
 import type { TmDetailsSaveHost, TmDetailsSummaryView } from './tm-details-save';
 import type { TmDetailsRecord, TmDetailsSource } from './tm-details-source';
@@ -285,6 +286,18 @@ export function ɵtmPublishDetailsContext(contexts: TmPageContexts, previous: Tm
  */
 function apiErrorOf(error: Error | undefined): TmApiError {
   return error instanceof TmApiError ? error : new TmApiError({ kind: 'server', message: error?.message });
+}
+
+/**
+ * Puts scroll offsets into a record's view state, each to apply once its element renders.
+ *
+ * @param view - The record's view state.
+ * @param scroll - The offsets.
+ */
+function scrollTo(view: TmDetailsViewState, { body, aside, panels }: TmDetailsScroll): void {
+  Object.assign(view.scroll, { body, aside });
+  Object.assign(view.scroll.panels, panels);
+  view.restore = { body, aside, panels: { ...panels } };
 }
 
 /**
@@ -958,7 +971,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         void loadSave().catch(() => undefined);
         void loadDraft().then(
           (chunk) => {
-            if (!this.#destroyed && this.#record() === record) {
+            if (!this.#gone(record)) {
               chunk.ɵtmDetailsDraftWriter(this.#draftHost(), record);
             }
           },
@@ -1120,7 +1133,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#injector.get(DestroyRef).onDestroy(resolve);
       });
     }
-    if (!this.#destroyed && !this.#busy() && this.#record() === record) {
+    if (!this.#gone(record) && !this.#busy()) {
       this.edit();
     }
     return record?.mode() === 'edit';
@@ -1154,7 +1167,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return false;
     }
     // A page left, or a record replaced, while the question was open has nothing left to cancel.
-    if (this.#destroyed || this.#record() !== record) {
+    if (this.#gone(record)) {
       return true;
     }
     // --- The edit's uploads are discarded with it: none finishing later writes into the restored record ---
@@ -1178,16 +1191,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     const leave = untracked(() => this.#setupOf().cancelUrl?.() ?? null);
     if (leave) {
       const { ɵtmDetailsBack } = await import('./tm-details-back');
-      if (await (ɵtmDetailsBack(this.#environment, this.#opened, leave) ?? this.#navigate(leave, { replaceUrl: true }))) {
+      // A user who left while the code loaded is on another page by now, which Cancel leaves alone.
+      if (!this.#gone(record) && (await (ɵtmDetailsBack(this.#environment, this.#opened, leave) ?? this.#navigate(leave, { replaceUrl: true })))) {
         return true;
       }
     }
-    if (this.#destroyed || this.#record() !== record) {
+    if (this.#gone(record)) {
       return true;
     }
-    record.base.set(null);
-    record.mode.set('view');
-    this.#afterRender(() => this.ɵfocusEdit());
+    this.#leaveClean(record);
     return true;
   }
 
@@ -1381,9 +1393,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       record.view.tabs.set(restored.snapshot.tabs);
       record.view.cards.set(restored.snapshot.cards);
       // The scroll applies once each scroller renders, and is what a leave without scrolling remembers again.
-      Object.assign(record.view.scroll, { body: scroll.body, aside: scroll.aside });
-      Object.assign(record.view.scroll.panels, scroll.panels);
-      record.view.restore = { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } };
+      scrollTo(record.view, scroll);
       // The save's own navigation says so; a later Back or Forward to the entry, which restores its state, does not.
       const navigation = this.#navigation();
       if (navigation?.trigger === 'imperative' && navigation.extras.state?.['tmSaved'] === true) {
@@ -1428,10 +1438,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     next.land({ entity: untracked(record.entity) as T, related: record.ɵrelatedRows(), extras: untracked(record.extras) });
     next.view.tabs.set(untracked(record.view.tabs));
     next.view.cards.set(untracked(record.view.cards));
-    const { scroll } = record.view;
-    Object.assign(next.view.scroll, { body: scroll.body, aside: scroll.aside });
-    Object.assign(next.view.scroll.panels, scroll.panels);
-    next.view.restore = { body: scroll.body, aside: scroll.aside, panels: { ...scroll.panels } };
+    scrollTo(next.view, record.view.scroll);
     this.#replace(next);
   }
 
@@ -1505,7 +1512,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     try {
       chunk = await loadDraft();
     } catch {
-      if (!this.#destroyed && this.#record() === record) {
+      if (!this.#gone(record)) {
         if (fresh === null) {
           record.start(tmDetailsCreateModel(record.descriptor) as T);
         } else {
@@ -1514,7 +1521,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       }
       return;
     }
-    if (!this.#destroyed && this.#record() === record) {
+    if (!this.#gone(record)) {
       await chunk.ɵtmDetailsRestoreDraft(this.#draftHost(), record, draft, fresh);
     }
   }
@@ -1621,7 +1628,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    */
   async #showChild(record: TmDetailsRecordState<T>): Promise<void> {
     const chunk = await loadRestore().catch(() => null);
-    if (chunk === null || this.#destroyed || this.#record() !== record) {
+    if (chunk === null || this.#gone(record)) {
       return;
     }
     await chunk.ɵtmDetailsShowChild(this.#linkHost(record), record);
@@ -1973,7 +1980,17 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
-   * Leaves an edit with no changes: back to view mode, sending nothing, with focus on Edit.
+   * Whether the page is gone, or shows another record, so a step after an await stops there.
+   *
+   * @param record - The record the step began with.
+   * @returns Whether it did.
+   */
+  #gone(record: TmDetailsRecordState<T> | null): boolean {
+    return this.#destroyed || this.#record() !== record;
+  }
+
+  /**
+   * Leaves an edit whose working copy holds no changes: back to view mode, sending nothing, with focus on Edit.
    *
    * @param record - The record.
    */
@@ -2009,8 +2026,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
       this.ɵwrote(error);
     }
-    const { TmErrorPresenter } = await import('@tellma/core/errors');
-    await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...more });
+    await tmPresentError(this.#environment, error, { kind, entity: untracked(this.source).entity, ...more });
   }
 
   /**

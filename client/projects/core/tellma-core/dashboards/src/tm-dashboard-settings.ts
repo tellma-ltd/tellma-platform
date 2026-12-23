@@ -497,8 +497,9 @@ export class ɵTmDashboardSettings {
           setTimeout(() => {
             const count = untracked(this.items).length;
             const index = focus === 'parametersJson' ? untracked(this.#errors).find((error) => error.index !== null && error.index < count)?.index : undefined;
+            // No parameter is at an undefined index, so without an error on one the focus goes to the field.
             const target =
-              (index === undefined || index === null ? null : this.#element.querySelector<HTMLElement>(`[data-index="${String(index)}"] .tm-dashboard-settings__key`)) ??
+              this.#element.querySelector<HTMLElement>(`[data-index="${String(index)}"] .tm-dashboard-settings__key`) ??
               this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`);
             // Focus brings the parameter into view in the dialog's scroller.
             target?.focus();
@@ -568,7 +569,7 @@ export class ɵTmDashboardSettings {
    */
   protected errorsOf(item: TmParameterItem): readonly string[] {
     const index = this.positions().get(item.id);
-    return this.#errors().flatMap((error) => (error.index !== null && error.index === index ? [error.message] : []));
+    return this.#errors().flatMap((error) => (error.index === index ? [error.message] : []));
   }
 
   /**

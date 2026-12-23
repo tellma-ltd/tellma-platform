@@ -26,6 +26,7 @@ import {
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints } from '@tellma/core-ui';
+import { TmModal } from '@tellma/core-ui/modal';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -211,7 +212,6 @@ function root(on: TmEntityRig): HTMLElement {
   return on.router.fixture.nativeElement as HTMLElement;
 }
 
-/** The current address. */
 /**
  * An element of the page once it renders: the parameter bar and the band's
  * states load in chunks of their own, which settling the page does not
@@ -226,6 +226,7 @@ async function rendered<T extends HTMLElement>(on: TmEntityRig, selector: string
   return root(on).querySelector<T>(selector)!;
 }
 
+/** The current address. */
 function address(): string {
   return TestBed.inject(Location).path(true);
 }
@@ -460,6 +461,21 @@ describe('TmReportHost in page mode', () => {
       expect(calls(on).length).toBe(runs + 1);
       expect(host.args()).toEqual({ Region: 'East', Year: 2026 });
       expect(root(on).querySelector('.tm-report-parameter-bar__summary')!.textContent!.trim()).toBe('Region: East · Year: 2026');
+    });
+  });
+
+  describe('below sm, left', () => {
+    it('opens no drawer over the page the user went to while its code loaded', async () => {
+      wide.set(false);
+      const on = await rig();
+      on.api.respond('reports/run', echoing());
+      await open(on);
+      const drawer = vi.spyOn(TestBed.inject(TmModal), 'open');
+      (await rendered(on, '.tm-report-parameter-bar__compact button')).click();
+      on.router.fixture.destroy();
+      await Promise.all([import('@tellma/core-ui/modal'), import('./tm-report-parameter-drawer')]);
+      await tmSettle();
+      expect(drawer).not.toHaveBeenCalled();
     });
   });
 

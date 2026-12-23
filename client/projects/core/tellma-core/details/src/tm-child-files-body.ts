@@ -8,6 +8,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   Injector,
@@ -260,6 +261,7 @@ export const ɵtmChildFilesEditorLoader: {
 export class ɵTmChildFilesBody {
   readonly #record = injectTmDetailsRecord();
   readonly #injector = inject(Injector);
+  readonly #destroyRef = inject(DestroyRef);
   readonly #entities = inject(TmEntities);
   readonly #l10n = inject(TmLocalization);
   readonly #urls = inject(TmUrls);
@@ -481,7 +483,11 @@ export class ɵTmChildFilesBody {
     }
     event.preventDefault();
     const url = this.#urls.blob(file.policy.kind, item.blobId);
-    void import('@tellma/core-ui/file-preview').then(({ TmFilePreview }) =>
+    void import('@tellma/core-ui/file-preview').then(({ TmFilePreview }) => {
+      // A user who left while the viewer loaded gets no file over the page they went to.
+      if (this.#destroyRef.destroyed) {
+        return;
+      }
       this.#injector.get(TmFilePreview).open({
         name: item.name,
         ...(item.type !== '' && { type: item.type }),
@@ -494,8 +500,8 @@ export class ɵTmChildFilesBody {
             }
             return blob;
           }),
-      }),
-    );
+      });
+    });
   }
 }
 
