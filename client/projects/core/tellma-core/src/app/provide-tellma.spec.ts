@@ -43,7 +43,7 @@ import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_EXTRA_FORMATS } from '../state/store/tm-doc-formats';
 import { TM_STATE_PARTS } from '../state/tm-state-parts';
 import { provideTellma, tmAppConfigOf } from './provide-tellma';
-import type { TmAppConfig } from './tm-app-config';
+import type { TmAppConfig, TmLanguageDefinition, TmStringTable } from './tm-app-config';
 import { TM_APP_DECLARATIONS } from './tm-app-declarations';
 import { TM_LEADER_LOAD, TM_RECENTS_LOAD, type TmLeaderModule, type TmRecentsModule } from './tm-app-init';
 
@@ -168,10 +168,13 @@ describe('tmAppConfigOf', () => {
 describe('the startup sequence', () => {
   /** The test page's own address, restored after each case. */
   const address = location.pathname + location.search + location.hash;
+  /** The test page's own language, restored after each case. */
+  const pageLanguage = document.documentElement.lang;
 
   afterEach(() => {
     history.replaceState(history.state, '', address);
     TestBed.resetTestingModule();
+    document.documentElement.lang = pageLanguage;
   });
 
   /** A boot result whose boot page the spec watches. */
@@ -179,11 +182,11 @@ describe('the startup sequence', () => {
     return { state: 'run', profile: null, record: null, cold: false, auto: null, mark: null, showPage: vi.fn() };
   }
 
-  /** Configures the app over the given loaders and providers, and starts its initializers. */
-  function start(metadata: TmMetadataLoaders, providers: readonly Provider[] = []): Promise<unknown> {
+  /** Configures the app over the given loaders, providers and languages, and starts its initializers. */
+  function start(metadata: TmMetadataLoaders, providers: readonly Provider[] = [], languages = config.languages): Promise<unknown> {
     TestBed.configureTestingModule({
       providers: [
-        provideTellma({ ...config, metadata }),
+        provideTellma({ ...config, metadata, languages }),
         provideTellmaTesting(),
         provideTellmaStateTesting(),
         provideLocationMocks(),
@@ -238,6 +241,29 @@ describe('the startup sequence', () => {
     ]);
     await vi.waitFor(() => expect(second.showPage).toHaveBeenCalledWith('load-failed', expect.any(Function)));
     expect(host.reloads).toBe(1);
+  });
+
+  it.each(['ar', 'en'])('loads the document again once, before the boot page, when the startup loses the %s client tables alone', async (code) => {
+    const host = new TmFakeSessionHost();
+    const boot = bootResult();
+    const lost = (): Promise<never> => Promise.reject(new TypeError(`Failed to fetch dynamically imported module: /chunk-${code}.js`));
+    const table = (): Promise<TmStringTable> => Promise.resolve({ tm: {}, tmUi: {} });
+    const languages: readonly TmLanguageDefinition[] = [
+      { code: 'en', dir: 'ltr', strings: code === 'en' ? lost : table },
+      { code: 'ar', dir: 'rtl', strings: code === 'ar' ? lost : table },
+    ];
+    document.documentElement.lang = 'ar';
+    void start(
+      { ...loaders, strings: { en: () => Promise.resolve({}), ar: () => Promise.resolve({}) } },
+      [
+        { provide: TM_BOOT_RESULT, useValue: boot },
+        { provide: TM_SESSION_HOST, useValue: host },
+      ],
+      languages,
+    );
+
+    await vi.waitFor(() => expect(host.reloads).toBe(1));
+    expect(boot.showPage).not.toHaveBeenCalled();
   });
 
   it('shows the boot page at once when no worker serves the page that lost its Core chunk', async () => {

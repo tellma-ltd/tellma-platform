@@ -26,6 +26,7 @@ import {
   test,
 } from '../support/acme';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
+import { recordSends } from '../support/tabs';
 
 // The session flows (spec 0024 §13): what an expiry deletes, a changed user,
 // the other tabs on a new session, another user signing in from the
@@ -246,44 +247,20 @@ test.describe('session', () => {
     cast,
   }) => {
     const { release } = await signOutTabs(page, context, cast.user);
-    // The order the sign-out's requests leave in, and the events the batches before the logout carry.
-    const sent: string[] = [];
-    const events: string[] = [];
-    // Each request counts at whichever side of the service worker Playwright shows it from
-    // first, a batch once by its body: a batch the page's leaving cuts short may come with no
-    // body.
-    const batches = new Set<string>();
-    context.on('request', (request) => {
-      const { pathname } = new URL(request.url());
-      if (pathname.endsWith('/api/client-telemetry')) {
-        const body = request.postData();
-        if (body === null || batches.has(body)) {
-          return;
-        }
-        batches.add(body);
-        if (!sent.includes('logout')) {
-          sent.push('telemetry');
-          events.push(...[...body.matchAll(/"(tm\.session\.[a-z-]+)"/g)].map((match) => match[1]!));
-        }
-      } else if (pathname === '/bff/logout' && !sent.includes('logout')) {
-        sent.push('logout');
-      }
-    });
-    const logout = context.waitForEvent(
-      'request',
-      (request) => new URL(request.url()).pathname === '/bff/logout',
-    );
+    const sent = await recordSends(page);
 
     const menu = await openSessionMenu(page, lang);
     await menu.getByRole('menuitem', { name: SHELL_TEXT[lang].signOut }).click();
-    await logout;
     release();
     await expect(page.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible();
 
     // The batches, one per tenant, with the sign-out's own event among them, went first.
-    expect(sent.at(-1)).toBe('logout');
-    expect(sent.filter((request) => request === 'telemetry')).not.toEqual([]);
-    expect(events).toContain('tm.session.signed-out');
+    const paths = sent.map(({ path }) => path);
+    expect(paths).toContain('/bff/logout');
+    const batches = sent
+      .slice(0, paths.indexOf('/bff/logout'))
+      .filter(({ path }) => path === '/api/client-telemetry');
+    expect(batches.map(({ body }) => body).join()).toContain('"tm.session.signed-out"');
   });
 
   test("sign-out across three tabs: the overlay shows in the click's frame @perf", async ({
