@@ -110,6 +110,8 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | 2026-12-22 10:31 | 96 | 29 | 2026-12-22 20:00 | PC-HT03 landed; only PC-ML01 and PC-FB48 run; no new batch before the reset |
 | 2026-12-22 12:20 | 96 | 29 | 2026-12-22 20:00 | under 0.6 points an hour with two or three agents; PC-FB49 started beside PC-ML01 |
 | 2026-12-22 15:28 | 98 | 29 | 2026-12-22 20:00 | about 0.6 points an hour; PC-F326 landed; only the PC-ML01 and PC-FB49 implementers run, nothing new before the reset |
+| 2026-12-22 18:53 | 99 | 29 | 2026-12-22 20:00 | PC-F329 landed; one implementer and one reviewer until the reset |
+| 2026-12-22 20:11 | 2 | 0 | 2026-12-29 20:00 | after the reset; PC-FB54 in fix 1; PC-FB50, PC-FB52 and PC-FB53 start (D-603) |
 
 ## In flight
 
@@ -124,7 +126,11 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-FB49 | pc-3 | pc/PC-FB49 | landed | 87d6f549 (PC-F310 to PC-F313, PC-F325; #119, #125, #143 closed, #118 open for its client part; impl 867ae8f3, R1 0/1/4 all fixed 64c9d476); CI 51108432087 green, 08:50 on 2026-12-22 | | 2026-12-22 |
 | PC-F326 | pc-1 | pc/PC-F326 | landed | 7f972d51 (with PC-F322; R1 0/0/2, land as is, the rest is PC-F327); CI 51073427685 green, 06:11 on 2026-12-22 | | 2026-12-22 |
 | PC-ML01 | pc-4 | pc/PC-ML01-s2 | landed at 4fc1f09c; CI 51106099495 green, 08:38 on 2026-12-22 (the first, 51090680974, red with four causes, one a product fault: Edit skipped a leading name field) | stages 0 and 1 landed at fabe4b37; stage 2 R1 1/1/6 and stages 3 to 5 R1 0/2/4 all fixed (edb69097); browser flows done, 99fdd1f4 merges 08a0158b; the check of the fixes 0/1/2: S4-1, S4-2 and the charts ruling are in f0d79268 | | 2026-12-21 |
-| PC-FB54 | pc-1 | pc/PC-FB54 | impl | PC-F327 (major) with PC-F323 and PC-F324, dispatched 08:55 | | 2026-12-22 |
+| PC-FB54 | pc-1 | pc/PC-FB54 | landed | PC-F327 (major), PC-F323, PC-F324, PC-F332; review 1 0/0/6, all fixed in feb55f36, read by the orchestrator; integrated alone at 13:06, since platform-core needs PC-F332; CI 51169521120 (5c5cacd9) red on the boot script size only (3,238 of 3,225.6 bytes, lint:test, which the agent had not run); fixed in c27b93d5 (3,219), CI 51203796877 green, 16:25 on 2026-12-22 | | 2026-12-22 |
+| PC-FB50 | pc-3 | pc/PC-FB50 | impl | PC-F314 to PC-F318 (#144, #123, #126); dispatched 12:18 | | 2026-12-22 |
+| PC-FB52 | pc-2 | pc/PC-FB52 | impl | PC-F333, PC-F334, PC-F335, PC-F328 (#132, #130, #68, #110); dispatched 12:18 | | 2026-12-22 |
+| PC-FB53 | pc-4 | pc/PC-FB53 | impl | PC-F336 to PC-F338 (#131, #135); dispatched 12:18 | | 2026-12-22 |
+| PC-FB55 | pc-1 | pc/PC-FB55 | impl | PC-F339 to PC-F343 (#120); dispatched 16:30 | | 2026-12-22 |
 | PC-F329 | pc-2 | pc/PC-F329 | landed | 6c612ed0 (with PC-F330; #147 closed; by the orchestrator, R1 0/2/3 all fixed, the later reads 0/0/0 and 0/0/1); CI 51135596159 green, 10:52 on 2026-12-22 | | 2026-12-22 |
 | PC-F126 | Expression editor in WebKit: when a drop runs into a name, the editor re-spaces it with execCommand('insertText'), and the first undo then leaves mangled text ('Codet' and '= 1' instead of 'CodeCreditLimit' and '= 1'), 3 of 3 runs in Playwright's Windows WebKit; Chromium and Firefox give the two exact undo steps. Root-cause it (D-011) and give WebKit the same two undo steps; then un-fixme the WebKit case of the Acme drag test. Check Linux WebKit (nightly) too | done (PC-FB13: impl 3945c3d6, fix1 f7431c89, landed fe080e0d; CI 49838833324 green; D-534; one undo step in all engines; Linux WebKit skipped) | | | from PC-168 fix1 |
 | PC-F127 | Integration: UserSelfServiceTests.A_role_save_racing_a_membership_edit_and_a_locale_change_completes_each_with_no_deadlock failed with StaleContextException 'Version tags moved again after the request re-ran once: permissions' (SetMyLocaleAsync via GuardedBatchRunner.RunAsync line 149), CI 47139559577 on pc/PC-F125 (integration job, ubuntu). Root-cause it (D-011): decide whether a me/locale write racing a role save and a membership edit may legitimately exhaust the single re-run (then the test must accept or retry that refusal, or the locale write should not depend on the permissions tag), or whether the product re-runs too few times or reads the tag at the wrong point | done (PC-FB08: impl 37f848f3, fix1 e776a2d4, landed 576fe561; CI 49738157433 green) | | | from PC-F125 CI 47139559577 |; recurred CI 48242087273 (pc/PC-208, integration ubuntu), quarantined there; same stale-context mechanism as PC-172 R2-4 Profile 503
@@ -445,24 +451,43 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F311 | D-600, GitHub #119 | done (PC-FB49 87d6f549; CI 51108432087 green) |  |  | a Via or Exists keeps its other restrictions |
 | PC-F312 | D-600, GitHub #143 | done (PC-FB49 87d6f549; CI 51108432087 green) |  |  | sensitive reads in deletes, actions and the MCP save tool |
 | PC-F313 | D-600, GitHub #125 | done (PC-FB49 87d6f549; CI 51108432087 green) |  |  | LastActiveAt proof; connect results by variant |
-| PC-F314 | D-600, GitHub #144 | planned for PC-FB50 (D-600) |  |  | a job never re-runs a partially failed, committed action |
-| PC-F315 | D-600, GitHub #123 (72.24) | planned for PC-FB50 (D-600) |  |  | lease renewal on a stale registry |
-| PC-F316 | D-600, GitHub #123 (72.23) | planned for PC-FB50 (D-600) |  |  | the interrupted attempt |
-| PC-F317 | D-600, GitHub #126 | planned for PC-FB50 (D-600) |  |  | channel senders that write rows; a rejected test message |
-| PC-F318 | D-600, GitHub #123 (72.25) | planned for PC-FB50 (D-600) |  |  | label tests |
+| PC-F314 | D-600, GitHub #144 | in batch PC-FB50 (D-603) |  |  | a job never re-runs a partially failed, committed action |
+| PC-F315 | D-600, GitHub #123 (72.24) | in batch PC-FB50 (D-603) |  |  | lease renewal on a stale registry |
+| PC-F316 | D-600, GitHub #123 (72.23) | in batch PC-FB50 (D-603) |  |  | the interrupted attempt |
+| PC-F317 | D-600, GitHub #126 | in batch PC-FB50 (D-603) |  |  | channel senders that write rows; a rejected test message |
+| PC-F318 | D-600, GitHub #123 (72.25) | in batch PC-FB50 (D-603) |  |  | label tests |
 | PC-F319 | D-600, GitHub #121 | planned for PC-FB51 (D-600) |  |  | tenant-owned service accounts |
 | PC-F320 | D-600, GitHub #65 | planned for PC-FB51 (D-600) |  |  | grants for a retired origin |
 | PC-F321 | D-602, CI 50994936812 and 51002523979 | done (PC-HT03 ef18bbf5 (f039c3e0); CI 51029625799 green) |  |  | A tab that sees the session expire before it hears the sign-out finishes its expiry clean-up late, overwriting the kept sign-out record, and after a user change would delete the new cookie |
 | PC-F322 | PC-HT03 R1-10 (minor) | done (7f972d51; CI 51073427685 green) |  |  | Session expiry: judge by the cookie after the clean-up (keep the handle it named at the start; a different session's cookie is neither deleted nor followed by the broadcast, the expiry is still recorded); PC-F321's guard knows only messages |
-| PC-F323 | PC-HT03 R1-11 (minor) | in batch PC-FB54 (D-602) |  |  | tm-grid-engine.ts followCells: a refresh that changes columns and rows together clamps the row in the column step, so the active cell can leave the selection's row |
-| PC-F324 | PC-HT03 R1-12 (minor) | in batch PC-FB54 (D-602) |  |  | tm-scroll-reach.ts:45: content that changes under the busy overlay can leave the scrolling band an extra tab stop until its next change |
+| PC-F323 | PC-HT03 R1-11 (minor) | done (PC-FB54 c27b93d5; CI 51203796877 green) |  |  | tm-grid-engine.ts followCells: a refresh that changes columns and rows together clamps the row in the column step, so the active cell can leave the selection's row |
+| PC-F324 | PC-HT03 R1-12 (minor) | done (PC-FB54 c27b93d5; CI 51203796877 green) |  |  | tm-scroll-reach.ts:45: content that changes under the busy overlay can leave the scrolling band an extra tab stop until its next change |
 | PC-F325 | PC-FB48 R1-7 (minor) and its reviewer's note | done (PC-FB49 87d6f549; CI 51108432087 green) |  |  | McpToolCallFilter.cs:155-168: a write whose commit is unknown is answered 404, not 503, when the caller is deactivated in that moment. And a warning log when an invite's write-back is refused because the caller was deactivated while the identity server answered: people are then invited but not recorded |
 | PC-F326 | platform-core CI 51055881970 (e6bb86b8), session-sign-out.spec:488 again | done (7f972d51; CI 51073427685 green) |  |  | The rest of PC-F321: an expiry's clean-up still running erases the sign-out or changed-user record another path has just kept, because its keep list does not name the key |
-| PC-F327 | PC-F326 review 1, R1-1 (major, older than the diff) to R1-8 | in batch PC-FB54 (D-602) |  |  | A sign-in over a live session (step-up, second sign-in) ends the old one and pushes session-terminated before its response carries the new cookie (CatalogSessionStore.StoreAsync): another tab can delete the new cookie, announce the new session as ended, or go to /signed-out and lose its drafts. Prove it first with a two-tab step-up browser test. Then the small ones: the handle passed from paths.expired, the tab acting on the new cookie itself, the telemetry start that takes the record unsent, the three missing tests, the two leaving checks |
-| PC-F328 | platform-core CI 51112243698 (cbf118c5), signature-geometry.spec:101, GitHub #110 | planned for PC-FB52 (D-602) |  |  | An Edit press on My settings' Profile sometimes leaves the page in view mode. Now seen on CI, in another test and project, so the page's own press handling is suspect |
+| PC-F327 | PC-F326 review 1, R1-1 (major, older than the diff) to R1-8 | done (PC-FB54 c27b93d5; CI 51203796877 green) |  |  | A sign-in over a live session (step-up, second sign-in) ends the old one and pushes session-terminated before its response carries the new cookie (CatalogSessionStore.StoreAsync): another tab can delete the new cookie, announce the new session as ended, or go to /signed-out and lose its drafts. Prove it first with a two-tab step-up browser test. Then the small ones: the handle passed from paths.expired, the tab acting on the new cookie itself, the telemetry start that takes the record unsent, the three missing tests, the two leaving checks |
+| PC-F328 | platform-core CI 51112243698 (cbf118c5), signature-geometry.spec:101, GitHub #110 | in batch PC-FB52 (D-603) |  |  | An Edit press on My settings' Profile sometimes leaves the page in view mode. Now seen on CI, in another test and project, so the page's own press handling is suspect |
 | PC-F329 | GitHub #147; nightlies 51019117820 and 51115058570 | done (6c612ed0; CI 51135596159 green) |  |  | The browser installer's 150 s cut stops slow package downloads and leaves dpkg half done, so a nightly job runs no tests |
 | PC-F330 | client-windows red twice on pc/PC-F329 (51125209334, 51126570664) | done (6c612ed0; CI 51135596159 green) |  |  | A chart report left while its code loads calls a destroyed injector (NG0205, unhandled); older code, shown by a PC-ML01 test |
 | PC-F331 | PC-F330's review (minor) | planned for PC-FB56 (D-602) |  |  | Lazy imports that use an injector, or open a dialog, after the page may be gone: tm-report-host.ts export, tm-report-table.ts:287, tm-report-parameter-bar.ts:330, tm-child-files-body.ts:484, tm-leave-guard.ts:72, tm-details-controller.ts:1139, 1175, 1971, tm-details-actions.ts:621, tm-details-action-run.ts:370, tm-dashboard-editor.ts:1375, 1442, 1472 |
+| PC-F332 | platform-core CI 51141621507 (a5b0e1b01) red, acme-client 3 | done (PC-FB54 c27b93d5; CI 51203796877 green) |  |  | session-sign-out.spec:382, chromium-ar: tab B left without its signing-out overlay being recorded; passed on retry. The test, not the product: the overlay had about 50 ms to draw before the tab left |
+| PC-F333 | GitHub #132 | in batch PC-FB52 (D-603) |  |  | no retry offered when the outcome of a save is unknown |
+| PC-F334 | GitHub #130 | in batch PC-FB52 (D-603) |  |  | never reload over unsaved work when a module fails to load |
+| PC-F335 | GitHub #68 | in batch PC-FB52 (D-603) |  |  | jitter on 429 retries |
+| PC-F336 | GitHub #131 (part A) | in batch PC-FB53 (D-603) |  |  | Save refuses while a grid cell is pending or invalid |
+| PC-F337 | GitHub #131 (part B) | in batch PC-FB53 (D-603) |  |  | the grid recovers its editing code by itself |
+| PC-F338 | GitHub #135 | in batch PC-FB53 (D-603) |  |  | date popup feedback, grid hint and totals, current menu link |
+| PC-F339 | GitHub #120 (71.16) | in batch PC-FB55 (D-603) |  |  | background Excel jobs that need an interactive sign-in are refused at the start |
+| PC-F340 | GitHub #120 (72.22b) | in batch PC-FB55 (D-603) |  |  | the fallback to a background import keeps all-or-nothing |
+| PC-F341 | GitHub #120 (72.21) | in batch PC-FB55 (D-603) |  |  | the header search reads at most 64 stored rows |
+| PC-F342 | GitHub #120 (72.19) | in batch PC-FB55 (D-603) |  |  | a background export only on the matching remedy |
+| PC-F343 | GitHub #120 (72.11) | in batch PC-FB55 (D-603) |  |  | exports use the grid's order |
+| PC-F344 | GitHub #148 | planned for PC-FB56 (D-603) |  |  | signature image: Cancel during an upload, Crop after a late one |
+| PC-F345 | GitHub #140 | planned for PC-FB56 (D-603) |  |  | tray focus under updates; a calm time-zone prompt |
+| PC-F346 | GitHub #141 | planned for PC-FB56 (D-603) |  |  | role members, email preview line, support lookup, two test rules |
+| PC-F347 | GitHub #146 | planned for PC-FB56 (D-603) |  |  | session flows spec with a slow drafts chunk |
+| PC-F348 | GitHub #118 (client part) | planned for PC-FB57 (D-603) |  |  | the client knows which grants are direct |
+| PC-F349 | GitHub #129 | planned for PC-FB57 (D-603) |  |  | realtime and entry points recover by themselves; icons never replaced |
+| PC-F350 | PC-FB54's checks (minor, older test) | planned for PC-FB56 (D-603) |  |  | tm-report-host-page.spec.ts "marks a field whose text a 422 Report.ArgumentInvalid refused, and waits" reads the parameter field before waiting for it to render; failed twice on a crowded machine |
 ## Batch reviews (one per phase)
 
 | Batch | Phase | Status | Commit | Findings |

@@ -429,6 +429,18 @@ From PC-FB49 (#118 server part, #119, #143, #125); its review file has the exact
 - [ ] 0016 §11.6: each write tool is also held to `(E, Read)`; an API action too when its securable is E's own `Save`, `Delete` or an entity action's, so an import is.
 - [ ] 0018 §3.2 and its log list: `UsersInviteNotRecorded(answered)`.
 
+From PC-FB54 (a sign-in over a live session):
+
+- [ ] 0011 §4.5: the interface gains `SessionsReplacedAsync`, called by the session store for a sign-in over a session.
+- [ ] 0011 §5.5: the old session is told as replaced, before the new cookie is sent.
+- [ ] 0021 §6.3: the event is `{ reason, sessionHandle? }`, and the reasons gain `session-replaced`.
+- [ ] 0021 §6.5: a row for `SessionsReplacedAsync`. §10.1: the closes counter's `reason` gains the same value.
+- [ ] 0024 §8.5: the client goes by the session that the event names.
+- [ ] 0024 §8.6 step 2: the 5 s wait, what a page closed during it does, and following a newer session.
+- [ ] 0024 §8.4: a 401 on the logout ends the sign-out only when no newer session comes within the same wait.
+- [ ] 0025 §8.1: `ended(reason, sh?)`. §8.5: a row for `session-replaced` (stop, wait for the cookie, connect again).
+- [ ] 0025 §2.6 step 2: the clean-up of an expiry also keeps `tm.session.end`.
+
 ## Swept from decisions before 2026-12-17 (D-551)
 
 | Spec § | Amendment | Source | Built by |
