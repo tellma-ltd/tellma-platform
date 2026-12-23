@@ -23,7 +23,7 @@ namespace Tellma.Core.Abstractions.Notifications
     ///         label is the resource <c>NotificationCategory_&lt;Category&gt;</c>. A channel-only type
     ///         (<see cref="Inbox" /> false) is neither <see cref="Mutable" /> nor a
     ///         <see cref="Toast" />. The composition refuses at startup a key declared twice or a type
-    ///         that breaks these rules.
+    ///         that breaks these rules, <see cref="TargetPage" />'s included.
     ///     </para>
     /// </remarks>
     /// <param name="Key">The type's key, stored as each row's type.</param>
@@ -42,6 +42,13 @@ namespace Tellma.Core.Abstractions.Notifications
     ///     False for a channel-only type: no inbox row is written, and a request only reaches the
     ///     other channels.
     /// </param>
+    /// <param name="TargetPage">
+    ///     The page of the app a channel's link opens for a type that points at no record, as a path in
+    ///     the tenant: <c>assignments</c> for <c>/{tenant}/assignments</c>. One or more segments of
+    ///     lowercase letters, digits and hyphens, each starting with a letter, separated by <c>/</c>, at
+    ///     most 128 characters. Null links to the tenant's home. A type with a
+    ///     <paramref name="TargetResource" /> leaves it null, since its link opens the record.
+    /// </param>
     public sealed record NotificationTypeDescriptor(
         string Key,
         string Category,
@@ -49,5 +56,6 @@ namespace Tellma.Core.Abstractions.Notifications
         string? TargetResource,
         NotificationSeverity Severity = NotificationSeverity.Info,
         bool Toast = false,
-        bool Inbox = true);
+        bool Inbox = true,
+        string? TargetPage = null);
 }

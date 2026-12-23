@@ -34,7 +34,7 @@ namespace Tellma.Core.Notifications
     /// <summary>
     ///     The sender of the <c>email</c> notification channel: each recipient gets one outgoing email,
     ///     to their contact address or else their sign-in address, rendered in their own language,
-    ///     calendar and display zone, linking to the notification's target.
+    ///     calendar and display zone, linking to the notification's target, or to the page its type names.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -72,6 +72,7 @@ namespace Tellma.Core.Notifications
     /// <param name="renderer">Renders the notification's text for each group of recipients.</param>
     /// <param name="localizers">Creates the localizer of Core's server resources.</param>
     /// <param name="links">Builds the link to the notification's target.</param>
+    /// <param name="types">The registered notification types, which name the page a type without a target links to.</param>
     /// <param name="accessor">The scope's request context, which names the tenant and may hold its settings.</param>
     /// <param name="settings">The tenant's settings, when the scope's context holds none.</param>
     /// <param name="connection">The scope's connection, whose connected user a test send goes to.</param>
@@ -83,6 +84,7 @@ namespace Tellma.Core.Notifications
         INotificationRenderer renderer,
         IStringLocalizerFactory localizers,
         ITellmaLinks links,
+        INotificationTypeRegistry types,
         IRequestContextAccessor accessor,
         ITenantSettingsCache settings,
         IScopeConnection connection,
@@ -174,7 +176,9 @@ namespace Tellma.Core.Notifications
                 ?? (await settings.GetAsync().ConfigureAwait(false)).Value
                 ?? throw new InvalidOperationException("The tenant settings cache served no settings.");
             LocalizedText tenantName = OutgoingEmailText.TenantName(tenant, accessor.Current.RequireTenant());
-            string link = links.Target(tenantId, request.TargetResource, request.TargetId);
+            string link = types.Find(request.Type)?.TargetPage is string page
+                ? links.Page(tenantId, page)
+                : links.Target(tenantId, request.TargetResource, request.TargetId);
             string? argumentsJson = ArgumentsJson(request.Arguments);
             IStringLocalizer strings = localizers.Create(ServerStringsBaseName, CoreStrings.Assembly);
 

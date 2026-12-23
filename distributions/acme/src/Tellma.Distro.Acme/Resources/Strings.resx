@@ -336,9 +336,17 @@
     <value>Sales</value>
   </data>
   <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
-    <value>A sales invoice is assigned to you</value>
+    <value>One sales invoice is assigned to you</value>
   </data>
   <data name="Notification_acme_invoice_assigned" xml:space="preserve">
     <value>Sales invoice {number} was assigned to you</value>
+  </data>
+  <!-- The one notice of several invoices assigned together: who, how many, then the assigner's note on a line of its own -->
+  <data name="NotificationType_acme_invoices_assigned" xml:space="preserve">
+    <value>Several sales invoices are assigned to you at once</value>
+  </data>
+  <data name="Notification_acme_invoices_assigned" xml:space="preserve">
+    <value>{byUser, select, true {{actorName} assigned {count, plural, one {# sales invoice} other {# sales invoices}} to you} other {{count, plural, one {# sales invoice was} other {# sales invoices were}} assigned to you}}{hasComment, select, true {
+{comment}} other {}}</value>
   </data>
 </root>

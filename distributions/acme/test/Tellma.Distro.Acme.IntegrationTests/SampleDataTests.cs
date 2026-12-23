@@ -23,6 +23,8 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Localization;
+using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
@@ -744,8 +746,9 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
-        ///     Assign hands invoices to a member with a comment, captioned by serial number, and raises
-        ///     one <c>acme.invoice.assigned</c> email per invoice for the member who turned it on;
+        ///     Assign hands invoices to a member with a comment, captioned by serial number: one invoice
+        ///     raises the detailed <c>acme.invoice.assigned</c> email with it as the target, and several
+        ///     raise one <c>acme.invoices.assigned</c> summary, for the member who turned them on; it
         ///     refuses an assignee who is not an active individual, and a missing assignee or an
         ///     overlong comment at the arguments, writing nothing; and post posts the invoices and
         ///     completes their assignments.
@@ -765,32 +768,29 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 JOIN [acme].[SalesInvoices] AS I ON I.[Id] = A.[TargetId] WHERE A.[Resource] = 'acme.SalesInvoice' AND A.[TargetId] IN ({targets[0]}, {targets[1]}) ORDER BY A.[Id];
                 """);
 
-            // The email channel is off by default: the member turns it on for the type, so each
+            // The email channel is off by default: the member turns it on for both types, so each
             // notice enqueues a delivery job, whose arguments carry the request.
-            await SqlServerFixture.ExecuteAsync(db, string.Create(
-                CultureInfo.InvariantCulture,
-                $"INSERT INTO [core].[NotificationPreferences] ([UserId], [Type], [Channel], [Enabled]) VALUES ({member}, N'{AcmeNotifications.InvoiceAssignedType}', 'email', 1);"));
-            string notices = string.Create(CultureInfo.InvariantCulture, $"""
-                SELECT CONCAT(JSON_VALUE(J.[ArgumentsJson], '$.targetResource'), '|', JSON_VALUE(J.[ArgumentsJson], '$.targetId'), '|',
-                    JSON_QUERY(J.[ArgumentsJson], '$.recipientIds'), '|', JSON_VALUE(J.[ArgumentsJson], '$.argumentsJson'))
-                FROM [core].[Jobs] AS J
-                WHERE J.[HandlerKey] = N'core.notification-delivery' AND JSON_VALUE(J.[ArgumentsJson], '$.type') = N'{AcmeNotifications.InvoiceAssignedType}'
-                  AND JSON_VALUE(J.[ArgumentsJson], '$.targetId') IN ('{targets[0]}', '{targets[1]}')
-                ORDER BY J.[Id];
-                """);
+            await EmailAssignmentsToAsync(db, member);
+            string notices = AssignmentEmails(member);
 
-            // --- Assign: one open row per invoice, for the member, and one email each ---
+            // --- Assign one: the detailed email, which links to the invoice ---
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, [targets[0]], new AssignInvoiceArguments(member, "Please review"), new ActionOptions(), Token);
+            string detailed = string.Create(CultureInfo.InvariantCulture, $$"""acme.invoice.assigned|acme.SalesInvoice|{{targets[0]}}|[{{member}}]|{"number":"16","comment":"Please review"}""");
+            Assert.Equal([detailed], await ColumnAsync(db, notices));
+
+            // --- Assign both: one open row per invoice, for the member, the first handed on again, and one summary, of no invoice ---
             _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(member, "Please review"), new ActionOptions(), Token);
             Assert.Equal(
                 [
+                    string.Create(CultureInfo.InvariantCulture, $$"""16|Handed|{{member}}|Please review|{"code":"16"}"""),
                     string.Create(CultureInfo.InvariantCulture, $$"""16|Open|{{member}}|Please review|{"code":"16"}"""),
                     string.Create(CultureInfo.InvariantCulture, $$"""17|Open|{{member}}|Please review|{"code":"17"}"""),
                 ],
                 await ColumnAsync(db, rows));
             Assert.Equal(
                 [
-                    string.Create(CultureInfo.InvariantCulture, $$"""acme.SalesInvoice|{{targets[0]}}|[{{member}}]|{"number":"16","comment":"Please review"}"""),
-                    string.Create(CultureInfo.InvariantCulture, $$"""acme.SalesInvoice|{{targets[1]}}|[{{member}}]|{"number":"17","comment":"Please review"}"""),
+                    detailed,
+                    string.Create(CultureInfo.InvariantCulture, $$"""acme.invoices.assigned|||[{{member}}]|{"count":2,"byUser":false,"hasComment":true,"comment":"Please review"}"""),
                 ],
                 await ColumnAsync(db, notices));
 
@@ -814,12 +814,12 @@ namespace Tellma.Distro.Acme.IntegrationTests
             // --- Post: the invoices posted, their assignments completed ---
             EntitiesResult<SalesInvoice> posted = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, targets, null, new ActionOptions(ReturnEntities: true), Token);
             Assert.All(posted.Entities, static invoice => Assert.True(invoice.IsPosted));
-            Assert.All(await ColumnAsync(db, rows), static row => Assert.Contains("|Completed|", row, StringComparison.Ordinal));
+            Assert.Equal(["Handed", "Completed", "Completed"], (await ColumnAsync(db, rows)).Select(static row => row.Split('|')[1]));
         }
 
         /// <summary>
-        ///     Assign hands on hundreds of invoices in one action: their emails are raised together, so
-        ///     the action's one batch binds a handful of parameters for them however many there are.
+        ///     Assign hands on hundreds of invoices in one action, each with its own assignment, and
+        ///     raises one delivery for them all; none for a member whose emails are off.
         /// </summary>
         /// <returns>A task that completes when the invoices are assigned.</returns>
         [Fact]
@@ -830,8 +830,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             string db = development.Acme.TenantConnectionString(Sandbox);
             int member = await ScalarAsync<int>(db, $"SELECT [Id] FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.CustomerEditor.Email}';");
 
-            // --- Hundreds of invoices, of a customer no other test reads the invoices of: one email
-            // statement per invoice would bind past the batch's parameter cap ---
+            // --- Hundreds of invoices, of a customer no other test reads the invoices of ---
             const int Count = 600;
             int customerId = Assert.Single(await IdsAsync(scope.Services.GetRequiredService<EntityService<Customer, int>>(), "Code", "C-050"));
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -842,9 +841,69 @@ namespace Tellma.Distro.Acme.IntegrationTests
             int[] ids = [.. saved.Ids.Select(static id => checked((int)id))];
             string count = string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[Assignments] WHERE [Resource] = 'acme.SalesInvoice' AND [State] = 'Open' AND [AssigneeId] = {member};");
 
-            // --- Every invoice assigned, its email composed in the same batch ---
+            // --- Every invoice assigned; the member's emails are off, so nothing is delivered ---
             _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, ids, new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
             Assert.Equal(Count, await ScalarAsync<int>(db, count));
+            Assert.Empty(await ColumnAsync(db, AssignmentEmails(member)));
+
+            // --- With them on, the same assignment raises one delivery, whatever the number of invoices ---
+            await EmailAssignmentsToAsync(db, member);
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, ids, new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
+            Assert.Equal(Count, await ScalarAsync<int>(db, count));
+            Assert.Equal(
+                [string.Create(CultureInfo.InvariantCulture, $$"""acme.invoices.assigned|||[{{member}}]|{"count":600,"byUser":false,"hasComment":false}""")],
+                await ColumnAsync(db, AssignmentEmails(member)));
+        }
+
+        /// <summary>
+        ///     A summary names the member who assigned the invoices, counts them in the reader's grammar
+        ///     and quotes the comment on a line of its own, in English and in Arabic.
+        /// </summary>
+        /// <returns>A task that completes when the texts are checked.</returns>
+        [Fact]
+        public async Task An_assignment_summary_names_the_assigner_counts_the_invoices_and_quotes_the_comment()
+        {
+            string db = development.Acme.TenantConnectionString(Sandbox);
+            int[] targets;
+            int assigner, assignee;
+            await using (TenantScope system = await SystemScopeAsync(development.Host, Sandbox))
+            {
+                targets = [.. await IdsAsync(system.Services.GetRequiredService<EntityService<SalesInvoice, int>>(), "SerialNumber", 2, 3, 4)];
+                assignee = await MemberAsync(system, "InvoiceAssignees", "invoice.assignees@example.com");
+                assigner = await MemberAsync(
+                    system,
+                    "InvoiceAssigners",
+                    "invoice.assigners@example.com",
+                    new Permission { Resource = "acme.SalesInvoice", Action = AccessActions.Read },
+                    new Permission { Resource = "acme.SalesInvoice", Action = "Assign" });
+            }
+
+            await SqlServerFixture.ExecuteAsync(db, string.Create(CultureInfo.InvariantCulture, $"UPDATE [core].[Users] SET [Name1] = N'Farah', [Name2] = N'فرح' WHERE [Id] = {assigner};"));
+            await EmailAssignmentsToAsync(db, assignee);
+            await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, assigner);
+            _ = await scope.Services.GetRequiredService<EntityService<SalesInvoice, int>>()
+                .ExecuteActionAsync(SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(assignee, "Before month end"), new ActionOptions(), Token);
+
+            // --- The arguments as the delivery carries them, with the assigner's name in every content language ---
+            string[] email = Assert.Single(await ColumnAsync(db, AssignmentEmails(assignee))).Split('|');
+            Assert.Equal([AcmeNotifications.InvoicesAssignedType, "", ""], email[..3]);
+
+            // --- The text, by the reader's language ---
+            INotificationRenderer renderer = scope.Services.GetRequiredService<INotificationRenderer>();
+            LocalizationContext english = scope.Services.GetRequiredService<IRequestContextAccessor>().Current.Localization;
+            LocalizationContext arabic = english with { Culture = CultureInfo.GetCultureInfo("ar"), CultureTag = "ar", Language = "ar", ContentLanguageIndex = 2 };
+            Assert.Equal("Farah assigned 3 sales invoices to you\nBefore month end", Text(email[4], english));
+            Assert.Equal("أسند إليك فرح 3 فواتير مبيعات\nBefore month end", Text(email[4], arabic));
+
+            // --- The platform's own work names no one, a pair has its own form in Arabic, and no comment adds no line ---
+            const string Pair = /*lang=json,strict*/ """{"count":2,"byUser":false,"hasComment":false}""";
+            Assert.Equal("2 sales invoices were assigned to you", Text(Pair, english));
+            Assert.Equal("أُسندت إليك فاتورتا مبيعات", Text(Pair, arabic));
+
+            string Text(string arguments, LocalizationContext reader)
+            {
+                return renderer.Render(AcmeNotifications.InvoicesAssignedType, arguments, null, null, reader);
+            }
         }
 
         /// <summary>
@@ -1434,6 +1493,33 @@ namespace Tellma.Distro.Acme.IntegrationTests
             return element.ValueKind == JsonValueKind.String
                 ? decimal.Parse(element.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture)
                 : element.GetDecimal();
+        }
+
+        /// <summary>Turns a user's emails of both assignment notices on.</summary>
+        /// <param name="db">The tenant database's connection string.</param>
+        /// <param name="userId">The user.</param>
+        /// <returns>A task that completes when the preferences are written.</returns>
+        private static Task EmailAssignmentsToAsync(string db, int userId)
+        {
+            return SqlServerFixture.ExecuteAsync(db, string.Create(CultureInfo.InvariantCulture, $"""
+                INSERT INTO [core].[NotificationPreferences] ([UserId], [Type], [Channel], [Enabled])
+                VALUES ({userId}, N'{AcmeNotifications.InvoiceAssignedType}', 'email', 1), ({userId}, N'{AcmeNotifications.InvoicesAssignedType}', 'email', 1);
+                """));
+        }
+
+        /// <summary>The query of the assignment notices a user is sent, one row per delivery job: its type, target, recipients and arguments.</summary>
+        /// <param name="userId">The user.</param>
+        /// <returns>The query, in the order the jobs were enqueued.</returns>
+        private static string AssignmentEmails(int userId)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"""
+                SELECT CONCAT(JSON_VALUE(J.[ArgumentsJson], '$.type'), '|', JSON_VALUE(J.[ArgumentsJson], '$.targetResource'), '|', JSON_VALUE(J.[ArgumentsJson], '$.targetId'), '|',
+                    JSON_QUERY(J.[ArgumentsJson], '$.recipientIds'), '|', JSON_VALUE(J.[ArgumentsJson], '$.argumentsJson'))
+                FROM [core].[Jobs] AS J
+                WHERE J.[HandlerKey] = N'core.notification-delivery' AND JSON_VALUE(J.[ArgumentsJson], '$.type') LIKE N'acme.invoice%.assigned'
+                  AND JSON_QUERY(J.[ArgumentsJson], '$.recipientIds') = N'[{userId}]'
+                ORDER BY J.[Id];
+                """);
         }
 
         /// <summary>Saves a role with some grants, and an active individual holding it alone.</summary>

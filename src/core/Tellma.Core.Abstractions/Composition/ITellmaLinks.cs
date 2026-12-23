@@ -35,5 +35,14 @@ namespace Tellma.Core.Abstractions.Composition
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="tenantId" /> is less than 1.</exception>
         /// <exception cref="InvalidOperationException"><c>Tellma:PublicOrigin</c> is not configured.</exception>
         string Target(int tenantId, string? resource, long? id);
+
+        /// <summary>The link to a page of the app in a tenant: <c>{PublicOrigin}/{tenantId}/{path}</c>.</summary>
+        /// <param name="tenantId">The tenant: a positive id.</param>
+        /// <param name="path">The page's path in the tenant, its segments separated by <c>/</c>, such as <c>assignments</c>.</param>
+        /// <returns>The absolute link, each segment escaped.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="tenantId" /> is less than 1.</exception>
+        /// <exception cref="ArgumentException"><paramref name="path" /> is null, empty or white space.</exception>
+        /// <exception cref="InvalidOperationException"><c>Tellma:PublicOrigin</c> is not configured.</exception>
+        string Page(int tenantId, string path);
     }
 }

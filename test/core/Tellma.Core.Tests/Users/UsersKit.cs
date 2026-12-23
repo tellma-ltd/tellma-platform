@@ -390,6 +390,12 @@ namespace Tellma.Core.Tests.Users
             {
                 return TenantLink;
             }
+
+            /// <inheritdoc />
+            public string Page(int tenantId, string path)
+            {
+                return TenantLink;
+            }
         }
     }
 

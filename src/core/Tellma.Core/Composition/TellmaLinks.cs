@@ -12,8 +12,8 @@ namespace Tellma.Core.Composition
 {
     /// <summary>
     ///     Builds server-made links from <c>Tellma:PublicOrigin</c> and the client's route grammar:
-    ///     <c>/{tenantId}</c> for a tenant's home and <c>/{tenantId}/{segment}/{id}</c> for a record's
-    ///     details page.
+    ///     <c>/{tenantId}</c> for a tenant's home, <c>/{tenantId}/{segment}/{id}</c> for a record's
+    ///     details page and <c>/{tenantId}/{path}</c> for any other page.
     /// </summary>
     /// <param name="record">The realised composition, whose configuration holds the public origin.</param>
     /// <param name="stacks">Answers which resources name a stack, and its route segment and operations.</param>
@@ -50,6 +50,13 @@ namespace Tellma.Core.Composition
             return string.Create(
                 CultureInfo.InvariantCulture,
                 $"{home}/{Uri.EscapeDataString(stack.ResourceSegment)}/{recordId}");
+        }
+
+        /// <inheritdoc />
+        public string Page(int tenantId, string path)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            return $"{Tenant(tenantId)}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";
         }
 
         /// <summary>The configured public origin, which the startup gate has checked carries no trailing slash.</summary>

@@ -123,6 +123,24 @@ namespace Tellma.Core.Tests.Composition
             Assert.Equal("https://acme.app.tellma.com/42/odd%20segment%2F%3F%23/17", links.Target(42, "acme.Odd", 17));
         }
 
+        [Fact]
+        public void A_page_links_to_its_path_in_the_tenant_each_segment_escaped()
+        {
+            TellmaLinks links = Links();
+
+            Assert.Equal("https://acme.app.tellma.com/42/assignments", links.Page(42, "assignments"));
+            Assert.Equal("https://acme.app.tellma.com/42/reports/odd%20key%3F%23", links.Page(42, "reports/odd key?#"));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData(" ")]
+        public void A_page_without_a_path_is_refused(string? path)
+        {
+            _ = Assert.ThrowsAny<ArgumentException>(() => Links().Page(42, path!));
+        }
+
         [Theory]
         [InlineData(0)]
         [InlineData(-1)]

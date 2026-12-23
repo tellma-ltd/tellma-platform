@@ -36,7 +36,8 @@ namespace Tellma.Core.Tests.Composition.Checks
             IReadOnlyList<CompositionProblem> problems = await CheckAsync(
                 new NotificationTypeDescriptor("fixture.user.invited", "users", Mutable: false, "core.User", NotificationSeverity.Error, Toast: true),
                 new NotificationTypeDescriptor("fixture.digest.sent", "digest-mail", Mutable: false, null, NotificationSeverity.Warning, Toast: false, Inbox: false),
-                new NotificationTypeDescriptor("fixture.a1-b.c-2", "a", Mutable: true, null, NotificationSeverity.Success));
+                new NotificationTypeDescriptor("fixture.a1-b.c-2", "a", Mutable: true, null, NotificationSeverity.Success),
+                new NotificationTypeDescriptor("fixture.users.invited", "users", Mutable: true, TargetResource: null, TargetPage: "me/notifications"));
 
             Assert.Empty(problems.From(Check));
         }
@@ -79,6 +80,30 @@ namespace Tellma.Core.Tests.Composition.Checks
             CompositionProblem problem = Assert.Single((await CheckAsync(new NotificationTypeDescriptor("fixture.user.invited", category, false, null))).From(Check));
 
             Assert.Equal($"The notification type 'fixture.user.invited' of the feature 'fixture' has the category '{category}', which is not well formed.", problem.Problem);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("/assignments")]
+        [InlineData("assignments/")]
+        [InlineData("me//profile")]
+        [InlineData("Assignments")]
+        [InlineData("assignments?tab=by-me")]
+        [InlineData("https://example.com")]
+        [InlineData("../17")]
+        public async Task A_malformed_target_page_is_refused(string page)
+        {
+            CompositionProblem problem = Assert.Single((await CheckAsync(new NotificationTypeDescriptor("fixture.users.invited", "users", false, null, TargetPage: page))).From(Check));
+
+            Assert.Equal($"The notification type 'fixture.users.invited' of the feature 'fixture' has the target page '{page}', which is not well formed.", problem.Problem);
+        }
+
+        [Fact]
+        public async Task A_type_that_declares_both_a_target_resource_and_a_target_page_is_refused()
+        {
+            CompositionProblem problem = Assert.Single((await CheckAsync(new NotificationTypeDescriptor("fixture.user.invited", "users", false, "core.User", TargetPage: "assignments"))).From(Check));
+
+            Assert.Equal("The notification type 'fixture.user.invited' of the feature 'fixture' declares both the target resource 'core.User' and the target page 'assignments'.", problem.Problem);
         }
 
         [Fact]

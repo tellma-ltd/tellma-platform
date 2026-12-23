@@ -63,6 +63,7 @@ namespace Tellma.Distro.Acme
                 .ApiService<AcmeReports>()
                 .SettingKeys(typeof(AcmeSettings))
                 .NotificationType(AcmeNotifications.InvoiceAssigned)
+                .NotificationType(AcmeNotifications.InvoicesAssigned)
                 .Confirmation(AcmeConfirmations.HighCreditLimit);
 
             // --- The standard reports: each a step of its own, after the sample data creates their roles ---

@@ -232,6 +232,7 @@ namespace Tellma.Core.Tests.Outbox
                 Refusing.Of<INotificationRenderer>(),
                 localizers,
                 Refusing.Of<ITellmaLinks>(),
+                Refusing.Of<INotificationTypeRegistry>(),
                 new FixedContextAccessor(context),
                 Refusing.Of<ITenantSettingsCache>(),
                 ConnectedAs.Of(new ConnectedUser(3, UserKind.Individual, UserState.Joined, profile, Guid.NewGuid(), UserAccess.System, new Dictionary<string, Guid>(StringComparer.Ordinal), null)),
