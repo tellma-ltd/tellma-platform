@@ -199,6 +199,15 @@ KB gzip, on `pnpm run size:check` and the Acme Release build. No limit was raise
 
 The widget dialog has 2 bytes left.
 
+**After fix round 1 and the merge of platform-core** (the parts that moved): the studio's entry 12.39, its definition
+11.11, `tm-role-permissions` 8.97, `tm-filter-review` 1.96, admin 32.16, Arabic admin strings 5.44, `@tellma/core` 57.91,
+`@tellma/core/details` 30.45, its draft writer 2.01 of 2.5; Acme `initialJs`
+243.94, `searchRoute` 121.86, `detailsRoute` 86.07, `corePrimaryFirstFrame` 56.40. The studio's entry gave back 69 bytes, with
+the notice as one text and the badge without its two conditions, so PC-FB60 finds 114 there.
+
+**The merge commit `bfda8b1b9` alone fails `size:check`**: it holds a rewrite of the studio's two column headings that
+was meant to save bytes and cost them, 12.60 of 12.5. The commit after it takes the rewrite out.
+
 ## Checks
 
 | Check | Result |
@@ -404,3 +413,35 @@ described last under item 1**: the first run opened a standard report's studio f
 without it the item's own fix is out of reach on a direct visit or a reload.
 
 **R1-9. Not from this change.** It is an item of its own, PC-F379, with PC-FB60.
+
+## Merge of platform-core (`eba495f64`: PC-FB50 to PC-FB53 and PC-FB55)
+
+One file conflicted, `details/src/tm-details-draft.ts`: both sides added a read to the effect that writes the draft. It
+keeps both, my `record.base()` and platform-core's `held()`. Its restore half moved to `tm-details-resume.ts`, which my
+change does not touch. The wire snapshots, `Strings.resx` and the READMEs merged on their own, and the snapshots' tools
+then changed nothing. The new tests already wait for "Discard changes?" and for the restored draft's notice.
+
+## Checks of fix round 1
+
+On the merged tree unless said otherwise, with two workers for unit and browser runs.
+
+| Check | Result |
+|---|---|
+| `Tellma.slnx` build; format of the branch's C# files | succeeded, 0 warnings; clean |
+| `Tellma.Core.Tests` in full | 7,989 passed, 2 skipped, 1 failed: the client's entity fixture held the old arguments. Its tool rewrote it, and its class passed, 6 |
+| `Tellma.Core.Abstractions.Tests`, `.Mcp.Tests`, `.AspNetCore.Tests`, `Tellma.Distro.Acme.Web.Tests`, in full | 1,093, 176, 1,214 and 81 passed |
+| `UserWriteTests`; `RoleOperationTests`, `ProjectedRouteTests`, `RoundTripBudgetTests`, on a container | 19 and 5 passed |
+| Client build, lint, both typechecks, `size:check`, `api:check`, `lint:test` | clean; 624 passed |
+| `ng test core`: admin, details, report-studio, drafts; the routes and the dashboard editor | 384, 416, 100, 10; 151 passed |
+| `ng test locale-ar`; the Acme client | 13; 42 passed |
+| Acme Release publish, with its budgets | 0 errors, 0 warnings |
+| Acme E2E, `studio-read-only.spec.ts`, **before the merge** | passed in Chromium en and ar, Firefox and WebKit |
+
+Each new test failed with its rule taken out: twelve in the client, four rule tests and the HTTP test on the server.
+
+**Changed after `lint`, `api:check` and `lint:test` ran:** the notice and the badge in the studio's template. The build,
+`size:check`, `typecheck`, the linter over that folder and everything below them in the table ran again after it.
+
+**Not run:** any browser spec on the merged tree: roles, the studio, the dashboard journeys and details-draft in en and ar
+were asked for and are left to CI, as is the new spec there; the full core unit suite; the showcase suites; touch; the solution's other test
+projects; anything on Linux.
