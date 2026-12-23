@@ -9,8 +9,10 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.TableTypes;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Queryex;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.Access
 {
@@ -31,7 +33,9 @@ namespace Tellma.Core.Access
     ///         A filter's stamp follows its text: a new row, a changed text or a missing stamp takes
     ///         the running language version, and unchanged text keeps the stamp it was affirmed
     ///         under. The rule sets <see cref="Permission.FilterQueryexVersion" /> after the save's
-    ///         first round, since the stamp reads the before image.
+    ///         first round, since the stamp reads the before image. A person who reviewed an unchanged
+    ///         text can affirm it under the running version through the
+    ///         <see cref="RoleService{TRole}.ConfirmFiltersAction" /> action, whose rules are here too.
     ///     </para>
     ///     <para>
     ///         The escalation test applies to each permission a save adds or changes, and to every
@@ -44,6 +48,9 @@ namespace Tellma.Core.Access
     {
         /// <summary>The built-in action that deactivates a role.</summary>
         private const string Deactivate = "deactivate";
+
+        /// <summary>The root property an action's arguments are reported under.</summary>
+        private const string ArgumentsProperty = "Arguments";
 
         /// <summary>The caller's access evaluator, whose set the escalation test reads.</summary>
         private readonly IAccessEvaluator _evaluator;
@@ -188,8 +195,15 @@ namespace Tellma.Core.Access
             ArgumentNullException.ThrowIfNull(action);
             ArgumentNullException.ThrowIfNull(context);
 
-            // --- The targets load with the first round; the administrator role is never deactivated ---
+            // --- The targets load with the first round ---
             await context.Loader.LoadAsync().ConfigureAwait(false);
+            if (string.Equals(action, RoleService<TRole>.ConfirmFiltersAction, StringComparison.Ordinal))
+            {
+                await CheckConfirmationAsync(context).ConfigureAwait(false);
+                return;
+            }
+
+            // --- The administrator role is never deactivated ---
             IReadOnlyList<int>? ids = (context as ActionContext<TRole, int>)?.Ids;
             if (!string.Equals(action, Deactivate, StringComparison.Ordinal))
             {
@@ -203,6 +217,88 @@ namespace Tellma.Core.Access
                 {
                     context.Errors.Add(AccessRefusals.Target(ids, role.Id, index), AccessCodes.AdministratorImmutable);
                 }
+            }
+        }
+
+        // Spec 0014 §3.7 rule 4: a confirmation is the one way an unchanged text takes the current
+        // stamp. It hands the grant out again, so the escalation test runs on every row of it.
+        /// <summary>
+        ///     The rules of a confirmation of filters: each is listed once, is still what the caller
+        ///     reviewed, on a permission of a target role that the caller may hand out, and validates
+        ///     under the running language version.
+        /// </summary>
+        /// <param name="context">The action's context, after its first round.</param>
+        /// <returns>A task that completes when every filter is checked.</returns>
+        /// <exception cref="InvalidOperationException">The action carries no confirmation.</exception>
+        private async Task CheckConfirmationAsync(ActionContext<TRole> context)
+        {
+            IReadOnlyList<ReviewedFilter> reviewed = (context.Arguments as ConfirmFiltersArguments)?.Filters
+                ?? throw new InvalidOperationException("The confirmation of filters carries no reviewed filters.");
+
+            // --- The caller's set, in memory, and the targets' stored permissions ---
+            DateTimeOffset now = _time.GetUtcNow();
+            UserAccess caller = await _evaluator.GetAccessAsync(context.CancellationToken).ConfigureAwait(false);
+            bool exempt = AccessDelegation.IsExempt(caller, now);
+            Dictionary<int, (TRole Role, Permission Permission)> stored = [];
+            foreach (TRole role in context.Entities)
+            {
+                foreach (Permission permission in role.Permissions ?? [])
+                {
+                    stored[permission.Id] = (role, permission);
+                }
+            }
+
+            ValidationPath list = ValidationPath.Root.Property(ArgumentsProperty).Property(nameof(ConfirmFiltersArguments.Filters));
+            QueryexSchema schema = _database.Schema;
+            HashSet<int> seen = [];
+            for (int index = 0; index < reviewed.Count; index++)
+            {
+                ReviewedFilter filter = reviewed[index];
+                ValidationPath at = list.Index(index).Property(nameof(ReviewedFilter.Filter));
+
+                // --- Each permission once, so the targets' stored permissions bound the work ---
+                if (!seen.Add(filter.PermissionId))
+                {
+                    context.Errors.Add(list.Index(index).Property(nameof(ReviewedFilter.PermissionId)), ValidationCodes.EntityDuplicateId);
+                    continue;
+                }
+
+                // --- What the caller read is what would be stamped: the text, its pair and the role's reach, on the role as it stood ---
+                // The role's own time cannot tell a pair the caller changed and never saved, so the request names the pair too.
+                if (!stored.TryGetValue(filter.PermissionId, out (TRole Role, Permission Permission) found)
+                    || found.Role.ModifiedAt != filter.ModifiedAt
+                    || found.Role.IsPublic != filter.IsPublic
+                    || !string.Equals(found.Permission.Resource, filter.Resource, StringComparison.Ordinal)
+                    || !string.Equals(found.Permission.Action, filter.Action, StringComparison.Ordinal)
+                    || !string.Equals(found.Permission.Filter, filter.Filter, StringComparison.Ordinal))
+                {
+                    context.Errors.Add(at, AccessCodes.FilterChanged);
+                    continue;
+                }
+
+                // --- A stamp newer than this engine is a rollback's: this version cannot tell what the text meant ---
+                (TRole owner, Permission permission) = found;
+                if (permission.FilterQueryexVersion > QueryexLanguage.Version)
+                {
+                    context.Errors.Add(at, AccessCodes.FilterVersionUnsupported, AccessRefusals.Arguments(("version", permission.FilterQueryexVersion), ("minimum", QueryexLanguage.Minimum)));
+                    continue;
+                }
+
+                // --- A registered pair, which the caller may hand out ---
+                string? registered = _registry.FindResource(permission.Resource);
+                if (registered is null || (permission.Action != AccessActions.Wildcard && _registry.Find(registered, permission.Action) is null))
+                {
+                    context.Errors.Add(at, AccessCodes.UnknownSecurable, AccessRefusals.Arguments(("resource", permission.Resource), ("action", permission.Action)));
+                    continue;
+                }
+
+                if (!exempt)
+                {
+                    CheckEscalation(context.Errors, at, context.Context, caller, owner.Id, permission, registered, now);
+                }
+
+                // --- The stored text under the running version ---
+                _ = ValidateFilter(context.Errors, at, registered, permission.Action, filter.Filter, QueryexLanguage.Version, schema);
             }
         }
 
@@ -374,10 +470,9 @@ namespace Tellma.Core.Access
                 || !string.Equals(was.Resource, permission.Resource, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(was.Action, permission.Action, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(was.Filter, permission.Filter, StringComparison.Ordinal);
-            if (!exempt && (changed || becomesPublic) && !AccessDelegation.Covers(caller, registered, action, now))
+            if (!exempt && (changed || becomesPublic))
             {
-                context.Errors.Add(at.Property(nameof(Permission.Resource)), AccessCodes.EscalationBeyondSelf, AccessRefusals.Arguments(("resource", resource), ("action", action)));
-                AccessRefusals.Escalation(_metrics, _logger, context.Context, Math.Max(role.Id, 0), resource, action, AccessCodes.EscalationBeyondSelf);
+                CheckEscalation(context.Errors, at.Property(nameof(Permission.Resource)), context.Context, caller, Math.Max(role.Id, 0), permission, registered, now);
             }
 
             // --- Without a filter there is nothing to stamp (CK_Permissions_FilterVersion) ---
@@ -389,6 +484,36 @@ namespace Tellma.Core.Access
 
             ValidationPath filterPath = at.Property(nameof(Permission.Filter));
             CheckFilter(context, filterPath, permission, was, registered, action, filter, schema);
+        }
+
+        /// <summary>Rule 9: refuses, counts and logs a permission the caller lacks unrestricted.</summary>
+        /// <param name="errors">The operation's errors.</param>
+        /// <param name="at">Where the refusal lands.</param>
+        /// <param name="context">Who writes.</param>
+        /// <param name="caller">The caller's set, which is not exempt.</param>
+        /// <param name="roleId">The permission's role; 0 for one not yet saved.</param>
+        /// <param name="permission">The permission.</param>
+        /// <param name="registered">The permission's resource, as registered, or the wildcard.</param>
+        /// <param name="now">The operation's instant.</param>
+        private void CheckEscalation(
+            ValidationErrors errors,
+            ValidationPath at,
+            RequestContext context,
+            UserAccess caller,
+            int roleId,
+            Permission permission,
+            string registered,
+            DateTimeOffset now)
+        {
+            string resource = permission.Resource ?? string.Empty;
+            string action = permission.Action ?? string.Empty;
+            if (AccessDelegation.Covers(caller, registered, action, now))
+            {
+                return;
+            }
+
+            errors.Add(at, AccessCodes.EscalationBeyondSelf, AccessRefusals.Arguments(("resource", resource), ("action", action)));
+            AccessRefusals.Escalation(_metrics, _logger, context, roleId, resource, action, AccessCodes.EscalationBeyondSelf);
         }
 
         /// <summary>Rules 2 to 7: the filter's root, its stamp, its length and its validation; the stamp is set on success.</summary>
@@ -410,22 +535,42 @@ namespace Tellma.Core.Access
             string filter,
             QueryexSchema schema)
         {
+            // --- Rule 3: the stamp follows the text; rule 4: an unchanged text keeps a stamp this engine compiles ---
+            bool rewritten = was is null || !string.Equals(was.Filter, filter, StringComparison.Ordinal) || was.FilterQueryexVersion is null;
+            int stamp = rewritten ? QueryexLanguage.Version : was!.FilterQueryexVersion!.Value;
+
+            // --- Rule 7: the stamp follows a filter that validates ---
+            if (ValidateFilter(context.Errors, at, resource, action, filter, stamp, schema))
+            {
+                permission.FilterQueryexVersion = stamp;
+            }
+        }
+
+        /// <summary>Rules 2 and 4 to 6: the filter's root, a stamp this engine compiles, its length and its validation.</summary>
+        /// <param name="errors">The operation's errors.</param>
+        /// <param name="at">The filter's path.</param>
+        /// <param name="resource">The permission's resource, as registered, or the wildcard.</param>
+        /// <param name="action">The permission's action, or the wildcard.</param>
+        /// <param name="filter">The filter's text.</param>
+        /// <param name="stamp">The language version it is validated under.</param>
+        /// <param name="schema">The tenant's current schema.</param>
+        /// <returns>Whether the filter validated.</returns>
+        private bool ValidateFilter(ValidationErrors errors, ValidationPath at, string resource, string action, string filter, int stamp, QueryexSchema schema)
+        {
             // --- Rule 2: a filter binds only where the resource's filterable securables share the pair's root ---
             string? root = resource == CoreResources.Wildcard ? null : SecurableFilterRoots.Of(_registry, resource, action);
             string? shared = root is null ? null : SecurableFilterRoots.Shared(_registry.ForResource(resource));
             if (root is null || shared is null || !string.Equals(root, shared, StringComparison.OrdinalIgnoreCase))
             {
-                context.Errors.Add(at, AccessCodes.FilterNotSupported);
-                return;
+                errors.Add(at, AccessCodes.FilterNotSupported);
+                return false;
             }
 
-            // --- Rule 3: the stamp follows the text; rule 4: an unchanged text keeps a stamp this engine compiles ---
-            bool rewritten = was is null || !string.Equals(was.Filter, filter, StringComparison.Ordinal) || was.FilterQueryexVersion is null;
-            int stamp = rewritten ? QueryexLanguage.Version : was!.FilterQueryexVersion!.Value;
+            // --- Rule 4: a stamp this engine compiles ---
             if (!QueryexLanguage.IsSupported(stamp))
             {
-                context.Errors.Add(at, AccessCodes.FilterVersionUnsupported, AccessRefusals.Arguments(("version", stamp), ("minimum", QueryexLanguage.Minimum)));
-                return;
+                errors.Add(at, AccessCodes.FilterVersionUnsupported, AccessRefusals.Arguments(("version", stamp), ("minimum", QueryexLanguage.Minimum)));
+                return false;
             }
 
             // --- Rules 5 and 6: the length, then a predicate over the root within one stored filter's profile ---
@@ -434,8 +579,8 @@ namespace Tellma.Core.Access
             PermissionFilterVerdict verdict = PermissionFilterRules.Check(filter, entity, schema, stamp, maxLength, _validate);
             if (verdict.MaxLengthExceeded is int exceeded)
             {
-                context.Errors.Add(at, AccessCodes.FilterTooLong, AccessRefusals.Arguments(("maxLength", exceeded)));
-                return;
+                errors.Add(at, AccessCodes.FilterTooLong, AccessRefusals.Arguments(("maxLength", exceeded)));
+                return false;
             }
 
             if (!verdict.Valid)
@@ -449,7 +594,7 @@ namespace Tellma.Core.Access
                     {
                         if (localized.Add(field["field"]))
                         {
-                            context.Errors.Add(at, AccessCodes.FilterLocalized, field);
+                            errors.Add(at, AccessCodes.FilterLocalized, field);
                         }
 
                         continue;
@@ -461,19 +606,18 @@ namespace Tellma.Core.Access
                         _ = arguments.TryAdd(argument.Key, argument.Value);
                     }
 
-                    context.Errors.Add(at, AccessCodes.FilterInvalid, arguments);
+                    errors.Add(at, AccessCodes.FilterInvalid, arguments);
                 }
 
                 if (verdict.Diagnostics.Count == 0)
                 {
-                    context.Errors.Add(at, AccessCodes.FilterInvalid);
+                    errors.Add(at, AccessCodes.FilterInvalid);
                 }
 
-                return;
+                return false;
             }
 
-            // --- Rule 7: the stamp is minted here and nowhere else ---
-            permission.FilterQueryexVersion = stamp;
+            return true;
         }
     }
 }

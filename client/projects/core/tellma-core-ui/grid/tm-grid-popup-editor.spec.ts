@@ -993,7 +993,10 @@ class TestChoiceEditor implements TmCellEditor<string | null> {
         <tm-test-choice-editor *tmGridEditor="let readonly = readonly; commit as commit" [readonly]="readonly" [done]="commit" />
       </tm-grid-column>
       <tm-grid-column key="note" header="Note" [width]="140" [readonly]="locked" [editorPopup]="{}">
-        <tm-test-filter-editor *tmGridEditor="let readonly = readonly" [readonly]="readonly" />
+        <ng-container *tmGridEditor="let readonly = readonly; commit as commit">
+          <tm-test-filter-editor [readonly]="readonly" />
+          <button type="button" data-done (click)="commit()">Done</button>
+        </ng-container>
       </tm-grid-column>
     </tm-grid>
   `,
@@ -1109,5 +1112,21 @@ describe('tm-grid (a template editor with a dropdown)', () => {
     await stable(fixture);
     expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(true);
     expect(host.model()[0].note).toBe('A2');
+  });
+
+  it("closes a read-only view on the template's commit, which writes nothing, with focus back on the cell", async () => {
+    const { fixture, host, scroller } = await setupTemplate();
+    await activate(fixture, scroller, 1, 1);
+    keydown(cellAt(scroller, 1, 1)!, 'F2');
+    await stable(fixture);
+    expect(pane(scroller)!.hasAttribute('data-tm-readonly')).toBe(true);
+    const before = host.model();
+    const done = pane(scroller)!.querySelector<HTMLButtonElement>('[data-done]')!;
+    done.focus();
+    done.click();
+    await stable(fixture);
+    expect(pane(scroller)).toBeNull();
+    expect(host.model()).toBe(before);
+    expect(document.activeElement).toBe(cellAt(scroller, 1, 1));
   });
 });

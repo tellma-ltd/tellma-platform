@@ -25,6 +25,7 @@ import { TmEntities, type TmId, type TmJsonObject, TmLocalization, TmServerText,
 import { TM_ERROR_DISPLAY, TM_UI_TRANSLATE, tmErrorParams, ɵtmControlSize } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TM_PARSE_ERROR, type TmCellEdit, type TmParseError } from '@tellma/core-ui/contracts';
+import { TmButton } from '@tellma/core-ui/button';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridEditorDef, type TmGridEditorPopup, TmGridHeaderDef, TmGridRowEndDef } from '@tellma/core-ui/grid';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
@@ -54,7 +55,10 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // link to the access page on a pair without wildcards. A banner over the
 // grid counts the stored permissions that grant nothing; a row leaves it
 // once its resource, action or filter changes. A failed save's summary
-// item on a filter opens the cell's pane.
+// item on a filter opens the cell's pane. A filter written in an older
+// version of the expression language offers Review and confirm to a user who
+// may save the role: it opens the same pane, whose Confirm the server
+// decides, in either mode, and unsaved edits stay.
 
 /** The collection the grid edits. */
 const COLLECTION = 'Permissions';
@@ -93,6 +97,9 @@ interface TmRoleFacts {
   /** Whether the role applies to every active user. */
   readonly isPublic?: boolean | null;
 }
+
+/** A save's refusal of an unchanged filter written in an older version of the expression language. */
+const VERSION_UNSUPPORTED = 'Permissions.FilterVersionUnsupported';
 
 /** Where a server error's member puts the user: the cell of its column, by the member's name folded. */
 const ERROR_COLUMNS: Readonly<Record<string, string>> = {
@@ -145,6 +152,7 @@ function stored(id: TmId | undefined): id is number {
   imports: [
     RouterLink,
     TmAlert,
+    TmButton,
     TmGrid,
     TmGridColumn,
     TmGridDisplayDef,
@@ -214,7 +222,7 @@ function stored(id: TmId | undefined): id is number {
       color: var(--error);
     }
 
-    /* An action's label, then the sensitive glyph. */
+    /* An action's label, then the sensitive glyph; a filter to review, then its button, which the text gives way to. */
     .tm-role-permissions__action {
       display: inline-flex;
       align-items: center;
@@ -222,8 +230,12 @@ function stored(id: TmId | undefined): id is number {
       min-inline-size: 0;
     }
 
-    .tm-role-permissions__sensitive {
+    .tm-role-permissions__sensitive,
+    .tm-role-permissions__review {
       flex: none;
+    }
+
+    .tm-role-permissions__sensitive {
       color: var(--text-secondary);
     }
 
@@ -244,28 +256,10 @@ function stored(id: TmId | undefined): id is number {
     .tm-role-permissions__who {
       --icon-size: var(--icon-size-md);
 
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
       inline-size: var(--grid-header-action-size);
       block-size: var(--grid-header-action-size);
-      border-radius: var(--radius-sm);
+      padding: 0;
       color: var(--text-secondary);
-    }
-
-    @media (hover: hover) {
-      .tm-role-permissions__who:hover {
-        background: color-mix(in srgb, currentcolor 10%, transparent);
-        color: var(--color-primary);
-      }
-    }
-
-    /* A transparent real outline beneath the token ring: forced colors strip box-shadows but repaint the outline. */
-    .tm-role-permissions__who:focus-visible {
-      outline: var(--focus-ring-width) solid transparent;
-      outline-offset: var(--focus-ring-offset);
-      box-shadow: var(--focus-ring);
     }
   `,
   template: `
@@ -336,17 +330,25 @@ function stored(id: TmId | undefined): id is number {
         <!-- Filter: code in the cell, edited in a pane below it; "All records" on a pair that takes none -->
         <tm-grid-column key="filter" [header]="filterHeader()" [format]="filterText" [parse]="parseText" [readonly]="filterLocked()" [width]="280" [editorPopup]="filterPopup">
           <ng-container *tmGridDisplay="let value; row as row">
-            @if (value) {
+            @if (reviewOf(row)) {
+              <!-- Written in an older version of the expression language: the button opens the pane, as Enter or F2 on the cell does -->
+              <span class="tm-role-permissions__action">
+                <span class="tm-role-permissions__filter" dir="ltr">{{ value }}</span>
+                <button tmButton type="button" size="sm" class="tm-role-permissions__review" (click)="openFilter($any(row).id)">{{ reviewText() }}</button>
+              </span>
+            } @else if (value) {
               <span class="tm-role-permissions__filter" dir="ltr">{{ value }}</span>
             } @else if (rootOf(row) === null) {
               <span class="tm-role-permissions__all" [attr.aria-description]="allRecordsDescription()">{{ allRecords() }}</span>
             }
           </ng-container>
           <tm-permission-filter-editor
-            *tmGridEditor="let value; row as row; readonly as readonly"
+            *tmGridEditor="let value; row as row; readonly as readonly; commit as commit"
             [label]="filterHeader()"
             [root]="rootOf(row)"
             [readonly]="readonly"
+            [review]="reviewOf(row)"
+            [done]="commit"
           />
         </tm-grid-column>
 
@@ -357,7 +359,7 @@ function stored(id: TmId | undefined): id is number {
         <ng-template tmGridRowEnd let-row>
           @if (pairOf(row); as pair) {
             @let who = whoHasLabel(pair);
-            <a class="tm-role-permissions__who" [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="who" [tmTooltip]="who">
+            <a tmButton variant="ghost" class="tm-role-permissions__who" [routerLink]="accessPage()" [queryParams]="pair" [attr.aria-label]="who" [tmTooltip]="who">
               <tm-icon [svg]="whoIcon" />
             </a>
           }
@@ -467,6 +469,9 @@ export class TmRolePermissions {
 
   /** Why a pair takes no filter, which describes the cell. */
   protected readonly allRecordsDescription = this.#l10n.ɵtext('tm.admin.roles.allRecordsDescription');
+
+  /** The label of the button that opens a filter to review. */
+  protected readonly reviewText = this.#l10n.ɵtext('tm.admin.roles.review');
 
   /** The access page's path. */
   protected readonly accessPage = computed(() => this.#urls.page('access'));
@@ -606,6 +611,35 @@ export class TmRolePermissions {
     return drifted;
   });
 
+  /**
+   * The permissions whose filter is to review, written in a version of the
+   * expression language the server no longer runs: the stored ones whose
+   * text the user has not changed, and those a failed save refused; none for
+   * a user who may not save the role. One stays while the user edits its
+   * resource or action, since a save still refuses its text; its pane then
+   * says what to put back before it can be confirmed.
+   */
+  readonly #reviews = computed(() => {
+    const ids = new Set<TmId | undefined>();
+    if (this.#details.can.edit()) {
+      const rows = this.#permissions();
+      const stored = this.#stored();
+      for (const { id, filter } of rows) {
+        if (this.#problems().get(id as number)?.code === 'VersionUnsupported' && textOf(filter) === textOf(stored.get(id as number)?.filter)) {
+          ids.add(id);
+        }
+      }
+      for (const { segments, value, error } of this.#record.errors()) {
+        const row = rows[segments[1] as number];
+        // The refusal holds while the row's text is the one it named.
+        if ((error as { readonly code?: string }).code === VERSION_UNSUPPORTED && row?.filter === value) {
+          ids.add(row.id);
+        }
+      }
+    }
+    return ids;
+  });
+
   /** How many rows grant nothing. */
   protected readonly driftCount = computed(() => this.#drifted().size);
 
@@ -684,7 +718,7 @@ export class TmRolePermissions {
           'Action.Name': row.action ?? null,
           Filter: row.filter ?? null,
           Notes: row.notes ?? null,
-          Status: (row.id === undefined ? undefined : reasons.get(row.id)) ?? null,
+          Status: reasons.get(row.id as TmId) ?? null,
         },
       })),
       total: rows.length,
@@ -714,7 +748,7 @@ export class TmRolePermissions {
       }
       REPORTED_READS.add(entity);
       const count = untracked(this.#problems).size;
-      untracked(() => telemetry.event('tm.admin.roles.problems', { count: count === 0 ? '0' : count === 1 ? '1' : '2+' }));
+      untracked(() => telemetry.event('tm.admin.roles.problems', { count: count > 1 ? '2+' : String(count) }));
     });
 
     // --- The collection registers once the grid's rows have rendered ---
@@ -742,6 +776,26 @@ export class TmRolePermissions {
     const resource = textOf((row as TmPermissionRow | undefined)?.resource);
     const action = textOf((row as TmPermissionRow | undefined)?.action);
     return resource === null || action === null ? null : this.#securables.filterRoot(resource, action);
+  }
+
+  /**
+   * The row's permission while its filter is to review.
+   *
+   * @param row - The row, or `undefined` on the placeholder row.
+   * @returns Its id, or `null` when there is nothing to review or the user may not save the role.
+   */
+  protected reviewOf(row: unknown): number | null {
+    const id = (row as TmPermissionRow | undefined)?.id;
+    return stored(id) && this.#reviews().has(id) ? id : null;
+  }
+
+  /**
+   * Opens a row's filter in its pane.
+   *
+   * @param rowId - The permission's id.
+   */
+  protected openFilter(rowId: TmId): void {
+    this.#reveal(rowId, { column: 'Filter' });
   }
 
   /**

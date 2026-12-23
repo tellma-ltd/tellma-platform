@@ -164,27 +164,11 @@ const WIDTHS: readonly (readonly [string, number])[] = [
 /** The grid's twelve columns, which the guides draw. */
 const COLUMNS: readonly number[] = Array.from({ length: 12 }, (_, index) => index + 1);
 
-/** The dashboard's members the settings dialog edits, by their paths. */
-const SETTINGS_PATHS: readonly (readonly [string, string])[] = [
-  ['Title1', 'title1'],
-  ['Title2', 'title2'],
-  ['Title3', 'title3'],
-  ['Code', 'code'],
-  ['RefreshMinutes', 'refreshMinutes'],
-  ['ParametersJson', 'parametersJson'],
-];
+/** The dashboard's members the settings dialog edits. */
+const SETTINGS_PATHS: readonly string[] = ['Title1', 'Title2', 'Title3', 'Code', 'RefreshMinutes', 'ParametersJson'];
 
-/** A widget's members its dialog edits, by their names. */
-const WIDGET_PATHS: readonly (readonly [string, string])[] = [
-  ['Title1', 'title1'],
-  ['Title2', 'title2'],
-  ['Title3', 'title3'],
-  ['Description1', 'description1'],
-  ['Description2', 'description2'],
-  ['Description3', 'description3'],
-  ['RefreshMinutes', 'refreshMinutes'],
-  ['SettingsJson', 'settingsJson'],
-];
+/** A widget's members its dialog edits. */
+const WIDGET_PATHS: readonly string[] = ['Title1', 'Title2', 'Title3', 'Description1', 'Description2', 'Description3', 'RefreshMinutes', 'SettingsJson'];
 
 /** The circle-alert glyph an invalid tile's title shows after it, as a mask. */
 const ALERT_MASK =
@@ -293,19 +277,9 @@ function settingsOf(row: TmJsonObject): TmJson | null {
  * @returns Whether they agree.
  */
 function sameTile(a: TmTileModel, b: TmTileModel): boolean {
-  return (
-    a.title === b.title &&
-    a.description === b.description &&
-    a.component === b.component &&
-    a.denied === b.denied &&
-    a.status === b.status &&
-    a.list === b.list &&
-    a.size.w === b.size.w &&
-    a.size.h === b.size.h &&
-    a.refreshMinutes === b.refreshMinutes &&
-    JSON.stringify(a.settings) === JSON.stringify(b.settings) &&
-    JSON.stringify(a.report) === JSON.stringify(b.report)
-  );
+  const facts = (tile: TmTileModel): string =>
+    JSON.stringify([tile.title, tile.description, tile.denied, tile.status, tile.refreshMinutes, tile.size, tile.settings, tile.report]);
+  return a.component === b.component && a.list === b.list && facts(a) === facts(b);
 }
 
 /**
@@ -362,20 +336,22 @@ function sameTile(a: TmTileModel, b: TmTileModel): boolean {
             }
             @for (cell of cells(); track cell.key) {
               <!-- A tile: its inert card, its grip, its menu and its resize handle -->
+              @let dragged = drag()?.key === cell.key ? drag() : null;
+              @let resized = dragged?.kind === 'resize' ? dragged : null;
               <div
                 class="tm-dashboard-editor__cell tm-dashboard-grid__cell"
                 [attr.data-tile]="cell.key"
                 [attr.data-row]="cell.index"
-                [class.tm-dashboard-editor__cell--lifted]="drag()?.key === cell.key"
-                [class.tm-dashboard-editor__cell--resizing]="drag()?.key === cell.key && drag()?.kind === 'resize'"
+                [class.tm-dashboard-editor__cell--lifted]="dragged !== null"
+                [class.tm-dashboard-editor__cell--resizing]="resized !== null"
                 [class.tm-dashboard-editor__cell--invalid]="cell.problem !== null"
                 [style.--tm-col]="cell.placement.col"
                 [style.--tm-span]="cell.placement.span"
                 [style.--tm-row]="cell.placement.row"
                 [style.--tm-rows]="cell.placement.rows"
-                [style.transform]="drag()?.key === cell.key && drag()?.kind === 'move' ? translate() : null"
-                [style.inline-size.px]="drag()?.key === cell.key && drag()?.kind === 'resize' ? frame().w : null"
-                [style.block-size.px]="drag()?.key === cell.key && drag()?.kind === 'resize' ? frame().h : null"
+                [style.transform]="dragged?.kind === 'move' ? translate() : null"
+                [style.inline-size.px]="resized ? frame().w : null"
+                [style.block-size.px]="resized ? frame().h : null"
               >
                 <tm-dashboard-tile
                   inert
@@ -383,8 +359,8 @@ function sameTile(a: TmTileModel, b: TmTileModel): boolean {
                   [placement]="cell.placement"
                   [parameters]="parameters()"
                   mode="edit"
-                  [style.inline-size.px]="drag()?.key === cell.key && drag()?.kind === 'resize' ? drag()!.size.w : null"
-                  [style.block-size.px]="drag()?.key === cell.key && drag()?.kind === 'resize' ? drag()!.size.h : null"
+                  [style.inline-size.px]="resized ? resized.size.w : null"
+                  [style.block-size.px]="resized ? resized.size.h : null"
                 />
                 <button
                   type="button"
@@ -953,7 +929,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   protected keydown(event: KeyboardEvent, cell: TmEditorCell): void {
     if (event.key === 'Escape' && untracked(this.drag) !== null) {
       event.preventDefault();
-      this.#cancel();
+      this.#end();
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || untracked(this.drag) !== null) {
@@ -1056,7 +1032,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   };
 
   /** Ends the drag without a write: a cancelled pointer, or a lost capture. */
-  readonly #cancelled = (): void => this.#cancel();
+  readonly #cancelled = (): void => this.#end();
 
   /**
    * Cancels a drag on Escape, wherever focus is.
@@ -1067,27 +1043,18 @@ export class TmDashboardEditor implements ɵTmDashboard {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      this.#cancel();
+      this.#end();
     }
   };
 
-  /** Cancels the drag under way: every tile back where it was, in one frame. */
-  #cancel(): void {
-    this.#end();
-  }
-
-  /** Ends the drag under way: its listeners, its frames and its preview. */
+  /** Ends the drag under way: its listeners, its frames and its preview, so every tile is back where it was unless its drop then writes. */
   #end(): void {
     const drag = untracked(this.drag);
     const view = this.#document.defaultView;
-    if (this.#frame !== 0) {
-      view?.cancelAnimationFrame(this.#frame);
-      this.#frame = 0;
-    }
-    if (this.#scrolling !== 0) {
-      view?.cancelAnimationFrame(this.#scrolling);
-      this.#scrolling = 0;
-    }
+    // No frame is numbered 0, so cancelling it does nothing.
+    view?.cancelAnimationFrame(this.#frame);
+    view?.cancelAnimationFrame(this.#scrolling);
+    this.#frame = this.#scrolling = 0;
     if (drag !== null) {
       drag.element.removeEventListener('pointermove', this.#moved);
       drag.element.removeEventListener('pointerup', this.#dropped);
@@ -1382,11 +1349,10 @@ export class TmDashboardEditor implements ɵTmDashboard {
     if (gallery === null) {
       return;
     }
-    const result = await this.#modal.open<TmGalleryChoice>(gallery, { size: 'md', title: this.text('addWidget') }).closed;
-    if (result.via !== 'api' || result.value === undefined) {
+    const choice = await this.#ask<TmGalleryChoice>(gallery, this.text('addWidget'));
+    if (choice === undefined) {
       return;
     }
-    const choice = result.value;
     const declaration = this.#types.get(choice.type);
     const size = declaration?.defaultSize ?? { w: 6, h: 9 };
     const id = this.#record.ɵnewRowId();
@@ -1460,7 +1426,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
       settingsEditor: this.#types.get(tile.type)?.settingsEditor,
       focus,
     };
-    await this.#modal.open(dialog, { size: 'md', title: tile.title, data }).closed;
+    await this.#editIn(dialog, tile.title, data);
     if (JSON.stringify(untracked(this.#rows)[index]) !== before) {
       this.#edited('configure', 'menu');
     }
@@ -1485,7 +1451,37 @@ export class TmDashboardEditor implements ɵTmDashboard {
       rebind: (from, to, model) => this.#rebind(from, to, model),
       prefill: (parameter) => this.#prefill(parameter),
     };
-    await this.#modal.open(dialog, { size: 'md', title: this.text('settings'), data }).closed;
+    await this.#editIn(dialog, this.text('settings'), data);
+  }
+
+  /**
+   * Opens a dialog and waits for its answer.
+   *
+   * @param dialog - The dialog.
+   * @param title - Its title.
+   * @param data - What it is given.
+   * @returns What it closed itself with; `undefined` for any other way out.
+   */
+  async #ask<R>(dialog: Type<unknown>, title: string, data?: unknown): Promise<R | undefined> {
+    const result = await this.#modal.open<R>(dialog, { size: 'md', title, data }).closed;
+    return result.via === 'api' ? result.value : undefined;
+  }
+
+  // Spec 0035 §13.4, §13.5: Done keeps the edits; any other way out undoes them, and nothing done before them.
+  /**
+   * Opens a dialog that writes the working copy as the user edits, and puts
+   * the copy back as it was unless the dialog closes with its Done.
+   *
+   * @param dialog - The dialog.
+   * @param title - Its title.
+   * @param data - What it edits.
+   */
+  async #editIn(dialog: Type<unknown>, title: string, data: unknown): Promise<void> {
+    const before = untracked(this.details.model);
+    // An editor that went meanwhile left its record's edit mode, or the record.
+    if (!(await this.#ask(dialog, title, data)) && !this.#destroyRef.destroyed) {
+      this.details.update(() => before);
+    }
   }
 
   /**
@@ -1669,10 +1665,10 @@ export class TmDashboardEditor implements ɵTmDashboard {
     });
 
     // --- The dashboard's members ---
-    for (const [name, json] of SETTINGS_PATHS) {
+    for (const name of SETTINGS_PATHS) {
       const property = descriptor.property(name);
       if (property !== undefined) {
-        this.details.registerField(name, field(property.labelKey, property.label, () => void this.openSettings(json)));
+        this.details.registerField(name, field(property.labelKey, property.label, () => void this.openSettings(property.json)));
       }
     }
 
@@ -1695,10 +1691,10 @@ export class TmDashboardEditor implements ɵTmDashboard {
             field('Core_DashboardWidget_ReportId', title, () => this.#focusGrip(key, true), (code) => (code === 'Fk.NotFound' ? this.#unreadable() : null)),
             destroyRef,
           );
-          for (const [name, json] of WIDGET_PATHS) {
+          for (const name of WIDGET_PATHS) {
             const property = rowDescriptor?.property(name);
             if (property !== undefined) {
-              this.details.registerField(`Widgets.${String(index)}.${name}`, field(property.labelKey, property.label, () => void this.editWidget(key, json)), destroyRef);
+              this.details.registerField(`Widgets.${String(index)}.${name}`, field(property.labelKey, property.label, () => void this.editWidget(key, property.json)), destroyRef);
             }
           }
         });

@@ -5,14 +5,14 @@
 
 import type { TmLocalization } from '@tellma/core';
 
-// The English strings of the role page's permissions grid and members list
-// (spec 0032 §5.3 to §5.5), under `tm.admin.roles` beside the entry point's
-// own keys there (the notice, the public hint and the Members tab's label):
-// the grid's and the list's chunks register them, so the entry point, which
-// every admin page loads, carries none of them. A language's table that
-// holds a key wins over them.
+// The English strings of the role page's permissions grid (spec 0032 §5.3,
+// §5.5), under `tm.admin.roles` beside the entry point's own keys there (the
+// notice, the public hint and the Members tab's label): the grid's chunk
+// registers them, so the entry point, which every admin page loads, carries
+// none of them. A language's table that holds a key wins over them. The
+// members list and the filter review keep theirs in scopes of their own.
 
-/** The permissions grid's and the members list's English strings, under `tm.admin.roles`. */
+/** The permissions grid's English strings, under `tm.admin.roles`. */
 export const TM_ROLE_STRINGS_EN = {
   // The permissions grid: the status column's name, the wildcards and the sensitive glyph's words.
   status: 'Status',
@@ -27,22 +27,14 @@ export const TM_ROLE_STRINGS_EN = {
   whoHasThisLabel: 'Who has {permission}',
   // The banner over permissions that grant nothing, one whole sentence pair per plural form.
   drift: "{n, plural, one {# permission isn't in effect. Fix or remove it.} other {# permissions aren't in effect. Fix or remove them.}}",
-  // The Members tab.
-  membersCapped: 'Showing the first {n} members.',
-  searchMembers: 'Search members',
-  addMembers: "Add a role to a user from the user's page.",
-  membersHidden: "You can't see this role's members.",
-  // A reader who may read some users alone: the line over the members they may see, and the text with none of them.
-  membersPartial: 'You can only see members you have permission to view.',
-  noneVisible: 'No members are visible to you.',
-  noMembers: 'This role has no members.',
-  noMatch: 'No members match.',
+  // The button of a filter written in an older version of the expression language.
+  review: 'Review and confirm',
 };
 
 /**
- * Registers the permissions grid's and the members list's English strings
- * under `tm.admin.roles`, once: the scope's dotted name places them beside
- * the entry point's keys there, which a flat merge leaves in place.
+ * Registers the permissions grid's English strings under `tm.admin.roles`,
+ * once: the scope's dotted name places them beside the entry point's keys
+ * there, which a flat merge leaves in place.
  *
  * @param l10n - The localization service.
  */

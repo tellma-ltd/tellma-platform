@@ -43,6 +43,7 @@ const FIELD: TmDragPayload = {
       [itemKey]="keyOf"
       [itemLabel]="labelOf"
       [accepts]="['tm.path']"
+      [readonly]="readonly()"
       ariaLabel="Shown columns"
       (moved)="moves.push($event)"
       (received)="received.push($event)"
@@ -62,6 +63,7 @@ class Host {
   readonly field = FIELD;
   readonly items = signal<readonly Column[]>(COLUMNS);
   readonly custom = signal(false);
+  readonly readonly = signal(false);
   readonly moves: TmReorderMove<Column>[] = [];
   readonly received: { payload: TmDragPayload; index: number }[] = [];
   readonly keyOf = (column: Column): string => column.key;
@@ -328,6 +330,46 @@ describe('tm-reorder-list', () => {
       '4. Amount',
       '5. Status',
     ]);
+  });
+
+  it('shows a readonly list without handles, drags nothing and takes no drop', async () => {
+    const { host, list, element, fixture } = await setup((h) => h.readonly.set(true));
+    expect(await list.getItemTexts()).toEqual(labels(COLUMNS));
+    expect(element.querySelector('.tm-reorder-list__handle, [draggable="true"].tm-reorder-list__row')).toBeNull();
+    // Neither its own row nor a payload it accepts otherwise lands.
+    const frame = element.querySelector<HTMLElement>('.tm-reorder-list__frame')!;
+    for (const source of [element.querySelectorAll('.tm-reorder-list__row')[0], element.querySelector('#field')!]) {
+      const data = new DataTransfer();
+      source.dispatchEvent(drag('dragstart', data));
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        frame.dispatchEvent(drag(type, data, 10_000));
+      }
+      window.dispatchEvent(new PointerEvent('pointermove'));
+    }
+    await fixture.whenStable();
+    expect([labels(host.items()), host.moves, host.received]).toEqual([labels(COLUMNS), [], []]);
+  });
+
+  it('puts a picked-up item back when the list turns readonly', async () => {
+    const { fixture, host, list, element } = await setup();
+    await list.press(1, 'Space');
+    await list.pressFocused('ArrowDown');
+    host.readonly.set(true);
+    await fixture.whenStable();
+    expect(element.querySelector('.tm-reorder-list__row--grabbed')).toBeNull();
+    expect([await list.getItemTexts(), host.moves]).toEqual([labels(COLUMNS), []]);
+  });
+
+  it('moves nothing from a menu left open when the list turns readonly', async () => {
+    const { fixture, host, element } = await setup();
+    element.querySelectorAll<HTMLElement>('.tm-reorder-list__handle')[1].click();
+    await fixture.whenStable();
+    const down = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes('Move down'))!;
+    host.readonly.set(true);
+    await fixture.whenStable();
+    down.click();
+    await fixture.whenStable();
+    expect([labels(host.items()), host.moves]).toEqual([labels(COLUMNS), []]);
   });
 
   it('shows the empty state for an empty list', async () => {

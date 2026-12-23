@@ -3,15 +3,16 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ComponentHarness, TestKey } from '@angular/cdk/testing';
-import { TmGridCellHarness, type TmGridEditorPopupHarness, TmGridHarness } from '@tellma/core-ui-testing';
+import { ComponentHarness, HarnessPredicate, TestKey } from '@angular/cdk/testing';
+import { TmButtonHarness, TmGridCellHarness, type TmGridEditorPopupHarness, TmGridHarness } from '@tellma/core-ui-testing';
 
 import { TmExpressionEditorHarness } from './tm-expression-editor-harness';
 
 // The harnesses of @tellma/core/admin's role page: `tm-role-permissions`, a
 // role's permissions as a tm-grid of a status marker (drawn only while
-// some row has one), Resource, Action, Filter and Notes, with a "Who has this" link at each row's end and a
-// banner over the permissions that grant nothing; and `tm-role-members`,
+// some row has one), Resource, Action, Filter and Notes, with a "Who has this" link at each row's end, a
+// banner over the permissions that grant nothing, and a filter's review and
+// confirmation in the Filter pane; and `tm-role-members`,
 // the role's members as a read-only grid with its search and lines. The
 // grids themselves are driven through the component library's grid harness.
 
@@ -206,6 +207,35 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
   /** The open Filter pane's hint: what the filter covers. */
   async getFilterHint(): Promise<string> {
     return (await (await this.locatorFor('.tm-permission-filter-editor__hint')()).text()).trim();
+  }
+
+  /**
+   * Presses a row's Review and confirm, which opens its Filter pane.
+   *
+   * @param row - The row's index.
+   * @returns Whether the row offers it.
+   */
+  async reviewFilter(row: number): Promise<boolean> {
+    const button = await this.locatorForOptional(`${cellAt(row, await this.#index('filter'))} .tm-role-permissions__review`)();
+    await button?.click();
+    return button !== null;
+  }
+
+  /** The open Filter pane's notice that the filter was written in an older version of the expression language, or `null` when it has none. */
+  async getReviewNotice(): Promise<string | null> {
+    const notice = await this.locatorForOptional('tm-filter-review .tm-alert--warning')();
+    return notice === null ? null : (await notice.text({ exclude: '.tm-alert__sr-kind' })).trim();
+  }
+
+  /** The open Filter pane's Confirm button, or `null` when it offers none. */
+  async getConfirmButton(): Promise<TmButtonHarness | null> {
+    return this.locatorForOptional(new HarnessPredicate(TmButtonHarness, { ancestor: 'tm-filter-review' }))();
+  }
+
+  /** Why the server refused the open Filter pane's last confirmation, as its messages. */
+  async getConfirmErrors(): Promise<string[]> {
+    const errors = await this.locatorForAll('tm-filter-review .tm-alert--error')();
+    return Promise.all(errors.map(async (error) => (await error.text({ exclude: '.tm-alert__sr-kind' })).trim()));
   }
 
   /** Commits the open Filter pane, as Mod+Enter does. */

@@ -65,9 +65,9 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
               [aria-label]="text('parameters.type')"
               [readonly]="!state.editable()"
             >
-              <tm-option [value]="none" [label]="text('parameters.infer')">{{ text('parameters.infer') }}</tm-option>
+              <tm-option [value]="none" [label]="text('parameters.infer')" />
               @for (type of types; track type) {
-                <tm-option [value]="type" [label]="typeName(type)">{{ typeName(type) }}</tm-option>
+                <tm-option [value]="type" [label]="typeName(type)" />
               }
             </tm-select>
           } @else {
@@ -75,14 +75,14 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
           }
         </div>
 
-        <tm-switch data-field="required" [checked]="card.parameter.required === true" (checkedChange)="set(card, { required: $event || undefined })">
+        <tm-switch data-field="required" [checked]="card.parameter.required === true" [readonly]="!state.editable()" (checkedChange)="set(card, { required: $event || undefined })">
           {{ text('parameters.required') }}
         </tm-switch>
 
         <!-- The label in each content slot, the key as the placeholder. -->
         @for (slot of state.slots(); track slot.slot) {
           <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-            <input tmInput [value]="labelOf(card.parameter, slot.slot)" [placeholder]="card.name" (valueChange)="setLabel(card, slot.slot, $event)" />
+            <input tmInput [value]="labelOf(card.parameter, slot.slot)" [placeholder]="card.name" [readonly]="!state.editable()" (valueChange)="setLabel(card, slot.slot, $event)" />
           </tm-form-field>
         }
 
@@ -102,10 +102,10 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
         @if (displaysOf(card); as displays) {
           @if (displays.length > 0) {
             <tm-form-field [label]="text('item.display')" size="sm" data-field="display">
-              <tm-select size="sm" [value]="card.parameter.display ?? none" (valueChange)="setDisplay(card, $event)">
-                <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+              <tm-select size="sm" [value]="card.parameter.display ?? none" [readonly]="!state.editable()" (valueChange)="setDisplay(card, $event)">
+                <tm-option [value]="none" [label]="text('item.default')" />
                 @for (display of displays; track display) {
-                  <tm-option [value]="display" [label]="text('display.' + display)">{{ text('display.' + display) }}</tm-option>
+                  <tm-option [value]="display" [label]="text('display.' + display)" />
                 }
               </tm-select>
             </tm-form-field>
@@ -114,37 +114,37 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
         @if (card.parameter.display; as display) {
           @if (decimalDisplays.has(display)) {
             <tm-form-field [label]="text('item.decimals')" size="sm">
-              <input tmNumber [value]="card.parameter.format?.decimals ?? null" (valueChange)="setFormat(card, { decimals: $event ?? undefined })" [min]="0" [max]="maxDecimals" />
+              <input tmNumber [value]="card.parameter.format?.decimals ?? null" [readonly]="!state.editable()" (valueChange)="setFormat(card, { decimals: $event ?? undefined })" [min]="0" [max]="maxDecimals" />
             </tm-form-field>
           }
           @if (groupedDisplays.has(display)) {
-            <tm-switch [checked]="card.parameter.format?.grouping !== false" (checkedChange)="setFormat(card, { grouping: $event ? undefined : false })">
+            <tm-switch [checked]="card.parameter.format?.grouping !== false" [readonly]="!state.editable()" (checkedChange)="setFormat(card, { grouping: $event ? undefined : false })">
               {{ text('item.grouping') }}
             </tm-switch>
           }
           @if (display === 'date') {
             <tm-form-field [label]="text('item.dateStyle')" size="sm">
-              <tm-select size="sm" [value]="card.parameter.format?.dateStyle ?? none" (valueChange)="setFormat(card, { dateStyle: $event === none ? undefined : $event })">
-                <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+              <tm-select size="sm" [value]="card.parameter.format?.dateStyle ?? none" [readonly]="!state.editable()" (valueChange)="setFormat(card, { dateStyle: $event === none ? undefined : $event })">
+                <tm-option [value]="none" [label]="text('item.default')" />
                 @for (style of dateStyles; track style) {
-                  <tm-option [value]="style" [label]="text('item.dateStyleValue.' + style)">{{ text('item.dateStyleValue.' + style) }}</tm-option>
+                  <tm-option [value]="style" [label]="text('item.dateStyleValue.' + style)" />
                 }
               </tm-select>
             </tm-form-field>
           }
           @if (display === 'date' || calendarDisplays.has(display)) {
             <tm-form-field [label]="text('item.calendar')" size="sm">
-              <tm-select size="sm" [value]="card.parameter.format?.calendar ?? none" (valueChange)="setFormat(card, { calendar: $event === none ? undefined : $event })">
-                <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+              <tm-select size="sm" [value]="card.parameter.format?.calendar ?? none" [readonly]="!state.editable()" (valueChange)="setFormat(card, { calendar: $event === none ? undefined : $event })">
+                <tm-option [value]="none" [label]="text('item.default')" />
                 @for (calendar of calendars(); track calendar) {
-                  <tm-option [value]="calendar" [label]="calendarName(calendar)">{{ calendarName(calendar) }}</tm-option>
+                  <tm-option [value]="calendar" [label]="calendarName(calendar)" />
                 }
               </tm-select>
             </tm-form-field>
           }
           @if (display === 'enum') {
             <tm-form-field [label]="text('item.enumName')" size="sm">
-              <input tmInput dir="ltr" [value]="card.parameter.format?.enum ?? ''" (valueChange)="setFormat(card, { enum: $event || undefined })" />
+              <input tmInput dir="ltr" [value]="card.parameter.format?.enum ?? ''" [readonly]="!state.editable()" (valueChange)="setFormat(card, { enum: $event || undefined })" />
             </tm-form-field>
           }
         }
@@ -154,10 +154,10 @@ const DISPLAYS: Readonly<Partial<Record<string, readonly TmReportDisplay[]>>> = 
           <p class="tm-studio-parameters__compared" data-field="entity">{{ text('parameters.compared', { entity: entityName(entity) }) }}</p>
         } @else if (typeOf(card) === 'Numeric') {
           <tm-form-field [label]="text('parameters.entity')" size="sm" data-field="entity">
-            <tm-select size="sm" [value]="card.parameter.entity ?? none" (valueChange)="set(card, { entity: $event === none ? undefined : $event, display: undefined, format: undefined })">
-              <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+            <tm-select size="sm" [value]="card.parameter.entity ?? none" [readonly]="!state.editable()" (valueChange)="set(card, { entity: $event === none ? undefined : $event, display: undefined, format: undefined })">
+              <tm-option [value]="none" [label]="text('item.default')" />
               @for (root of state.roots(); track root.name) {
-                <tm-option [value]="root.name" [label]="root.label">{{ root.label }}</tm-option>
+                <tm-option [value]="root.name" [label]="root.label" />
               }
             </tm-select>
           </tm-form-field>

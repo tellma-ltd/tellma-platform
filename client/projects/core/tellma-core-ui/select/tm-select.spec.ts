@@ -486,6 +486,33 @@ describe('tm-select (§3.4)', () => {
     });
   });
 
+  describe('an option without content', () => {
+    @Component({
+      imports: [TmSelect, TmOption],
+      template: `
+        <tm-select [(value)]="value">
+          @for (country of countries(); track country.id) {
+            <tm-option [value]="country.id" [label]="country.name" />
+          }
+        </tm-select>
+      `,
+    })
+    class Host {
+      readonly value = signal<number | undefined>(undefined);
+      readonly countries = signal(COUNTRIES);
+    }
+
+    it('shows its label, and follows it', async () => {
+      const { fixture, select } = await setup(Host);
+      await select.open();
+      const texts = async (): Promise<string[]> => Promise.all((await select.getOptions()).map((option) => option.getText()));
+      expect(await texts()).toEqual(COUNTRIES.map((country) => country.name));
+      fixture.componentInstance.countries.update((countries) => countries.map((country) => ({ ...country, name: `${country.name}!` })));
+      await fixture.whenStable();
+      expect(await texts()).toEqual(COUNTRIES.map((country) => `${country.name}!`));
+    });
+  });
+
   describe('Signal Forms binding + precedence (DoD 2/3)', () => {
     @Component({
       imports: [TmSelect, TmOption, TmFormField, FormField],

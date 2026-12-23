@@ -63,6 +63,12 @@
     box-shadow var(--duration-fast) var(--ease-standard);
 }
 
+/* A readonly select opens nothing: its value is text to read and copy. */
+.tm-select__trigger[aria-readonly='true'] {
+  cursor: default;
+  user-select: text;
+}
+
 .tm-select__trigger:hover {
   border-color: var(--field-border-hover);
 }

@@ -35,6 +35,7 @@
     "POST /{tenantId}/api/web/roles/delete": "lisU15N3Oj5S",
     "POST /{tenantId}/api/web/roles/activate": "uI23RyP7qqYP",
     "POST /{tenantId}/api/web/roles/deactivate": "uI23RyP7qqYP",
+    "POST /{tenantId}/api/web/roles/confirm-filters": "k0b_CasWFchI",
     "POST /{tenantId}/api/web/roles/export": "Fy5vEZu1-Mqy",
     "POST /{tenantId}/api/web/roles/export/start": "kc_m_3azZi7D",
     "POST /{tenantId}/api/web/roles/export-for-import": "EaMkiCeHi04-",

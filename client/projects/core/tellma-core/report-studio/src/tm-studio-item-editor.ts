@@ -65,14 +65,14 @@ const DEFAULT = '';
 let nextId = 0;
 
 /**
- * A format without the members set to `undefined`.
+ * An object with members written, without the ones set to `undefined`.
  *
- * @param format - The format.
- * @returns The format, or `undefined` when nothing is left.
+ * @param value - The object.
+ * @param patch - The members to write.
+ * @returns The object.
  */
-function pruned(format: TmReportFormat): TmReportFormat | undefined {
-  const kept = Object.fromEntries(Object.entries(format).filter(([, value]) => value !== undefined));
-  return Object.keys(kept).length === 0 ? undefined : (kept as TmReportFormat);
+function patched<T extends object>(value: T | undefined, patch: object): T {
+  return Object.fromEntries(Object.entries({ ...value, ...patch }).filter(([, member]) => member !== undefined)) as T;
 }
 
 /**
@@ -86,23 +86,23 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
   template: `
     <!-- The expression, checked on the editor's own draft. -->
     <tm-form-field [label]="text('item.expression')" size="sm" data-field="expression">
-      <tm-expression-editor clause="select" [draft]="draft" [rows]="2" [value]="expression()" (valueChange)="setText($event)" />
+      <tm-expression-editor clause="select" [draft]="draft" [rows]="2" [value]="expression()" [readonly]="!state.editable()" (valueChange)="setText($event)" />
     </tm-form-field>
 
     <!-- The label in each content slot; empty shows the field's own. -->
     @for (slot of state.slots(); track slot.slot) {
       <tm-form-field [label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })" size="sm">
-        <input tmInput [value]="labelIn(slot.slot)" [placeholder]="placeholderIn(slot.slot)" (valueChange)="setLabel(slot.slot, $event)" />
+        <input tmInput [value]="labelIn(slot.slot)" [placeholder]="placeholderIn(slot.slot)" [readonly]="!state.editable()" (valueChange)="setLabel(slot.slot, $event)" />
       </tm-form-field>
     }
 
     <!-- The display, with the preview's resolved one as the placeholder. -->
     @if (displays().length > 0) {
       <tm-form-field [label]="text('item.display')" size="sm" data-field="display">
-        <tm-select size="sm" [value]="term().display ?? undefined" (valueChange)="setDisplay($event)" [placeholder]="defaultLabel(fallbackDisplay())">
-          <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+        <tm-select size="sm" [value]="term().display ?? undefined" [readonly]="!state.editable()" (valueChange)="setDisplay($event)" [placeholder]="defaultLabel(fallbackDisplay())">
+          <tm-option [value]="none" [label]="text('item.default')" />
           @for (display of displays(); track display) {
-            <tm-option [value]="display" [label]="text('display.' + display)">{{ text('display.' + display) }}</tm-option>
+            <tm-option [value]="display" [label]="text('display.' + display)" />
           }
         </tm-select>
       </tm-form-field>
@@ -114,6 +114,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
         <input
           tmNumber
           [value]="term().format?.decimals ?? null"
+          [readonly]="!state.editable()"
           (valueChange)="setFormat({ decimals: $event ?? undefined })"
           [min]="0"
           [max]="maxDecimals"
@@ -123,10 +124,10 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     }
     @if (grouped()) {
       <tm-form-field [label]="text('item.grouping')" size="sm" data-field="grouping">
-        <tm-select size="sm" [value]="flag(term().format?.grouping)" (valueChange)="setFormat({ grouping: unflag($event) })" [placeholder]="defaultFlag(column()?.format?.grouping)">
-          <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
-          <tm-option value="yes" [label]="text('item.yes')">{{ text('item.yes') }}</tm-option>
-          <tm-option value="no" [label]="text('item.no')">{{ text('item.no') }}</tm-option>
+        <tm-select size="sm" [value]="flag(term().format?.grouping)" [readonly]="!state.editable()" (valueChange)="setFormat({ grouping: unflag($event) })" [placeholder]="defaultFlag(column()?.format?.grouping)">
+          <tm-option [value]="none" [label]="text('item.default')" />
+          <tm-option value="yes" [label]="text('item.yes')" />
+          <tm-option value="no" [label]="text('item.no')" />
         </tm-select>
       </tm-form-field>
     }
@@ -135,12 +136,13 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
         <tm-select
           size="sm"
           [value]="term().format?.dateStyle ?? undefined"
+          [readonly]="!state.editable()"
           (valueChange)="setFormat({ dateStyle: unset($event) })"
           [placeholder]="defaultText('item.dateStyleValue.' + (column()?.format?.dateStyle ?? 'medium'))"
         >
-          <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+          <tm-option [value]="none" [label]="text('item.default')" />
           @for (style of dateStyles; track style) {
-            <tm-option [value]="style" [label]="text('item.dateStyleValue.' + style)">{{ text('item.dateStyleValue.' + style) }}</tm-option>
+            <tm-option [value]="style" [label]="text('item.dateStyleValue.' + style)" />
           }
         </tm-select>
       </tm-form-field>
@@ -150,12 +152,13 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
         <tm-select
           size="sm"
           [value]="term().format?.calendar ?? undefined"
+          [readonly]="!state.editable()"
           (valueChange)="setFormat({ calendar: unset($event) })"
           [placeholder]="calendarDefault()"
         >
-          <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
+          <tm-option [value]="none" [label]="text('item.default')" />
           @for (calendar of calendars(); track calendar) {
-            <tm-option [value]="calendar" [label]="calendarName(calendar)">{{ calendarName(calendar) }}</tm-option>
+            <tm-option [value]="calendar" [label]="calendarName(calendar)" />
           }
         </tm-select>
       </tm-form-field>
@@ -165,9 +168,9 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     @if (effectiveDisplay() === 'enum') {
       @if (namedEnum(); as named) {
         <tm-form-field [label]="text('item.enumName')" size="sm" data-field="enumName">
-          <tm-select size="sm" [value]="table() ? none : named" (valueChange)="setLabels($event, named)">
-            <tm-option [value]="none" [label]="text('item.enumNone')">{{ text('item.enumNone') }}</tm-option>
-            <tm-option [value]="named" [label]="named">{{ named }}</tm-option>
+          <tm-select size="sm" [value]="table() ? none : named" [readonly]="!state.editable()" (valueChange)="setLabels($event, named)">
+            <tm-option [value]="none" [label]="text('item.enumNone')" />
+            <tm-option [value]="named" [label]="named" />
           </tm-select>
         </tm-form-field>
       }
@@ -187,7 +190,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
               @for (choice of choices(); track $index; let index = $index) {
                 <tr>
                   <td>
-                    <input tmInput size="sm" dir="ltr" [value]="valueText(choice.value)" [attr.aria-label]="text('choices.value')" (valueChange)="setChoice(index, { value: parsed($event) })" />
+                    <input tmInput size="sm" dir="ltr" [value]="valueText(choice.value)" [attr.aria-label]="text('choices.value')" [readonly]="!state.editable()" (valueChange)="setChoice(index, { value: parsed($event) })" />
                   </td>
                   @for (slot of state.slots(); track slot.slot) {
                     <td>
@@ -196,6 +199,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
                         size="sm"
                         [value]="choiceLabel(choice, slot.slot)"
                         [attr.aria-label]="slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol })"
+                        [readonly]="!state.editable()"
                         (valueChange)="setChoiceLabel(index, slot.slot, $event)"
                       />
                     </td>
@@ -207,6 +211,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
                       variant="ghost"
                       size="sm"
                       [attr.aria-label]="text('choices.remove', { value: valueText(choice.value) })"
+                      [disabled]="state.readOnly()"
                       (click)="removeChoice(index)"
                     >
                       <tm-icon [svg]="removeGlyph" />
@@ -217,11 +222,11 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
             </tbody>
           </table>
           <div class="tm-studio-item-editor__actions">
-            <button type="button" tmButton size="sm" variant="ghost" [disabled]="choices().length >= max" (click)="addChoice()">
+            <button type="button" tmButton size="sm" variant="ghost" [disabled]="state.readOnly() || choices().length >= max" (click)="addChoice()">
               <tm-icon [svg]="addGlyph" />
               {{ text('choices.add') }}
             </button>
-            <button type="button" tmButton size="sm" (click)="fill()">{{ text('choices.fill') }}</button>
+            <button type="button" tmButton size="sm" [disabled]="state.readOnly()" (click)="fill()">{{ text('choices.fill') }}</button>
           </div>
           <p class="tm-studio-item-editor__status" role="status">{{ fillNotice() }}</p>
         </div>
@@ -231,18 +236,18 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
     <!-- A dimension's order, auto-expand and tree. -->
     @if (dimension()) {
       <tm-form-field [label]="text('item.order')" size="sm" data-field="order">
-        <tm-select size="sm" [value]="term().order ?? undefined" (valueChange)="setDimension({ order: unset($event) })" [placeholder]="text('item.default')">
-          <tm-option [value]="none" [label]="text('item.default')">{{ text('item.default') }}</tm-option>
-          <tm-option value="asc" [label]="text('item.orderValue.asc')">{{ text('item.orderValue.asc') }}</tm-option>
-          <tm-option value="desc" [label]="text('item.orderValue.desc')">{{ text('item.orderValue.desc') }}</tm-option>
+        <tm-select size="sm" [value]="term().order ?? undefined" [readonly]="!state.editable()" (valueChange)="setTerm({ order: unset($event) })" [placeholder]="text('item.default')">
+          <tm-option [value]="none" [label]="text('item.default')" />
+          <tm-option value="asc" [label]="text('item.orderValue.asc')" />
+          <tm-option value="desc" [label]="text('item.orderValue.desc')" />
         </tm-select>
       </tm-form-field>
       <!-- Both default to on: turning one off stores false, and turning it on again removes the member. -->
       @if (list() !== 'dimensions') {
-        <tm-switch data-field="expand" [checked]="term().expand ?? true" (checkedChange)="setDimension({ expand: $event ? undefined : false })">{{ text('item.expand') }}</tm-switch>
+        <tm-switch data-field="expand" [checked]="term().expand ?? true" [readonly]="!state.editable()" (checkedChange)="setTerm({ expand: $event ? undefined : false })">{{ text('item.expand') }}</tm-switch>
       }
       @if (treeable()) {
-        <tm-switch data-field="tree" [checked]="term().tree ?? true" (checkedChange)="setDimension({ tree: $event ? undefined : false })" [aria-describedby]="treeHintId">{{ text('item.tree') }}</tm-switch>
+        <tm-switch data-field="tree" [checked]="term().tree ?? true" [readonly]="!state.editable()" (checkedChange)="setTerm({ tree: $event ? undefined : false })" [aria-describedby]="treeHintId">{{ text('item.tree') }}</tm-switch>
         <p class="tm-studio-item-editor__hint" [id]="treeHintId">{{ text('item.treeHint') }}</p>
       }
     }
@@ -705,9 +710,8 @@ export class TmStudioItemEditor {
    * @param patch - The members.
    */
   protected setFormat(patch: Partial<Record<keyof TmReportFormat, unknown>>): void {
-    const rest = ɵtmStudioWithout(this.term(), 'format');
-    const format = pruned({ ...this.term().format, ...patch } as TmReportFormat);
-    this.#replace(format === undefined ? rest : { ...rest, format });
+    const format = patched(this.term().format, patch);
+    this.setTerm({ format: Object.keys(format).length === 0 ? undefined : format });
   }
 
   /**
@@ -724,18 +728,12 @@ export class TmStudioItemEditor {
   }
 
   /**
-   * Writes members of a dimension; an `undefined` member is removed.
+   * Writes members of the term; an `undefined` member is removed.
    *
    * @param patch - The members.
    */
-  protected setDimension(patch: Partial<Pick<TmReportDimension, 'order' | 'expand' | 'tree'>> | Record<string, unknown>): void {
-    const next = { ...this.term(), ...patch } as Record<string, unknown>;
-    for (const name of Object.keys(patch)) {
-      if (next[name] === undefined) {
-        delete next[name];
-      }
-    }
-    this.#replace(next as TmReportDimension);
+  protected setTerm(patch: Partial<Record<keyof TmReportDimension, unknown>>): void {
+    this.#replace(patched(this.term(), patch));
   }
 
   /**
@@ -745,19 +743,7 @@ export class TmStudioItemEditor {
    * @param patch - Its members; an `undefined` member is removed.
    */
   protected setChoice(index: number, patch: Record<string, unknown>): void {
-    const choices = this.choices().map((choice, at) => {
-      if (at !== index) {
-        return choice;
-      }
-      const next = { ...choice, ...patch } as Record<string, unknown>;
-      for (const name of Object.keys(patch)) {
-        if (next[name] === undefined) {
-          delete next[name];
-        }
-      }
-      return next as unknown as TmReportChoice;
-    });
-    this.setFormat({ choices });
+    this.setFormat({ choices: this.choices().map((choice, at) => (at === index ? patched(choice, patch) : choice)) });
   }
 
   /** Adds an empty label row. */
