@@ -34,7 +34,7 @@ import { TmClientStore, type TmStoredDoc } from '../store/tm-client-store';
 import { TM_STORE_HOST } from '../store/tm-store-host';
 import type { TmTenantPartition } from '../store/tm-store-layout';
 import { tmDeleteStoreDatabase, tmMemoryStoreHost } from '../store/tm-store.testing.util';
-import { TM_SYNC_ERRORS, TmCacheRefresher, type TmSyncErrors } from './tm-cache-refresher';
+import { TM_SYNC_ERRORS, type TmAdoptedDocs, TmCacheRefresher, type TmSyncErrors } from './tm-cache-refresher';
 
 // The refresher over an in-memory store, a scripted API, in-memory locks, a
 // faked page and faked timers; and two tabs' refreshers over the browser's
@@ -354,6 +354,110 @@ describe('TmCacheRefresher', () => {
 
       expect(rig.syncs()).toEqual([]);
       expect(rig.locks.held()).toEqual([]);
+    });
+
+    // Two writes of one tab overlap: a language pick, then the recent pages'
+    // save. The server commits them in that order, P2 then P3, and reports
+    // each tag in the write's own header and in a hub event.
+    describe('two overlapping own writes', () => {
+      const PICK = {
+        preferredLanguage: 'en',
+        preferredCalendar: 'gc',
+        modifiedAt: '2026-11-02T00:00:00.0000000+00:00',
+        preferencesTag: 'P2',
+      };
+      const SAVE = { preferences: { 'nav.pinned': '[]', 'nav.recent': '[3]' }, preferencesTag: 'P3' };
+
+      /** Lands a write as the HTTP layer does: its result adopted, its end noted, and its header observed one task later. */
+      const land = (rig: TmRig, docs: TmAdoptedDocs, tag: string, end: () => void): void => {
+        rig.refresher.adopt(17, docs);
+        end();
+        setTimeout(() => rig.refresher.observe(17, { preferences: tag }, 'header'), 0);
+      };
+
+      it('sync nothing when both events are observed before both results, which land in the order of the commits', async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer());
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+        rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+        await vi.advanceTimersByTimeAsync(300);
+        land(rig, { locale: PICK }, 'P2', picked);
+        await vi.advanceTimersByTimeAsync(100);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await flush();
+
+        expect(rig.syncs()).toEqual([]);
+        expect(rig.locks.held()).toEqual([]);
+        expect(rig.doc<TmMeResult>('me')?.data).toMatchObject({ preferencesTag: 'P3', user: { preferredLanguage: 'en' }, preferences: SAVE.preferences });
+      });
+
+      it("sync nothing when an event is observed only after both results", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer());
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        land(rig, { locale: PICK }, 'P2', picked);
+        await vi.advanceTimersByTimeAsync(100);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await flush();
+        rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+        await flush();
+        rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+        await flush();
+
+        expect(rig.syncs()).toEqual([]);
+      });
+
+      it("sync nothing when both results land before the first one's header is observed", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer());
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        land(rig, { locale: PICK }, 'P2', picked);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await flush();
+
+        expect(rig.syncs()).toEqual([]);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      // The older result is the last one adopted, so the tab ends on an older
+      // tag, and the next header, which carries the current one, repairs it.
+      for (const events of [true, false]) {
+        it(`sync once, at the next header, when the results land in the other order (${events ? 'both events observed first' : 'no event observed'})`, async () => {
+          const rig = await setUp();
+          rig.api.respond('client/sync', answer({ tags: { preferences: 'P3' }, me: me({ preferencesTag: 'P3', bag: SAVE.preferences }) }));
+          const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+          if (events) {
+            rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+            rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+            await vi.advanceTimersByTimeAsync(300);
+          }
+          land(rig, { preferences: SAVE }, 'P3', saved);
+          await vi.advanceTimersByTimeAsync(100);
+          land(rig, { locale: PICK }, 'P2', picked);
+          await flush();
+          expect(rig.syncs()).toEqual([]);
+          expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+
+          rig.refresher.observe(17, { preferences: 'P3' }, 'header');
+          await flush();
+          expect(rig.syncs()).toHaveLength(1);
+          expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+        });
+      }
+
+      it("sync for another tab's write that lands between them", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer({ tags: { preferences: 'P4' }, me: me({ preferencesTag: 'P4' }) }));
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+        rig.refresher.observe(17, { preferences: 'P9' }, 'event');
+        land(rig, { locale: PICK }, 'P2', picked);
+        await vi.advanceTimersByTimeAsync(100);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await flush();
+        expect(rig.syncs()).toHaveLength(1);
+      });
     });
 
     it("syncs at once for a leader's refresh while an own write is in flight", async () => {

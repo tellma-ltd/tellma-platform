@@ -127,8 +127,11 @@ interface TmRun {
    * `entities` refresh, so every list's tag is reported.
    */
   readonly omit: Set<string>;
-  /** Each call's test that a sync is no longer needed; the run ends at the check when all pass. */
-  readonly needless: (() => boolean)[];
+  /**
+   * Each call's test that a sync is no longer needed; the run ends at the
+   * check when all pass. An adopted write drops the calls it answers.
+   */
+  needless: (() => boolean)[];
   /** Settles once the run has synced, or ended without a sync. */
   done: Promise<void>;
 }
@@ -195,6 +198,11 @@ export class TmCacheRefresher {
   readonly #pending = new Map<number, TmRun>();
   /** Each tenant's own writes in flight, each settling once its result is adopted or it failed. */
   readonly #writes = new Map<number, Set<Promise<void>>>();
+  /**
+   * What will still report a tag this tab adopted from its own write: the
+   * trigger and the tag, a GUID, so no tenant or kind of tag is named.
+   */
+  readonly #own = new Set<string>();
   /** Each tenant's signal, aborted when the tab leaves the tenant or the page. */
   readonly #aborts = new Map<number, AbortController>();
   /** The jitter timers of hub events. */
@@ -300,8 +308,12 @@ export class TmCacheRefresher {
     if (partition === null) {
       return;
     }
+    // An own write's header or event says nothing new (spec 0025 §5.3), even
+    // when it comes after a later write's result moved the held tag on. Each
+    // is passed over once: the tag in a later header is the current one.
+    const news = Object.entries(tags).filter(([, value]) => !this.#own.delete(trigger + value));
     // A list's new tag only replaces the tag the list is current under (spec 0025 §4.4).
-    const lists = Object.entries(tags).filter(([name]) => name.startsWith(LIST));
+    const lists = news.filter(([name]) => name.startsWith(LIST));
     if (lists.length > 0) {
       this.#locked(partition, () =>
         this.#store.ɵwrite(partition, {
@@ -316,7 +328,7 @@ export class TmCacheRefresher {
         }),
       );
     }
-    const wanted = this.#wanted(partition, tags);
+    const wanted = this.#wanted(partition, Object.fromEntries(news));
     if (wanted.length > 0) {
       const reported = Object.fromEntries(wanted);
       void this.#join(partition, trigger, () => this.#wanted(partition, reported).length === 0);
@@ -409,6 +421,7 @@ export class TmCacheRefresher {
       return;
     }
     const { settings, me, preferences, locale } = docs;
+    const tag = (locale ?? preferences)?.preferencesTag;
     const updates: Record<string, TmDocUpdate> = {};
     if (settings) {
       updates['settings'] = () => this.#doc(settings.data, settings.tag);
@@ -435,7 +448,6 @@ export class TmCacheRefresher {
           };
           next = { ...next, user };
         }
-        const tag = (locale ?? preferences)?.preferencesTag;
         if (tag !== undefined) {
           next = { ...next, preferencesTag: tag, tags: { ...next.tags, preferences: tag } };
         }
@@ -448,6 +460,16 @@ export class TmCacheRefresher {
     } catch (error) {
       this.#failed(error, partition.tenantId);
       return;
+    }
+    // --- Two writes of the tab may overlap ---
+    // A call this result answers is dropped from the pending run now: once
+    // the next write's result moves the held tag on, its test never passes.
+    const run = this.#pending.get(tenantId);
+    if (run) {
+      run.needless = run.needless.filter((needless) => !needless());
+    }
+    for (const own of [settings?.tag, tag ?? me?.preferencesTag]) {
+      this.#own.add('header' + own).add('event' + own);
     }
     // An out-of-order adoption may store an older bag; the next header repairs it.
     this.#locked(partition, () => this.#store.ɵwrite(partition, updates).finally(release));
