@@ -132,7 +132,7 @@ function variants(word: string): readonly string[] {
   return hasArticle(word) ? [word, word.slice(ARTICLE.length)] : [word];
 }
 
-/** What the candidates are gathered from on the first open: the entries, the pins, the recent pages and the texts around them. */
+/** What the candidates are gathered from as the index builds: the entries, the pins, the recent pages and the texts around them. */
 export interface TmLauncherSources {
   /** The active language's code. */
   readonly language: string;
@@ -252,8 +252,8 @@ export function tmLauncherCandidates(sources: TmLauncherSources): TmLauncherCand
  * @returns The index.
  */
 export function tmLauncherIndex(candidates: readonly TmLauncherCandidate[]): TmLauncherIndex {
-  // Plain loops: the index of a large distribution's launcher builds on the
-  // first open, inside the press's frame.
+  // Plain loops: an open that comes before the browser's idle time builds the
+  // index of a large distribution's launcher inside the press's frame.
   // --- Every term folded in one pass ---
   // A fold's fixed steps cost more than its characters, so the terms fold
   // joined. Folding acts on each character alone and keeps the joiner, so
