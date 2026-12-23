@@ -34,25 +34,24 @@ export interface TmProfile {
   readonly locale: string | null;
 }
 
-/** Base64url text, optionally padded with up to two `=`. */
-const BASE64URL = /^[\w-]*={0,2}$/;
-
 /**
  * The profile a cookie value carries, or `null` when the value is not
  * base64url, not UTF-8 or not JSON, is not version 2, or lacks a subject or a
  * session handle. A missing name or email reads as empty, and a missing locale
  * as `null`.
  *
- * @param value - The cookie's value.
+ * @param value - The cookie's value, or `undefined` when there is no cookie, which carries no profile.
  * @returns The profile, or `null`.
  */
-export function tmDecodeProfile(value: string): TmProfile | null {
+export function tmDecodeProfile(value: string | undefined): TmProfile | null {
   let text: string | null = null;
   try {
     // `atob` checks the rest: padding is optional, but when present it must
     // complete the last group, and a lone character in the last group fails.
     // `fatal` refuses an invalid UTF-8 sequence instead of replacing it.
-    if (BASE64URL.test(value)) {
+    // The pattern is base64url text, optionally padded with up to two `=`; it
+    // stands here, and not in a constant, for the boot script's size.
+    if (value && /^[\w-]*={0,2}$/.test(value)) {
       const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
       text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
     }
@@ -80,18 +79,18 @@ export function tmDecodeProfile(value: string): TmProfile | null {
  *
  * @param cookies - The cookie string.
  * @param name - The cookie's name.
- * @returns The first value of that name, or `null` when there is none.
+ * @returns The first value of that name, or `undefined` when there is none.
  */
-export function tmReadCookie(cookies: string, name: string): string | null {
+export function tmReadCookie(cookies: string, name: string): string | undefined {
   // The first cookie of that name wins: the browser lists the most specific
   // path first.
   for (const pair of cookies.split(';')) {
     const at = pair.indexOf('=');
-    if (at >= 0 && pair.slice(0, at).trim() === name) {
+    if (at > 0 && pair.slice(0, at).trim() === name) {
       return pair.slice(at + 1).trim();
     }
   }
-  return null;
+  return undefined;
 }
 
 /**
@@ -111,6 +110,5 @@ export function tmReadCookie(cookies: string, name: string): string | null {
  * ```
  */
 export function tmParseProfileCookie(cookies: string): TmProfile | null {
-  const value = tmReadCookie(cookies, TM_PROFILE_COOKIE);
-  return value === null ? null : tmDecodeProfile(value);
+  return tmDecodeProfile(tmReadCookie(cookies, TM_PROFILE_COOKIE));
 }

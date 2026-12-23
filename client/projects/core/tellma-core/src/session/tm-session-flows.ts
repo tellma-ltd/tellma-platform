@@ -301,7 +301,7 @@ export class TmSessionFlows {
    */
   #signInError(sub: string): void {
     const error = tmReadCookie(this.#host.cookies(), TM_SIGN_IN_ERROR_COOKIE);
-    if (error === null) {
+    if (error === undefined) {
       return;
     }
     this.#host.writeCookie(TM_SIGN_IN_ERROR_COOKIE_DELETE);

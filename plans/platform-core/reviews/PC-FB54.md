@@ -383,3 +383,9 @@ exception R1-5 names. R1-6 changes a test alone, and I did not reproduce its red
 
 **Not run again:** the integration classes, since only the tracker's loop changed on the server, and what the first list
 names.
+
+**The boot script's size, after CI.** The shared cookie reader also grew the boot script, which bundles `tm-profile.ts`:
+3,238 bytes against its limit of 3,225.6. `pnpm run lint:test` holds that limit, and it had not been run after the
+fixes. The reader now gives `undefined` when there is no such cookie, `tmDecodeProfile` takes that, and the base64url
+pattern stands where it is used. What is read stays the same. The boot script is 3,219 bytes and the flows' chunk is
+still 3.99 KB.
