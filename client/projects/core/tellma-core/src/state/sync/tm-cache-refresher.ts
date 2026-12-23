@@ -149,7 +149,7 @@ interface TmBoundary {
 }
 
 /** The four client tags: `settings` covers the settings, `preferences` and `permissions` the envelope, `entities` the lists. */
-const CLIENT_TAGS = ['settings', 'preferences', 'permissions', 'entities'] as const;
+const CLIENT_TAGS: readonly string[] = ['settings', 'preferences', 'permissions', 'entities'];
 
 /** The prefix of a list's tag and document. */
 const LIST = 'entity:';
@@ -328,10 +328,9 @@ export class TmCacheRefresher {
         }),
       );
     }
-    const wanted = this.#wanted(partition, Object.fromEntries(news));
+    const wanted = this.#wanted(partition, news);
     if (wanted.length > 0) {
-      const reported = Object.fromEntries(wanted);
-      void this.#join(partition, trigger, () => this.#wanted(partition, reported).length === 0);
+      void this.#join(partition, trigger, () => this.#wanted(partition, wanted).length === 0);
     }
   }
 
@@ -498,9 +497,6 @@ export class TmCacheRefresher {
     writes.add(settled);
     return () => {
       writes.delete(settled);
-      if (writes.size === 0 && this.#writes.get(tenantId) === writes) {
-        this.#writes.delete(tenantId);
-      }
       end();
     };
   }
@@ -516,14 +512,14 @@ export class TmCacheRefresher {
    */
   ɵcacheChanged(tenantId: number, event: TmCacheChangedEvent): void {
     const { tag, value } = event;
+    const own = tag === 'permissions' || tag === 'preferences';
     if (value === undefined) {
-      const docs = tag === 'tenant' ? ['tenant'] : tag === 'permissions' || tag === 'preferences' ? ['me'] : null;
-      if (docs !== null) {
-        this.#later(10_000, () => void this.refresh(tenantId, docs, 'event'));
+      if (own || tag === 'tenant') {
+        this.#later(10_000, () => void this.refresh(tenantId, [own ? 'me' : tag], 'event'));
       }
     } else if (tag === 'settings') {
       this.#later(3_000, () => this.observe(tenantId, { settings: value }, 'event'));
-    } else if (tag === 'permissions' || tag === 'preferences' || tag.startsWith(LIST)) {
+    } else if (own || tag.startsWith(LIST)) {
       this.observe(tenantId, { [tag]: value }, 'event');
     }
   }
@@ -590,10 +586,9 @@ export class TmCacheRefresher {
   }
 
   /** The reported client tags that differ from the held ones. */
-  #wanted(partition: TmTenantPartition, tags: Readonly<Record<string, string>>): [string, string][] {
+  #wanted(partition: TmTenantPartition, tags: readonly [string, string][]): [string, string][] {
     const held = this.#held(partition);
-    return CLIENT_TAGS.filter((name) => tags[name] !== undefined && tags[name] !== held[name])
-      .map((name) => [name, tags[name]!]);
+    return tags.filter(([name, value]) => CLIENT_TAGS.includes(name) && value !== held[name]);
   }
 
   /** The tenant's mirrored `sync` document's value. */
@@ -676,6 +671,18 @@ export class TmCacheRefresher {
         this.#pending.delete(tenantId);
       }
     };
+    // Whether nothing is left to sync for, which ends the run; a tab that
+    // left the tenant cancels it.
+    const ended = (): boolean => {
+      if (signal.aborted) {
+        throw new TmApiError({ kind: 'cancelled' });
+      }
+      const over = run.needless.every((needless) => needless());
+      if (over) {
+        close();
+      }
+      return over;
+    };
     try {
       // --- Step 2: queue on the lock, never `ifAvailable` ---
       await this.#locks.run(this.#lock(partition), async () => {
@@ -684,11 +691,7 @@ export class TmCacheRefresher {
         // that left the tenant while queuing, or during the re-read, ends
         // here, so the throttle never waits for an aborted run.
         await this.#store.ɵreread(partition, ['settings', 'me', 'tenant', 'sync']);
-        if (signal.aborted) {
-          throw new TmApiError({ kind: 'cancelled' });
-        }
-        if (run.needless.every((needless) => needless())) {
-          close();
+        if (ended()) {
           return;
         }
         // --- Step 4: at most one sync every 2 s; calls arriving meanwhile join this run ---
@@ -701,50 +704,24 @@ export class TmCacheRefresher {
         const throttle = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
         const reported = run.trigger === 'event' || run.trigger === 'header';
         const writes = reported ? this.#writes.get(tenantId) : undefined;
-        if (throttle > 0 || writes !== undefined) {
-          await new Promise<void>((resolve, reject) => {
-            const timers: ReturnType<typeof setTimeout>[] = [];
-            let throttled = throttle <= 0;
-            let written = writes === undefined;
-            let over = false;
-            // Resolves once both halves of the wait are over, exactly once.
-            const check = (): void => {
-              if (throttled && written && !over) {
-                over = true;
-                timers.forEach((timer) => clearTimeout(timer));
-                signal.removeEventListener('abort', cancel);
-                resolve();
-              }
-            };
-            const cancel = (): void => {
-              over = true;
-              timers.forEach((timer) => clearTimeout(timer));
-              reject(new TmApiError({ kind: 'cancelled' }));
-            };
-            // The throttle's remainder.
-            if (!throttled) {
-              timers.push(
-                setTimeout(() => {
-                  throttled = true;
-                  check();
-                }, throttle),
-              );
-            }
-            // The writes in flight now, or 2 s, whichever comes first.
-            if (!written) {
-              const wrote = (): void => {
-                written = true;
-                check();
-              };
-              timers.push(setTimeout(wrote, THROTTLE_MS));
-              void Promise.all(writes ?? []).then(wrote);
-            }
-            signal.addEventListener('abort', cancel, { once: true });
-          });
+        if (throttle > 0 || writes?.size) {
+          const timers: ReturnType<typeof setTimeout>[] = [];
+          const pause = (delay: number): Promise<void> => new Promise((resolve) => timers.push(setTimeout(resolve, delay)));
+          let leave!: () => void;
+          const left = new Promise<void>((resolve) => (leave = resolve));
+          signal.addEventListener('abort', leave);
+          // Both halves of the wait, unless the tab leaves the tenant first:
+          // the throttle's remainder, and the writes in flight now or 2 s,
+          // whichever comes first. None of these promises rejects.
+          await Promise.race([
+            left,
+            Promise.all([throttle > 0 && pause(throttle), writes && Promise.race([pause(THROTTLE_MS), Promise.all(writes)])]),
+          ]);
+          timers.forEach((timer) => clearTimeout(timer));
+          signal.removeEventListener('abort', leave);
           // A write's result adopted during the wait, such as the one whose
           // event or header started the run, may have made every call needless.
-          if (run.needless.every((needless) => needless())) {
-            close();
+          if (ended()) {
             return;
           }
         }
