@@ -396,7 +396,7 @@
     <value>لا يمكن أن يكون لهذه الصلاحية عامل تصفية.</value>
   </data>
   <data name="Access_Problem_VersionUnsupported" xml:space="preserve">
-    <value>أدخل عامل التصفية مرة أخرى لتأكيده.</value>
+    <value>كُتب عامل التصفية هذا بإصدار أقدم من لغة التعبيرات. راجعه وأكّده.</value>
   </data>
   <data name="Access_Problem_FilterInvalid" xml:space="preserve">
     <value>عامل التصفية غير صالح: {diagnostic}</value>
@@ -622,6 +622,9 @@
   </data>
   <data name="Core_Role_IsPublic" xml:space="preserve">
     <value>عام</value>
+  </data>
+  <data name="Core_Role_Action_ConfirmFilters" xml:space="preserve">
+    <value>تأكيد عوامل التصفية</value>
   </data>
   <data name="Core_RoleMembership" xml:space="preserve">
     <value>عضوية دور</value>
@@ -1393,7 +1396,10 @@
     <value>أدخل {maxLength, plural, zero {# حرفًا} one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} على الأكثر.</value>
   </data>
   <data name="Permissions_FilterVersionUnsupported" xml:space="preserve">
-    <value>أعد إدخال عامل التصفية هذا لتأكيده وفق القواعد الحالية.</value>
+    <value>كُتب عامل التصفية هذا بإصدار أقدم من لغة التعبيرات. راجعه وأكّده.</value>
+  </data>
+  <data name="Permissions_FilterChanged" xml:space="preserve">
+    <value>تغيّر الدور منذ أن فتحت عامل التصفية هذا. أعد تحميل الدور، ثم راجع عامل التصفية مرة أخرى.</value>
   </data>
   <data name="Permissions_WildcardResourceOnPublicRole" xml:space="preserve">
     <value>لا يمكن أن يكون للدور العام صلاحية على كل شيء.</value>

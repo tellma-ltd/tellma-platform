@@ -61,8 +61,8 @@ export interface TmGridEditorContext<T = unknown, V = unknown> {
   /**
    * Commits the editor and closes the cell, keeping the active cell where it
    * is: what a pick in a built-in dropdown does, so a template whose control
-   * offers choices calls it when one is picked. Does nothing in a read-only
-   * view.
+   * offers choices calls it when one is picked. A read-only view closes the
+   * same way and commits nothing.
    */
   readonly commit: () => void;
 }

@@ -9,7 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestKey } from '@angular/cdk/testing';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { type TmJson, type TmJsonObject, type TmSecurableMetadata } from '@tellma/core';
+import { TmApiError, type TmJson, type TmJsonObject, type TmSecurableMetadata } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import type { TmQueryexWireDiagnostic } from '@tellma/core/expression-editor';
 import { type TmFakeDetails, TmFakeDiscover, TmFieldHarness, TmPermissionsEditorHarness, TmRoleMembersHarness, tmFakeDetails } from '@tellma/core-testing';
@@ -80,6 +80,7 @@ const LABELS: Readonly<Record<string, string>> = {
   Feature_core: 'Administration',
   Access_Problem_UnknownResource: 'This resource no longer exists.',
   Access_Problem_WildcardResourceOnPublicRole: 'A public role can’t have a permission on everything.',
+  Access_Problem_VersionUnsupported: 'This filter was written using an older version of the expression language. Review and confirm it.',
   Access_Problem_FilterInvalid: 'The filter isn’t valid: {diagnostic}',
   Queryex_QX2001: 'No field is named {name}',
 };
@@ -213,7 +214,7 @@ describe('the role page', () => {
   // The tabs' deferred blocks and the edit side load once, so a test that waits for the permissions grid does not
   // time their cold load.
   beforeAll(async () => {
-    await Promise.all([import('./tm-role-permissions'), import('./tm-role-members'), import('@tellma/core/entity-editing')]);
+    await Promise.all([import('./tm-role-permissions'), import('./tm-role-members'), import('./tm-filter-review'), import('@tellma/core/entity-editing')]);
   }, 60_000);
 
   /**
@@ -244,11 +245,17 @@ describe('the role page', () => {
    * @param record - The role, or `null` for a new one.
    * @param read - The extras the read returned.
    * @param mode - The mode the page opens in, such as `edit` for a restored draft.
+   * @param edits - Whether the user may save the role.
    * @returns What the spec drives.
    */
-  async function render(record: TmJsonObject | null = role(), read: Readonly<Record<string, TmJson>> = extras(), mode: 'view' | 'edit' = 'view'): Promise<TmTestRendered> {
+  async function render(
+    record: TmJsonObject | null = role(),
+    read: Readonly<Record<string, TmJson>> = extras(),
+    mode: 'view' | 'edit' = 'view',
+    edits = true,
+  ): Promise<TmTestRendered> {
     const details = TestBed.runInInjectionContext(() =>
-      tmFakeDetails<TmJsonObject>(record === null ? { entity: 'core.Role', mode: 'create' } : { entity: 'core.Role', mode, record: { entity: record, related: {}, extras: read } }),
+      tmFakeDetails<TmJsonObject>(record === null ? { entity: 'core.Role', mode: 'create' } : { entity: 'core.Role', mode, can: { edit: edits }, record: { entity: record, related: {}, extras: read } }),
     );
     const injector = Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) });
     const fixture = await layout(injector);
@@ -757,6 +764,196 @@ describe('the role page', () => {
       await tmSettleUntil(() => rendered.fixture.nativeElement.querySelector('[data-tm-popup] tm-expression-editor') !== null, "the Filter cell's pane");
       expect(await (await grid.getGrid()).getActiveCell()).toEqual({ row: 0, col: FILTER });
       expect(await (await grid.getFilterEditor()).getValue()).toBe('CreatedById = me()');
+    });
+  });
+
+  describe('a filter written in an older version of the expression language', () => {
+    /** The filter of the stored permission to review. */
+    const STALE = 'CreatedById = me()';
+
+    /** What the pane says over it. */
+    const NOTICE = 'This filter was written using an older version of the expression language. Review it before confirming that it should use the current version.';
+
+    /** The extras of a role whose first permission is to review. */
+    const DRIFTED: Readonly<Record<string, TmJson>> = { problems: [{ permissionId: 51, code: 'VersionUnsupported', diagnostics: [] }] };
+
+    /** When the role was last modified once the filter is confirmed. */
+    const CONFIRMED_AT = '2026-11-20T06:00:00.0000000+00:00';
+
+    /**
+     * Answers a confirmation with the role as it then stands.
+     *
+     * @param problems - The problems left.
+     */
+    function answer(problems: TmJson = []): void {
+      rig.api.respond('roles/confirm-filters', { entities: [role({ modifiedAt: CONFIRMED_AT })], related: {}, extras: { problems } });
+    }
+
+    /**
+     * The bodies of the confirmations sent.
+     *
+     * @returns The bodies, oldest first.
+     */
+    function confirmations(): unknown[] {
+      return rig.api
+        .calls()
+        .filter((call) => call.route === 'roles/confirm-filters')
+        .map((call) => call.body);
+    }
+
+    /**
+     * Opens the first permission's filter through its Review and confirm button.
+     *
+     * @param grid - The permissions grid.
+     */
+    async function review(grid: TmPermissionsEditorHarness): Promise<void> {
+      expect(await grid.reviewFilter(0)).toBe(true);
+      await tmSettleUntil(() => document.querySelector('[data-tm-popup] tm-expression-editor') !== null, "the Filter cell's pane");
+    }
+
+    /**
+     * Presses Confirm and waits for the answer.
+     *
+     * @param grid - The permissions grid.
+     */
+    async function confirm(grid: TmPermissionsEditorHarness): Promise<void> {
+      await (await grid.getConfirmButton())!.click();
+      await tmSettleUntil(() => document.querySelector('tm-filter-review [aria-busy="true"]') === null && confirmations().length > 0, 'the server answers');
+      await tmSettle();
+    }
+
+    it('opens in its pane from the row, and leaves the banner once the server confirms the text the user read', async () => {
+      await start();
+      answer();
+      const rendered = await render(role(), DRIFTED);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      expect(await grid.getStatus(0)).toBe('This filter was written using an older version of the expression language. Review and confirm it.');
+      expect(await grid.reviewFilter(1)).toBe(false);
+
+      await review(grid);
+      expect(await grid.getReviewNotice()).toBe(NOTICE);
+      expect(await (await grid.getFilterEditor()).getValue()).toBe(STALE);
+      expect(confirmations()).toEqual([]);
+
+      await confirm(grid);
+      expect(confirmations()).toEqual([
+        expect.objectContaining({ ids: [5], arguments: { filters: [{ permissionId: 51, filter: STALE, modifiedAt: '2026-11-02T08:00:00.0000000+00:00' }] }, returnEntities: true }),
+      ]);
+      expect(await grid.getFilterPane()).toBeNull();
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.getStatus(0)).toBeNull();
+      expect(rendered.record.mode()).toBe('view');
+      expect((rendered.record.entity() as TmJsonObject)['modifiedAt']).toBe(CONFIRMED_AT);
+    });
+
+    it('stays as it was when the server refuses it, with every reason in its pane', async () => {
+      await start();
+      rig.api.respond('roles/confirm-filters', () => {
+        throw new TmApiError({
+          kind: 'validation',
+          status: 422,
+          code: 'validation',
+          problem: {
+            code: 'validation',
+            status: 422,
+            instance: 'trace-3',
+            errors: [
+              { path: 'arguments.filters[0].filter', code: 'Permissions.FilterInvalid', message: 'No field is named Nmae.' },
+              { path: 'arguments.filters[0].filter', code: 'Permissions.EscalationBeyondSelf', message: "You can't grant more than you hold." },
+            ],
+          },
+        });
+      });
+      const rendered = await render(role(), DRIFTED);
+      const before = rendered.record.entity();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await review(grid);
+      await confirm(grid);
+      expect(await grid.getConfirmErrors()).toEqual(['No field is named Nmae.', "You can't grant more than you hold."]);
+      expect(await grid.getReviewNotice()).toBe(NOTICE);
+      expect(await grid.getDriftBanner()).toBe("1 permission isn't in effect. Fix or remove it.");
+      expect(rendered.record.entity()).toBe(before);
+    });
+
+    it("is confirmed while the role is edited: every unsaved edit stays, and the next Save starts from the confirmed role", async () => {
+      await start();
+      answer();
+      const rendered = await render(role(), DRIFTED);
+      await edit(rendered);
+      rendered.details.update((model) => ({ ...model, code: 'SLS' }));
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await review(grid);
+      await confirm(grid);
+      expect(await grid.getFilterPane()).toBeNull();
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(rendered.record.mode()).toBe('edit');
+      expect([rendered.details.model()['code'], permissions(rendered)[0]!['filter']]).toEqual(['SLS', STALE]);
+      expect(rendered.record.dirty()).toBe(true);
+      expect((rendered.record.base() as TmJsonObject)['modifiedAt']).toBe(CONFIRMED_AT);
+    });
+
+    it('leaves an edit without changes clean', async () => {
+      await start();
+      answer();
+      const rendered = await render(role(), DRIFTED);
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await review(grid);
+      await confirm(grid);
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect([rendered.record.mode(), rendered.record.dirty()]).toEqual(['edit', false]);
+    });
+
+    it("that a failed save refused shows the notice where the save summary leads, and its error goes once it is confirmed", async () => {
+      await start();
+      answer();
+      const rendered = await render(role(), { problems: [] });
+      await edit(rendered);
+      rendered.details.update((model) => ({ ...model, code: 'SLS' }));
+      const message = 'This filter was written using an older version of the expression language. Review and confirm it.';
+      rendered.record.errors.set([
+        { segments: ['permissions', 0, 'filter'], value: STALE, error: { kind: 'server', message, code: 'Permissions.FilterVersionUnsupported' } as never },
+        { segments: ['permissions', 1, 'notes'], value: 'Managers', error: { kind: 'server', message: 'Too long.' } },
+      ]);
+      rendered.record.form().markAsTouched();
+      await tmSettle();
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect([await grid.getStatus(0), await grid.getStatus(1)]).toEqual([message, 'Too long.']);
+      rendered.record.collections().get('Permissions')!.reveal(51, { column: 'Filter' });
+      await tmSettleUntil(() => document.querySelector('[data-tm-popup] tm-expression-editor') !== null, "the Filter cell's pane");
+      expect(await grid.getReviewNotice()).toBe(NOTICE);
+
+      await confirm(grid);
+      expect(await grid.getStatus(0)).toBeNull();
+      expect(await grid.getStatus(1)).toBe('Too long.');
+    });
+
+    it('is not confirmed once its text is edited, which a Save writes in the current version', async () => {
+      await start();
+      const rendered = await render(role(), DRIFTED);
+      await edit(rendered);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      await review(grid);
+      expect(await (await grid.getConfirmButton())!.isDisabled()).toBe(false);
+      await (await grid.getFilterEditor()).setValue('CreatedById = 7');
+      expect(await (await grid.getConfirmButton())!.isDisabled()).toBe(true);
+      await grid.commitFilter();
+      await tmSettle();
+      expect(await grid.getDriftBanner()).toBeNull();
+      expect(await grid.reviewFilter(0)).toBe(false);
+    });
+
+    it('is only marked for a user who may not save the role', async () => {
+      await start();
+      const rendered = await render(role(), DRIFTED, 'view', false);
+      const grid = await rendered.loader.getHarness(TmPermissionsEditorHarness);
+      expect(await grid.getStatus(0)).toBe('This filter was written using an older version of the expression language. Review and confirm it.');
+      expect(await grid.reviewFilter(0)).toBe(false);
+      await grid.openFilter(0, 'f2');
+      expect(await grid.getReviewNotice()).toBeNull();
+      expect(await grid.getConfirmButton()).toBeNull();
     });
   });
 

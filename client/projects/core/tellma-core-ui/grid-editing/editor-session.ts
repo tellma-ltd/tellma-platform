@@ -60,7 +60,7 @@ export interface ɵTmGridEditorTemplateContext {
   readonly row: unknown;
   /** Whether the editor shows the cell read-only (a popup column's read-only pane). */
   readonly readonly: boolean;
-  /** Commits the editor and closes the cell, as a pick in a built-in dropdown does; nothing in a read-only view. */
+  /** Commits the editor and closes the cell, as a pick in a built-in dropdown does; a read-only view only closes. */
   readonly commit: () => void;
 }
 

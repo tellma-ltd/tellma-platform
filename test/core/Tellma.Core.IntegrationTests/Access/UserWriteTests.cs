@@ -11,15 +11,18 @@ using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Data;
 using Tellma.Core.Queryex;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.IntegrationTests.Access
 {
     /// <summary>
     ///     The users' and roles' writes against a real tenant database: the tags each kind of write
     ///     moves, the stamp row a new user gains in its own save, a filter's stamp across re-saves,
+    ///     the confirmation of a filter written in an older language version,
     ///     escalation through a membership or a permission, a role's duplicate permissions kept
     ///     once with the errors after them at the indexes sent, deletes by query refused, the memberships' window codes, and the preference bag's
     ///     statements, whose key cap holds under two concurrent writes of one bag, by its owner or
@@ -128,7 +131,7 @@ namespace Tellma.Core.IntegrationTests.Access
         public async Task A_re_save_keeps_an_untouched_filter_s_stamp_and_a_rewritten_filter_takes_the_running_one()
         {
             (_, string subject) = await fixture.SeedAdministratorAsync("Ann");
-            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, "Id <> 0"));
+            int role = await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, "Id != 0"));
 
             // A stamp this engine no longer compiles: kept, it is refused; re-minted, it would pass.
             await fixture.ExecuteAsync(ConnectDatabase.TenantA, Where("UPDATE [core].[Permissions] SET [FilterQueryexVersion] = 0", role, "RoleId"));
@@ -147,6 +150,104 @@ namespace Tellma.Core.IntegrationTests.Access
             _ = await scope.Roles().SaveAsync([again], new SaveOptions { ReturnEntities = false }, Token);
 
             Assert.Equal(QueryexLanguage.Version, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, Where("SELECT [FilterQueryexVersion] FROM [core].[Permissions]", role, "RoleId")));
+        }
+
+        // --- Confirming a filter written in an older language version ---
+
+        [Fact]
+        public async Task A_confirmed_filter_takes_the_running_stamp_grants_again_and_moves_the_permissions_tag()
+        {
+            // --- A role whose filters no longer compile: its holder reads nobody else ---
+            (int administrator, string subject) = await fixture.SeedAdministratorAsync("Ann");
+            (int role, int[] permissions) = await SeedStaleFiltersAsync("Id != 0", "Id != 1");
+            (int clerk, string clerkSubject) = await fixture.SeedCallerAsync("Clerk");
+            await fixture.SeedMembershipAsync(clerk, role);
+            await using (AsyncServiceScope before = await fixture.SteppedUpScopeAsync(clerkSubject))
+            {
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => before.LoadUserAsync(administrator));
+            }
+
+            Guid tag = await fixture.TenantTagAsync(VersionTagNames.Permissions);
+            await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject))
+            {
+                _ = await ConfirmAsync(scope, role, (permissions[0], "Id != 0"));
+            }
+
+            // --- That filter alone is stamped, its text as it was, and the role names who confirmed it ---
+            Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"{QueryexLanguage.Version},0"), await StampsAsync(role));
+            Assert.Equal("Id != 0", await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Where("SELECT [Filter] FROM [core].[Permissions]", permissions[0], "Id")));
+            Assert.Equal(administrator, await fixture.ScalarAsync<int>(ConnectDatabase.TenantA, Where("SELECT [ModifiedById] FROM [core].[Roles]", role, "Id")));
+            Assert.NotEqual(tag, await fixture.TenantTagAsync(VersionTagNames.Permissions));
+            await using AsyncServiceScope after = await fixture.SteppedUpScopeAsync(clerkSubject);
+            Assert.Equal(administrator, (await after.LoadUserAsync(administrator)).Id);
+        }
+
+        [Fact]
+        public async Task A_confirmation_that_fails_for_one_filter_stamps_none()
+        {
+            (_, string subject) = await fixture.SeedAdministratorAsync("Ann");
+            (int role, int[] permissions) = await SeedStaleFiltersAsync("Id != 0", "Nope != 0");
+            Guid tag = await fixture.TenantTagAsync(VersionTagNames.Permissions);
+            await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject);
+
+            // --- One that does not validate, then one whose text is not the stored one ---
+            ValidationException invalid = await Assert.ThrowsAsync<ValidationException>(
+                () => ConfirmAsync(scope, role, (permissions[0], "Id != 0"), (permissions[1], "Nope != 0")));
+            Assert.Equal([AccessCodes.FilterInvalid], invalid.Codes());
+            ValidationException changed = await Assert.ThrowsAsync<ValidationException>(() => ConfirmAsync(scope, role, (permissions[0], "Id != 0 ")));
+            Assert.Equal([AccessCodes.FilterChanged], changed.Codes());
+
+            Assert.Equal("0,0", await StampsAsync(role));
+            Assert.Equal(tag, await fixture.TenantTagAsync(VersionTagNames.Permissions));
+        }
+
+        [Fact]
+        public async Task A_role_changed_while_its_filter_is_confirmed_fails_the_confirmation()
+        {
+            (_, string subject) = await fixture.SeedAdministratorAsync("Ann");
+            (int role, int[] permissions) = await SeedStaleFiltersAsync("Id != 0");
+            await using AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(subject);
+
+            // --- Another save has changed the role and not yet committed: the confirmation judges the
+            // filter as it was, then waits to write ---
+            string change = Where("UPDATE [core].[Roles] SET [ModifiedAt] = SYSUTCDATETIME()", role, "Id") + Where("UPDATE [core].[Permissions] SET [Filter] = N'Id = 1'", role, "RoleId");
+            IReadOnlyList<Task> confirming = await fixture.HoldWhileAsync(change, 1, "KEY", () => [ConfirmAsync(scope, role, (permissions[0], "Id != 0"))]);
+            ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => confirming[0]);
+
+            Assert.Equal([AccessCodes.FilterChanged], refused.Codes());
+            Assert.Equal("0", await StampsAsync(role));
+        }
+
+        [Fact]
+        public async Task A_filter_is_confirmed_under_the_role_save_s_grant_recent_sign_in_and_escalation_test()
+        {
+            (_, string administrator) = await fixture.SeedAdministratorAsync("Ann");
+            (int role, int[] permissions) = await SeedStaleFiltersAsync("Id != 0");
+            (int PermissionId, string Filter) reviewed = (permissions[0], "Id != 0");
+
+            // --- An administrator whose sign-in is not recent ---
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(administrator))
+            {
+                _ = await Assert.ThrowsAsync<StepUpRequiredException>(() => ConfirmAsync(scope, role, reviewed));
+            }
+
+            // --- A caller who only reads the roles, then one who saves them but reads no user ---
+            (int reader, string readerSubject) = await fixture.SeedCallerAsync("Reader");
+            await fixture.SeedMembershipAsync(reader, await fixture.SeedRoleAsync((CoreResources.Role, AccessActions.Read, null)));
+            await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(readerSubject))
+            {
+                _ = await Assert.ThrowsAsync<ForbiddenException>(() => ConfirmAsync(scope, role, reviewed));
+            }
+
+            (int clerk, string clerkSubject) = await fixture.SeedCallerAsync("Clerk");
+            await fixture.SeedMembershipAsync(clerk, await fixture.SeedRoleAsync((CoreResources.Role, AccessActions.Save, null)));
+            await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(clerkSubject))
+            {
+                ValidationException refused = await Assert.ThrowsAsync<ValidationException>(() => ConfirmAsync(scope, role, reviewed));
+                Assert.Equal([AccessCodes.EscalationBeyondSelf], refused.Codes());
+            }
+
+            Assert.Equal("0", await StampsAsync(role));
         }
 
         // --- Escalation ---
@@ -403,6 +504,37 @@ namespace Tellma.Core.IntegrationTests.Access
         }
 
         // --- Fixtures ---
+
+        /// <summary>Seeds a role that reads the users its filters admit, each stamped with a version this engine no longer compiles.</summary>
+        /// <param name="filters">The filters.</param>
+        /// <returns>The role, and its permissions in the filters' order.</returns>
+        private async Task<(int RoleId, int[] PermissionIds)> SeedStaleFiltersAsync(params string[] filters)
+        {
+            int role = await fixture.SeedRoleAsync([.. filters.Select(static filter => (CoreResources.User, AccessActions.Read, (string?)filter))]);
+            await fixture.ExecuteAsync(ConnectDatabase.TenantA, Where("UPDATE [core].[Permissions] SET [FilterQueryexVersion] = 0", role, "RoleId"));
+            string? ids = await fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Where("SELECT STRING_AGG(CAST([Id] AS varchar(11)), ',') WITHIN GROUP (ORDER BY [Id]) FROM [core].[Permissions]", role, "RoleId"));
+            return (role, [.. ids!.Split(',').Select(static id => int.Parse(id, CultureInfo.InvariantCulture))]);
+        }
+
+        /// <summary>The stamps of a role's filters, in the order of their permissions, separated by commas.</summary>
+        /// <param name="role">The role.</param>
+        /// <returns>The stamps.</returns>
+        private Task<string?> StampsAsync(int role)
+        {
+            return fixture.ScalarAsync<string>(ConnectDatabase.TenantA, Where("SELECT STRING_AGG(CAST([FilterQueryexVersion] AS varchar(11)), ',') WITHIN GROUP (ORDER BY [Id]) FROM [core].[Permissions]", role, "RoleId"));
+        }
+
+        /// <summary>Confirms reviewed filters of a role through the roles' pipeline.</summary>
+        /// <param name="scope">The caller's scope.</param>
+        /// <param name="role">The role.</param>
+        /// <param name="reviewed">The filters, as the caller reviewed them on the role as it stands.</param>
+        /// <returns>A task that completes when the confirmation committed.</returns>
+        private async Task<EntitiesResult<Role>> ConfirmAsync(AsyncServiceScope scope, int role, params (int PermissionId, string Filter)[] reviewed)
+        {
+            DateTimeOffset modifiedAt = await fixture.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, Where("SELECT [ModifiedAt] FROM [core].[Roles]", role, "Id"));
+            ConfirmFiltersArguments arguments = new([.. reviewed.Select(filter => new ReviewedFilter(filter.PermissionId, filter.Filter, modifiedAt))]);
+            return await scope.Roles().ExecuteActionAsync(RoleService<Role>.ConfirmFiltersAction, [role], arguments, new ActionOptions { ReturnEntities = false }, Token);
+        }
 
         /// <summary>A query over a user's rows.</summary>
         /// <param name="select">The statement up to its filter.</param>

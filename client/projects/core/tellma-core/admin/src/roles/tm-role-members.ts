@@ -18,7 +18,6 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { tmMembershipWindowAt, tmMembershipWindowText, tmNextWindowBoundary } from '../users/tm-membership-window';
 import { ɵinjectTmMembershipWindowWords } from '../users/tm-membership-window-words';
 import { TM_USER_STATE_TONES } from '../users/tm-user-state';
-import { tmRegisterRoleStrings } from './tm-role-strings';
 
 // A role's members (spec 0032 §5.4): the record's `members` extra, the
 // memberships that have not ended, current or scheduled, of users the
@@ -29,6 +28,16 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // once there are more than 20; a line says when the list is cut at the
 // cap. A public role lists no one, since it applies to every active user;
 // a reader who may not read users sees a line saying so.
+
+/** The members list's English strings, under `tm.admin.roles.memberList`: this chunk registers them, so no other carries them. */
+export const TM_ROLE_MEMBERS_STRINGS_EN = {
+  capped: 'Showing the first {n} members.',
+  search: 'Search members',
+  add: "Add a role to a user from the user's page.",
+  hidden: "You can't see this role's members.",
+  none: 'This role has no members.',
+  noMatch: 'No members match.',
+};
 
 /** The extra the list reads. */
 const MEMBERS = 'members';
@@ -335,13 +344,13 @@ export class TmRoleMembers {
   protected readonly publicHint = this.#l10n.ɵtext('tm.admin.roles.publicHint');
 
   /** The line of a reader who may read no user. */
-  protected readonly hiddenText = this.#l10n.ɵtext('tm.admin.roles.membersHidden');
+  protected readonly hiddenText = this.#l10n.ɵtext('tm.admin.roles.memberList.hidden');
 
   /** The search box's name. */
-  protected readonly searchText = this.#l10n.ɵtext('tm.admin.roles.searchMembers');
+  protected readonly searchText = this.#l10n.ɵtext('tm.admin.roles.memberList.search');
 
   /** The link to the users' page. */
-  protected readonly addText = this.#l10n.ɵtext('tm.admin.roles.addMembers');
+  protected readonly addText = this.#l10n.ɵtext('tm.admin.roles.memberList.add');
 
   /** The Period column's header. */
   protected readonly periodHeader = this.#l10n.ɵtext('tm.admin.memberships.period');
@@ -418,10 +427,10 @@ export class TmRoleMembers {
   protected readonly capped = computed(() => this.members().length >= MEMBERS_CAP);
 
   /** The cap's line. */
-  protected readonly cappedText = computed(() => this.#l10n.ɵtext('tm.admin.roles.membersCapped', { n: MEMBERS_CAP })());
+  protected readonly cappedText = computed(() => this.#l10n.ɵtext('tm.admin.roles.memberList.capped', { n: MEMBERS_CAP })());
 
   /** The empty grid's text: no members, or none matching the search. */
-  protected readonly emptyText = computed(() => this.#l10n.ɵtext(this.members().length === 0 ? 'tm.admin.roles.noMembers' : 'tm.admin.roles.noMatch')());
+  protected readonly emptyText = computed(() => this.#l10n.ɵtext(this.members().length === 0 ? 'tm.admin.roles.memberList.none' : 'tm.admin.roles.memberList.noMatch')());
 
   /** A State cell's text, as copy and find read it. */
   protected readonly stateText = computed(() => {
@@ -454,7 +463,7 @@ export class TmRoleMembers {
   /** Registers the strings, and re-renders the Period at the next boundary among the rows. */
   constructor() {
     tmRegisterAdminStrings(this.#l10n);
-    tmRegisterRoleStrings(this.#l10n);
+    this.#l10n.ɵregisterStrings('admin.roles.memberList', TM_ROLE_MEMBERS_STRINGS_EN);
 
     // --- The Period re-renders at the next boundary among the rows ---
     effect((onCleanup) => {

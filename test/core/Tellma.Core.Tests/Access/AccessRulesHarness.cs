@@ -197,9 +197,24 @@ namespace Tellma.Core.Tests.Access
         public static ActionContext<TEntity, int> Action<TEntity>(IContextLoader loader, int? callerId, IReadOnlyList<int> ids, params TEntity[] targets)
             where TEntity : class
         {
+            return ActionWith(arguments: null, loader, callerId, ids, targets);
+        }
+
+        /// <summary>An action's context after its first round, with the action's arguments.</summary>
+        /// <typeparam name="TEntity">The entity.</typeparam>
+        /// <param name="arguments">The action's arguments; null for none.</param>
+        /// <param name="loader">The loader.</param>
+        /// <param name="callerId">The caller.</param>
+        /// <param name="ids">The ids asked.</param>
+        /// <param name="targets">The targets loaded.</param>
+        /// <returns>The context.</returns>
+        public static ActionContext<TEntity, int> ActionWith<TEntity>(object? arguments, IContextLoader loader, int? callerId, IReadOnlyList<int> ids, params TEntity[] targets)
+            where TEntity : class
+        {
             return new ActionContext<TEntity, int>
             {
                 Ids = ids,
+                Arguments = arguments,
                 Context = Context(callerId),
                 Loader = loader,
                 Errors = new ValidationErrors<TEntity>(),

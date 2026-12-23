@@ -812,11 +812,14 @@ export class ɵTmGridEditing<T> {
    * A dropdown editor produced a value by pointing at it — an enum option
    * activated, or a day picked in a date cell's calendar. Commit and CLOSE,
    * no move (Sheets): the pick IS the edit, so it must not sit uncommitted
-   * waiting for an Enter that a mouse user has no reason to press.
+   * waiting for an Enter that a mouse user has no reason to press. A
+   * read-only view has nothing to commit, so it only closes.
    */
   private onEditorActivation(): void {
     if (untracked(() => this.host.engine.edit.session()) !== null) {
       this.commit({ refocus: true });
+    } else {
+      this.host.closePopupView({ refocus: true });
     }
   }
 

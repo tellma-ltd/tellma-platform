@@ -28,6 +28,8 @@ import { TmOption, TmOptionGroup, TmSelect } from '@tellma/core-ui/select';
 import { injectTmQueryexDraft, TmExpressionEditor } from '@tellma/core/expression-editor';
 import ShieldCheck from 'lucide/dist/esm/icons/shield-check.mjs';
 
+import { TmAdminChunkError } from '../tm-admin-chunk-error';
+import { ɵTmFilterReview } from './tm-filter-review';
 import { tmRegisterRoleStrings } from './tm-role-strings';
 
 // The permissions grid's cell editors (spec 0032 §5.2, §5.3): a picker of
@@ -39,7 +41,9 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // on a pick, through the grid's editor contract and the template's commit.
 // The Filter editor checks the text as a role save would,
 // 250 ms after typing stops, against the pair's filter root, read-only
-// panes included, so a long filter reads in full with its problems.
+// panes included, so a long filter reads in full with its problems. Under a
+// filter written in an older version of the expression language it loads the
+// part that says so and confirms it.
 
 /** The host the editors' own controls register with: it keeps none of them. */
 const KEEP_NONE: TmCellEditorHost = { register: () => undefined };
@@ -264,7 +268,7 @@ export class ɵTmPermissionChoiceEditor implements TmCellEditor<string | null> {
  */
 @Component({
   selector: 'tm-permission-filter-editor',
-  imports: [TmExpressionEditor],
+  imports: [TmAdminChunkError, TmExpressionEditor, ɵTmFilterReview],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: TM_CELL_EDITOR_HOST, useValue: KEEP_NONE }],
   host: { class: 'tm-permission-filter-editor' },
@@ -295,6 +299,14 @@ export class ɵTmPermissionChoiceEditor implements TmCellEditor<string | null> {
     />
     <!-- What the filter covers, or why the permission takes none -->
     <p class="tm-permission-filter-editor__hint" [id]="hintId">{{ hint() }}</p>
+    @if (review(); as id) {
+      <!-- Under the text it asks the user to read, which it never moves as it loads: what an older version means, and Confirm -->
+      @defer (on immediate) {
+        <tm-filter-review [permissionId]="id" [filter]="value()!" [edited]="draftText() !== value()" (confirmed)="done()()" />
+      } @error {
+        <tm-admin-chunk-error where="tm-filter-review" />
+      }
+    }
   `,
 })
 export class ɵTmPermissionFilterEditor implements TmCellEditor<string | null> {
@@ -309,6 +321,12 @@ export class ɵTmPermissionFilterEditor implements TmCellEditor<string | null> {
 
   /** Whether the editor shows the filter without editing it, as F2 on a cell the user cannot edit opens it. */
   readonly readonly: InputSignalWithTransform<boolean, unknown> = input(false, { transform: booleanAttribute });
+
+  /** The permission's id, for a user who may confirm its filter, while that is written in an older version of the expression language; `null` otherwise. */
+  readonly review: InputSignal<number | null> = input<number | null>(null);
+
+  /** Closes the pane: the template's commit, which a confirmed filter calls. */
+  readonly done: InputSignal<() => void> = input<() => void>(NOTHING);
 
   /** The cell's value channel: the filter, `null` for none. */
   readonly value = signal<string | null>(null);

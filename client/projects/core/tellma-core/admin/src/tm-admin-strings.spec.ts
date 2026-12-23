@@ -9,6 +9,8 @@ import { TM_ADMIN_STRINGS_AR } from '@tellma/locale-ar/admin-strings';
 import { TM_ACCESS_PAGE_STRINGS_EN } from './access/tm-access-page-strings';
 import { TM_USER_ACCESS_STRINGS_EN } from './access/tm-user-access-strings';
 import { TM_EMAIL_STRINGS_EN } from './emails/tm-email-strings';
+import { TM_FILTER_REVIEW_STRINGS_EN } from './roles/tm-filter-review';
+import { TM_ROLE_MEMBERS_STRINGS_EN } from './roles/tm-role-members';
 import { TM_ROLE_STRINGS_EN } from './roles/tm-role-strings';
 import { TM_ME_STRINGS_EN } from './me/tm-me-strings';
 import { TM_SCHEDULE_STRINGS_EN } from './schedules/tm-schedule-strings';
@@ -76,7 +78,7 @@ describe("the stock admin pages' strings", () => {
     const admin = {
       ...primary,
       ...TM_ADMIN_STRINGS_EN,
-      roles: { ...TM_ADMIN_STRINGS_EN.roles, ...TM_ROLE_STRINGS_EN },
+      roles: { ...TM_ADMIN_STRINGS_EN.roles, ...TM_ROLE_STRINGS_EN, memberList: TM_ROLE_MEMBERS_STRINGS_EN, confirmation: TM_FILTER_REVIEW_STRINGS_EN },
       access: { ...(primary['access'] as TmStringTree), ...TM_ACCESS_PAGE_STRINGS_EN },
       me: { ...(primary['me'] as TmStringTree), ...TM_ME_STRINGS_EN },
       userAccess: TM_USER_ACCESS_STRINGS_EN,
@@ -102,6 +104,7 @@ describe("the stock admin pages' strings", () => {
 
   it("keep the role page's chunks' keys apart from the entry point's own under the same scope", () => {
     expect(Object.keys(TM_ROLE_STRINGS_EN).filter((key) => key in TM_ADMIN_STRINGS_EN.roles)).toEqual([]);
+    expect(['memberList', 'confirmation'].filter((scope) => scope in TM_ADMIN_STRINGS_EN.roles || scope in TM_ROLE_STRINGS_EN)).toEqual([]);
   });
 
   it("keep the access page's tabs' keys apart from the primary's page title, and the chunks' scopes off the entry point's own", async () => {
