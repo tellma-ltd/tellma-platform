@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Crud.Query;
 
@@ -96,15 +97,16 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <param name="query">The query.</param>
         /// <param name="surfaces">The query surfaces.</param>
         /// <param name="own">The row source's own surface, whose root takes the source's clauses.</param>
-        /// <param name="sourceOrderBy">The source's ordering; null for none.</param>
+        /// <param name="source">The row source's source, whose ordering a query on the own root that names none takes.</param>
         /// <param name="paged">Whether the query is a page stream's root, which may carry dependents; false for a flat read.</param>
         /// <returns>The node.</returns>
         /// <exception cref="ArgumentException">The query is not one the row source reads.</exception>
-        public static RowsNode Admit(ExcelQuery query, QuerySurfaces surfaces, QuerySurface own, string? sourceOrderBy, bool paged)
+        public static RowsNode Admit(ExcelQuery query, QuerySurfaces surfaces, QuerySurface own, ExportSource source, bool paged)
         {
             ArgumentNullException.ThrowIfNull(query);
             ArgumentNullException.ThrowIfNull(surfaces);
             ArgumentNullException.ThrowIfNull(own);
+            ArgumentNullException.ThrowIfNull(source);
 
             // --- The root: the row source's own, which a page stream always reads, or a lookup target ---
             EntityMetadata entity = surfaces.Entity(query.RootEntity)
@@ -137,9 +139,35 @@ namespace Tellma.Core.Crud.ExcelRows
             }
 
             // --- The ordering: the query's, else on the own root the source's, else by key ---
-            string orderBy = Text(query.OrderBy) ?? (kind == RowsRoot.Own ? Text(sourceOrderBy) : null) ?? KeyOrder;
+            string orderBy = Text(query.OrderBy) ?? (kind == RowsRoot.Own ? Text(SourceOrderBy(source)) : null) ?? KeyOrder;
             RowsNode node = Shaped(query, kind, entity, kind == RowsRoot.Own ? own : surfaces.Root(entity.Name)!, orderBy, parentKey: null, ownerKeyType: null);
             return node.With(AdmitDependents(query, entity, surfaces));
+        }
+
+        /// <summary>One statement of the node's rows: its select and ordering, and on the own root the source's clauses.</summary>
+        /// <param name="source">The row source's source.</param>
+        /// <param name="skip">The rows to skip.</param>
+        /// <param name="take">The page size.</param>
+        /// <returns>The statement, admitted against the node's surface.</returns>
+        /// <exception cref="BadRequestException">Two arguments whose names differ only in case.</exception>
+        /// <exception cref="LimitExceededException">The search text exceeds its ceiling.</exception>
+        /// <exception cref="InvalidQueryException">A named filter the surface does not declare.</exception>
+        public QueryShape Shape(ExportSource source, int skip, int take)
+        {
+            return QueryShape.AdmitRows(Surface, Select, OrderBy, Kind == RowsRoot.Own ? source as ExportSource.ByQuery : null, skip, take);
+        }
+
+        /// <summary>The ordering a source names.</summary>
+        /// <param name="source">The source.</param>
+        /// <returns>The ordering; null when it names none.</returns>
+        private static string? SourceOrderBy(ExportSource source)
+        {
+            return source switch
+            {
+                ExportSource.ByIds ids => ids.OrderBy,
+                ExportSource.ByQuery query => query.OrderBy,
+                _ => null,
+            };
         }
 
         /// <summary>Admits a node's dependents, each a child collection of the node's entity, with their own.</summary>

@@ -137,6 +137,23 @@ namespace Tellma.Core.Crud.Query
             return Walk(schema, root, discovery.Paths, decisions, reached: false).Refusals;
         }
 
+        /// <summary>
+        ///     The entities that paths read beyond their related projection, past the entity the paths
+        ///     start from, whatever the caller may read: those whose sensitive read a run of the query
+        ///     asks a step-up for, once the caller's decisions admit it.
+        /// </summary>
+        /// <param name="schema">The schema the paths resolve in.</param>
+        /// <param name="root">The entity the paths read from.</param>
+        /// <param name="paths">The paths.</param>
+        /// <param name="reached">Whether the entity is reached by a navigation rather than being the query's root, so its own columns count too.</param>
+        /// <returns>The entities' names, each once.</returns>
+        /// <exception cref="ArgumentException">The schema has no entity named <paramref name="root" />.</exception>
+        internal IReadOnlyCollection<string> FullReads(QueryexSchema schema, string root, IReadOnlyList<PathUse> paths, bool reached)
+        {
+            // Every read admitted, so a path is walked to its end and nothing of it is left out.
+            return Walk(schema, root, paths, static entity => new AccessDecision(entity, AccessActions.Read, AccessOutcome.Unrestricted, null, [], []), reached).FullReads;
+        }
+
         /// <summary>Walks every path a query's text traverses.</summary>
         /// <param name="schema">The schema the paths resolve in.</param>
         /// <param name="root">The entity the paths read from.</param>

@@ -114,6 +114,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <summary>The resources whose read a test marks sensitive, which <see cref="ResetAsync" /> clears.</summary>
         public HashSet<string> SensitiveReads { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The resources whose save a test marks sensitive, which <see cref="ResetAsync" /> clears.</summary>
+        public HashSet<string> SensitiveSaves { get; } = new(StringComparer.Ordinal);
+
         /// <summary>What each validation of a node save does besides; nothing when null.</summary>
         public NodeSaveHook NodeHook { get; } = new();
 
@@ -138,7 +141,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.Replace(ServiceDescriptor.Scoped<INotifier>(_ => Notices));
                     _ = services.AddFakeLogging();
                     _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(
-                        provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads)));
+                        provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads, SensitiveSaves)));
                     _ = services.Configure<ExcelOptions>(static options => options.ImportChunkRows = ChunkRows);
                     // Arabic is offered, so a tenant whose secondary language it is exports in it.
                     _ = services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], [])));
@@ -197,6 +200,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             Probe.Clear();
             NodeHook.Validating = null;
             SensitiveReads.Clear();
+            SensitiveSaves.Clear();
             Log.Clear();
         }
 

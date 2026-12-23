@@ -45,13 +45,13 @@ namespace Tellma.Core.Reports
         /// <param name="source">The report: stored or inline.</param>
         /// <param name="arguments">The arguments, by parameter key; null for none.</param>
         /// <param name="cancellationToken">Cancels the load.</param>
-        /// <returns>The report's kind and its title in the request's content slot.</returns>
+        /// <returns>The report's kind, its title in the request's content slot, and the entities whose read its run asks for.</returns>
         /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
         /// <exception cref="ForbiddenException">The caller may not read the report's root.</exception>
         /// <exception cref="ValidationException">An inline document is invalid, or an argument is missing or does not convert, at <c>arguments.&lt;key&gt;</c>.</exception>
         /// <exception cref="BadRequestException">The arguments name a parameter more than once, in keys that differ only in case.</exception>
         /// <exception cref="InvalidQueryException">A stored report's document no longer plans.</exception>
-        internal async Task<(ReportKind Kind, string? Title)> DescribeAsync(ReportSource source, IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
+        internal async Task<(ReportKind Kind, string? Title, IReadOnlyList<string> Reads)> DescribeAsync(ReportSource source, IReadOnlyDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(source);
             Run run = new(this, source, arguments, page: null);

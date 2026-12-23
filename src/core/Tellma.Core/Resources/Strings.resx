@@ -1978,6 +1978,9 @@
   <data name="Jobs_NotInitiator" xml:space="preserve">
     <value>Only the user who started the job can confirm its warnings.</value>
   </data>
+  <data name="Jobs_InteractiveRequired" xml:space="preserve">
+    <value>This needs a recent sign-in while it runs, so it can’t run in the background. Split the file or narrow the rows, then run it while you wait.</value>
+  </data>
   <data name="Jobs_OwnerUnavailable" xml:space="preserve">
     <value>This item already has a job in progress. Wait for it to finish, then try again.</value>
   </data>

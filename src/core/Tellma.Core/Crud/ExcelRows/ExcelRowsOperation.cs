@@ -30,6 +30,7 @@ namespace Tellma.Core.Crud.ExcelRows
     /// <param name="database">The tenant's database.</param>
     /// <param name="accessor">The request context, whose content slot a localized field reads.</param>
     /// <param name="planner">The query planner.</param>
+    /// <param name="discoveries">The discovery of a query's own clauses, which a background start reads its paths from.</param>
     /// <param name="traversal">The traversal rule.</param>
     /// <param name="surfaces">The query surfaces.</param>
     /// <param name="reads">The reads of the lookup targets.</param>
@@ -41,6 +42,7 @@ namespace Tellma.Core.Crud.ExcelRows
         ITenantDatabase database,
         IRequestContextAccessor accessor,
         QueryPlanner planner,
+        QueryDiscoveries discoveries,
         QueryTraversalRule traversal,
         QuerySurfaces surfaces,
         TargetReads reads,
@@ -92,6 +94,44 @@ namespace Tellma.Core.Crud.ExcelRows
             }
 
             return new ExcelRowSource(this, surface, source, searchFilter);
+        }
+
+        /// <summary>
+        ///     The entities whose read a page stream asks for, found without reading a row: the root,
+        ///     and every entity a path of the query, its dependents or the source's clauses reads
+        ///     beyond its related projection. A clause that does not compile is left to the run, which
+        ///     reports it.
+        /// </summary>
+        /// <param name="resource">The row source's root: a stack's or an exportable child query surface's.</param>
+        /// <param name="source">The rows to read.</param>
+        /// <param name="query">The page stream's root query.</param>
+        /// <returns>The entities' names, the root first.</returns>
+        /// <exception cref="ArgumentException">The query is not one a row source reads.</exception>
+        /// <exception cref="BadRequestException">Two arguments of the source have names that differ only in case.</exception>
+        /// <exception cref="InvalidOperationException">No surface has the resource.</exception>
+        public IReadOnlyList<string> ReadsOf(string resource, ExportSource source, ExcelQuery query)
+        {
+            ArgumentNullException.ThrowIfNull(resource);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(query);
+            QuerySurface surface = Surfaces.Root(resource) ?? throw new InvalidOperationException($"No query surface has the resource '{resource}'.");
+            List<string> reads = [surface.Resource];
+            Add(RowsNode.Admit(query, Surfaces, surface, source, paged: true));
+            return reads;
+
+            // The statements of the run, node by node, each with the paths its traversal check walks.
+            void Add(RowsNode node)
+            {
+                QueryexSchema schema = Database.Schema;
+                EntityDescriptor root = schema.FindEntity(node.Entity.Name)
+                    ?? throw new InvalidOperationException($"The tenant's schema has no entity for the row source root '{node.Entity.Name}'.");
+                QueryShape shape = node.Shape(source, skip: 0, take: 1);
+                reads.AddRange(Traversal.FullReads(schema, root.Name, discoveries.Discover(schema, root, shape).Result.Paths, reached: false));
+                foreach (RowsNode dependent in node.Dependents)
+                {
+                    Add(dependent);
+                }
+            }
         }
 
         /// <summary>The lane of a read over some payload rows.</summary>

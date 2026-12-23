@@ -1978,6 +1978,9 @@
   <data name="Jobs_NotInitiator" xml:space="preserve">
     <value>لا يؤكد تحذيرات المهمة إلا المستخدم الذي بدأها.</value>
   </data>
+  <data name="Jobs_InteractiveRequired" xml:space="preserve">
+    <value>يتطلب هذا تسجيل دخول حديثًا أثناء تنفيذه، لذا لا يمكن تنفيذه في الخلفية. قسّم الملف أو ضيّق الصفوف، ثم نفّذه أثناء انتظارك.</value>
+  </data>
   <data name="Jobs_OwnerUnavailable" xml:space="preserve">
     <value>لهذا العنصر مهمة قيد التنفيذ بالفعل. انتظر حتى تنتهي، ثم حاول مرة أخرى.</value>
   </data>

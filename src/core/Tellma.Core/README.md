@@ -3531,7 +3531,16 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   stack's `Read`, allowed in a `ReadOnly` tenant, and `export/start` on every exportable child
   surface) and `import/start` (under the stack's `Save`) check the request as their synchronous
   twins do, then hand it to a job with the caller's culture, calendar, zone and language
-  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`. An
+  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`.
+  Every start, a report's included, first names the securables its run is known to exercise, and
+  `UnattendedWork` refuses one that includes a sensitive one before anything is written or queued
+  (`Jobs.InteractiveRequired`, or `IndividualRequiredException` for a service account), however recent
+  the caller's own sign-in: an import by the stack's `Save`, with its `Read` when a mode updates
+  stored rows or the workbook can carry a reference to look up; an export by the root's `Read` and
+  that of every entity its columns, clauses and child sheets read beyond the related projection
+  (`ExcelRowsOperation.ReadsOf`); a stored or inline report by its document's reads the same way, and
+  a coded one by its own securable. What only the run finds, such as the target of a reference in the
+  file or a pair that became sensitive meanwhile, is refused there. An
   export's start enqueues `core.export` and answers its job alone; an import's start inserts its
   `core.Imports` row, which owns the upload, and the row's persist enqueues `core.import`, so the
   answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook

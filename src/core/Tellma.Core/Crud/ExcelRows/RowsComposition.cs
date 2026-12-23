@@ -8,7 +8,6 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
-using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Crud.Validation;
@@ -153,8 +152,7 @@ namespace Tellma.Core.Crud.ExcelRows
             }
 
             // --- The plan, compiled: the source's clauses on the own root, any diagnostic refusing here ---
-            ExportSource.ByQuery? clauses = node.Kind == RowsRoot.Own ? binding.Source as ExportSource.ByQuery : null;
-            var shape = QueryShape.AdmitRows(node.Surface, node.Select, node.OrderBy, clauses, skip, take);
+            QueryShape shape = node.Shape(binding.Source, skip, take);
             PlannedQuery plan = operation.Planner.Plan(
                 node.Surface,
                 shape,

@@ -36,20 +36,12 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <summary>The binding the first call's admission found; null before the first call.</summary>
         private RowsBinding? _binding;
 
-        /// <summary>The source's ordering, which a query on the own root that names none takes.</summary>
-        private string? SourceOrderBy => source switch
-        {
-            ExportSource.ByIds ids => ids.OrderBy,
-            ExportSource.ByQuery query => query.OrderBy,
-            _ => null,
-        };
-
         /// <inheritdoc />
         /// <exception cref="ArgumentException">The query is not one the row source reads: another root, a dependent that is no child collection, or a blank column.</exception>
         public IAsyncEnumerable<ExcelPage> Pages(ExcelQuery query, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(query);
-            var root = RowsNode.Admit(query, operation.Surfaces, surface, SourceOrderBy, paged: true);
+            var root = RowsNode.Admit(query, operation.Surfaces, surface, source, paged: true);
             return StreamAsync(root, cancellationToken);
         }
 
@@ -58,7 +50,7 @@ namespace Tellma.Core.Crud.ExcelRows
         public Task<IReadOnlyList<IReadOnlyList<IReadOnlyList<object?>>>> ReadAsync(IReadOnlyList<ExcelQuery> queries, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(queries);
-            RowsNode[] nodes = [.. queries.Select(query => RowsNode.Admit(query ?? throw new ArgumentException("The queries hold no null.", nameof(queries)), operation.Surfaces, surface, SourceOrderBy, paged: false))];
+            RowsNode[] nodes = [.. queries.Select(query => RowsNode.Admit(query ?? throw new ArgumentException("The queries hold no null.", nameof(queries)), operation.Surfaces, surface, source, paged: false))];
             int values = nodes.Sum(static node => node.Query.RestrictionValues?.Count ?? 0);
             return operation.RunAsync(surface.Resource, operation.Lane(values), () => ReadAllAsync(nodes, cancellationToken), cancellationToken);
         }
