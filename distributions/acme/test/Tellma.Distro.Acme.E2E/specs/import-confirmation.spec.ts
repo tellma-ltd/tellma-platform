@@ -106,8 +106,9 @@ async function openTenant(page: Page, lang: AcmeLanguage): Promise<void> {
 
 /**
  * Writes the flow's workbook and starts its import from the customers'
- * search page: the file's check says it imports in the background, and Add
- * and update starts it there.
+ * search page: the file's check says it imports in the background and is
+ * saved in parts, since it has a row more than one save holds, and Add and
+ * update starts it there.
  *
  * @param page - The page, signed in as the project's imports tester.
  * @param lang - The project's language.
@@ -137,7 +138,7 @@ async function startPausingImport(
   rows.push([warned, 'Imported high', 'Retail', limit]);
   await writeWorkbook(file, 'Customers', ['Code', 'Name', 'CustomerType', 'CreditLimit'], rows);
 
-  // --- The file uploads and its check shows the background; Add and update starts it ---
+  // --- The file uploads and its check shows the background, in parts; Add and update starts it ---
   await settleRead(page, 'customers', () => page.goto(`/${tenant}/customers?view=grid`));
   await expect(gridRows(page).first()).toBeVisible();
   await importButton(page).click();
@@ -151,7 +152,7 @@ async function startPausingImport(
   await (await chooser).setFiles(file);
   expect((await inspected).ok(), 'the inspection').toBe(true);
   await expect(dialog).toHaveAttribute('data-step', 'check');
-  await expect(dialog.locator('[data-tm-import-background]')).toBeVisible();
+  await expect(dialog.locator('[data-tm-import-large="parts"]')).toBeVisible();
   await dialog.getByRole('radio', { name: TRANSFER_TEXT[lang].upsert }).check();
   await expect(dialog.locator('[data-tm-import-row-key]')).toBeVisible();
   const started = page.waitForResponse((response) =>

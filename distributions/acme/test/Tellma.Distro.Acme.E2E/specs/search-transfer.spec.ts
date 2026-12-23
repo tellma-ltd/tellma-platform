@@ -6,6 +6,7 @@
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { toasts } from '../support/attention';
 import { gridRows, settleRead } from '../support/search';
 import {
   IMPORT_CODES,
@@ -107,7 +108,8 @@ test.describe('export and import', () => {
     expect(Number.isInteger(accepted.jobId), `the job id: ${String(accepted.jobId)}`).toBe(true);
     expect(accepted.jobId as number).toBeGreaterThan(0);
     expect(accepted.resourceId ?? null, 'no row of its own yet').toBeNull();
-    await expect(page.getByText(TRANSFER_TEXT[lang].started)).toBeVisible();
+    // The toast itself: the stack's live region says the same words for a moment.
+    await expect(toasts(page).filter({ hasText: TRANSFER_TEXT[lang].started })).toBeVisible();
   });
 
   test.describe('in the sandbox', () => {
