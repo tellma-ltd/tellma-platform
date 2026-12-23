@@ -137,11 +137,9 @@ let nextId = 0;
         @if (state.readOnly()) {
           <!-- A user who may not create reports is not told to save a copy. -->
           <p class="tm-report-studio__notice" role="note">
+            {{ text(copyUrl() ? 'readOnly' : 'viewOnly') }}
             @if (copyUrl(); as url) {
-              {{ text('readOnly') }}
               <a class="tm-report-studio__copy" [routerLink]="url">{{ text('saveCopy') }}</a>
-            } @else {
-              {{ text('viewOnly') }}
             }
           </p>
         }
@@ -151,11 +149,7 @@ let nextId = 0;
     <!-- The problems badge, at every width, leads the title row's end slot while the definition has problems: the slot
     packs toward the row's end, so its arrival with the checks moves nothing drawn. -->
     <ng-template tmDetailsHeaderEnd>
-      @if (state.checks(); as checks) {
-        @if (checks.problems().length > 0) {
-          <ng-container [ngTemplateOutlet]="checks.badge() ?? null" />
-        }
-      }
+      <ng-container [ngTemplateOutlet]="(state.checks()?.problems()?.length && state.checks()!.badge()) || null" />
     </ng-template>
 
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
@@ -202,10 +196,18 @@ let nextId = 0;
     <!-- The panel's two columns, each collapsible to a rail. -->
     <ng-template #panel>
       @if (state.rails().fields) {
-        <ng-container [ngTemplateOutlet]="railed" [ngTemplateOutletContext]="{ column: 'fields', title: text('fields'), label: text('showFields') }" />
+        <button type="button" class="tm-report-studio__rail" data-column="fields" aria-expanded="false" [attr.aria-label]="text('showFields')" (click)="rail('fields', false)">
+          <tm-icon [svg]="openGlyph" />
+          <span class="tm-report-studio__rail-label">{{ text('fields') }}</span>
+        </button>
       } @else {
         <div class="tm-report-studio__fields" role="region" [attr.aria-labelledby]="fieldsId">
-          <ng-container [ngTemplateOutlet]="head" [ngTemplateOutletContext]="{ column: 'fields', id: fieldsId, title: text('fields'), label: text('hideFields') }" />
+          <div class="tm-report-studio__head">
+            <h2 class="tm-report-studio__heading" [id]="fieldsId">{{ text('fields') }}</h2>
+            <button type="button" tmButton variant="ghost" size="sm" data-column="fields" aria-expanded="true" [attr.aria-label]="text('hideFields')" (click)="rail('fields', true)">
+              <tm-icon [svg]="closeGlyph" />
+            </button>
+          </div>
           <!-- The root: readable stacks and child surfaces by plural label. -->
           <tm-select
             #rootSelect
@@ -240,33 +242,23 @@ let nextId = 0;
         </div>
       }
       @if (state.rails().definition) {
-        <ng-container [ngTemplateOutlet]="railed" [ngTemplateOutletContext]="{ column: 'definition', title: text('definition'), label: text('showDefinition') }" />
+        <button type="button" class="tm-report-studio__rail" data-column="definition" aria-expanded="false" [attr.aria-label]="text('showDefinition')" (click)="rail('definition', false)">
+          <tm-icon [svg]="openGlyph" />
+          <span class="tm-report-studio__rail-label">{{ text('definition') }}</span>
+        </button>
       } @else {
         <div class="tm-report-studio__definition" role="region" [attr.aria-labelledby]="definitionId">
-          <ng-container [ngTemplateOutlet]="head" [ngTemplateOutletContext]="{ column: 'definition', id: definitionId, title: text('definition'), label: text('hideDefinition') }" />
+          <div class="tm-report-studio__head">
+            <h2 class="tm-report-studio__heading" [id]="definitionId">{{ text('definition') }}</h2>
+            <button type="button" tmButton variant="ghost" size="sm" data-column="definition" aria-expanded="true" [attr.aria-label]="text('hideDefinition')" (click)="rail('definition', true)">
+              <tm-icon [svg]="closeGlyph" />
+            </button>
+          </div>
           @defer (on immediate) {
             <tm-studio-definition />
           }
         </div>
       }
-    </ng-template>
-
-    <!-- A collapsed column: a rail that opens it. -->
-    <ng-template #railed let-column="column" let-title="title" let-label="label">
-      <button type="button" class="tm-report-studio__rail" [attr.data-column]="column" aria-expanded="false" [attr.aria-label]="label" (click)="rail(column, false)">
-        <tm-icon [svg]="openGlyph" />
-        <span class="tm-report-studio__rail-label">{{ title }}</span>
-      </button>
-    </ng-template>
-
-    <!-- An open column's heading, with the button that collapses it. -->
-    <ng-template #head let-column="column" let-id="id" let-title="title" let-label="label">
-      <div class="tm-report-studio__head">
-        <h2 class="tm-report-studio__heading" [id]="id">{{ title }}</h2>
-        <button type="button" tmButton variant="ghost" size="sm" [attr.data-column]="column" aria-expanded="true" [attr.aria-label]="label" (click)="rail(column, true)">
-          <tm-icon [svg]="closeGlyph" />
-        </button>
-      </div>
     </ng-template>
 
     <!-- The "Add to" menu of a field: the report type's targets that take it. -->

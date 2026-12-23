@@ -8693,9 +8693,18 @@
                     "permissionId": {
                       "type": "integer"
                     },
+                    "isPublic": {
+                      "type": "boolean"
+                    },
                     "modifiedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "resource": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string"
                     },
                     "filter": {
                       "type": "string"
@@ -8703,7 +8712,10 @@
                   },
                   "required": [
                     "permissionId",
+                    "isPublic",
                     "modifiedAt",
+                    "resource",
+                    "action",
                     "filter"
                   ]
                 }
