@@ -478,3 +478,8 @@ Three e2e failures, none from this batch's product changes.
   a preference write was still running at the click, so the sign-out waited for it, as it should, and the overlay then kept "Waiting
   for a save to finish…" while the server ended the session. The wait now takes its text back when it ends. The unit test of that
   wait fails without the change.
+- **The same two tests, their last wait.** With PC-F358 fixed, 2 of 48 repeats still failed, and 16 of 48 on a machine loaded further
+  (10 of those ran out of time before the sign-out). In the six that stopped at the signed-out page no tab was stuck: the traces have
+  each tab load `/signed-out` and the page watch has it drawn seconds later, one after the recovery reload of a script Chromium lost
+  (D-549). Three whole documents load at once there, so the wait is now the 30 s session-sign-out.spec.ts gives the same step. The
+  overlay's checks are unchanged.
