@@ -26,8 +26,8 @@ applies. A summary with no `hasDirectGrant` counts as direct, which is the stric
 **Tests.** One table, `client/projects/core/tellma-core/src/entity/owner-path-cases.json`, holds ten cases:
 the owner alone, the child alone and both, each filtered and not, and the wildcard, with `Invoice.PostingDate` among
 the paths. `OwnerPathCasesTests` runs it against the server's rule and `tm-permissions.spec.ts` against the client's,
-so the two cannot drift. A chain of owners is tested on the client only: the server's walk over one did not change,
-and I found no server test of it.
+so the two cannot drift. Since review 1 the table also holds a chain of owners, three levels deep, with
+14 cases of its own.
 
 **A regression I made and fixed.** `TmPermissions.reachable` first read the user's grants directly, where it had
 asked `can()` before. In the app the two agree. Three Acme client tests grant access by stubbing `can()`, so they lost
@@ -64,7 +64,7 @@ imports one small shared file: if that one is lost, its attempts go on failing u
   new fragment, and accepts the module only if it exports the expected name.
 - `tmLoadRetry` (`src/app/tm-load-retry.ts`) tries at once, then after 2 s, doubling to 5 minutes, each ±20 %. It
   tries at once when the server becomes reachable, and the waits start over. The timer is set only between attempts,
-  so two never overlap. Each failure is reported.
+  so two never overlap. A failure is reported once, until one of another kind follows (review 1).
 
 The startup uses them for the three entry points: the end of a navigation cuts a wait short, and the app's teardown
 ends the attempts. The leader uses them for `/realtime`: a follower's probe cuts a wait short, and the attempts end
@@ -201,7 +201,7 @@ ignores both kinds of folder; Acme's client has no such rule, so a failed run th
    on the Release build. A change of bundler could break it, and the name check then keeps the old failure.
 2. `tm-leader-election.ts` without the `ended` flag: `#end` clears the current term first, and is only ever called with
    the current term.
-3. The client's `reachable` against the server's rule on a chain of owners, which the shared table does not cover.
+3. What `tm-load-retry.ts` counts as another kind of failure: the error's text without the retry's fragment.
 4. The nine icon names removed.
 
 ## Review 1
@@ -326,3 +326,49 @@ one copy, is green. The lead in the review, an event without a value that waits 
 carry their value.
 The failure in the full run was another one: the test ran out of its 60 s and never reached the count. The test now has
 120 s and says how to repeat it. What it proves is unchanged, and none of the recording code is left.
+
+### The merge of the next integration (`c1ef516cf`)
+
+No file conflicted. Ten files had changes from both sides, and I looked for conflicts of meaning:
+
+- **`Snapshots/web.json` was stale on that branch.** Its change to an export request's documentation had not reached the
+  snapshot, so `The_development_openapi_document_matches_its_snapshot` failed. I regenerated the file: two descriptions
+  changed. If that branch regenerates it too, the lines are the same.
+- **`detailsRoute` fell by 8 KB**, which I checked, since a measure that misses a file would look the same. The page's
+  imports in both published builds show it is real: the dialog shell (6.4 KB) and the confirm (1.6 KB) now load on
+  use, as that branch's "Discard changes in the dialogs' chunk" intends. Its limit now has 8 KB of slack.
+- No bytes had to be recovered.
+
+| Measure, KB gzip | Merged | Limit |
+|---|---|---|
+| Acme `initialJs` | 243.85 | warns at 244 |
+| Acme first frame | 56.44 | 56.5 |
+| Acme `searchRoute` | 121.84 | 122 |
+| Acme `detailsRoute` | 86.10 | 94.5 |
+| `@tellma/core` | 57.84 | 58 |
+| `@tellma/core`, the cap at gzip 9 | 57.75 | 58 |
+| `/leader` | 4.08 | 4.1 |
+| `/realtime` | 15.81 | 16 |
+| `/details` | 30.45 | 30.5 |
+| `/attention` | 6.10 | 6.5 |
+| Session flows chunk | 3.98 | 4 |
+| Grid engine | 15.01 | 15.04 |
+
+**Checks on the merged tree**
+
+| Check | Result |
+|---|---|
+| `dotnet build Tellma.slnx` | Succeeded, 0 warnings |
+| `dotnet format --verify-no-changes`, the two C# files both sides or this round changed | Clean |
+| `Tellma.Core.Tests`: Access, Api, Caching, Client, Crud.Query, Excel, Identity, Localization, Metadata, Users | 3,385 passed, 2 skipped |
+| Abstractions and Testing unit tests | 1,093 passed; 186 passed, 1 skipped |
+| `Tellma.Distro.Acme.Web.Tests` | 80 of 81 passed; the last is the snapshot above, which passes since |
+| Client `lint`, `typecheck`, `typecheck:emitted`, `build`, `size:check`, `api:check` | Passed |
+| `lint:test` | 623 of 624 passed, beside the browser specs. One fixture build test ran past its 5 s; its file passed alone (15). The fixture build meets its budgets, `searchRoute` at 121 KB included; its figure was not noted. |
+| `core` specs: app, entity, l10n, leader, realtime, attention, details, session, settings page, report studio | 1,298 of 1,300 passed, beside `api:check`. The two others passed alone (36 and 55): a row's flash that had already ended, and a wait of 4 s. |
+| Acme client lint and unit tests | Clean; 42 passed, no new screenshots |
+| Acme Release publish with its budgets | 0 errors, 0 warnings |
+| `attention-assignments`, `multi-tab` and `realtime-recovery`, chromium and chromium-ar | 29 of 29 passed (`multi-tab` runs in English only, by the config) |
+
+**Not run on the merged tree:** the integration suites; the full `core`, `core-ui` and `Tellma.Core.Tests` suites; the
+identity server's tests; the other browser specs; firefox and webkit.
