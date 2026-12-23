@@ -153,7 +153,7 @@ export function tmPinUrl(url: string): string | null {
  * @returns The URL.
  */
 export function tmPinHref(tenantId: number, url: string): string {
-  return url === '' || url.startsWith('?') || url.startsWith('#') ? `/${tenantId}${url}` : `/${tenantId}/${url}`;
+  return `/${tenantId}${/^[^?#]/.test(url) ? '/' : ''}${url}`;
 }
 
 /**
@@ -170,7 +170,7 @@ export function tmCurrentPin(items: readonly TmPinItem[], routed: string | null)
   if (routed === null) {
     return null;
   }
-  const pins = items.flatMap((item) => ('folder' in item ? item.items : [item]));
+  const pins = tmPinsOf(items);
   const path = routed.split(/[?#]/, 1)[0];
   return pins.find((pin) => pin.url === routed) ?? pins.find((pin) => pin.url === path) ?? null;
 }
@@ -285,6 +285,11 @@ function withList(items: readonly TmPinItem[], folder: number, list: readonly Tm
   return folder === -1 ? list : spliced(items, folder, 1, { ...(items[folder] as TmPinFolder), items: list as readonly TmPin[] });
 }
 
+/** The items without the one at a place {@link locate} gave. */
+function without(items: readonly TmPinItem[], at: { readonly folder: number; readonly index: number }): readonly TmPinItem[] {
+  return withList(items, at.folder, spliced(listAt(items, at.folder), at.index, 1));
+}
+
 /** The index of a folder among the items, `-1` for `null` (the top level). */
 function folderIndex(items: readonly TmPinItem[], folderId: string | null): number {
   if (folderId === null) {
@@ -348,7 +353,7 @@ export function tmPinsUpdate(doc: TmPinsDoc, id: string, patch: { readonly label
   }
   // Another list: out of this one, onto the end of the other. Taking a pin
   // out of the top level may shift the folders, so the target is found again.
-  const removed = withList(doc.items, at.folder, spliced(listAt(doc.items, at.folder), at.index, 1));
+  const removed = without(doc.items, at);
   const into = folderIndex(removed, patch.folderId ?? null);
   return docOf(withList(removed, into, [...listAt(removed, into), next]));
 }
@@ -374,7 +379,7 @@ export function tmPinsMove(doc: TmPinsDoc, id: string, to: { readonly folderId: 
     throw new RangeError('Folders do not nest.');
   }
   const item = listAt(doc.items, at.folder)[at.index];
-  const removed = withList(doc.items, at.folder, spliced(listAt(doc.items, at.folder), at.index, 1));
+  const removed = without(doc.items, at);
   const target = folderIndex(removed, to.folderId);
   const list = listAt(removed, target);
   const index = Math.max(0, Math.min(Math.trunc(to.index), list.length));
@@ -393,7 +398,7 @@ export function tmPinsMove(doc: TmPinsDoc, id: string, to: { readonly folderId: 
  */
 export function tmPinsRemove(doc: TmPinsDoc, id: string): TmPinsDoc {
   const at = locate(doc.items, id);
-  return at === null ? doc : docOf(withList(doc.items, at.folder, spliced(listAt(doc.items, at.folder), at.index, 1)));
+  return at === null ? doc : docOf(without(doc.items, at));
 }
 
 /**

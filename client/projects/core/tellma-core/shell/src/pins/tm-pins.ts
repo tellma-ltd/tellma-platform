@@ -129,12 +129,6 @@ function idsOf(doc: TmPinsDoc): ReadonlySet<string> {
   return new Set(doc.items.flatMap((item) => ('folder' in item ? [item.id, ...item.items.map((pin) => pin.id)] : [item.id])));
 }
 
-/** A text cut to a number of characters (code points). */
-function cut(text: string, max: number): string {
-  const characters = [...text];
-  return characters.length <= max ? text : characters.slice(0, max).join('');
-}
-
 /**
  * The user's pins in the routed tenant: the bar's items, the routed page's
  * pin and the edits. Every edit writes the pins preference, so the bar, the
@@ -432,7 +426,8 @@ export class TmPins {
   #title(): string {
     const href = untracked(this.#routed).split(/[?#]/, 1)[0];
     const title = untracked(() => this.#contexts.current()?.title() || this.#navigation.byHref(href)?.label) || this.#document.title;
-    return cut(title.trim(), TM_PIN_LIMITS.title);
+    // By code points, so a cut never splits a character.
+    return [...title.trim()].slice(0, TM_PIN_LIMITS.title).join('');
   }
 
   /** A stored pin's view in a tenant: the one kept for its id while its members, its folder and the tenant stay, else a new one. */

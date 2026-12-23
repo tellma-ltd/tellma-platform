@@ -894,12 +894,9 @@ export class TmAppBar {
     tmRegisterTenantShellStrings(this.#l10n);
     afterNextRender(() => {
       this.overlays.attach(this.overlayHost());
-      const field = this.field().nativeElement;
-      this.launcher.ɵfield = field;
+      this.launcher.ɵfield = this.field().nativeElement;
       this.launcher.ɵmenu = this.menuButton().nativeElement;
-      const view = field.ownerDocument.defaultView;
-      const idle = (run: () => void): unknown => (view?.requestIdleCallback ? view.requestIdleCallback(run) : setTimeout(run));
-      idle(() => this.launcher.ɵprefetch());
+      (globalThis.requestIdleCallback ?? setTimeout)(() => this.launcher.ɵprefetch());
     });
     // The skeleton shows in the top layer, above the page, as the panel would, and the launcher hears of it.
     afterRenderEffect(() => {
@@ -911,24 +908,18 @@ export class TmAppBar {
     // --- The history buttons' chunk, loaded once the app runs installed ---
     // A failed load (offline, or after a deploy removed the chunk) leaves the
     // reserved box empty; the next change into installed mode tries again.
-    let loading = false;
+    let loaded = false;
     effect(() => {
-      if (!this.installed() || this.#historyButtons() !== null) {
-        return;
-      }
-      untracked(() => {
-        if (loading) {
-          return;
-        }
-        loading = true;
+      if (this.installed() && !loaded) {
+        loaded = true;
         this.#loadHistory().then(
           (chunk) => this.#historyButtons.set(chunk.TmShellHistory),
           (error: unknown) => {
             this.#telemetry.error(error, { where: 'tm-app-bar' });
-            loading = false;
+            loaded = false;
           },
         );
-      });
+      }
     });
   }
 
@@ -994,7 +985,6 @@ export class TmAppBar {
 
   /** Starts loading a slot's panel, with the overlays' chunk. */
   protected preloadSlot(slot: TmShellSlot): void {
-    this.overlays.preload();
     this.overlays.run((panels) => panels.preloadSlot(slot), true);
   }
 

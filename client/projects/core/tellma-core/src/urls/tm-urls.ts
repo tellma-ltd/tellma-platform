@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DestroyRef, DOCUMENT, inject, Injectable, Injector, signal, type Signal, untracked } from '@angular/core';
+import { DestroyRef, inject, Injectable, Injector, signal, type Signal, untracked } from '@angular/core';
 import { NavigationCancel, NavigationEnd, NavigationError, ResolveEnd, Router } from '@angular/router';
 
 import { TM_APP_DECLARATIONS } from '../app/tm-app-declarations';
@@ -327,7 +327,6 @@ export class TmUrls implements TmTenantUrls {
   readonly #router = inject(Router);
   readonly #entities = inject(TmEntities);
   readonly #rules = inject(TmRouteRules);
-  readonly #window = inject(DOCUMENT).defaultView;
   readonly #injector = inject(Injector);
   readonly #resolver = inject(TmUrlResolver);
   readonly #devMode = inject(TM_DEV_MODE);
@@ -489,9 +488,7 @@ export class TmUrls implements TmTenantUrls {
    * @param url - The route's URL.
    */
   preload(url: string): void {
-    const idle = (run: () => void): unknown =>
-      this.#window?.requestIdleCallback ? this.#window.requestIdleCallback(run) : setTimeout(run);
-    idle(() => {
+    (globalThis.requestIdleCallback ?? setTimeout)(() => {
       // A preload queued before the app was destroyed runs nothing.
       if (this.#destroyed) {
         return;

@@ -11,7 +11,6 @@ import {
   Component,
   computed,
   DestroyRef,
-  DOCUMENT,
   ElementRef,
   inject,
   InjectionToken,
@@ -156,7 +155,6 @@ export class TmAttentionButton {
   readonly #load = inject(TM_ATTENTION_PANELS_LOAD);
   readonly #telemetry = inject(TmTelemetry);
   readonly #injector = inject(Injector);
-  readonly #window = inject(DOCUMENT).defaultView;
   /** The button's element. */
   private readonly buttonRef = viewChild.required<ElementRef<HTMLButtonElement>>('button');
   /** Where the panels' host is created. */
@@ -200,8 +198,7 @@ export class TmAttentionButton {
         { ...SHORTCUTS[this.#panel], scope: 'global', inFields: true, overModals: false, run: () => this.toggle('shortcut') },
         destroyRef,
       );
-      const idle = (run: () => void): unknown => (this.#window?.requestIdleCallback ? this.#window.requestIdleCallback(run) : setTimeout(run));
-      idle(() => this.preload());
+      (globalThis.requestIdleCallback ?? setTimeout)(() => this.preload());
     });
   }
 

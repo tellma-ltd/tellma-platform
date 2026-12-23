@@ -345,10 +345,10 @@ export class TmLauncher {
    */
   #focus(via: TmLauncherVia): void {
     const field = this.ɵfield;
-    if (field !== null && this.#fieldShows()) {
+    if (this.#fieldShows()) {
       if (via !== 'field') {
-        this.ɵrestore(field);
-        field.select();
+        this.ɵrestore(field!);
+        field!.select();
       }
     } else {
       this.#held = false;
@@ -360,7 +360,7 @@ export class TmLauncher {
 
   /** Whether the app bar's field shows, so it is the launcher's input: from md up. */
   #fieldShows(): boolean {
-    return this.ɵfield !== null && this.ɵfield.getClientRects().length > 0;
+    return !!this.ɵfield?.getClientRects().length;
   }
 
   // --- The open that waits ---
@@ -389,9 +389,8 @@ export class TmLauncher {
 
   /** Stops answering an open that waits. */
   #disarm(): void {
-    const guard = this.#guard;
+    this.#guard?.();
     this.#guard = null;
-    guard?.();
   }
 
   /**

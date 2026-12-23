@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { DestroyRef, DOCUMENT, inject, Injector, type Signal, signal, type ViewContainerRef } from '@angular/core';
+import { DestroyRef, inject, Injector, type Signal, signal, type ViewContainerRef } from '@angular/core';
 import { ɵtmPressFailure, TmTelemetry } from '@tellma/core';
 
 // The loader the tenant shell's deferred overlays share (spec 0027 §7.2,
@@ -27,7 +27,6 @@ import { ɵtmPressFailure, TmTelemetry } from '@tellma/core';
 export class TmDeferredHost<C, T> {
   readonly #telemetry = inject(TmTelemetry);
   readonly #injector = inject(Injector);
-  readonly #window = inject(DOCUMENT).defaultView;
   readonly #value = signal<T | null>(null);
   readonly #where: string;
   readonly #load: () => Promise<C>;
@@ -66,9 +65,7 @@ export class TmDeferredHost<C, T> {
    */
   attach(host: ViewContainerRef): void {
     this.#host = host;
-    const view = this.#window;
-    const idle = (run: () => void): unknown => (view?.requestIdleCallback ? view.requestIdleCallback(run) : setTimeout(run));
-    idle(() => void this.#ready());
+    (globalThis.requestIdleCallback ?? setTimeout)(() => this.preload());
   }
 
   /** Starts loading the chunk, as a hover or focus on a control that opens it does. */

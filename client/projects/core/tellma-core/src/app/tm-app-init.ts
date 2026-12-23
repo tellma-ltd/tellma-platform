@@ -169,7 +169,6 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       const router = inject(Router);
       const store = inject(TmClientStore);
       const injector = inject(Injector);
-      const window = inject(DOCUMENT).defaultView;
       const telemetry = inject(TmTelemetry);
       // Created now, so the routed tenant is known before the first page's links,
       // and the preferences hear the other tabs' choices from the start.
@@ -260,11 +259,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           // Report a problem opens its dialog in the press's frame.
           injector.get(TmSupport).ɵstart();
         };
-        if (window?.requestIdleCallback) {
-          window.requestIdleCallback(load);
-        } else {
-          setTimeout(load);
-        }
+        (globalThis.requestIdleCallback ?? setTimeout)(load);
       });
       // Entering a tenant route records it as the last tenant, for the next
       // warm launch at `/`; each navigation's end also retries the failed

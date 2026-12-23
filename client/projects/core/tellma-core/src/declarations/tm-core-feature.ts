@@ -49,7 +49,7 @@ export const TM_CORE_FEATURE: TmFeature = tmFeature({
           // A failed load leaves the buttons without their glyphs; the next start tries again.
           () => undefined,
         );
-      afterNextRender(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(load) : setTimeout(load)), { injector: inject(Injector) });
+      afterNextRender(() => (globalThis.requestIdleCallback ?? setTimeout)(load), { injector: inject(Injector) });
     }),
   ],
 });
