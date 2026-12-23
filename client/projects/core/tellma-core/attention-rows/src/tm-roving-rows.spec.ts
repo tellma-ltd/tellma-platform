@@ -12,7 +12,8 @@ import { TmRovingRows } from './tm-roving-rows';
 // The attention lists' roving rows: one tab stop, the arrows, Home and End
 // between rows, Left and Right between a row's controls (mirrored in a
 // right-to-left page), Delete handed to the owner, and focus kept in the
-// list when the focused row leaves, wherever rows inserted meanwhile.
+// list when the focused row leaves, wherever rows inserted meanwhile; and no
+// click on a row the pointer was not pressed on.
 
 /** A list of rows with a link and a Clear each. */
 @Component({
@@ -177,8 +178,21 @@ describe('tmRovingRows', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('drops a click on another row than the one pressed, and takes every other', async () => {
+  it('keeps focus on a control whose row moves after the user left the list and came back to it', async () => {
     const fixture = await setup();
+    const clear = control(fixture, 'Clear 2');
+    clear.focus();
+    clear.blur();
+    await fixture.whenStable();
+    clear.focus();
+
+    fixture.componentInstance.ids.set([2, 1, 3]);
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(clear);
+  });
+
+  /** Records the clicks the rows' controls take, by their text, following no link. */
+  function recordClicks(fixture: ComponentFixture<Host>): string[] {
     const clicked: string[] = [];
     for (const text of ['Row 1', 'Clear 1', 'Row 2']) {
       control(fixture, text).addEventListener('click', (event) => {
@@ -186,8 +200,52 @@ describe('tmRovingRows', () => {
         clicked.push(text);
       });
     }
-    const pointer = (text: string, type: 'pointerdown' | 'click'): boolean =>
-      control(fixture, text).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0 }));
+    return clicked;
+  }
+
+  /** Sends a pointer's event to an element, a click as one that counts a press; returns whether its default stands. */
+  function send(target: Element, type: 'pointerdown' | 'pointerup' | 'pointercancel' | 'click'): boolean {
+    return target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0 }));
+  }
+
+  it('drops a click whose press began outside the list, or before the list was there', async () => {
+    const fixture = await setup();
+    const clicked = recordClicks(fixture);
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('h2')!;
+    const row = control(fixture, 'Row 2');
+
+    // The finger went down beside the list, and a row lies under it as it lifts.
+    send(heading, 'pointerdown');
+    send(heading, 'pointerup');
+    send(row, 'click');
+    expect(clicked).toEqual([]);
+
+    // It went down before the list was drawn, which heard only its release.
+    send(row, 'pointerup');
+    send(row, 'click');
+    expect(clicked).toEqual([]);
+
+    // A press outside that clicked outside is over: a later click with no press is the row's own.
+    send(heading, 'pointerdown');
+    send(heading, 'pointerup');
+    expect(send(heading, 'click')).toBe(true);
+    send(row, 'click');
+    expect(clicked).toEqual(['Row 2']);
+  });
+
+  it('forgets a press that turned into a scroll, so a later click with no press is taken on any row', async () => {
+    const fixture = await setup();
+    const clicked = recordClicks(fixture);
+    send(control(fixture, 'Row 1'), 'pointerdown');
+    send(control(fixture, 'Row 1'), 'pointercancel');
+    send(control(fixture, 'Row 2'), 'click');
+    expect(clicked).toEqual(['Row 2']);
+  });
+
+  it('drops a click on another row than the one pressed, and takes every other', async () => {
+    const fixture = await setup();
+    const clicked = recordClicks(fixture);
+    const pointer = (text: string, type: 'pointerdown' | 'click'): boolean => send(control(fixture, text), type);
 
     // The rows moved under the finger: its click, whose default is following the link, does nothing.
     pointer('Row 1', 'pointerdown');

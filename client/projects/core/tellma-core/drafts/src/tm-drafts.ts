@@ -8,6 +8,7 @@ import {
   TM_NOW,
   type TmId,
   type TmJson,
+  TmPageContexts,
   TmSession,
   TmTelemetry,
   ɵTM_API_HOST,
@@ -97,7 +98,14 @@ export class TmDrafts {
     // written back after a sign-out.
     const parts = inject(ɵTM_STATE_PARTS);
     parts.drafts = () => this.ɵkeys();
-    parts.draftsService = this;
+    const contexts = inject(TmPageContexts);
+    parts.draftsService = {
+      // A file still uploading is unsaved work no draft holds, so with no draft the page and the open dialogs speak for
+      // themselves: the sign-out counts tabs, not drafts, and one that holds anything unsaved must be asked about.
+      dirtyCount: () =>
+        this.dirtyCount() || Number([contexts.current(), ...contexts.overlays()].some((context) => (context?.state() as { dirty?: unknown } | null)?.dirty === true)),
+      clearAll: (sub) => this.clearAll(sub),
+    };
     const host = inject(ɵTM_API_HOST);
     const stops = [
       host.listen('window', 'pagehide', () => this.ɵflush()),

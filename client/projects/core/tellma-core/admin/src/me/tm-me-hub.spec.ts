@@ -22,6 +22,7 @@ import {
   tmPinnedBarVisibleKey,
   TmPreferences,
   type TmUserProfileView,
+  ɵTM_STATE_PARTS,
 } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
@@ -480,6 +481,10 @@ describe('the My settings hub', () => {
         await (await profile()).click('cancel');
         expect(await answerLeave('Keep editing')).toBe('Discard changes?');
         expect(record().mode()).toBe('edit');
+
+        // --- So does a sign-out: the tab answers that it holds unsaved work, though no draft holds the picture ---
+        expect(TestBed.inject(TmDrafts).dirtyCount()).toBe(0);
+        expect(TestBed.inject(ɵTM_STATE_PARTS).draftsService?.dirtyCount()).toBe(1);
 
         // --- The upload lands: the picture can still be framed again ---
         finish({ id: 61, kind: 'user-signature', contentType: 'image/png', size: '512' });

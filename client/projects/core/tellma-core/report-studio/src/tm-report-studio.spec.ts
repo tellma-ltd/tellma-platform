@@ -317,6 +317,27 @@ describe('the report studio', () => {
   /** The viewport before the tests, restored after each. */
   let viewport: [number, number];
 
+  // The studio opens once before the first test, with its own long limit, so every chunk behind the page (the panel,
+  // the preview, the checks, and the details page's action bar) is loaded: the tests' waits are for what the page
+  // draws, and must not also time a cold load.
+  beforeAll(async () => {
+    const size = [window.innerWidth, window.innerHeight] as const;
+    // From md, the preview shows beside the panel.
+    await browser.viewport(1280, 900);
+    await start();
+    await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+    await vi.waitFor(
+      () => {
+        TestBed.tick();
+        const drawn = ['tm-studio-definition tm-segmented', 'tm-studio-preview', 'tm-studio-checks', '[data-tm-action="studio.preview"]'];
+        expect(drawn.filter((selector) => document.querySelector(selector) === null)).toEqual([]);
+      },
+      { timeout: 50_000 },
+    );
+    TestBed.resetTestingModule();
+    await browser.viewport(...size);
+  }, 60_000);
+
   beforeEach(async () => {
     viewport = [window.innerWidth, window.innerHeight];
     // From md, the panel and the preview sit side by side.

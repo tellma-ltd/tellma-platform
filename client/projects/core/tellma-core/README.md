@@ -524,7 +524,9 @@ drafts.
   session partition with the others, so a tree's first load finds them.
 - **`TmDrafts`** (in `@tellma/core/drafts`) keeps unsaved form copies in session storage under
   `tm.draft:<sub>:<t>:<entity>:<id>`, as `{ v: 1, at, data }`: written 300 ms after the last save and
-  at once when the page hides, refused for another user's key, and counted in `dirtyCount`. A full
+  at once when the page hides, refused for another user's key, and counted in `dirtyCount`. With no
+  draft held, it still answers a sign-out's question as unsaved while the page or an open dialog says
+  it is `dirty`, as while a picked file uploads. A full
   storage moves this tab's oldest other drafts into memory and retries once; failing that, the draft
   lives in memory (`tm.drafts.quota-exceeded`).
 
@@ -1054,8 +1056,9 @@ popover from lg and in the end drawer below it, which gives focus back to its bu
 opened, renders from the stored document with the tab's overlays in the frame it opens, focuses its first row, and publishes an overlay page context, `panel:bell` or `panel:tray`,
 with its `attention.*` actions. Each list is one tab stop with roving rows (the arrows, Home and End;
 Delete clears a notification). An update that lands while a list shows leaves focus on the row that
-holds it, wherever that row moves, and a click that an update slid onto another row than the one
-pressed, as a lifted finger's does, opens nothing.
+holds it, wherever that row moves, and a click opens a row only when that row was pressed: one whose
+press began on another row or outside the list, as when an update slides a row under a lifted finger,
+opens nothing, while one that comes with no press, as some assistive technologies send it, is taken.
 
 The bell's panel holds Mark all as read and More options (the settings and a confirmed Clear read),
 the newest three running jobs with a row by status (a progress bar, Held, Awaiting confirmation

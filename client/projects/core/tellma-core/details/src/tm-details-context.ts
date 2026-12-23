@@ -153,7 +153,11 @@ export interface TmDetailsContext<T = TmJsonObject> {
   readonly model: Signal<T>;
   /** The Signal Forms tree over the working copy. */
   readonly form: FieldTree<T>;
-  /** Whether the working copy differs from the base: an edit wrote to it. */
+  /**
+   * Whether the record holds unsaved changes: an edit wrote to the working
+   * copy, or a file the user picked still uploads or waits to be tried
+   * again. Such a file is in no field yet, so `model` may equal the base.
+   */
   readonly dirty: Signal<boolean>;
   /** Whether a write is in flight. */
   readonly busy: Signal<boolean>;
