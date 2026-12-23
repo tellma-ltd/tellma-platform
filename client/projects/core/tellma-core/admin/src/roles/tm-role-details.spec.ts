@@ -884,8 +884,8 @@ describe('the role page', () => {
       const access: TmEntityRigOptions['access'] = {
         isSystem: false,
         securables: [
-          { resource: 'core.Role', action: 'Read', hasFilter: false },
-          { resource: 'core.User', action: 'Read', hasFilter: true },
+          { resource: 'core.Role', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: true },
         ],
       };
       await start({ access });

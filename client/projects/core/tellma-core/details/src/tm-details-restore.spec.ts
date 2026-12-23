@@ -384,10 +384,13 @@ describe('the details restore', () => {
     TmTestViewLayout.latest = null;
     TmTestHatchPage.seen = [];
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestRestoreLayout));
+    // A row's flash outlasts the test: a slow machine would find a flash of the usual length already over.
+    document.documentElement.style.setProperty('--grid-flash-duration', '60s');
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    document.documentElement.style.removeProperty('--grid-flash-duration');
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
   });
 
