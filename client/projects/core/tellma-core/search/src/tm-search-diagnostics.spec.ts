@@ -56,8 +56,6 @@ describe('search diagnostics', () => {
       code: 'Queryex.UnknownProperty',
       start: 0,
       length: 3,
-      location: null,
-      arguments: { name: 'n0' },
       message: 'Message 0',
       origin: { kind: 'advanced' },
     });

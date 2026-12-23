@@ -3661,7 +3661,7 @@ export class TmSearchHost implements OnInit {
   #announce(held: TmSearchHeld, previous: TmSearchHeld): void {
     this.keys.hush();
     if (held.failure?.error.kind === 'offline' && held.result !== null) {
-      this.#speak(this.#l10n.ɵtext('tm.search.offline')());
+      this.#speak(this.#l10n.ɵtext('tm.errors.offline.title')());
       return;
     }
     const result = held.result;

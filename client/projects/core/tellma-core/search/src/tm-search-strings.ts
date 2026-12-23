@@ -39,7 +39,6 @@ export const ɵTM_SEARCH_STRINGS_EN = {
   // What the live region says once a result settles.
   results: '{count, plural, one {# result} other {# results}}',
   resultsAtLeast: '{count}+ results',
-  offline: "You're offline",
   // The results region's states.
   noData: 'Nothing here yet',
   noDataMessage: 'Add one to get started.',

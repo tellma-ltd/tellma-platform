@@ -1843,7 +1843,9 @@ export default class CustomerDetails {
   keeps the server copy as the base, makes it the working copy and focuses the first registered
   field. A write through the form or `update(recipe)` copies the objects on its path, so the
   record is dirty exactly when the working copy is another object than the base. Cancel asks
-  "Discard changes?" when dirty, then puts the base back and sends nothing.
+  "Discard changes?" when dirty, from the dialogs' chunk, which loads as the edit starts, then
+  puts the base back and sends nothing; if that chunk cannot load, the edit stays and
+  `TmErrorPresenter` says why.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page

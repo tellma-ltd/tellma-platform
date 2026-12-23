@@ -277,6 +277,7 @@ describe("the details save flow over a child grid's cells", () => {
   /** Cancels the edit, discarding its changes. */
   async function cancel(): Promise<void> {
     const cancelling = details().cancel();
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
     await cancelling;
     await tmSettle();

@@ -30,12 +30,6 @@ export const TM_DETAILS_STRINGS_EN = {
   retry: 'Try again',
   stepUp: "Saving asks you to confirm it's you.",
   dismiss: 'Dismiss',
-  discard: {
-    title: 'Discard changes?',
-    message: 'Your changes to this record will be lost.',
-    confirm: 'Discard changes',
-    keep: 'Keep editing',
-  },
   outsideFilter: "Your “{permission}” permission doesn't cover this record.",
   readOnly: 'Read only',
   hasErrors: '{label}, has errors',

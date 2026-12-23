@@ -369,7 +369,9 @@ async function dirtyLeader(page: Page, path: string, code: string): Promise<Sign
   const leader = await openTab(page.context(), `/1/customers/${id}`);
   // One tab leads and the other waits for the lead, so the first tab's reload leaves it with the
   // other: a reload before the other asked for it would hand it back to the first.
-  await expect.poll(async () => (await hubLock(leader.page)).waiting).toBe(1);
+  await expect
+    .poll(async () => (await hubLock(leader.page)).waiting, { timeout: HUB_CONNECT_MS })
+    .toBe(1);
   await page.goto(path);
   await expect.poll(() => leader.hub.connected(), { timeout: HUB_CONNECT_MS }).toBe(true);
   await landed(leader.page);

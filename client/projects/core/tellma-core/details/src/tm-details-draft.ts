@@ -19,6 +19,7 @@ import {
 import { TmDrafts } from '@tellma/core/drafts';
 
 import type { TmDetailsCollectionRef } from './tm-details-context';
+import { ɵtmDetailsDialogsLoader } from './tm-details-dialogs';
 import type { TmDetailsRecordState } from './tm-details-record';
 
 // A record's draft (spec 0031 §11.1), in a chunk of its own that loads as a
@@ -211,6 +212,9 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
   }
   const { injector } = host;
   const l10n = tmDetailsDraftL10n(injector);
+  // The edit's questions, Cancel's first, are at hand before they are asked, so a network that drops
+  // meanwhile takes none away; one that asks after a failed load loads again and says so.
+  void ɵtmDetailsDialogsLoader.load().catch(() => undefined);
 
   // --- The cells the grids hold: a grid that went away, or was replaced by another, no longer does ---
   const held = computed(() =>
