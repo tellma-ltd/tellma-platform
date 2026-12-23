@@ -36,6 +36,7 @@ export interface TmModalConfig {
     showClose?: boolean;
     size?: TmModalSize;
     title?: string;
+    unsaved?: () => boolean;
 }
 
 // @public
@@ -50,6 +51,7 @@ export class TmModalRef<R = void> {
     constructor(policy: DismissalPolicy, title?: string);
     close(value?: R): void;
     readonly closed: Promise<TmModalResult<R>>;
+    unsaved: (() => boolean) | undefined;
     // @internal
     // @internal
     // @internal

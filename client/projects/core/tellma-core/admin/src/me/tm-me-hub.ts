@@ -35,6 +35,7 @@ import {
   TmTitleStrategy,
   TmUrls,
   ɵTM_ROUTE_ERROR_VIEWS,
+  ɵTM_STATE_PARTS,
   ɵTmPageFocus,
   ɵTmPageSkeleton,
   ɵTmRouteError,
@@ -139,14 +140,18 @@ interface TmMeLink extends TmSectionLink {
 
 /**
  * Publishes the page context of a section whose body has no source of its
- * own: kind `settings`, its category, always in edit mode and never dirty,
- * since every change saves itself. Internal: the hub puts it on the
- * Language & region and Display sections.
+ * own: kind `settings`, its category, always in edit mode, and dirty only
+ * while a choice of Language & region that the server refused, or that never
+ * reached it, waits for Try again, since every change saves itself.
+ * Internal: the hub puts it on the Language & region and Display sections.
  */
 @Directive({ selector: '[tmMeSectionContext]' })
 export class ɵTmMeSectionContext implements OnInit {
   readonly #contexts = inject(TmPageContexts);
   readonly #destroyRef = inject(DestroyRef);
+  readonly #l10n = inject(TmLocalization);
+  readonly #urls = inject(TmUrls);
+  readonly #parts = inject(ɵTM_STATE_PARTS);
 
   /** The section's category, as its route names it. */
   readonly category: InputSignal<'region' | 'display'> = input.required<'region' | 'display'>({ alias: 'tmMeSectionContext' });
@@ -163,7 +168,11 @@ export class ɵTmMeSectionContext implements OnInit {
         routeTemplate: `/:t/me/${category}`,
         title: this.tmMeSectionTitle(),
         status: signal('ready' as const).asReadonly(),
-        state: signal({ category, mode: 'edit', dirty: false }).asReadonly(),
+        state: computed(() => {
+          // Reading the localization's state first follows the locale write's arrival, as the section itself does.
+          const failed = category === 'region' && this.#l10n.localeSave() === 'failed';
+          return { category, mode: 'edit', dirty: failed && this.#parts.localeWrite?.stateOf(this.#urls.tenantId()!) === 'failed' };
+        }),
         errors: signal([]).asReadonly(),
         actions: signal([]).asReadonly(),
       },

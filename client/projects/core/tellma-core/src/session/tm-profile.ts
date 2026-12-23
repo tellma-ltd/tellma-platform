@@ -10,6 +10,7 @@
 // boot script bundles it too: the boot script and `TmSession` must agree on
 // which cookie counts as a session.
 
+import { tmDecodeBase64Url } from '../json/tm-base64-url';
 import { tmIsText, tmParseJsonObject } from '../state/tm-storage-json';
 
 /** The name of the profile cookie. */
@@ -34,32 +35,18 @@ export interface TmProfile {
   readonly locale: string | null;
 }
 
-/** Base64url text, optionally padded with up to two `=`. */
-const BASE64URL = /^[\w-]*={0,2}$/;
-
 /**
  * The profile a cookie value carries, or `null` when the value is not
  * base64url, not UTF-8 or not JSON, is not version 2, or lacks a subject or a
  * session handle. A missing name or email reads as empty, and a missing locale
  * as `null`.
  *
- * @param value - The cookie's value.
+ * @param value - The cookie's value, or `undefined` when there is no cookie, which carries no profile.
  * @returns The profile, or `null`.
  */
-export function tmDecodeProfile(value: string): TmProfile | null {
-  let text: string | null = null;
-  try {
-    // `atob` checks the rest: padding is optional, but when present it must
-    // complete the last group, and a lone character in the last group fails.
-    // `fatal` refuses an invalid UTF-8 sequence instead of replacing it.
-    if (BASE64URL.test(value)) {
-      const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
-      text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-    }
-  } catch {
-    // Not base64, or not UTF-8.
-  }
-  const { v, sub, sh, name, email, locale } = tmParseJsonObject(text) || {};
+export function tmDecodeProfile(value: string | undefined): TmProfile | null {
+  // No cookie decodes to empty text, which holds no JSON object.
+  const { v, sub, sh, name, email, locale } = tmParseJsonObject(tmDecodeBase64Url(value || '')) || {};
   // A new object with known members only: nothing else the JSON carried
   // reaches the app.
   return v === 2 && tmIsText(sub) && tmIsText(sh)
@@ -73,6 +60,25 @@ export function tmDecodeProfile(value: string): TmProfile | null {
         locale: tmIsText(locale) ? locale : null,
       }
     : null;
+}
+
+/**
+ * Reads one cookie's value out of a `document.cookie` string.
+ *
+ * @param cookies - The cookie string.
+ * @param name - The cookie's name.
+ * @returns The first value of that name, or `undefined` when there is none.
+ */
+export function tmReadCookie(cookies: string, name: string): string | undefined {
+  // The first cookie of that name wins: the browser lists the most specific
+  // path first.
+  for (const pair of cookies.split(';')) {
+    const at = pair.indexOf('=');
+    if (at > 0 && pair.slice(0, at).trim() === name) {
+      return pair.slice(at + 1).trim();
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -92,13 +98,5 @@ export function tmDecodeProfile(value: string): TmProfile | null {
  * ```
  */
 export function tmParseProfileCookie(cookies: string): TmProfile | null {
-  // The first cookie of that name wins: the browser lists the most specific
-  // path first, and the server writes the cookie on `/` only.
-  for (const pair of cookies.split(';')) {
-    const at = pair.indexOf('=');
-    if (at >= 0 && pair.slice(0, at).trim() === TM_PROFILE_COOKIE) {
-      return tmDecodeProfile(pair.slice(at + 1).trim());
-    }
-  }
-  return null;
+  return tmDecodeProfile(tmReadCookie(cookies, TM_PROFILE_COOKIE));
 }

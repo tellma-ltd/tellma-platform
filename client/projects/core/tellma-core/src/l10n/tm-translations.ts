@@ -19,7 +19,7 @@ import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 declare const ngDevMode: unknown;
 
 /** The client namespaces a pack key may neither be nor begin with. */
-const CLIENT_NAMESPACES = ['tm', 'tmUi'] as const;
+const CLIENT_NAMESPACES: readonly string[] = ['tm', 'tmUi'];
 
 /**
  * The loader `provideTellmaUi` receives: each language's string pack and
@@ -46,7 +46,7 @@ export function tmTranslationsLoader(
     ]);
     const dictionary: Record<string, string | TmUiTranslationTable> = {};
     for (const [key, message] of Object.entries(pack)) {
-      if (CLIENT_NAMESPACES.some((namespace) => key === namespace || key.startsWith(`${namespace}.`))) {
+      if (CLIENT_NAMESPACES.includes(key.split('.', 1)[0])) {
         // The build folds ngDevMode away, and the warning with it.
         if (typeof ngDevMode !== 'undefined' && ngDevMode && devMode()) {
           console.warn(`string-key-collision: the "${lang}" string pack's key "${key}" is in a client namespace and is dropped.`);

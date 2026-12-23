@@ -4,19 +4,21 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, inject, type Provider, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, type Provider, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { type HarnessLoader, HarnessPredicate } from '@angular/cdk/testing';
-import type { TmId } from '@tellma/core';
+import { TmPageContexts, type TmId, type TmStringTree } from '@tellma/core';
 import { TmEntityFieldHarness } from '@tellma/core-testing';
 import type { TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TM_MODAL_DATA, TmModalRef } from '@tellma/core-ui/modal';
+import { ɵtmModalOpened, ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { TmButtonHarness, TmEmptyStateHarness, TmModalHarness, type TmEntityPickerHarness } from '@tellma/core-ui-testing';
+import { TM_STRINGS_AR } from '@tellma/locale-ar/platform-strings';
 import { ɵTM_PICKER_DEPTH, ɵTM_PICKER_PAGES, type TmEntityPickerContext, type ɵTmPickerPages } from '@tellma/core/entity';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil, tmSwitchLanguage } from '../../src/routes/tm-app.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmEntityField } from './tm-entity-field';
 
@@ -94,11 +96,12 @@ interface TmPageTest {
  *
  * @param families - Each family's half, provided in order.
  * @param more - Providers beside the families', such as a test's own browser.
+ * @param arabic - The platform's Arabic strings, none when omitted.
  * @returns The test.
  */
-async function openSearch(families: readonly ɵTmPickerPages[] = [], more: readonly Provider[] = []): Promise<TmPageTest> {
+async function openSearch(families: readonly ɵTmPickerPages[] = [], more: readonly Provider[] = [], arabic?: TmStringTree): Promise<TmPageTest> {
   const providers = [...families.map((pages) => ({ provide: ɵTM_PICKER_PAGES, multi: true, useValue: pages })), ...more];
-  const rig = await tmEntityRig({ access: { isSystem: true }, providers });
+  const rig = await tmEntityRig({ access: { isSystem: true }, providers, ...(arabic !== undefined && { languages: 2 as const, tmStrings: { ar: arabic } }) });
   rig.api.respond('customers/query', { rows: { columns: [], rows: [] } });
   const fixture = TestBed.createComponent(TmPageHost);
   await fixture.whenStable();
@@ -281,27 +284,120 @@ describe('TmLazyPickerPage', () => {
     expect(pageEvents(rig)).toEqual([{ page: 'search', outcome: 'dismissed' }]);
   });
 
-  it("keeps the failure on Try again after the page's module failed to load, announcing it again and neither reloading the document nor importing again", async () => {
-    const page = new TmFakeSessionHost();
-    let attempts = 0;
-    const { root, fixture } = await openSearch(
-      [
-        {
-          search: () => {
-            attempts++;
-            return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
-          },
-        },
-      ],
-      [tmFakeSessionHostProvider(page)],
-    );
-    await root.getHarness(TmEmptyStateHarness);
-    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+  describe("Try again after the page's module failed to load", () => {
+    /** Why the document does not load again, in each language. */
+    const BLOCKED = {
+      en: 'This needs a reload, which could lose unsaved work. Save your changes and close any open dialogs, then try again.',
+      ar: 'يتطلب ذلك إعادة التحميل، وقد يضيع بها عمل غير محفوظ. احفظ تغييراتك وأغلق النوافذ المفتوحة، ثم حاول مرة أخرى.',
+    };
 
-    await (await button(root, 'Try again')).click();
+    /**
+     * Opens the field's advanced search, whose module fails to load.
+     *
+     * @returns The test, its browser and how often the module was asked for.
+     */
+    async function openLost(): Promise<TmPageTest & { readonly browser: TmFakeSessionHost; readonly attempts: () => number }> {
+      const browser = new TmFakeSessionHost();
+      let attempts = 0;
+      const search = (): Promise<never> => {
+        attempts++;
+        return Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+      };
+      const test = await openSearch([{ search }], [tmFakeSessionHostProvider(browser)], TM_STRINGS_AR);
+      await test.root.getHarness(TmEmptyStateHarness);
+      return { ...test, browser, attempts: () => attempts };
+    }
+
+    /** Registers the page beneath the picker, with unsaved changes. */
+    function dirtyPage(): void {
+      TestBed.inject(TmPageContexts).register(
+        {
+          kind: 'custom',
+          routeTemplate: '/:t/credit-review',
+          title: signal('Credit review'),
+          status: signal('ready' as const),
+          state: signal({ dirty: true }),
+          errors: signal([]),
+          actions: signal([]),
+        },
+        TestBed.inject(DestroyRef),
+      );
+    }
+
+    /** What the failed page shows. */
+    function shown(): string {
+      return document.querySelector('tm-lazy-picker-page tm-empty-state')?.textContent ?? '';
+    }
+
+    it('loads the document again when nothing would be lost, never importing the page again', async () => {
+      const { root, fixture, browser, attempts } = await openLost();
+      await (await button(root, 'Try again')).click();
+      await settle(fixture);
+      expect([browser.reloads, attempts()]).toEqual([1, 1]);
+    });
+
+    it('stays over a page with unsaved changes, says why on every press, in the language in use, and Close returns to the page', async () => {
+      const { root, fixture, browser, attempts } = await openLost();
+      dirtyPage();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+
+      await (await button(root, 'Try again')).click();
+      await settle(fixture);
+      expect([browser.reloads, attempts()]).toEqual([0, 1]);
+      expect(await (await root.getHarness(TmEmptyStateHarness)).getHeading()).toBe("This page couldn't be loaded.");
+      expect(shown()).toContain(BLOCKED.en);
+      // The view's live region said it; the next press, which changes no text, is announced.
+      expect(announce).not.toHaveBeenCalled();
+      await (await button(root, 'Try again')).click();
+      expect(announce).toHaveBeenCalledWith(BLOCKED.en);
+
+      // The reason follows a switch of language as it stands.
+      await tmSwitchLanguage('ar');
+      expect(shown()).toContain(BLOCKED.ar);
+      await (await button(root, 'حاول مرة أخرى')).click();
+      await settle(fixture);
+      expect(shown()).toContain(BLOCKED.ar);
+      expect(browser.reloads).toBe(0);
+      await tmSwitchLanguage('en');
+
+      await (await button(root, 'Close')).click();
+      await settle(fixture);
+      expect(document.querySelector('tm-lazy-picker-page')).toBeNull();
+      expect(browser.reloads).toBe(0);
+    });
+
+    it('stays under a dialog that does not say whether it holds input', async () => {
+      const { root, fixture, browser } = await openLost();
+      const close = ɵtmModalOpened(document.createElement('div'));
+      await (await button(root, 'Try again')).click();
+      await settle(fixture);
+      close();
+      expect(browser.reloads).toBe(0);
+      expect(shown()).toContain(BLOCKED.en);
+    });
+
+    it('stays while the browser is offline, asking to check the connection and announcing it', async () => {
+      const { root, fixture, browser } = await openLost();
+      const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        await (await button(root, 'Try again')).click();
+        await settle(fixture);
+        expect(browser.reloads).toBe(0);
+        expect(shown()).toContain('Check your connection, then try again.');
+        expect(announce).toHaveBeenCalledWith("You're offline");
+      } finally {
+        offline.mockRestore();
+      }
+    });
+  });
+
+  it('holds no input itself, and leaves the page it loads to say whether it does', async () => {
+    let land: (page: Type<unknown>) => void = () => undefined;
+    const { fixture } = await openSearch([{ search: () => new Promise((resolve) => (land = resolve)) }]);
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
+    land(TmStubPage);
     await settle(fixture);
-    expect([page.reloads, attempts]).toEqual([0, 1]);
-    expect(announce).toHaveBeenCalledWith("This page couldn't be loaded.", 'polite');
-    expect(await (await root.getHarness(TmEmptyStateHarness)).getHeading()).toBe("This page couldn't be loaded.");
+    expect(ɵtmModalsUnsaved()).toEqual([undefined]);
   });
 });

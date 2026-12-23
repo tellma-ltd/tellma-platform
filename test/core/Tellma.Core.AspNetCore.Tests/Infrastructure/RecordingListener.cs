@@ -11,11 +11,14 @@ namespace Tellma.Core.AspNetCore.Tests.Infrastructure
     /// <summary>A session termination listener that records what it is told.</summary>
     internal sealed class RecordingListener : ISessionTerminationListener
     {
-        /// <summary>The ended sessions, in the order told.</summary>
+        /// <summary>The terminated sessions, in the order told.</summary>
         public ConcurrentQueue<(string Subject, IReadOnlyList<string> Handles)> Ended { get; } = new();
 
-        /// <summary>Every handle told, flattened.</summary>
-        public IReadOnlyList<string> Handles => [.. Ended.SelectMany(static ended => ended.Handles)];
+        /// <summary>The sessions a sign-in replaced, in the order told.</summary>
+        public ConcurrentQueue<(string Subject, IReadOnlyList<string> Handles)> Replaced { get; } = new();
+
+        /// <summary>Every handle told, terminated or replaced, flattened.</summary>
+        public IReadOnlyList<string> Handles => [.. Ended.Concat(Replaced).SelectMany(static told => told.Handles)];
 
         /// <summary>Runs while the listener is told, so a test can observe what holds at that moment.</summary>
         public Action<string, IReadOnlyList<string>>? During { get; set; }
@@ -25,6 +28,14 @@ namespace Tellma.Core.AspNetCore.Tests.Infrastructure
         {
             During?.Invoke(subject, sessionHandles);
             Ended.Enqueue((subject, [.. sessionHandles]));
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task SessionsReplacedAsync(string subject, IReadOnlyList<string> sessionHandles)
+        {
+            During?.Invoke(subject, sessionHandles);
+            Replaced.Enqueue((subject, [.. sessionHandles]));
             return Task.CompletedTask;
         }
 

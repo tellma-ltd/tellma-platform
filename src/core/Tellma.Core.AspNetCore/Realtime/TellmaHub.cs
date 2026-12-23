@@ -58,7 +58,7 @@ namespace Tellma.Core.AspNetCore.Realtime
             {
                 metrics.RecordRefused();
                 RealtimeLog.HubConnectionRefused(logger, refusal);
-                await tracker.TellRefusedAsync(Clients.Caller, claims.TenantId, refusal).ConfigureAwait(false);
+                await tracker.TellRefusedAsync(Clients.Caller, claims, refusal).ConfigureAwait(false);
                 Context.Abort();
                 return;
             }

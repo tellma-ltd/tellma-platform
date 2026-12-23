@@ -56,6 +56,29 @@ describe('tmScrollReach', () => {
     stop();
   });
 
+  it('counts its controls while an overlay makes the whole region inert, so the overlay leaves no tab stop behind', async () => {
+    const page = document.createElement('div');
+    document.body.append(page);
+    page.append(region);
+    const text = document.createElement('div');
+    text.style.blockSize = '5000px';
+    region.innerHTML = '<button type="button">Go</button>';
+    region.append(text);
+    const stop = tmScrollReach(region, null);
+    expect(region.hasAttribute('tabindex')).toBe(false);
+    // The overlay blocks, and the content changes under it.
+    page.inert = true;
+    text.append(document.createElement('div'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(region.hasAttribute('tabindex')).toBe(false);
+    // Its end changes nothing inside the region, so nothing reads it again.
+    page.inert = false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(region.hasAttribute('tabindex')).toBe(false);
+    stop();
+    page.remove();
+  });
+
   it('counts no control its styles hide', () => {
     region.innerHTML = '<div style="block-size: 5000px"><button type="button" style="visibility: hidden">Go</button></div>';
     const stop = tmScrollReach(region, null);

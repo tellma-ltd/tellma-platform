@@ -5,6 +5,7 @@
 
 import { InjectionToken } from '@angular/core';
 
+import { tmLoadOnce } from '../app/tm-load-once';
 import type { TmClientMetadata, TmContracts, TmEntitiesChunk } from './tm-client-metadata';
 
 // The loaders of the client metadata (spec 0024 §3.2, §3.3). The emit writes a
@@ -63,25 +64,6 @@ async function fetchJson(path: string): Promise<unknown> {
 }
 
 /**
- * Wraps a load so that it runs at most once while it succeeds: every call
- * shares the first call's promise, and a failed load is tried again on the
- * next call.
- *
- * @param load - The load to share.
- * @returns The shared load.
- */
-function once<T>(load: () => Promise<T>): () => Promise<T> {
-  let pending: Promise<T> | null = null;
-  return () => {
-    pending ??= load().catch((error: unknown) => {
-      pending = null;
-      throw error;
-    });
-    return pending;
-  };
-}
-
-/**
  * The loaders of the client metadata files at `paths`. Each loader fetches
  * its file with `fetch` and parses it with `JSON.parse` on its first call,
  * and every later call shares that result; a failed load rejects, and the
@@ -105,7 +87,7 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
  */
 export function tmMetadataLoaders(paths: TmMetadataPaths): TmMetadataLoaders {
   // --- The Core chunk, refused when its format is not the one this build reads ---
-  const core = once(async () => {
+  const core = tmLoadOnce(async () => {
     const chunk = (await fetchJson(paths.core)) as TmClientMetadata;
     if (chunk.formatVersion !== 1) {
       throw new Error(
@@ -118,13 +100,13 @@ export function tmMetadataLoaders(paths: TmMetadataPaths): TmMetadataLoaders {
   // --- The other chunks and the string packs ---
   const strings: Record<string, () => Promise<TmStringPack>> = {};
   for (const [language, path] of Object.entries(paths.strings)) {
-    strings[language] = once(async () => (await fetchJson(path)) as TmStringPack);
+    strings[language] = tmLoadOnce(async () => (await fetchJson(path)) as TmStringPack);
   }
 
   return Object.freeze({
     core,
-    entities: once(async () => (await fetchJson(paths.entities)) as TmEntitiesChunk),
-    contracts: once(async () => (await fetchJson(paths.contracts)) as TmContracts),
+    entities: tmLoadOnce(async () => (await fetchJson(paths.entities)) as TmEntitiesChunk),
+    contracts: tmLoadOnce(async () => (await fetchJson(paths.contracts)) as TmContracts),
     strings: Object.freeze(strings),
   });
 }

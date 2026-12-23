@@ -268,6 +268,35 @@ namespace Tellma.Core.AspNetCore.Tests.Bff
             Assert.NotEqual(previous.Cookie, result.SessionCookie(host));
         }
 
+        [Theory]
+        [InlineData("sub-1")]
+        [InlineData("sub-2")]
+        public async Task A_session_a_sign_in_replaced_is_told_as_replaced_and_its_copied_cookie_stops_working_before_the_new_one_arrives(string previousSubject)
+        {
+            RecordingListener listener = new();
+            await using TellmaTestHost host = await TellmaTestHost.StartAsync(options =>
+                options.ConfigureServices = services => services.AddSingleton<ISessionTerminationListener>(listener));
+            TestSession previous = host.Session(previousSubject);
+            IReadOnlyCollection<string>? rowsWhenTold = null;
+            listener.During = (_, _) => rowsWhenTold = [.. host.Rows.Keys()];
+
+            // The sign-in is sub-1's: a step-up over a session of its own, or a sign-in over another user's.
+            _ = await SignInFlow.SignInAsync(host, cookie: previous.Cookie);
+
+            // --- Replaced, never terminated, and under the subject the session was of ---
+            Assert.Empty(listener.Ended);
+            (string subject, IReadOnlyList<string> handles) = Assert.Single(listener.Replaced);
+            Assert.Equal(previousSubject, subject);
+            Assert.Equal([previous.Handle], handles);
+
+            // --- Over at the server by the time anyone hears of it, which is before the answer leaves ---
+            Assert.NotNull(rowsWhenTold);
+            Assert.DoesNotContain(previous.Key, rowsWhenTold);
+            using HttpRequestMessage copy = TellmaTestHost.SpaRequest(HttpMethod.Get, "/bff/user", previous.Cookie);
+            using HttpResponseMessage refused = await host.Client.SendAsync(copy, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        }
+
         /// <summary>Identity tokens a sign-in refuses, by what is wrong with them.</summary>
         /// <returns>Each case's name.</returns>
         public static TheoryData<string> RefusedIdentityTokens()

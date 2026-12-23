@@ -78,13 +78,13 @@ const WORKER_CAP_MS = 3_000;
 /** The waits before the first and second retry of a network failure, in milliseconds, before jitter. */
 const NETWORK_WAITS_MS: readonly number[] = [1_000, 3_000];
 
-/** The jitter of a network retry's wait: ±25 %. */
-const NETWORK_JITTER = 0.25;
+/** The jitter of a retry's wait: ±25 %, or up to 25 % more where the server asked for the wait. */
+const JITTER = 0.25;
 
-/** The wait of a `429` without `Retry-After`, in milliseconds. */
+/** The wait of a `429` without a valid `Retry-After`, in milliseconds, before jitter. */
 const RATE_LIMIT_WAIT_MS = 1_000;
 
-/** The longest wait a `429` may ask for, in milliseconds. */
+/** The longest wait before a `429`'s retry, jitter included, in milliseconds: one that asks for more is not retried. */
 const RATE_LIMIT_CAP_MS = 10_000;
 
 /** The longest wait a `503` may ask for, in milliseconds. */
@@ -1131,8 +1131,10 @@ export class TmHttpApi implements TmApi {
 
     // --- The retry §10.5 allows; the wait follows the status and headers alone ---
     let retry: TmRetry | null = null;
-    if (status === 429) {
-      retry = { reason: '429', waitMs: Math.min(retryAfterMs ?? RATE_LIMIT_WAIT_MS, RATE_LIMIT_CAP_MS) };
+    if (status === 429 && !(retryAfterMs! > RATE_LIMIT_CAP_MS)) {
+      // Spread out, since a limit's refusals come together, but never earlier than the server asked.
+      const waitMs = retryAfterMs === null ? this.#jitter(RATE_LIMIT_WAIT_MS) : Math.min(this.#jitter(retryAfterMs, 0), RATE_LIMIT_CAP_MS);
+      retry = { reason: '429', waitMs };
     } else if (status === 503 && retryAfterMs !== null) {
       retry = { reason: '503', waitMs: Math.min(retryAfterMs, UNAVAILABLE_CAP_MS) };
     } else if (code === 'server-outdated') {
@@ -1197,15 +1199,15 @@ export class TmHttpApi implements TmApi {
   }
 
   /**
-   * A network retry's wait with ±25 % jitter, so a fleet of tabs does not
-   * retry in step.
+   * A retry's wait with jitter, so a fleet of tabs does not retry in step.
    *
    * @param baseMs - The wait before jitter.
+   * @param least - The least the jitter adds, as a share of the wait: −25 % by default, 0 for a wait the server asked for.
    * @returns The jittered wait.
    */
-  #jitter(baseMs: number): number {
+  #jitter(baseMs: number, least = -JITTER): number {
     const unit = this.#host.random(new Uint8Array(1))[0] / 255;
-    return Math.round(baseMs * (1 - NETWORK_JITTER + 2 * NETWORK_JITTER * unit));
+    return Math.round(baseMs * (1 + least + (JITTER - least) * unit));
   }
 
   /**

@@ -263,7 +263,8 @@ namespace Tellma.Core.Tests.Crud.Enlistment
                 return body.Name!;
             };
             FailPersist(CommitVerdict.Unknown);
-            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
+            DependencyUnavailableException unknown = await Assert.ThrowsAsync<DependencyUnavailableException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
+            Assert.True(unknown.IsCommitUnknown);
         }
 
         [Fact]

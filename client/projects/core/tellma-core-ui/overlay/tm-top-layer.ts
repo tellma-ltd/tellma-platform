@@ -29,8 +29,8 @@ interface KeptLayer {
 /** The hosts kept above the modals, lowest rank first. */
 const kept: KeptLayer[] = [];
 
-/** The open modals' top-layer hosts, oldest first. */
-const modals: HTMLElement[] = [];
+/** The open modals' top-layer hosts, oldest first, each with what says whether the modal holds unsaved input. */
+const modals = new Map<HTMLElement, () => boolean | undefined>();
 
 /** Who hears a modal open or close. */
 const watchers = new Set<() => void>();
@@ -81,23 +81,18 @@ export function ɵtmRaiseTopLayer(): void {
 /**
  * Records a modal whose top-layer `host` was just shown, tells the
  * watchers at once, and returns the idempotent call that records it closed.
+ * `unsaved` says whether the modal holds input that a reload of the page
+ * would lose; `undefined`, the default, that it doesn't say.
  *
  * Library wiring with no compatibility promise.
  */
-export function ɵtmModalOpened(host: HTMLElement): () => void {
-  modals.push(host);
+export function ɵtmModalOpened(host: HTMLElement, unsaved: () => boolean | undefined = () => undefined): () => void {
+  modals.set(host, unsaved);
   notify();
-  let closed = false;
   return () => {
-    if (closed) {
-      return;
+    if (modals.delete(host)) {
+      notify();
     }
-    closed = true;
-    const at = modals.indexOf(host);
-    if (at !== -1) {
-      modals.splice(at, 1);
-    }
-    notify();
   };
 }
 
@@ -107,7 +102,17 @@ export function ɵtmModalOpened(host: HTMLElement): () => void {
  * Library wiring with no compatibility promise.
  */
 export function ɵtmOpenModals(): readonly HTMLElement[] {
-  return [...modals];
+  return [...modals.keys()];
+}
+
+/**
+ * Whether each open modal holds input that a reload of the page would
+ * lose, oldest first; `undefined` for one that doesn't say.
+ *
+ * Library wiring with no compatibility promise.
+ */
+export function ɵtmModalsUnsaved(): readonly (boolean | undefined)[] {
+  return [...modals.values()].map((unsaved) => unsaved());
 }
 
 /**

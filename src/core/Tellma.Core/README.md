@@ -1205,7 +1205,9 @@ the settings editor validates them. A row the step already completed is left alo
     delete, an unchanged value is skipped) and the closing reads, and a language change also
     bumps `permissions` and every `entity:*` tag. A concurrent first write of a key is a conflict,
     not a unique violation. The answer carries the editor's view, the client view and the settings
-    wire tag; the store is offered the committed settings. A name change is mirrored into the
+    wire tag; the store is offered the committed settings. A save whose response was lost, and
+    that the commit probe proved, is answered from its closing reads run again, or as
+    `committed-result-lost` when those fail too. A name change is mirrored into the
     tenant catalog after commit; a failing mirror is logged (`SettingsNamesMirrorFailed`) and the
     save stands.
   - `refresh-caches` (`Save` on the typed row): one persist batch bumps every tenant tag and both
@@ -1941,8 +1943,9 @@ failure and exhausted retries translate as the query's do.
     might retry: it is logged (`ProvenCommitReadFailed`) and the save answers its ids alone. The
     post-commit phase runs either way; the lost batch's commit callbacks do not run, and a
     participant's recorded result there stays unanswered. Any other ambiguous end, an update-only
-    save's, which no inserted row can prove, is `DependencyUnavailableException` (`database`, one
-    second): the caller reloads to learn whether it committed.
+    save's, which no inserted row can prove, is `DependencyUnavailableException.CommitUnknown`
+    (`database`, under the code `commit-unknown`, naming no wait): nothing retries it, and the caller
+    reloads to learn whether it committed.
 11. **The post-commit phase**, after the commit and outside any transaction, before the response
     is assembled (whose extras run contributor code that may fail): the saved rows are recorded
     (`tellma.crud.save.entities`, at every depth) and a committed override counted when an updated
@@ -2062,7 +2065,7 @@ no row and every id is not found.
   reading a result the lost batch never answered is treated as any failure after a commit; neither
   answers the committed write with an error a caller might retry: a method answering a value of its
   own has none to give, so its caller gets a `CommittedResultLostException`. Any other ambiguous end
-  is `DependencyUnavailableException` (`database`, one second).
+  is `DependencyUnavailableException.CommitUnknown` (`database`), which nothing retries.
 
 ### Write frames and enlisted writes
 

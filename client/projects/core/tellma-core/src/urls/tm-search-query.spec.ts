@@ -75,7 +75,8 @@ describe('the search query codec', () => {
     });
 
     it('drops a malformed d and reports it', () => {
-      for (const hash of ['#d=***', '#d=e30', '#d=WzFd', '#d=eyJmaWx0ZXIiOjF9', '#d=_w']) {
+      // Not base64url, `{}`, an array, a number as the filter, not UTF-8, and a valid payload with padding.
+      for (const hash of ['#d=***', '#d=e30', '#d=WzFd', '#d=eyJmaWx0ZXIiOjF9', '#d=_w', '#d=eyJmaWx0ZXIiOiJ4In0=']) {
         const { query, problems } = parse('q=x', hash);
         expect(query).toEqual({ q: 'x' });
         expect(problems).toHaveLength(1);
@@ -145,7 +146,7 @@ describe('the search query codec', () => {
     });
 
     it('parses a malformed d, or no d, to a null payload', () => {
-      for (const hash of ['', '#x', '#d=***', '#d=eyJmaWx0ZXIiOjF9', '#d=eyJmaWx0ZXIiOiJ4IiwiY29scyI6WyIxIl19']) {
+      for (const hash of ['', '#x', '#d=***', '#d=WzFd', '#d=eyJmaWx0ZXIiOiJ4In0=', '#d=eyJmaWx0ZXIiOjF9', '#d=eyJmaWx0ZXIiOiJ4IiwiY29scyI6WyIxIl19']) {
         expect(tmParseListPayload(hash)).toBeNull();
       }
     });

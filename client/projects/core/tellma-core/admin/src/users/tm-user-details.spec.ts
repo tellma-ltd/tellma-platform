@@ -17,6 +17,7 @@ import { type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHa
 import { TM_NOW } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmTabGroupHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../../src/routes/tm-app.testing.util';
@@ -1139,6 +1140,8 @@ describe('the user page', () => {
       expect(modals().at(-1)!.textContent).toContain('Close without copying the secret?');
       await choose('Keep open');
       expect(document.querySelector('tm-credentials-dialog')).not.toBeNull();
+      // A secret not copied yet is lost with the document too.
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
       // Escape asks too, and Close leaves without the secret.
       document.querySelector('tm-credentials-dialog input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await tmSettleUntil(() => (modals().at(-1)?.textContent ?? '').includes('Close without copying the secret?'), 'the guard asks');

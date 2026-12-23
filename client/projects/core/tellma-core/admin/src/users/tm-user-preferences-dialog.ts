@@ -301,6 +301,9 @@ export class TmUserPreferencesDialog {
       this.#abort.abort();
     });
 
+    // --- What a reload would lose: a switch or a setting not saved yet, as after a failed save ---
+    this.#ref.unsaved = () => untracked(() => this.#wanted !== undefined || this.#notifications()?.instance.ɵbody()?.ɵmodel()?.dirty() === true);
+
     // --- The title: the user's name, once known ---
     effect(() => this.#ref.ɵsetTitle(this.text('title', { name: this.name() })));
 

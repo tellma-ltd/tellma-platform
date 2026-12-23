@@ -10,6 +10,7 @@ import { Dialog, type DialogConfig } from '@angular/cdk/dialog';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmModalHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { TM_MODAL_DATA, TmModal } from './tm-modal';
 import { TmModalFooter } from './tm-modal-footer';
@@ -106,6 +107,25 @@ describe('TmModal', () => {
     await fixture.whenStable();
     expect(shell()).toBeNull();
     expect(await ref.closed).toEqual({ via: 'api', value: 'saved' });
+  });
+
+  it("says whether each open modal holds input a reload would lose: the opener's word, the content's own, or nothing", async () => {
+    const { fixture, modal } = await setup();
+    const silent = modal.open(ContentProbe, { title: 'Silent' });
+    const told = modal.open(ContentProbe, { title: 'Told', unsaved: () => false });
+    await fixture.whenStable();
+    expect(ɵtmModalsUnsaved()).toEqual([undefined, false]);
+
+    // The content knows better than the opener, and may stop saying.
+    told.unsaved = () => true;
+    expect(ɵtmModalsUnsaved()).toEqual([undefined, true]);
+    told.unsaved = undefined;
+    expect(ɵtmModalsUnsaved()).toEqual([undefined, undefined]);
+
+    silent.close();
+    told.close();
+    await fixture.whenStable();
+    expect(ɵtmModalsUnsaved()).toEqual([]);
   });
 
   it('injects TM_MODAL_DATA as null when opened without data', async () => {

@@ -2715,21 +2715,16 @@ export class TmSearchHost implements OnInit {
   /**
    * The chunk's offline view's Try again, on the shared rule: after a module
    * that failed to load, loads the document again, or keeps the view and
-   * says the app is offline while the browser is; after any other failure,
-   * clears the view and loads again in place, or with the next press for a
-   * part a press loads. A picker's page never loads the document again,
-   * since the page beneath the picker may hold a draft: after a module's
-   * failure it keeps the view and says so.
+   * says why it does not, as over a page with unsaved changes when this page
+   * is a picker's; after any other failure, clears the view and loads again
+   * in place, or with the next press for a part a press loads.
    */
   protected retryChunk(): void {
     const failure = this.#chunkFailure!;
-    const picker = this.mode === 'picker';
-    if (ɵtmRetryInPlace(this.#injector, failure.error, !picker)) {
+    if (ɵtmRetryInPlace(this.#injector, failure.error)) {
       this.#chunkFailure = null;
       this.chunk.set(null);
       failure.again?.();
-    } else if (picker) {
-      this.#speak(this.#l10n.ɵtext('tm.search.offline')());
     }
   }
 

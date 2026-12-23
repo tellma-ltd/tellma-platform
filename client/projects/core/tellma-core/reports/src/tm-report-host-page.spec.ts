@@ -26,6 +26,7 @@ import {
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 import { tmReportResultFixture, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmBreakpoints } from '@tellma/core-ui';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -424,6 +425,11 @@ describe('TmReportHost in page mode', () => {
       const input = (key: string): HTMLInputElement | null => document.querySelector(`tm-report-parameter-drawer tm-report-parameter-field[data-key="${key}"] input`);
       await tmSettleUntil(() => input('Region') !== null && input('Year') !== null, 'the drawer opens with its fields');
       const runs = calls(on).length;
+      // Text typed in a field and not yet left is nowhere else either.
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
+      input('Region')!.value = 'Ea';
+      input('Region')!.dispatchEvent(new Event('input'));
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
       for (const [key, text] of [['Region', 'East'], ['Year', '2026']] as const) {
         const field = input(key)!;
         field.value = text;
@@ -432,6 +438,8 @@ describe('TmReportHost in page mode', () => {
       }
       await tmSettle();
       expect(calls(on).length).toBe(runs);
+      // The held changes are nowhere but in the drawer.
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
 
       [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent!.trim() === 'Apply')!.click();
       await tmSettle();

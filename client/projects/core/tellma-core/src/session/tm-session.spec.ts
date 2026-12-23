@@ -228,6 +228,20 @@ describe('TmSession', () => {
       }
     });
 
+    it('keeps the session end when the session it would go under has ended too, before the telemetry started', () => {
+      const host = new TmFakeSessionHost();
+      host.cookieJar = tmProfileCookies(FARAH);
+      TestBed.configureTestingModule({ providers: tmSessionTestingProviders(host, { mark: null }, NOW) });
+      const paths = TestBed.inject(TmSessionPaths);
+      for (const state of ['expired', 'signing-out'] as const) {
+        paths.state.set(state);
+        tmWriteSessionEnd(host.sessionStorage, { event: 'expired', source: '401' });
+        tmReportSessionEnd(TestBed.inject(Injector));
+        expect((TestBed.inject(TmTelemetry) as TmRecordingTelemetry).events).toEqual([]);
+        expect(host.sessionStorage.getItem(TM_SESSION_END_KEY)).not.toBeNull();
+      }
+    });
+
     it('keeps the session end while no session runs, and drops a malformed one', () => {
       const host = new TmFakeSessionHost();
       host.cookieJar = '';
@@ -360,5 +374,20 @@ describe('TmSessionPaths', () => {
     await tmSettleUntil(() => host.replaced.length > 0, 'the fallback restarted the app');
     expect(host.replaced).toEqual(['/']);
     await expect(paths.ɵsignOut()).rejects.toThrow('The chunk did not load.');
+  });
+
+  it("keeps a new session's cookie in the fallback of an ended one, and reloads under it", async () => {
+    for (const end of [
+      (paths: TmSessionPaths): void => paths.expired('401'),
+      (paths: TmSessionPaths): void => paths.ɵsignedOutElsewhere(`sh-${FARAH}`),
+    ]) {
+      const { paths, host } = setUpPaths(true);
+      end(paths);
+      // The sign-in's answer lands while the chunk loads.
+      host.cookieJar = tmProfileCookies(FARAH, 'en', 'sh-of-the-new-session');
+      await tmSettleUntil(() => host.reloads > 0, 'the fallback reloaded the page');
+      expect(host.cookieWrites).toEqual([]);
+      TestBed.resetTestingModule();
+    }
   });
 });

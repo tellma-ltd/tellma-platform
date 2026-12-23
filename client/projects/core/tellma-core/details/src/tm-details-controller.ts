@@ -606,6 +606,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Whether the running read shows its progress: not a quiet one. */
   readonly loud: Signal<boolean> = computed(() => this.reading() && this.#params()?.quiet !== true);
 
+  /**
+   * Whether a quiet read runs over the record on screen, which leaves every
+   * control as it was, Edit included. Internal.
+   */
+  readonly ɵrereading: Signal<boolean> = computed(() => {
+    const record = this.#record();
+    return this.reading() && !this.loud() && record !== null && record.landed() && record.key === this.#routed().key;
+  });
+
   /** The pager through the search results the page was opened from, once its chunk has loaded; `null` elsewhere. Internal. */
   readonly ɵpaging = signal<TmDetailsPaging | null>(null);
 
@@ -1086,6 +1095,38 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
+   * Enters edit mode at the user's press. While a quiet read runs, or its
+   * record has yet to land, the edit starts once it has, so that it begins
+   * from the fresh record and its stamp; a press whose read failed, whose
+   * record or page has gone meanwhile, or that a write has overtaken, is
+   * dropped. Internal: the Edit action calls it.
+   *
+   * @returns Whether the edit started, once it has or was dropped.
+   */
+  async ɵpressEdit(): Promise<boolean> {
+    const record = this.#record();
+    if (this.reading() || (this.#read.hasValue() && this.#read.value() !== this.#adopted)) {
+      await new Promise<void>((resolve) => {
+        // The record lands in the same pass of effects that sees the read end; the promise settles after that pass.
+        const watch = effect(
+          () => {
+            if (!this.reading()) {
+              watch.destroy();
+              resolve();
+            }
+          },
+          { injector: this.#injector },
+        );
+        this.#injector.get(DestroyRef).onDestroy(resolve);
+      });
+    }
+    if (!this.#destroyed && !this.#busy() && this.#record() === record) {
+      this.edit();
+    }
+    return record?.mode() === 'edit';
+  }
+
+  /**
    * Leaves edit mode: asks first when there are changes, then aborts the
    * edit's uploads and drops their staged files, resets the working copy to
    * the base, clears the draft and focuses Edit; a source page with a
@@ -1207,7 +1248,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    */
   refresh(options?: TmDetailsRefreshOptions): void {
     if (this.#layoutFailure() !== null) {
-      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), !options)) {
+      if (!ɵtmRetryInPlace(this.#injector, this.#layoutFailure(), options && false)) {
         return;
       }
       this.#layoutFailure.set(null);
@@ -1768,7 +1809,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       focusEdit: () => this.#afterRender(() => this.ɵfocusEdit()),
       clearDraft: (record) => this.#clearDraft(record),
       remember: (entity, record) => this.#remember(entity, record),
-      present: (error, retry) => void this.#present(error, 'save', retry),
+      present: (error, more) => void this.#present(error, 'save', more),
       navigate: (url, extras) => this.#navigate(url, extras),
       leaveClean: (record) => this.#leaveClean(record),
       save: () => this.save(),
@@ -1961,15 +2002,15 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    *
    * @param error - The error.
    * @param kind - What failed.
-   * @param retry - What Try again runs, when the dialog offers it.
+   * @param more - Whether a create failed, and what Try again runs, when the dialog offers it.
    */
-  async #present(error: TmApiError, kind: 'read' | 'save', retry?: () => void): Promise<void> {
+  async #present(error: TmApiError, kind: 'read' | 'save', more?: { readonly create?: boolean; readonly retry?: () => void }): Promise<void> {
     if (kind === 'save') {
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
       this.ɵwrote(error);
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
-    await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...(retry && { retry }) });
+    await this.#environment.get(TmErrorPresenter).present(error, { kind, entity: untracked(this.source).entity, ...more });
   }
 
   /**

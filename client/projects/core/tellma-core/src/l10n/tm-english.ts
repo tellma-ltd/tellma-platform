@@ -32,8 +32,8 @@ export const TM_STRINGS_EN = {
     },
     offline: {
       title: "You're offline",
-      // A route's view after a load failed: nothing retries on its own there.
-      // A request's offline message is the error presenter's own.
+      // Where nothing retries on its own: a load that failed, and most requests.
+      // The message of a page that reads again by itself is the error presenter's own.
       retry: 'Check your connection, then try again.',
     },
     forbidden: {
@@ -46,6 +46,7 @@ export const TM_STRINGS_EN = {
     },
     reload: 'Reload',
     retry: 'Try again',
+    reloadBlocked: 'This needs a reload, which could lose unsaved work. Save your changes and close any open dialogs, then try again.',
   },
   nav: {
     analysis: 'Analysis',

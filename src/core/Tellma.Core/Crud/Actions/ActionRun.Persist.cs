@@ -109,7 +109,7 @@ namespace Tellma.Core.Crud.Actions
             catch (DataAccessAmbiguousException ambiguous)
             {
                 // An update cannot be probed: the caller reloads to learn whether it committed.
-                throw DataAccessTranslation.Unavailable(ambiguous);
+                throw DataAccessTranslation.Unproven(ambiguous);
             }
             catch (DataAccessException failure)
             {

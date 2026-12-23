@@ -1176,7 +1176,7 @@ export interface TmHubEventMessage {
 // @public
 export interface TmHubSink {
     connected(): void;
-    ended(reason: 'access-revoked' | 'session-terminated' | 'tenant-unavailable'): void;
+    ended(reason: 'access-revoked' | 'session-replaced' | 'session-terminated' | 'tenant-unavailable', sh?: string): void;
     event(event: TmClientEvent): void;
     refused(status: 401 | 403 | 404): void;
     state(state: Exclude<TmHubState, 'disabled'>): void;

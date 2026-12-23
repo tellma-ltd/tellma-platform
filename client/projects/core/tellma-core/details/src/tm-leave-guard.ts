@@ -34,6 +34,11 @@ export interface TmLeaveGuardCheck {
  * does. Outside a routed page it does nothing. Call it in an injection
  * context.
  *
+ * It guards navigations alone. A page that registers its own page context
+ * also publishes `dirty` in the context's `state`, since the app may load
+ * the document again after a part of it failed to load, and reads there
+ * whether the page holds unsaved input.
+ *
  * @param check - Whether the page is dirty and busy, and what Discard does.
  * @param destroyRef - The caller's life; the injection context's when omitted.
  *

@@ -9,6 +9,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { TmConfirm, type TmConfirmOptions } from './tm-confirm';
 
@@ -125,6 +126,8 @@ describe('TmConfirm.confirm', () => {
     const answer = confirm.confirm({ title: 'Post the document?', message: 'It will be final.' });
     await fixture.whenStable();
     const dialog = await loader.getHarness(TmConfirmHarness);
+    // It takes no input, so a reload of the page would lose none.
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     expect(await dialog.getChoiceLabels()).toEqual(['Cancel', 'OK']);
     expect(await dialog.getFocusedChoiceLabel()).toBe('OK');
     expect(await dialog.getIcon()).toBeNull();

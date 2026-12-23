@@ -10,6 +10,7 @@ import { page } from 'vitest/browser';
 
 import { provideTellmaUi } from '@tellma/core-ui';
 import { TmFilePreviewHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmDetectPreviewKind } from './internal/kind-detection';
 import { TmFilePreview, type TmPreviewFile } from './tm-file-preview';
@@ -98,6 +99,8 @@ describe('TmFilePreview', () => {
       source: await pngBlob(),
     });
     await until(fixture, () => content()?.querySelector('img.tm-preview__media') !== null);
+    // It takes no input, so a reload of the page would lose none.
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
 
     expect(document.querySelector('.tm-modal-panel--lg')).not.toBeNull();
     expect(document.querySelector('.tm-modal__title')?.textContent).toBe('photo.png');

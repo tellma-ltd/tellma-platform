@@ -121,22 +121,14 @@ export const ADMIN_TEXT: Readonly<Record<AcmeLanguage, AdminText>> = {
 };
 
 /**
- * Signs a context in as a steward, warms the app up in the path's tenant,
- * gives the steward a passkey on the context's own virtual authenticator,
- * enrolled on the identity server's profile, and opens the path given. The
- * authenticator lives with the context, so each flow enrolls a passkey of
- * its own.
+ * Gives a signed-in page's context a virtual authenticator that answers at
+ * once, and enrolls a passkey on it, on the user's profile at the identity
+ * server. The authenticator lives with the page.
  *
- * @param page - The flow's page.
- * @param steward - The steward's email address, a member of the path's tenant.
- * @param path - The app path to open, such as `/1/users/new` or a stored record's.
- * @returns A promise that settles once the page shows the path: Save on a new record, Edit on a stored one.
+ * @param page - The page, signed in, which the enrollment leaves on the identity server.
+ * @returns A promise that settles once the passkey is enrolled.
  */
-export async function withPasskey(page: Page, steward: string, path: string): Promise<void> {
-  // The path's first segment is its tenant.
-  await openTenant(page, steward, Number(path.split('/')[1]));
-
-  // --- A passkey, on an authenticator that answers at once ---
+export async function enrollPasskey(page: Page): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -152,6 +144,25 @@ export async function withPasskey(page: Page, steward: string, path: string): Pr
   await page.goto('/id/Identity/Account/RegisterPasskey');
   await page.locator('#enroll-button').click();
   await expect(page).not.toHaveURL(/\/RegisterPasskey/);
+}
+
+/**
+ * Signs a context in as a steward, warms the app up in the path's tenant,
+ * gives the steward a passkey on the context's own virtual authenticator,
+ * enrolled on the identity server's profile, and opens the path given. The
+ * authenticator lives with the context, so each flow enrolls a passkey of
+ * its own.
+ *
+ * @param page - The flow's page.
+ * @param steward - The steward's email address, a member of the path's tenant.
+ * @param path - The app path to open, such as `/1/users/new` or a stored record's.
+ * @returns A promise that settles once the page shows the path: Save on a new record, Edit on a stored one.
+ */
+export async function withPasskey(page: Page, steward: string, path: string): Promise<void> {
+  // The path's first segment is its tenant.
+  await openTenant(page, steward, Number(path.split('/')[1]));
+
+  await enrollPasskey(page);
   await page.goto(path);
   await expect(page.locator(DETAILS.save).or(page.locator(DETAILS.edit))).toBeVisible();
 }

@@ -17,7 +17,6 @@ import {
   type TmId,
   type TmJsonObject,
   type TmContextError,
-  type TmLazyComponent,
   TmLocalization,
   type TmProblemError,
   TmServerText,
@@ -26,7 +25,7 @@ import {
   TmUrls,
 } from '@tellma/core';
 import { TmConfirmations } from '@tellma/core/entity';
-import { tmSplitErrorPath, tmWalkErrorPath, type TmErrorPathSegment } from '@tellma/core/error-paths';
+import { tmSplitErrorPath, tmWalkErrorPath, type TmErrorPathSegment, ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
 
 import type { TmDetailsFieldRef } from './tm-details-context';
@@ -93,8 +92,8 @@ export interface TmDetailsSaveHost<T> {
   clearDraft(record: TmDetailsRecordState<T>): void;
   /** Feeds the display names with a saved or read record. */
   remember(entity: string, record: TmDetailsRecord<T>): void;
-  /** Shows an error through the error presenter; `retry` re-runs the save. */
-  present(error: TmApiError, retry?: () => void): void;
+  /** Shows an error through the error presenter: whether a create failed, and what Try again runs, which re-runs the save. */
+  present(error: TmApiError, more?: { readonly create?: boolean; readonly retry?: () => void }): void;
   /** Navigates as the host's own navigation, which the leave guard never asks about. */
   navigate(url: string, extras: { readonly replaceUrl: boolean; readonly state?: Readonly<Record<string, unknown>> }): Promise<unknown>;
   /** Returns a clean edit to view mode, sending nothing. */
@@ -122,24 +121,6 @@ interface TmSaveProblem {
   readonly resolved: boolean;
   /** Whether its error has cleared since the save. */
   readonly fixed: Signal<boolean>;
-}
-
-/**
- * The kinds a 5xx dialog offers Try again for, which re-runs the save. An
- * outcome the client never heard is not one of them: a save is never sent
- * twice blindly, and the presenter offers Close alone there.
- */
-const RETRIED: ReadonlySet<string> = new Set(['unavailable', 'server']);
-
-/**
- * Whether a write's failure is one the client never heard the server
- * answer, so the write may have gone through.
- *
- * @param error - The failure.
- * @returns Whether its outcome is unknown.
- */
-function unanswered(error: unknown): boolean {
-  return error instanceof TmApiError && error.kind === 'offline' && error.code === 'outcome-unknown';
 }
 
 /**
@@ -306,23 +287,22 @@ class TmDetailsSaveRun<T> {
         view?.addEventListener('beforeunload', unload);
         // Spec 0031 §8.1 step 4, §11.1: the draft on disk says a write is in flight until its answer arrives.
         record.ɵdraft?.mark(this.#injector.get(TM_NOW)());
-        // The mark clears once the write is answered; a write whose answer never came may have gone through, so its
-        // mark stays until a later write is answered, and a reload restores the draft with the warning to check first.
+        // The mark clears once the write's outcome is known; a write that may have gone through keeps it until a
+        // later write's is, so a reload restores the draft with the warning to check first. So does one that ended
+        // with no answer and no lost connection: the session ended or changed meanwhile, which discards the answer.
+        let unproven = false;
         return source
           .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
-          .then(
-            (saved) => {
+          .catch((error: unknown) => {
+            unproven = error instanceof TmApiError && (ɵtmSaveMayHaveCommitted(error) || (!error.status && error.kind !== 'offline'));
+            throw error;
+          })
+          .finally(() => {
+            view?.removeEventListener('beforeunload', unload);
+            if (!unproven) {
               record.ɵdraft?.mark(null);
-              return saved;
-            },
-            (error: unknown) => {
-              if (!unanswered(error)) {
-                record.ɵdraft?.mark(null);
-              }
-              throw error;
-            },
-          )
-          .finally(() => view?.removeEventListener('beforeunload', unload));
+            }
+          });
       },
       {
         entity: source.entity,
@@ -385,9 +365,10 @@ class TmDetailsSaveRun<T> {
       await this.#open(found);
       return this.#done('validation', found.length);
     }
-    // Spec 0016 §2.2 never resends a save, and spec 0024 §11 offers Close alone for an outcome the client never heard,
-    // which a retried create could insert twice: only the 5xx kinds offer Try again here.
-    host.present(error, RETRIED.has(error.kind) ? () => void host.save() : undefined);
+    // Spec 0031 §8.6: Try again re-runs the save only where the server proved that nothing committed, since a create
+    // sent twice could insert twice. The presenter words an unknown outcome, a create's by its list, with Close alone.
+    const retried = (error.kind === 'unavailable' || error.kind === 'server') && !ɵtmSaveMayHaveCommitted(error);
+    host.present(error, { create: this.#mode === 'create', ...(retried && { retry: () => void host.save() }) });
     return this.#done(error.kind === 'step-up' ? 'step-up' : 'error');
   }
 
@@ -499,9 +480,9 @@ class TmDetailsSaveRun<T> {
       const descriptor = this.#descriptor;
       const key = descriptor.property(descriptor.key.property)?.json ?? 'id';
       const id = (saved.entity as TmJsonObject)[key] as TmId;
-      const details = descriptor.declaration['details'] as TmDetailsDeclaration<string> | TmLazyComponent | undefined;
-      const createdUrl = typeof details === 'object' ? details.createdUrl : undefined;
-      const target = createdUrl === undefined ? urls.details(entity, id) : createdUrl(saved.entity as never, urls);
+      // A lazy component in the declaration's place carries no URL of its own.
+      const details = descriptor.declaration['details'] as Partial<TmDetailsDeclaration<string>> | undefined;
+      const target = details?.createdUrl?.(saved.entity as never, urls) ?? urls.details(entity, id);
       const snapshot: TmDetailsSnapshot = {
         entity: saved.entity as TmJsonObject,
         related: saved.related ?? {},

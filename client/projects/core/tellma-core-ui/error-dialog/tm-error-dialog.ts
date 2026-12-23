@@ -162,6 +162,7 @@ export class TmErrorDialog {
         // a stray click outside does not.
         backdropDismiss: false,
         data,
+        unsaved: () => false,
       });
       const entry: ActiveDialog = { ref, state, resolve };
       this.active = entry;

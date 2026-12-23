@@ -10,6 +10,7 @@ import { TmApiError, type TmAccessSummary, type TmJsonObject } from '@tellma/cor
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { tmTestMetadata, TmShareDialogHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmConfirmHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
@@ -474,8 +475,10 @@ describe('the share dialog', () => {
 
   it('asks before Cancel drops staged changes, and keeps them when the user stays', async () => {
     await open();
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     await (await dialog.getGrant('people', 'Omar')).remove();
     await tmSettle();
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
     await dialog.cancel();
     await tmSettleUntil(() => document.body.textContent.includes('Discard changes?'), 'the question opens');
     // The question's own Cancel keeps the dialog and what it stages.

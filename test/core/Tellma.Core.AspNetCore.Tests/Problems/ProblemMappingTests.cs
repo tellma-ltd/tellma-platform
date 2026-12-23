@@ -75,6 +75,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             ["result-lost"] = static () => new CommittedResultLostException(new InvalidOperationException("The read after the commit failed.")),
             ["stale"] = static () => new StaleContextException([new VersionTagDependency(VersionTagNames.Settings, VersionTag.New(), VersionTagMismatchPolicy.Rerun)]),
             ["dependency"] = static () => new DependencyUnavailableException("database", TimeSpan.FromSeconds(5), inner: null),
+            ["commit-unknown"] = static () => DependencyUnavailableException.CommitUnknown("database", new TimeoutException("The connection dropped.")),
             ["imaging"] = static () => new ImageProcessingBusyException(TimeSpan.FromSeconds(3)),
             ["body-too-large"] = static () => new BadHttpRequestException("Request body too large. The max request body size is 64 bytes.", StatusCodes.Status413PayloadTooLarge),
             ["internal"] = static () => new InvalidOperationException("SELECT * FROM [Users] WHERE [Password] = 'hunter2' failed at Server=sql01;Password=s3cret"),
@@ -113,6 +114,7 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
                 { "result-lost", 500, "committed-result-lost" },
                 { "stale", 503, "stale-context" },
                 { "dependency", 503, "dependency-unavailable" },
+                { "commit-unknown", 503, "commit-unknown" },
                 { "imaging", 503, "dependency-unavailable" },
                 { "body-too-large", 413, "limit-exceeded" },
                 { "internal", 500, "internal" },
@@ -211,6 +213,21 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
             Assert.Equal("An action succeeded, but its result was lost", problem.Document.GetProperty("title").GetString());
             Assert.StartsWith("Its changes were saved.", problem.Document.GetProperty("detail").GetString(), StringComparison.Ordinal);
             Assert.DoesNotContain("The read after the commit failed.", problem.Document.GetRawText(), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_write_that_may_have_committed_says_to_check_first_and_never_when_to_retry()
+        {
+            TellmaTestHost host = fixture.Started;
+
+            using HttpResponseMessage response = await ThrowAsync(host, "commit-unknown");
+            Problem problem = await Problem.ReadAsync(response);
+
+            // --- Its own words, not a busy service's "Try again", and the dependency that never answered ---
+            Assert.Null(response.Headers.RetryAfter);
+            Assert.Equal("database", problem.Document.GetProperty("arguments").GetProperty("dependency").GetString());
+            Assert.Equal("Your change may have been saved. Check the records before you try again.", problem.Document.GetProperty("detail").GetString());
+            Assert.DoesNotContain("The connection dropped.", problem.Document.GetRawText(), StringComparison.Ordinal);
         }
 
         [Fact]

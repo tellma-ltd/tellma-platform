@@ -313,6 +313,7 @@ export class TmAttentionPanelHost {
     const ref = this.#modal.open(this.panel() === 'bell' ? TmBellPanel : TmTrayPanel, {
       placement: 'end',
       size: 'sm',
+      unsaved: () => false,
       title: this.title(),
       data,
       // Focus returns to the button however the drawer opened: a shortcut from a field, or a tap that focuses nothing.

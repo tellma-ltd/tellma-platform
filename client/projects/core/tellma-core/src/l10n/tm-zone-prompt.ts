@@ -250,7 +250,7 @@ export class ɵTmZonePrompt {
     }
     try {
       const { TmErrorPresenter } = await this.#errors();
-      const view = this.#injector.get(TmErrorPresenter).describe(error, { kind: 'save' });
+      const view = this.#injector.get(TmErrorPresenter).describe(error, { kind: 'action' });
       const message = untracked(view.message);
       const items = untracked(view.items);
       return message === ''

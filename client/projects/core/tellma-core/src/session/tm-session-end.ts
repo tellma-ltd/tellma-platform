@@ -84,13 +84,15 @@ export function tmTakeSessionEnd(storage: TmStorageLike | null): TmSessionEnd | 
  * Reports, under the session the tab now runs, how its previous session
  * ended, when the tab that saw the end could not send it: an expiry, a
  * sign-out heard from another tab or the server, or a change of user. With
- * no session running, the record waits for the next start. Internal: the
- * telemetry pipeline calls it once it has started.
+ * no session running, or one that ended before the pipeline started, the
+ * record waits for the next start. Internal: the telemetry pipeline calls it
+ * once it has started.
  *
  * @param injector - The root injector.
  */
 export function tmReportSessionEnd(injector: Injector): void {
-  if (injector.get(TmSession).profile() === null) {
+  const session = injector.get(TmSession);
+  if (session.profile() === null || session.state() !== 'active') {
     return;
   }
   const end = tmTakeSessionEnd(injector.get(TM_SESSION_HOST).sessionStorage);

@@ -128,6 +128,16 @@ namespace Tellma.Core.AspNetCore.Tests.Problems
         }
 
         [Fact]
+        public void A_write_that_may_have_committed_has_a_code_of_its_own_and_no_wait()
+        {
+            ProblemDescription problem = Map(DependencyUnavailableException.CommitUnknown("database", inner: null));
+
+            Assert.Equal((StatusCodes.Status503ServiceUnavailable, "commit-unknown"), (problem.Status, problem.Code));
+            Assert.Null(problem.RetryAfter);
+            Assert.Equal("database", problem.Arguments!["dependency"]);
+        }
+
+        [Fact]
         public void A_stale_context_is_retried_after_a_second_and_names_its_dependencies()
         {
             ProblemDescription problem = Map(new StaleContextException([new VersionTagDependency("settings", VersionTag.New(), VersionTagMismatchPolicy.Rerun)]));

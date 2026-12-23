@@ -1177,6 +1177,12 @@
   <data name="Problem_dependency_unavailable_Detail" xml:space="preserve">
     <value>Try again in a moment.</value>
   </data>
+  <data name="Problem_commit_unknown" xml:space="preserve">
+    <value>We couldn’t confirm whether this went through</value>
+  </data>
+  <data name="Problem_commit_unknown_Detail" xml:space="preserve">
+    <value>Your change may have been saved. Check the records before you try again.</value>
+  </data>
   <data name="Problem_csrf_rejected" xml:space="preserve">
     <value>The request was blocked</value>
   </data>

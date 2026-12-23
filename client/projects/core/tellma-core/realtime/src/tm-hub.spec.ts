@@ -114,7 +114,7 @@ describe('TmHub', () => {
       state: (state: Exclude<TmHubState, 'disabled'>) => reports.push(state),
       connected: () => reports.push('sink.connected'),
       refused: (status) => reports.push(`refused ${status}`),
-      ended: (reason) => reports.push(`ended ${reason}`),
+      ended: (reason, sh) => reports.push(`ended ${reason}${sh === undefined ? '' : ` of ${sh}`}`),
     };
     hub = new TmHub(sink, {
       tenantId: 17,
@@ -454,6 +454,26 @@ describe('TmHub', () => {
       expect(reports.at(-1)).toBe('ended session-terminated');
       await advance(3_600_000);
       expect(attempts).toHaveLength(1);
+    });
+
+    it.each(['session-terminated', 'session-replaced'])('name the session that ended, when the server does: %s', async (reason) => {
+      for (const [sessionHandle, reported] of [
+        ['sh-old', `ended ${reason} of sh-old`],
+        [undefined, `ended ${reason}`],
+        [7, `ended ${reason}`],
+      ] as const) {
+        hub.start();
+        await advance(0);
+        latest().succeed();
+        await advance(0);
+        const attempt = latest();
+        attempt.handlers.event({ name: 'session.ended', tenantId: 17, payload: { reason, sessionHandle } });
+        expect(reports.at(-1)).toBe(reported);
+        // The loop stops: the leader decides when it starts again.
+        expect(attempt.stops).toBe(1);
+        await advance(3_600_000);
+        expect(latest()).toBe(attempt);
+      }
     });
 
     it("only hand on another tenant's session end", async () => {

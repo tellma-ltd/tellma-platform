@@ -25,19 +25,22 @@ namespace Tellma.Core.Tests.Data
                 () => DataAccessTranslation.RunAsync(() => Task.FromException<int>(exhausted)));
 
             Assert.Equal(("database", TimeSpan.FromSeconds(1)), (unavailable.Dependency, unavailable.RetryAfter));
+            Assert.False(unavailable.IsCommitUnknown);
             Assert.Same(exhausted, unavailable.InnerException);
         }
 
         [Theory]
-        [InlineData(CommitVerdict.NotCommitted)]
-        [InlineData(CommitVerdict.Unknown)]
-        public async Task An_ambiguous_commit_the_probe_did_not_find_becomes_the_database_s_unavailability(CommitVerdict verdict)
+        [InlineData(CommitVerdict.NotCommitted, "dependency-unavailable", 1)]
+        [InlineData(CommitVerdict.Unknown, "commit-unknown", null)]
+        public async Task An_ambiguous_commit_is_worth_a_retry_only_when_the_probe_ruled_it_out(CommitVerdict verdict, string code, int? retryAfterSeconds)
         {
             DataAccessAmbiguousException ambiguous = new(new TimeoutException("The connection dropped."), verdict);
 
             DependencyUnavailableException unavailable = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => DataAccessTranslation.RunAsync(() => Task.FromException(ambiguous)));
 
+            Assert.Equal(("database", code), (unavailable.Dependency, unavailable.Code));
+            Assert.Equal(retryAfterSeconds is int seconds ? TimeSpan.FromSeconds(seconds) : null, unavailable.RetryAfter);
             Assert.Same(ambiguous, unavailable.InnerException);
         }
 
@@ -50,6 +53,7 @@ namespace Tellma.Core.Tests.Data
             Assert.Same(committed, await Assert.ThrowsAsync<DataAccessAmbiguousException>(() => DataAccessTranslation.RunAsync(() => Task.FromException(committed))));
             Assert.Same(other, await Assert.ThrowsAsync<InvalidOperationException>(() => DataAccessTranslation.RunAsync(() => Task.FromException<int>(other))));
             Assert.Null(DataAccessTranslation.Translate(committed));
+            _ = Assert.Throws<ArgumentException>(() => DataAccessTranslation.Unproven(committed));
             Assert.Equal(7, await DataAccessTranslation.RunAsync(static () => Task.FromResult(7)));
         }
     }

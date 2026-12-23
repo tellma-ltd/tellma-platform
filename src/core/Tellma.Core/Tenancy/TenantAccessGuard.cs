@@ -290,7 +290,8 @@ namespace Tellma.Core.Tenancy
         }
 
         // Spec 0015 §14.2: these round trips run before any operation that would translate them, so an
-        // outage they outlasted is answered here as a retryable 503.
+        // outage they outlasted is answered here as a retryable 503. An ambiguous one is no different: the
+        // caller's own operation has not started, so nothing of theirs can have committed.
         /// <summary>The dependency failure an availability failure of the database becomes.</summary>
         /// <param name="failure">The failure.</param>
         /// <returns>The exception to throw; null for any other failure.</returns>

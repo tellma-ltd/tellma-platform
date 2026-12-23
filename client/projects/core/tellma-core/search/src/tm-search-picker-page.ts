@@ -200,6 +200,13 @@ export class TmSearchPickerPage {
       });
     });
 
+    // --- A multi-picker's changed selection is input that a reload would lose; a single picker holds none ---
+    this.#ref.unsaved = () => {
+      const seeded = this.#data.ids ?? [];
+      const selection = untracked(this.#view)?.context.selection;
+      return this.multiple && selection !== undefined && (untracked(selection).size !== seeded.length || seeded.some((id) => !untracked(selection).has(id)));
+    };
+
     // --- The modal's title names the entity, standing for the page's own ---
     effect(() => {
       const title = this.#entities.label(this.entity, true)();

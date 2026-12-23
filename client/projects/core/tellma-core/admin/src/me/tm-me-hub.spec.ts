@@ -386,7 +386,7 @@ describe('the My settings hub', () => {
       expect(document.querySelector('tm-me-profile-layout tm-scope-line')?.textContent?.trim()).toBe('Applies in Acme Trading only.');
     });
 
-    it("publishes each section's page context: Language & region and Display in edit mode and never dirty", async () => {
+    it("publishes each section's page context: Language & region and Display in edit mode, and clean while nothing failed to save", async () => {
       await start();
       const contexts = TestBed.inject(TmPageContexts);
       await open('/17/me/region', 'Language & region');
@@ -483,6 +483,26 @@ describe('the My settings hub', () => {
       const me = TestBed.inject(TmLaunchCache).docs.me()!.user;
       expect([me.contactEmail, me.modifiedAt]).toEqual(['farah@example.com', LATER]);
       expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.profile.saved').map((item) => item.props)).toEqual([{ outcome: 'ok' }]);
+    });
+
+    it('never disables Edit while the stored profile moves under it, and a press at that moment edits the moved row', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      const edit = document.querySelector<HTMLButtonElement>('.tm-details__edit')!;
+      const flips: boolean[] = [];
+      // The press comes the moment the profile's new copy is being taken, as when the launch's own refresh of it lands.
+      const watch = new MutationObserver(() => flips.push(edit.disabled));
+      watch.observe(edit, { attributes: true, attributeFilter: ['disabled'] });
+      onTestFinished(() => watch.disconnect());
+      const docs = rig.docs;
+      await rig.move({ ...docs, me: { ...docs.me!, user: { ...docs.me!.user, modifiedAt: LATER } } } satisfies TmLaunchDocs);
+      await tmSettleUntil(() => record().entity()?.modifiedAt === LATER, 'the page takes the moved row');
+      expect(flips).toEqual([]);
+
+      edit.click();
+      await tmSettleUntil(() => record().mode() === 'edit', 'edit mode');
+      expect(record().base()?.modifiedAt).toBe(LATER);
     });
 
     it('rebases an edit over a locale change, so Save sends the new stamp and meets no conflict', async () => {
@@ -685,10 +705,14 @@ describe('the My settings hub', () => {
       expect(await field.getErrorTexts()).toEqual(['This region is not offered.']);
       const retry = [...document.querySelectorAll<HTMLButtonElement>('tm-me-region button')].find((button) => button.textContent?.trim() === 'Try again')!;
       expect(retry).toBeDefined();
+      // The refused choice waits in memory alone, so the page says that it holds something unsaved.
+      const state = (): unknown => TestBed.inject(TmPageContexts).current()?.state();
+      expect(state()).toEqual({ category: 'region', mode: 'edit', dirty: true });
 
       rig.api.respond('users/me/locale', (call: TmFakeApiCall) => ({ preferredRegion: (call.body as { readonly region?: string }).region, modifiedAt: LATER, preferencesTag: 'P2' }));
       retry.click();
       await tmSettleUntil(() => status() === 'All changes saved', 'Try again saves');
+      expect(state()).toEqual({ category: 'region', mode: 'edit', dirty: false });
       expect(calls('users/me/locale').map((call) => call.body)).toEqual([calls('users/me/locale')[0]!.body, calls('users/me/locale')[0]!.body]);
       expect(document.querySelector('tm-me-region button')).toBeNull();
     });
@@ -710,6 +734,7 @@ describe('the My settings hub', () => {
       await tmSettleUntil(() => document.querySelector('tm-me-region tm-region-field tm-select') !== null, 'the fields render');
       expect(status()).toBe('');
       expect(document.querySelector('tm-me-region button')).toBeNull();
+      expect(TestBed.inject(TmPageContexts).current()?.state()).toEqual({ category: 'region', mode: 'edit', dirty: false });
       const field = await (await loader().getChildLoader('tm-region-field')).getHarness(TmFormFieldHarness);
       expect(await field.getErrorTexts()).toEqual([]);
     });

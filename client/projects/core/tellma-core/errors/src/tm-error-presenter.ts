@@ -42,6 +42,7 @@ import {
   TmUrls,
   ɵTmClientMetadataStore,
 } from '@tellma/core';
+import { ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import Clipboard from 'lucide/dist/esm/icons/clipboard.mjs';
 import Clock from 'lucide/dist/esm/icons/clock.mjs';
@@ -237,6 +238,15 @@ export class TmErrorPresenter {
   #row(error: TmApiError, context: TmErrorContext): TmErrorRow {
     const args = argumentsOf(error);
     const tenant = (): string => this.#tenantName(context.tenantId ?? this.#urls.tenantId());
+    // --- A write that committed and only lost its result, or that may have committed: nothing offers to run it again ---
+    const lost = error.code === 'committed-result-lost';
+    if (!lost && context.kind === 'save' && ɵtmSaveMayHaveCommitted(error)) {
+      return this.#unknownSave(context);
+    }
+    if (lost || error.code === 'commit-unknown') {
+      // The server's own words say what happened, or to check first.
+      return { ...this.#refused(error), tone: 'warning', ...(!lost && { title: this.#l10n.ɵtext('tm.errors.outcomeUnknown.title') }) };
+    }
     switch (error.kind) {
       case 'offline':
         if (error.code === 'not-sent') {
@@ -245,8 +255,8 @@ export class TmErrorPresenter {
         if (error.code === 'outcome-unknown') {
           return this.#entry('warning', 'wifi-off', 'outcomeUnknown.title', 'outcomeUnknown.message', ['close']);
         }
-        // A page's code that did not load retries nothing on its own, so its message asks for Try again.
-        return this.#entry('warning', 'wifi-off', 'offline.title', error.code === 'layout-not-loaded' ? 'offline.retry' : 'offline.message', ['retry']);
+        // Only a host that reads again by itself may promise it; anywhere else the message asks for Try again.
+        return this.#entry('warning', 'wifi-off', 'offline.title', context.rereads ? 'offline.message' : 'offline.retry', ['retry']);
       case 'forbidden':
         return this.#forbidden(args, context);
       case 'not-found': {
@@ -272,13 +282,22 @@ export class TmErrorPresenter {
         return this.#entry('info', 'lock', 'stepUp.title', 'stepUp.message', ['continue']);
       case 'server':
       case 'cancelled':
-        // An action that committed and only lost its result: the server's words say so, and nothing offers to run it again.
-        return error.code === 'committed-result-lost'
-          ? { ...this.#refused(error), tone: 'warning' }
-          : this.#entry('error', 'circle-alert', 'server.title', 'server.message', ['retry']);
+        return this.#entry('error', 'circle-alert', 'server.title', 'server.message', ['retry']);
       default:
         return this.#refused(error);
     }
+  }
+
+  /**
+   * A save that may have gone through: Close alone, since saving again
+   * could write it twice, and where to look first. A create points to its
+   * entity's list, as its record has no page the user knows of.
+   */
+  #unknownSave(context: TmErrorContext): TmErrorRow {
+    const list = context.create && context.entity ? this.#injector.get(TmEntities).label(context.entity, true) : null;
+    return this.#entry('warning', 'circle-alert', 'outcomeUnknown.title', list ? 'outcomeUnknown.create' : 'outcomeUnknown.save', ['close'], () => ({
+      entities: list?.(),
+    }));
   }
 
   /**

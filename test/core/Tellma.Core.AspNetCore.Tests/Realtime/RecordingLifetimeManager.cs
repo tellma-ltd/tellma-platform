@@ -15,8 +15,8 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
 {
     /// <summary>
     ///     The framework's in-process lifetime manager, recording the group sends made through it and
-    ///     failing them on request, as a backplane or the service can fail a group send on its own;
-    ///     and stalling the sends to chosen connections, as a client that stopped reading would.
+    ///     failing or stalling them on request, as a backplane or the service can on its own; and
+    ///     stalling the sends to chosen connections, as a client that stopped reading would.
     /// </summary>
     internal sealed class RecordingLifetimeManager : HubLifetimeManager<TellmaHub>
     {
@@ -25,11 +25,23 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
         /// <summary>Orders the stalled sends' records, so each reads the ones before it whole.</summary>
         private readonly Lock _stalledGate = new();
 
+        /// <summary>The bounds of the stalled group sends, in the order they started.</summary>
+        private readonly List<CancellationToken> _stalledGroups = [];
+
         /// <summary>The groups sent to, in order, by a group or group-except send.</summary>
         public ConcurrentQueue<string> GroupSends { get; } = new();
 
         /// <summary>Whether a group or group-except send throws after it is recorded.</summary>
         public bool FailGroupSends { get; set; }
+
+        /// <summary>The one group whose sends throw after they are recorded; null for none.</summary>
+        public string? FailingGroup { get; set; }
+
+        /// <summary>Whether a group or group-except send never completes after it is recorded.</summary>
+        public bool StallGroupSends { get; set; }
+
+        /// <summary>The most stalled group sends that waited on their bounds at one time.</summary>
+        public int StalledGroupSendsAtOnce { get; private set; }
 
         /// <summary>The connections a send to which never completes, by connection id.</summary>
         public ConcurrentDictionary<string, bool> StalledConnections { get; } = new(StringComparer.Ordinal);
@@ -116,7 +128,7 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
         /// <inheritdoc />
         public override Task SendGroupAsync(string groupName, string methodName, object?[] args, CancellationToken cancellationToken = default)
         {
-            return Group(groupName) ?? _inner.SendGroupAsync(groupName, methodName, args, cancellationToken);
+            return Group(groupName, cancellationToken) ?? _inner.SendGroupAsync(groupName, methodName, args, cancellationToken);
         }
 
         /// <inheritdoc />
@@ -126,7 +138,7 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
             Task? failed = null;
             foreach (string group in groupNames)
             {
-                failed ??= Group(group);
+                failed ??= Group(group, cancellationToken);
             }
 
             return failed ?? _inner.SendGroupsAsync(groupNames, methodName, args, cancellationToken);
@@ -135,7 +147,7 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
         /// <inheritdoc />
         public override Task SendGroupExceptAsync(string groupName, string methodName, object?[] args, IReadOnlyList<string> excludedConnectionIds, CancellationToken cancellationToken = default)
         {
-            return Group(groupName) ?? _inner.SendGroupExceptAsync(groupName, methodName, args, excludedConnectionIds, cancellationToken);
+            return Group(groupName, cancellationToken) ?? _inner.SendGroupExceptAsync(groupName, methodName, args, excludedConnectionIds, cancellationToken);
         }
 
         /// <inheritdoc />
@@ -170,11 +182,25 @@ namespace Tellma.Core.AspNetCore.Tests.Realtime
 
         /// <summary>Records a group send.</summary>
         /// <param name="group">The group.</param>
-        /// <returns>A faulted task when group sends fail; otherwise null, for the send to go ahead.</returns>
-        private Task? Group(string group)
+        /// <param name="bound">The send's token, which its bound cancels.</param>
+        /// <returns>A faulted task when the send fails, one that never completes when it stalls; otherwise null, for the send to go ahead.</returns>
+        private Task? Group(string group, CancellationToken bound)
         {
             GroupSends.Enqueue(group);
-            return FailGroupSends ? Task.FromException(new InvalidOperationException("No server connection is available to route the group send.")) : null;
+
+            // --- A stalled send ignores its token, and counts with those still waiting when it started ---
+            if (StallGroupSends)
+            {
+                lock (_stalledGate)
+                {
+                    _stalledGroups.Add(bound);
+                    StalledGroupSendsAtOnce = Math.Max(StalledGroupSendsAtOnce, _stalledGroups.Count(static other => !other.IsCancellationRequested));
+                }
+
+                return new TaskCompletionSource().Task;
+            }
+
+            return FailGroupSends || group == FailingGroup ? Task.FromException(new InvalidOperationException("No server connection is available to route the group send.")) : null;
         }
     }
 }

@@ -154,7 +154,7 @@ namespace Tellma.Core.Tests.Crud.Writes
             await using AsyncServiceScope scope = _rig.Scope();
             DependencyUnavailableException expired = await Assert.ThrowsAsync<DependencyUnavailableException>(() => CloseAsync(scope, Token));
 
-            Assert.Equal("database", expired.Dependency);
+            Assert.Equal(("database", false), (expired.Dependency, expired.IsCommitUnknown));
             _ = Assert.IsType<OperationCanceledException>(expired.InnerException, exactMatch: false);
             Assert.Same(expired, faulted);
             Assert.Empty(_hooks.Outcomes);

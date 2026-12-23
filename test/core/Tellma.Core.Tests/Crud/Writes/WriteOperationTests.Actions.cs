@@ -896,15 +896,16 @@ namespace Tellma.Core.Tests.Crud.Writes
 
             // --- The same method whose commit nothing proved: the outcome is unknown, never a lost result ---
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Unknown));
-            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(
+            DependencyUnavailableException unknown = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
+            Assert.True(unknown.IsCommitUnknown);
             _ = Assert.Single(_hooks.Outcomes);
 
             // --- A commit the probe cannot prove: the caller reloads to learn the outcome ---
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Unknown));
             DependencyUnavailableException unavailable = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => LabelsAsync(labels => labels.DeleteByIdsAsync([1], null, Token)));
-            Assert.Equal(("database", TimeSpan.FromSeconds(1)), (unavailable.Dependency, unavailable.RetryAfter));
+            Assert.Equal(("database", "commit-unknown", null), (unavailable.Dependency, unavailable.Code, unavailable.RetryAfter));
         }
 
         [Theory]
@@ -922,10 +923,11 @@ namespace Tellma.Core.Tests.Crud.Writes
             };
             FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), verdict));
 
-            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(
+            DependencyUnavailableException ended = await Assert.ThrowsAsync<DependencyUnavailableException>(
                 () => TicketsAsync(tickets => tickets.ExecuteActionAsync<int>(PipelineWriteModel.Count, [1], null, new ActionOptions(), Token)));
 
             Assert.Equal(told ? 1 : 0, failures.Count);
+            Assert.Equal(!told, ended.IsCommitUnknown);
         }
 
         // --- A visible load of an entity no securable guards ---

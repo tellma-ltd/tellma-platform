@@ -25,7 +25,7 @@ own.
 | `@tellma/core/column-filter` | `tm-column-filter`, the control that edits one column's filter: the operator, the values each column kind takes (a text input, exact number inputs, a date or a date range, an enum's checkboxes, multi-select or searchable multi-picker, true or false, related rows), Clear and Apply | lazy, when a column header's filter popover first opens |
 | `@tellma/core/expression-editor` | `tm-expression-editor`, the editor of one Queryex clause: a fixed-height box with the code drawn in colour under a native textarea, a status line with the problems list (F8 and Shift+F8 step through them), the clause's parameter chips, an insertion at the caret as one undo step (`insertAtCaret`) and a dropped path re-spaced, a form field control and a grid's popup cell editor; the draft its editors of one query share (`injectTmQueryexDraft`), which checks every clause with `queryex/discover` once the typing pauses; and the Queryex text it reads and writes beside the lexer: a text's parameters (`tmQxParameters`) and an insertion that never splits a token (`tmQxInsert`) | lazy, with the search page's advanced filter, the role editor's permission filters, the report studio and report parameters |
 | `@tellma/core/path-picker` | `tm-path-picker`, a root entity's fields as a tree: column keys or Queryex paths, navigations as branches, a multilingual group as the field in the reader's language with each slot below it, image and file navigations, date parts in the active calendar, a search three navigation steps deep, `tm.path` drags whose text is valid Queryex, activation and selection; paths the user cannot reach never show | lazy, with the search page's column chooser and advanced filter, the role editor and the report studio |
-| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the offline or client-outdated view in the rows' place when a chunk of the page's own does not load, whose Try again loads the document again; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from (or to the reports for a bare link), and, in a chunk loaded right after the first render, its chips (the drill's own, or the server's parse of a bare link's filter) and its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; Export (a menu of the grid as shown, the selection and the import template, or one button where the entity takes no import) and Import in the page header, or under More below `sm`, loaded right after the first render, with the export's run (a direct download, or a background export past the direct cap that the bell tracks) in a chunk loaded with the first export, and the import dialog (the file, its check with the columns, the mode, the row key and All or nothing, and the result) in a chunk loaded with the first Import, whose check step is a chunk of its own; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
+| `@tellma/core/search` | An entity's search page and the drill-through list, one host (`tm-search-host`, the entity routes' component): the page header with the search field, Create, the declared page actions, Refresh and the pager; the grid over one read per query, with its links, skeleton rows, the results region's states and its row menu (Open in new tab, Copy link); the tiles in the grid's place, loaded the first time they show, and the view toggle; the tabs, as a segmented control, a menu button or a Filters popup group by width; each column's filter button and the Filters popup (the filter expression, Active only, the declared custom filters, the applied filters as chips), loaded on the first click of a filter button; type-to-search, the field's pending Enter and the undo anchor; the page state a return restores from with no request (the snapshot the page remembers as it is left and before it opens a row, and the rule that restores it when its rows still answer the query), loaded beside the first read; a tree entity's rows as a browse tree or, under a search, a search tree with its context rows and legend, with the Tree or List toggle, the remembered expansion and a too-large tree's list, whose model (with the toggle, the notice and the legend) and tree grid load beside a tree entity's first read and whose tree of tiles loads the first time it shows; the selection bar in the leading group's place while rows are selected (the count, the Actions menu with Activate, Deactivate, the entity's actions, the declared page actions over the selection and the deletes, and Clear selection), loaded once the first read has answered, and the bulk actions' runs through the confirmation loop, loaded with the first one; the host's page context and page actions; the offline or client-outdated view in the rows' place when a chunk of the page's own does not load, whose Try again loads the document again; the drill-through list's fixed filter from its link, its crumb back to the page the drill came from (or to the reports for a bare link), and, in a chunk loaded right after the first render, its chips (the drill's own, or the server's parse of a bare link's filter) and its way to the entity's own search page, and a child entity's rows opening their owner on the row, whose way up loads in a chunk of its own before such a list reads; Export (a menu of the grid as shown, the selection and the import template, or one button where the entity takes no import) and Import in the page header, or under More below `sm`, loaded right after the first render, with the export's run (a direct download, or a background export past the direct cap that the bell tracks) in a chunk loaded with the first export, and the import dialog (the file, its check with the columns, the mode, the row key and All or nothing, and the result; one that may have gone through closes it, and the error says to check the list first) in a chunk loaded with the first Import, whose check step is a chunk of its own; and, in a chunk of its own that the entity picker loads, the picker's Advanced search page (the host in picker mode in the picker's modal, which closes with the pick, or with a multi-picker's whole selection on Done). A declaration's results component and display cells reach the page through `injectTmSearch` and the `TmSearchCell` base. Its query model (where a page's query state comes from, its canonical URL, how a change reaches history and the preferences, the rows request and its diagnostics) is internal, and so are the page's view parts (the field in the form field's chrome with its keys, the results region's states); the types a declaration and the details page name (`TmTileDeclaration`, `TmCustomFilterDeclaration`, `TmSearchPageActionDeclaration`, `TmSearchContext`, `TmColumnPreference`, `TmSearchSnapshot`) are the primary's, types only | lazy, with the route |
 | `@tellma/core/import-result` | `tm-import-result-view` (`TmImportResultView`), what an import came to: a completed import's counts, its child rows' counts and its warnings, or a refused or failed import's errors (the first 100, the count of the rest, and Copy errors), and the rows a stopped import saved; it reads an import's outcome, a refused import's problem body and a background import's stored result, and registers `tm.importResult` with its first view | with the code that imports it |
 | `@tellma/core/reports` | The report host (`tm-report-host`, `TmReportHost`), which runs one report in a page, a card, a widget or the assistant: its run (one per change, a superseded run aborted), the reloading bar, the states (fill in, no data, too much, needs fixing, a calculation error, stopped), the footer and Export; the parameter bar, whose fields commit one at a time and which below `sm` is a Parameters button with a summary over a drawer; `tm-report-parameter-field` (`TmReportParameterField`), one parameter's field; `tmReportArgsFromUrl` and `tmReportArgsToUrl`, a page's arguments as `p.*` query parameters; the list and summary renderers over the grid, and the pivot and chart renderers, each in a chunk of its own that loads with the first result of its kind; drill-through from a summary row, a pivot cell or a chart point to the drill-through list, and Export to Excel, each loaded with its first use; `tm-report-cell` (`TmReportCell`), one value as the built-in tables render it; `injectTmReportHost()`, which a coded report's own component reads; and the report pages the reports declaration loads: `TmReportPage`, a stored report's page inside the details host (its About popover, its parameter band and its actions: Share, Refresh, Export, Show as table, Edit, Expand all, Collapse all and Copy link), `TmCodedReportPage`, a coded report's page at `/:t/reports/:key` under its own header (and the forbidden view for a user without its permission), and `TmReportsPage`, the reports page's results region (the kinds' icons, the Standard badge, each tab's empty state and the launcher line), each page's body in a chunk of its own; it registers `tm.report` with its first host | lazy, through `import()` |
 | `@tellma/core/report-studio` | The report studio, a stored report's definition in a dark panel beside its preview, the details host's body in both modes: `TmReportStudio`, the stored reports' create hatch at `/{t}/reports/new` (with `?root=` and `?clone=`), and `TmReportStudioPage`, the edit page at `/{t}/reports/{id}/studio` with its own draft key; the definition column (with the parameter cards), the item editor and the preview each load in a chunk of their own, and the checks in another at idle. It registers `tm.studio` with its first studio | lazy, through `import()`, when a route opens |
@@ -36,7 +36,7 @@ own.
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
 | `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
-| `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by | with the code that imports it |
+| `@tellma/core/error-paths` | `tmSplitErrorPath` and `tmWalkErrorPath`, the server's error paths onto a Signal Forms tree, which an entity action's dialog and the details page's save land their errors by; and, internal, whether a failed save may have gone through, which the save and the error presenter ask | with the code that imports it |
 | `@tellma/core/search-normalize` | `tmSearchNormalize`, the one text folding the launcher, the shortcuts filter, the field tree and the reports list match with | with the code that imports it |
 | `@tellma/core/private` | Wiring shared by the platform's own entry points and packages, such as the page action id and label key of an entity's own action, which the details page and the search page's selection bar share, and the names of a multilingual group's slots, which the report studio, the reports and the dashboards share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
 | `@tellma/core/page-names` | The names pins and recently visited pages show in place of the titles they stored, so they follow the active language (`ɵtmPageNames`), which the shell and recents share; no API goldens, no stability guarantee, never imported by app code | with the code that imports it |
@@ -120,8 +120,9 @@ holds the session's state (`active`, `expired` or `signing-out`), the expiry's f
 state turns `expired` at once, after the expiry is reported and flushed) and the routing of the
 other tabs' session messages; the flows themselves are a chunk of their own, which loads after the
 first render. A chunk that cannot load falls back to what the boot script does: an expiry or a
-session signed out elsewhere deletes the stale cookie and reloads into the boot's expiry branch,
-and a changed user restarts the app at `/`.
+session signed out elsewhere deletes the stale cookie and reloads into the boot's expiry branch
+(or, with a newer session's cookie there, keeps it and reloads under it), and a changed user
+restarts the app at `/`.
 
 - **Sign-out** (`TmSession.signOut()`) shows the busy overlay in the click's frame, asks every
   tab of the user for its unsaved drafts and running saves (`drafts.query`, 300 ms to answer),
@@ -132,16 +133,25 @@ and a changed user restarts the app at `/`.
   boot record, the boot record's user and last tenant, and the user's drafts), tells the other
   tabs, which follow to `/signed-out`, and follows the identity server's sign-out. A failed
   sign-out restores the session and says so in a sticky toast; the other tabs lift their overlay
-  after 15 s.
+  after 15 s. A logout the server refuses because the session had ended waits as the expiry below
+  does: it counts as signed out when no newer session came, and as failed when one did.
 - **The expiry path** runs the same clean-up but keeps the drafts and the boot record's user and
   last tenant, deletes the stale cookie, tells the other tabs, and shows the session-ended alert
-  dialog in every tab, whose only way on is Sign in. An expiry within a minute of coming back from
-  a sign-in shows the sign-in-failed boot page instead, so a server that keeps refusing fresh
-  sessions cannot loop the tab through sign-ins. A clean-up sweep cut short (1 s), failed or
+  dialog in every tab, whose only way on is Sign in. When the server refused a session the cookie
+  still names, the dialog shows at once and the rest waits up to 5 s for the cookie of a sign-in
+  under way in another tab, which ends the old session before its answer arrives; pressing Sign in
+  ends the wait. A page closed during the wait deletes the stale cookie, so the next launch does the
+  clean-up; one kept in the back-forward cache deletes nothing. An expiry within a minute of coming
+  back from a sign-in shows the sign-in-failed boot page instead, so a server that keeps refusing
+  fresh sessions cannot loop the tab through sign-ins. A clean-up sweep cut short (1 s), failed or
   unable to reach the disk clears the boot record's user, so the next launch sweeps again.
 - **A changed user** drops the previous user's drafts, tells the other tabs and restarts at `/`.
 - **Signed out elsewhere**, which the leader tab hears from the hub, cleans up for every tab and
   sends them all to `/signed-out`.
+- **A newer session wins.** Each path names the session it ends. Once the cookie names another, the
+  path deletes nothing more and tells no tab: the same user's tab reloads under the new session with
+  its drafts, and another user's sign-in takes the changed-user path. When a running save makes the
+  browser ask about the reload and the user stays, the tab still follows later session messages.
 - **Re-checks** run the cookie check when the tab comes into view and when it returns from the
   back-forward cache.
 
@@ -583,7 +593,8 @@ follows.
   a wait short; while the server is unreachable it waits in `offline`. An attempt that has not
   connected in 100 s is abandoned, and a stop aborts the requests in flight and settles within 5 s,
   so a hung negotiate or transport never holds anything up. Only a negotiate refused with 401, 403
-  or 404, a failed user check (reported as 401) and the server's `session.ended` stop it; it never
+  or 404, a failed user check (reported as 401) and the server's `session.ended` stop it, and after
+  `session-replaced` the leader starts it again once the new session's cookie is here; it never
   gives up on a network error, a 429 or a 5xx. It reports `tm.realtime.connected { attempt }` with
   its timing, `tm.realtime.disconnected { reason }` and `tm.realtime.refused { status }`, and the
   library's warnings and errors as errors from `tm-hub`. In a test, `provideTellmaStateTesting()`
@@ -653,6 +664,11 @@ production both reject `server` unsent.
   names the cause and whose `traceId` is the reference support quotes. A `412 client-outdated` or a
   `404 route-not-found` is judged by comparing the server's `Tellma-Build` with the UI version by
   SemVer precedence; when the builds do not say, the worker's update check decides, capped at 3 s.
+- **A read refused with a `429`** is retried at most twice, spread out so that callers refused
+  together do not return together: after 1 s ± 25 % without a valid `Retry-After`, or after the
+  wait it names plus up to 25 %, 10 s at most, so never earlier than the server asked. A
+  `Retry-After` over 10 s is not retried: the read rejects with the refusal. No write is ever
+  retried.
 - **`online`** is false while the browser is offline or after a network failure; a visible tab then
   probes `GET /health/live` every 5 s, backing off to 30 s, until any answer.
 
@@ -694,7 +710,11 @@ update first and offers Reload anyway from the second failed download; with no w
 it reloads at once, without loading the update service) or the 400 dialog, and
 registers the open dialog as an overlay page context. An action known to have committed whose result
 was lost (`committed-result-lost`) shows the server's words, that an action succeeded and to refresh, with
-Close alone: no context's `retry` runs it again. A step-up asks before it signs in again. On
+Close alone: no context's `retry` runs it again. A save that may have gone through reads as
+unconfirmed, with Close alone too: the server could not tell (`commit-unknown`), the answer never
+came or could not be read, or a 5xx does not prove that nothing committed. It says to check the
+record or, for a create (`create` in the context), the entity's list. Another write's
+`commit-unknown` shows the server's words with Close alone. A step-up asks before it signs in again. On
 any call, a tenant that is gone sweeps its data and goes to the picker, and a suspended tenant
 replaces the shell's main area with the tenant-state page. A cancelled call and an ended session
 show nothing.
@@ -768,9 +788,17 @@ once and renders its `tm-error-state` in its place, whose Reload gets the update
 entry point cannot load, Reload reloads plainly, which no worker is in the way of. The `offline`
 view's Try again loads the document again after a module that failed to load, since the module
 stays failed for the life of its document, and loads again in place after any other failure; while
-the browser is offline it keeps the view and announces that the app is offline. Each lazy load
-that shows the `offline` view follows the same rule, except the entity picker's modal, which keeps
-its failure and announces it again, since a document reload would drop what lies under it.
+the browser is offline it keeps the view and announces that the app is offline.
+
+No reload that follows a module's failure, the user's Try again or the one at startup, may lose
+work. One check decides for all of them: a reload is unsafe while a write is in flight, or a page
+or an open dialog has unsaved changes, and unknown while an open dialog does not say whether it
+holds input (`TmModalRef.unsaved`, or the second argument of an action dialog's `guard`). A page
+says it has unsaved changes with `dirty: true` in its page context's `state`, or with the
+context's `form`; one that says neither counts as holding nothing, so a custom page with input of
+its own must publish it, beside its `tmLeaveGuard`. Unless
+it is safe the view stays and a toast says why; the entity picker's modal says it in place, beside
+its Close.
 Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings section change keeps the page and runs none. On every page route, the host registers a
@@ -1756,8 +1784,10 @@ const outcome = await inject(TmEntityActions).dialog('acme.Customer', 'set-credi
   declined warning keeps the dialog open. `run`'s `failed` is told each failure the dialog shows,
   such as for the dialog's telemetry, and its `report` gives the outcome the dialog reports in place
   of the run's, whether the run closes it or a later close does, so a dialog that shows a secret
-  keeps it to itself. `guard(check)` asks `check` before the user's ways of closing the dialog (its
-  close button, Escape, the backdrop); `close()` is never guarded.
+  keeps it to itself. `guard(check, unsaved)` asks `check` before the user's ways of closing the dialog
+  (its close button, Escape, the backdrop); `close()` is never guarded. `unsaved` says whether the
+  dialog holds input, so that a page whose code fails to load may reload when it holds none; a
+  dialog that passes none keeps the page from reloading. The generated form says it by itself.
 - **Which actions appear.** `offered(entity, { record, bulk })` lists the entity's own actions,
   not built in, that take no arguments, declare a dialog, or list fields that each take a control,
   that the declaration's `visible` admits for the record, those the declaration lists first, in its
@@ -1805,7 +1835,8 @@ export default class CustomerDetails {
 - **The read.** One read per record key and refresh, `{segment}/get` with `include` naming every
   extra the entity declares. While a read is out and a record is already held (a refresh, a step
   to another record, a return to a stale one), the held record stays on screen under a progress
-  bar, the band is `aria-busy` and Edit is disabled; `refresh({ quiet: true })` reads with neither.
+  bar, the band is `aria-busy` and Edit is disabled; `refresh({ quiet: true })` reads with none of
+  these, and an Edit pressed meanwhile starts from the record that read brings.
   With nothing held the layout renders over an empty record, busy. A read that fails replaces the
   body with `tm-error-state`, whose way out to the entity's search page is named by its plural.
 - **The record.** One Signal Forms form over the working copy, per record. Edit sends nothing: it
@@ -1866,7 +1897,7 @@ export default class CustomerDetails {
   Overwrite, which sends the same record again with `Override` and the warnings' keys confirmed
   so far); a 404 on an update asks through `deleted()`, whose Discard changes goes to the search
   page; every other failure goes to `TmErrorPresenter` with the edit kept, Try again saving again
-  where the write may have committed. Cancel clears the server errors and the summary.
+  only where the server proved that nothing committed. Cancel clears the server errors and the summary.
 - **The record's actions.** Every action the metadata offers on the record is a page action, so
   the toolbar, the Actions menu, the shortcuts and the assistant are views of the same ones:
   Clone; Activate or Deactivate by the record's state on an activatable entity; Delete, and Delete

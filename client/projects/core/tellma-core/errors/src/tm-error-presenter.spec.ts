@@ -177,6 +177,62 @@ describe('TmErrorPresenter', () => {
       expect(frozen.title()).toBe('Acme is under maintenance');
     });
 
+    it('promises to keep trying only where the host reads again by itself, and asks for Try again anywhere else', async () => {
+      const { presenter } = await setUp();
+      const offline = new TmApiError({ kind: 'offline', code: 'network' });
+      const message = (context: Parameters<typeof presenter.describe>[1]): string => presenter.describe(offline, context).message();
+      expect(message({ kind: 'read', rereads: true })).toBe("Check your connection. We'll keep trying.");
+      expect([message({ kind: 'read' }), message({ kind: 'save' }), message({ kind: 'action' })]).toEqual(Array(3).fill('Check your connection, then try again.'));
+      expect(presenter.describe(offline, { kind: 'read', rereads: true }).actions()).toEqual(['retry']);
+    });
+
+    it('says a save that may have gone through is unconfirmed, points to the record or, for a create, the list, and offers Close alone', async () => {
+      const { presenter } = await setUp();
+      const unknown = [
+        new TmApiError({ kind: 'offline', code: 'outcome-unknown' }),
+        new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' }),
+        new TmApiError({ kind: 'server', status: 200, code: 'unexpected-response' }),
+        new TmApiError({ kind: 'server', status: 504, code: 'unexpected-response' }),
+        new TmApiError({ kind: 'server', status: 500, code: 'internal' }),
+      ];
+      for (const error of unknown) {
+        const update = presenter.describe(error, { kind: 'save', entity: 'test.Center', create: false });
+        expect([update.tone, update.title(), update.message(), update.actions()]).toEqual([
+          'warning',
+          "We couldn't confirm this",
+          "We couldn't confirm whether your changes were saved. Check the record before trying to save again.",
+          ['close'],
+        ]);
+        const create = presenter.describe(error, { kind: 'save', entity: 'test.Center', create: true });
+        expect([create.title(), create.message(), create.actions()]).toEqual([
+          "We couldn't confirm this",
+          `We couldn't confirm whether your changes were saved. Check the ${TestBed.inject(TmEntities).label('test.Center', true)()} list before trying to save again.`,
+          ['close'],
+        ]);
+      }
+
+      // --- A commit that is proven, its result lost, stays its own case ---
+      expect(presenter.describe(resultLost(), { kind: 'save' }).message()).toBe('The action succeeded. Refresh the page.');
+    });
+
+    it("words another write that may have committed by the server's detail, with Close alone, and any other failure of one as before", async () => {
+      const { presenter, dialog } = await setUp();
+      const problem = { code: 'commit-unknown', status: 503, instance: '', title: 'Unconfirmed', detail: 'Your change may have been saved. Check the records before you try again.' };
+      const unknown = new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown', problem });
+      const view = presenter.describe(unknown, { kind: 'action' });
+      expect([view.tone, view.title(), view.message(), view.actions()]).toEqual(['warning', "We couldn't confirm this", problem.detail, ['close']]);
+      const lost = presenter.describe(new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), { kind: 'action' });
+      expect(lost.message()).toContain('The connection dropped before Acme answered.');
+      expect(presenter.describe(new TmApiError({ kind: 'server', status: 500, code: 'internal' }), { kind: 'action' }).actions()).toEqual(['retry']);
+
+      // The dialog offers no retry even to a caller that brings one.
+      const shown = presenter.present(unknown, { kind: 'action', retry: () => undefined });
+      expect(dialog.open?.message).toBe(problem.detail);
+      expect(dialog.open?.primary).toBeUndefined();
+      dialog.answer('close');
+      await shown;
+    });
+
     it("words each kind as the table does, with the server's items and the problem's own title", async () => {
       const { presenter } = await setUp();
       const text = (error: TmApiError): [string, string, readonly string[]] => {
@@ -185,7 +241,7 @@ describe('TmErrorPresenter', () => {
       };
       expect(text(new TmApiError({ kind: 'offline', code: 'network' }))).toEqual([
         "You're offline",
-        "Check your connection. We'll keep trying.",
+        'Check your connection, then try again.',
         ['retry'],
       ]);
       expect(text(new TmApiError({ kind: 'offline', code: 'layout-not-loaded' }))).toEqual([
@@ -199,14 +255,14 @@ describe('TmErrorPresenter', () => {
         ['close'],
       ]);
       expect(text(new TmApiError({ kind: 'offline', code: 'outcome-unknown' }))[0]).toBe("We couldn't confirm this");
-      expect(text(new TmApiError({ kind: 'unavailable', status: 503 }))).toEqual(['Acme is busy', 'Try again in a moment.', ['retry']]);
+      expect(text(new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }))).toEqual(['Acme is busy', 'Try again in a moment.', ['retry']]);
       expect(text(new TmApiError({ kind: 'client-outdated', status: 412, code: 'client-outdated' }))[2]).toEqual(['reload']);
       expect(text(new TmApiError({ kind: 'client-outdated', status: 404, code: 'server-outdated' }))).toEqual([
         'Acme is being updated',
         'Try again in a minute.',
         ['retry'],
       ]);
-      expect(text(new TmApiError({ kind: 'server', status: 500 }))[0]).toBe('Something went wrong');
+      expect(text(new TmApiError({ kind: 'server', status: 403, code: 'csrf-rejected' }))[0]).toBe('Something went wrong');
       const lost = presenter.describe(resultLost(), { kind: 'action' });
       expect([lost.tone, lost.message(), lost.actions()]).toEqual(['warning', 'The action succeeded. Refresh the page.', ['close']]);
       expect(text(new TmApiError({ kind: 'not-found', status: 404 }))[0]).toBe("This record doesn't exist or you can't see it");
@@ -236,7 +292,7 @@ describe('TmErrorPresenter', () => {
       const { presenter, dialog, fakeTelemetry } = await setUp();
       const retry = vi.fn();
       const error = new TmApiError({ kind: 'server', status: 500, code: 'internal', traceId: '4bf92f3577b34da6a3ce929d0e0e4736' });
-      const presented = presenter.present(error, { kind: 'save', retry });
+      const presented = presenter.present(error, { kind: 'action', retry });
       expect(dialog.open).toMatchObject({
         title: 'Something went wrong',
         reference: '4bf92f3577b34da6a3ce929d0e0e4736',

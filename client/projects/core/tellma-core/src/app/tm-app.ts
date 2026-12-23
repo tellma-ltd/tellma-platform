@@ -10,7 +10,7 @@ import { NavigationEnd, type NavigationError, Router, RouterOutlet } from '@angu
 import { TM_ROUTE_ERROR_VIEWS, TmRouteError, type TmRouteErrorKind } from '../routes/tm-route-error';
 import { TmRouteHost } from '../routes/tm-route-host';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
-import { tmIsChunkError } from './tm-chunk-error';
+import { tmIsChunkError, tmRetryInPlace } from './tm-chunk-error';
 import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
 
 // The app's root component and the navigation failures it shows (spec 0024
@@ -20,7 +20,9 @@ import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
 // shows `client-outdated` or `offline` until the next navigation lands.
 // Try again loads the failed address as a new document: Chromium today keeps
 // a module that failed to load as failed until its document goes, so the
-// router's own retry would fail again without a request.
+// router's own retry would fail again without a request. The routed page
+// stays usable below the view, so the document goes only while nothing on
+// it would be lost, by the check every reload after a lost module asks.
 //
 // With no newer version to blame, the failure, on the document's first
 // navigation or a later one, first reloads the document once: the recovery
@@ -38,8 +40,8 @@ export class TmNavigationFailure {
   readonly #location = inject(Location);
   readonly #host = inject(TM_SESSION_HOST);
 
-  /** The address of the navigation that failed. */
-  #url = '/';
+  /** The last navigation that lost a chunk: its address and its error. */
+  #failed!: NavigationError;
 
   /** The view to show, or `null` while navigations succeed. */
   readonly #view = signal<TmRouteErrorKind | null>(null);
@@ -77,15 +79,21 @@ export class TmNavigationFailure {
    */
   ɵfailed(failure: NavigationError): void {
     if (tmIsChunkError(failure.error)) {
-      this.#url = failure.url;
+      this.#failed = failure;
       // The recovery reload: a workaround for a Chromium bug (boot/tm-script-recovery.ts).
       void tmChunkFailure(this.#injector, failure.error, 'route').then((view) => this.#view.set(view));
     }
   }
 
-  /** Runs the failed navigation again, as a new document at its address, which fetches the chunk anew. */
+  /**
+   * Runs the failed navigation again, as a new document at its address,
+   * which fetches the chunk anew. While the browser is offline, or while the
+   * page below or a dialog holds work the new document would lose, the view
+   * stays and the app says why.
+   */
   retry(): void {
-    this.#host.location.assign(this.#location.prepareExternalUrl(this.#url));
+    const { error, url } = this.#failed;
+    tmRetryInPlace(this.#injector, error, undefined, () => this.#host.location.assign(this.#location.prepareExternalUrl(url)));
   }
 }
 

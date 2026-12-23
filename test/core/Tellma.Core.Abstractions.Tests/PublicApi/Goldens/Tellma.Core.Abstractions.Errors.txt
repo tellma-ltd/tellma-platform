@@ -63,7 +63,9 @@ public sealed class CountMismatchException : TellmaException, ISerializable
 
 public sealed class DependencyUnavailableException : TellmaException, ISerializable
     public TimeSpan? RetryAfter { get; }
+    public bool IsCommitUnknown { get; }
     public ctor(string dependency, TimeSpan? retryAfter, Exception? inner)
+    public static DependencyUnavailableException CommitUnknown(string dependency, Exception? inner)
     public string Dependency { get; }
 
 public sealed class ForbiddenException : TellmaException, ISerializable

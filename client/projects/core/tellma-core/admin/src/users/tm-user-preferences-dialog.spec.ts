@@ -12,6 +12,7 @@ import { TmApiError, type TmJsonObject, TmPermissions, TmUrls, ɵTmChunkRecovery
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
 import { TmNotificationSettingsHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmModalHarness, TmSwitchHarness } from '@tellma/core-ui-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil, TM_T17 } from '../../../src/routes/tm-app.testing.util';
@@ -232,12 +233,16 @@ describe("another user's Preferences dialog", () => {
     });
     await open();
     const sw = await pinnedBar();
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     await sw.toggle();
     await tmSettleUntil(() => status() === "Couldn't save your changes", 'the failure shows');
+    // The value the server does not have is what a reload would lose.
+    expect(ɵtmModalsUnsaved()).toEqual([true]);
     expect(await sw.isChecked()).toBe(false);
     fail = false;
     [...modal().querySelectorAll<HTMLButtonElement>('.tm-user-preferences-dialog__status-line button')].find((button) => button.textContent?.trim() === 'Try again')!.click();
     await tmSettleUntil(() => status() === 'All changes saved', 'Try again lands');
+    expect(ɵtmModalsUnsaved()).toEqual([false]);
     expect(writes('users/preferences/set')).toHaveLength(2);
     expect(events()).toEqual([
       { part: 'display', outcome: 'error' },

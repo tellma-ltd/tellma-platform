@@ -345,7 +345,7 @@ export class TmSessionPanels implements TmShellPanels {
     const inputs = dialog === 'shortcuts' ? { registered: untracked(this.#shortcuts.active) } : dialog === 'about' ? { support: this.#support } : {};
     const title = this.#l10n.ɵtext(dialog === 'pins' ? 'tm.pins.manage' : `tm.shellOverlays.dialogs.${dialog}`)();
     const data: TmShellLazyContentData = { load: this.#dialogs[dialog], inputs, height: DIALOG_HEIGHTS[dialog] };
-    this.#track(this.#modal.open(TmShellLazyContent, { size: 'md', title, data, panelClass: DIALOG_PANES[dialog] }));
+    this.#track(this.#modal.open(TmShellLazyContent, { size: 'md', title, data, panelClass: DIALOG_PANES[dialog], ...(dialog !== 'pins' && { unsaved: () => false }) }));
   }
 
   /** {@inheritDoc TmShellPanels.isOpenFor} */

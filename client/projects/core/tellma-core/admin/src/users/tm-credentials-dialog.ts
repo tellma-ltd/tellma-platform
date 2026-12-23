@@ -228,7 +228,10 @@ export class TmCredentialsDialog {
     this.#outcome = 'ok';
     this.shown.set(credentials);
     this.#ref.ɵsetTitle(this.text('title', { name: this.name() }));
-    this.dialog.guard(() => this.#mayClose());
+    this.dialog.guard(
+      () => this.#mayClose(),
+      () => !this.#copied,
+    );
   }
 
   /** Notes a copy, after which the dialog closes without asking. */
