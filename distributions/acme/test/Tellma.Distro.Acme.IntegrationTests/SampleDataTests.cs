@@ -137,7 +137,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     SELECT P.[Filter] FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId]
                     WHERE R.[Code] = N'CenterReaders' AND P.[Resource] = 'gl.Center' AND P.[Action] = 'Read';
                     """));
-                Assert.Equal(7, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'Sales';"));
+                Assert.Equal(8, await ScalarAsync<int>(db, "SELECT COUNT(*) FROM [core].[Permissions] AS P JOIN [core].[Roles] AS R ON R.[Id] = P.[RoleId] WHERE R.[Code] = N'Sales';"));
                 Assert.Equal(
                     ["acme.Currency|Read", "acme.Customer|Read", "acme.Customer|Save"],
                     await ColumnAsync(db, $"""
@@ -1023,7 +1023,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
 
             // --- Every customer with open posted lines, least headroom first, its flag the limit's breach; no draft counts ---
-            ReportResult all = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null));
+            ReportResult all = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null, null));
             Assert.Equal((ReportKind.Summary, "Credit exposure"), (all.Kind, all.Title));
             List<(int Customer, decimal Limit, decimal Open, decimal Headroom, bool Over)> rows = ExposureRows(all);
             Assert.Equal(
@@ -1035,7 +1035,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             Assert.DoesNotContain(rows, row => row.Customer == unposted);
 
             // --- The date omitted: today, a default; the customer given: that customer's row alone ---
-            ReportResult one = await CreditExposureAsync(scope, new CreditExposureArguments(null, customerId));
+            ReportResult one = await CreditExposureAsync(scope, new CreditExposureArguments(null, customerId, null));
             Assert.Equal(
                 [(nameof(CreditExposureArguments.AsOf), ReportArgumentSource.Default), (nameof(CreditExposureArguments.Customer), ReportArgumentSource.Supplied)],
                 one.Arguments.Select(static argument => (argument.Key, argument.Source)));
@@ -1043,8 +1043,95 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
+        ///     The report's least share of the credit limit in use keeps the customers whose open
+        ///     amount is at least that share of a positive limit: one exactly at the share is listed,
+        ///     one the smallest amount under it is not, and a customer without a limit never is.
+        ///     Omitted, the share leaves every customer in, the one without a limit included, and the
+        ///     customer parameter narrows a run with a share as it does one without.
+        /// </summary>
+        /// <returns>A task that completes when the shares are checked.</returns>
+        [Fact]
+        public async Task The_credit_exposure_report_lists_the_customers_from_a_share_of_their_limit()
+        {
+            // --- Customers with a limit, and one without, whose only invoices on the date are the test's own ---
+            string db = development.Acme.TenantConnectionString(Sandbox);
+            DateOnly asOf = new(1990, 6, 30);
+            List<(int Id, decimal Limit)> limited =
+            [
+                .. (await ColumnAsync(db, "SELECT TOP (5) CONCAT([Id], '|', FORMAT([CreditLimit], '0.0000', 'en-US')) FROM [acme].[Customers] WHERE [IsActive] = 1 AND [CreditLimit] > 0 AND [Code] > N'C-020' ORDER BY [Code];"))
+                    .Select(static row => row.Split('|'))
+                    .Select(static cells => (int.Parse(cells[0], CultureInfo.InvariantCulture), decimal.Parse(cells[1], CultureInfo.InvariantCulture))),
+            ];
+            int unlimited = await ScalarAsync<int>(db, "SELECT TOP (1) [Id] FROM [acme].[Customers] WHERE [IsActive] = 1 AND [CreditLimit] = 0 AND [Code] > N'C-020' ORDER BY [Code];");
+            int center = await ScalarAsync<int>(db, "SELECT TOP (1) [CenterId] FROM [acme].[SalesInvoiceLines];");
+            Assert.Equal(5, limited.Count);
+            const decimal Step = 0.0001m;
+            (int Customer, decimal Amount)[] exposures =
+            [
+                (limited[0].Id, (limited[0].Limit * 0.9m) - Step),
+                (limited[1].Id, limited[1].Limit * 0.9m),
+                (limited[2].Id, limited[2].Limit - Step),
+                (limited[3].Id, limited[3].Limit),
+                (limited[4].Id, limited[4].Limit + Step),
+                (unlimited, 1m),
+            ];
+
+            await using TenantScope scope = await SystemScopeAsync(development.Host, Sandbox);
+            EntityService<SalesInvoice, int> invoices = scope.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
+            EntitiesResult<SalesInvoice> saved = await invoices.SaveAsync(
+                [
+                    .. exposures.Select((exposure, index) => new SalesInvoice
+                    {
+                        SerialNumber = 301 + index,
+                        PostingDate = asOf,
+                        CustomerId = exposure.Customer,
+                        Lines = [new SalesInvoiceLine { CenterId = center, Amount = exposure.Amount }],
+                    }),
+                ],
+                new SaveOptions { ReturnEntities = true },
+                Token);
+            int[] ids = [.. saved.Entities.Select(static invoice => invoice.Id)];
+            try
+            {
+                _ = await invoices.ExecuteActionAsync(SalesInvoiceService.PostAction, ids, null, new ActionOptions(), Token);
+
+                async Task<int[]> ListedAsync(decimal? share, int? customer = null)
+                {
+                    ReportResult result = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, customer, share));
+                    return [.. ExposureRows(result).Select(static row => row.Customer).Order()];
+                }
+
+                // --- At 90 percent: the one exactly at it and those above; at 100, the one exactly at its limit and the one over it ---
+                Assert.Equal(new[] { limited[1].Id, limited[2].Id, limited[3].Id, limited[4].Id }.Order(), await ListedAsync(90m));
+                Assert.Equal(new[] { limited[3].Id, limited[4].Id }.Order(), await ListedAsync(100m));
+
+                // --- Even at nothing, a customer without a limit has no share of it in use ---
+                Assert.Equal(limited.Select(static customer => customer.Id).Order(), await ListedAsync(0m));
+
+                // --- Omitted: every customer, the one without a limit included ---
+                Assert.Equal(exposures.Select(static exposure => exposure.Customer).Order(), await ListedAsync(null));
+
+                // --- With one customer: that customer's share alone decides ---
+                Assert.Equal([limited[3].Id], await ListedAsync(100m, limited[3].Id));
+                Assert.Empty(await ListedAsync(100m, limited[2].Id));
+
+                // --- The share is echoed as the run's own argument ---
+                ReportResult echoed = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null, 90m));
+                Assert.Equal(
+                    ReportArgumentSource.Supplied,
+                    echoed.Arguments.Single(static argument => argument.Key == nameof(CreditExposureArguments.MinimumUtilizationPercent)).Source);
+            }
+            finally
+            {
+                // --- The test's own invoices go, so no other test counts them ---
+                _ = await invoices.DeleteByIdsAsync(ids, cancellationToken: Token);
+            }
+        }
+
+        /// <summary>
         ///     The report never widens access: a member without its grant is refused by the action's
-        ///     securable, and a member with its grant alone is refused the invoices it reads.
+        ///     securable, and a member with its grant alone is refused the invoices it reads, with a
+        ///     least share of the limit as without one.
         /// </summary>
         /// <returns>A task that completes when the refusals are checked.</returns>
         [Fact]
@@ -1069,14 +1156,20 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             await using (TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, unreported))
             {
-                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null)));
-                Assert.Equal(AcmeReports.CreditExposureResource, refused.Resource);
+                foreach (decimal? share in (decimal?[])[null, 90m])
+                {
+                    ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null, share)));
+                    Assert.Equal(AcmeReports.CreditExposureResource, refused.Resource);
+                }
             }
 
             await using (TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, unread))
             {
-                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null)));
-                Assert.NotEqual(AcmeReports.CreditExposureResource, refused.Resource);
+                foreach (decimal? share in (decimal?[])[null, 90m])
+                {
+                    ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => CreditExposureAsync(scope, new CreditExposureArguments(null, null, share)));
+                    Assert.NotEqual(AcmeReports.CreditExposureResource, refused.Resource);
+                }
             }
         }
 
@@ -1115,7 +1208,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
 
             await using TenantScope scope = await MemberScopeAsync(development.Host, Sandbox, member);
             DateOnly asOf = new(2100, 1, 1);
-            ReportResult shown = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null));
+            ReportResult shown = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, null, null));
 
             // --- The export by key, its date's key in another case ---
             ApiActionDescriptor export = scope.Services.GetRequiredService<IStackRegistry>().Find("core.Report")!.Actions
@@ -1140,7 +1233,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
             // --- With a customer picked: the export sends the run's own echo back, which writes the customer as decimal text ---
             Assert.True(shown.Table.Rows.RowCount > 0, "The sample data holds no open posted invoice.");
             int customer = Convert.ToInt32(shown.Table.Rows.GetBuffer(shown.Table.ColumnOrdinals[0][0]).GetValue(0), CultureInfo.InvariantCulture);
-            ReportResult picked = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, customer));
+            ReportResult picked = await CreditExposureAsync(scope, new CreditExposureArguments(asOf, customer, null));
             var echoed = picked.Arguments
                 .Where(static argument => argument.Value is not null)
                 .ToDictionary(static argument => argument.Key, static argument => argument.Value!.Value, StringComparer.Ordinal);

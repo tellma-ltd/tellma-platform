@@ -73,11 +73,32 @@ namespace Tellma.Distro.Acme.Services
             Chart: null,
             DrillColumns: null);
 
+        // An omitted parameter folds only the comparisons that name it, so the positive limit beside
+        // the share would still drop customers from a run without one; and a group-level predicate,
+        // folded or not, narrows which rows drill. The share therefore has a document of its own.
+        /// <summary>
+        ///     The same document with the customers' groups kept by the share of their limit in use:
+        ///     those with a positive credit limit whose open amount is at least the percentage of it.
+        ///     The amounts are multiplied rather than divided, so a customer exactly at the share is
+        ///     kept.
+        /// </summary>
+        private static readonly ReportDocument CreditExposureFromShare = CreditExposure with
+        {
+            Parameters = [.. CreditExposure.Parameters!, Parameter(nameof(CreditExposureArguments.MinimumUtilizationPercent), "Numeric", required: false, @default: null, entity: null)],
+            Summary = CreditExposure.Summary! with
+            {
+                Having = "max(Invoice.Customer.CreditLimit) > 0 and sum(Amount) * 100 >= max(Invoice.Customer.CreditLimit) * @MinimumUtilizationPercent",
+            },
+        };
+
         /// <summary>
         ///     Runs the credit exposure report: per customer with open invoices posted on or before
         ///     the date, the credit limit, the open amount, the headroom and an over-limit flag.
         /// </summary>
-        /// <param name="arguments">The date, today when omitted, and optionally the one customer.</param>
+        /// <param name="arguments">
+        ///     The date, today when omitted, and optionally the one customer, and the least share of
+        ///     their credit limit the listed customers use.
+        /// </param>
         /// <param name="cancellationToken">Cancels the run, and its statement on the server.</param>
         /// <returns>The summary, its date echoed as a default when omitted.</returns>
         /// <exception cref="ForbiddenException">The viewer may not read the invoice lines, or a path the report reads.</exception>
@@ -87,7 +108,8 @@ namespace Tellma.Distro.Acme.Services
         {
             ArgumentNullException.ThrowIfNull(arguments);
 
-            // --- Only what the request gives: an omitted date takes the document's default, an omitted customer folds away ---
+            // --- Only what the request gives: an omitted date takes the document's default, an omitted customer folds away,
+            // and without a least share every customer is listed ---
             Dictionary<string, JsonElement> values = new(StringComparer.Ordinal);
             if (arguments.AsOf is DateOnly asOf)
             {
@@ -99,7 +121,14 @@ namespace Tellma.Distro.Acme.Services
                 values[nameof(CreditExposureArguments.Customer)] = JsonSerializer.SerializeToElement(customer, TellmaJson.Options);
             }
 
-            return results.RunAsync(Root, ReportKind.Summary, CreditExposure, values, CreditExposureTitleKey, cancellationToken);
+            ReportDocument document = CreditExposure;
+            if (arguments.MinimumUtilizationPercent is decimal share)
+            {
+                values[nameof(CreditExposureArguments.MinimumUtilizationPercent)] = JsonSerializer.SerializeToElement(share, TellmaJson.Options);
+                document = CreditExposureFromShare;
+            }
+
+            return results.RunAsync(Root, ReportKind.Summary, document, values, CreditExposureTitleKey, cancellationToken);
         }
 
         /// <summary>One of the document's parameters, labelled as its arguments record's member is by default.</summary>

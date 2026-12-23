@@ -379,7 +379,7 @@ namespace Tellma.Distro.Acme.Development
                     AcmeSampleData.InvoiceApproversRoleCode, AcmeSampleData.UserReadersRoleCode, AcmeSampleData.AuditorsRoleCode,
                 ]).ConfigureAwait(false);
 
-            // --- The grants: the sales pages for Sales, a filtered read of the centers for the readers, the customers for their
+            // --- The grants: the sales pages and the credit exposure report for Sales, a filtered read of the centers for the readers, the customers for their
             // editors, and the sales pages' reads with the invoices' assign and post for the approvers ---
             static Permission Grant(string resource, string action, string? filter = null)
             {
@@ -405,6 +405,7 @@ namespace Tellma.Distro.Acme.Development
                         Grant(InvoiceResource, CloseActionName),
                         Grant(InvoiceLineResource, AccessActions.Read),
                         Grant(GlResources.Center, AccessActions.Read),
+                        Grant(AcmeReports.CreditExposureResource, AccessActions.Read),
                     ],
                 });
             }

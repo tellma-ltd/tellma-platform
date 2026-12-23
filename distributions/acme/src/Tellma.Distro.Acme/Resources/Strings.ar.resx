@@ -130,7 +130,13 @@
     <value>تشغيل المراجعة</value>
   </data>
   <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
-    <value>{count, plural, zero {لا يوجد عملاء لديهم حد ائتمان.} one {عميل واحد لديه حد ائتمان.} two {عميلان لديهما حد ائتمان.} few {# عملاء لديهم حد ائتمان.} many {# عميلًا لديهم حد ائتمان.} other {# عميل لديهم حد ائتمان.}}</value>
+    <value>{count, plural, zero {لا يوجد عملاء استخدموا {threshold, number}% أو أكثر من حد الائتمان.} one {عميل واحد استخدم {threshold, number}% أو أكثر من حد الائتمان.} two {عميلان استخدما {threshold, number}% أو أكثر من حد الائتمان.} few {# عملاء استخدموا {threshold, number}% أو أكثر من حد الائتمان.} many {# عميلًا استخدموا {threshold, number}% أو أكثر من حد الائتمان.} other {# عميل استخدموا {threshold, number}% أو أكثر من حد الائتمان.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Outstanding" xml:space="preserve">
+    <value>المبلغ المستحق</value>
+  </data>
+  <data name="Acme_CreditReview_Utilization" xml:space="preserve">
+    <value>نسبة الاستخدام</value>
   </data>
   <data name="Acme_CreditReview_Failed" xml:space="preserve">
     <value>تعذّر تشغيل المراجعة.</value>
@@ -147,6 +153,9 @@
   </data>
   <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
     <value>العميل</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_MinimumUtilizationPercent" xml:space="preserve">
+    <value>الحد الأدنى لنسبة الاستخدام (%)</value>
   </data>
   <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
     <value>حد الائتمان</value>

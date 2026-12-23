@@ -27513,7 +27513,8 @@
       "CreditExposureArguments": {
         "required": [
           "asOf",
-          "customer"
+          "customer",
+          "minimumUtilizationPercent"
         ],
         "type": "object",
         "properties": {
@@ -27530,6 +27531,14 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "minimumUtilizationPercent": {
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "decimal"
           }
         }
       },
