@@ -3,12 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Composition;
@@ -129,6 +131,43 @@ namespace Tellma.Core.Tests.Sharing
                 .Shareable<ShNote, ShNoteShare>(" ")))));
 
             Assert.Equal("notificationType", exception.ParamName);
+        }
+
+        [Fact]
+        public async Task The_share_notice_is_grouped_under_the_category_given_and_under_the_reports_without_one()
+        {
+            Assert.Equal("reports", await CategoryAsync(static contribution => contribution.Shareable<ShNote, ShNoteShare>(Notice)));
+            Assert.Equal("documents", await CategoryAsync(static contribution => contribution.Shareable<ShNote, ShNoteShare>(Notice, "documents")));
+
+            // --- The registered type's category, as the notification settings group it ---
+            static async Task<string> CategoryAsync(Action<FeatureContribution> share)
+            {
+                await using ServiceProvider provider = TestComposition.Compose(tellma => tellma.AddFeature(new TestFeature<Tag.A>("fixture", contribute: contribution => share(contribution.Entity<ShNote, ShNoteService>()))))
+                    .BuildServiceProvider(validateScopes: true);
+                INotificationTypeRegistry types = provider.GetRequiredService<INotificationTypeRegistry>();
+                string category = types.Find(Notice)!.Category;
+                Assert.Contains(category, types.Categories);
+                return category;
+            }
+        }
+
+        [Fact]
+        public async Task A_malformed_notification_category_is_refused()
+        {
+            IReadOnlyList<CompositionProblem> problems = await CheckAsync(static contribution => contribution
+                .Entity<ShNote, ShNoteService>()
+                .Shareable<ShNote, ShNoteShare>(Notice, "My documents"));
+
+            CompositionProblem problem = Assert.Single(problems, static candidate => candidate.Problem.Contains("My documents", StringComparison.Ordinal));
+            Assert.Equal("The notification type 'fixture.note.shared' of the feature 'fixture' has the category 'My documents', which is not well formed.", problem.Problem);
+        }
+
+        [Fact]
+        public void A_blank_notification_category_is_refused_where_it_is_declared()
+        {
+            ArgumentException exception = Assert.Throws<ArgumentException>(() => new FeatureContribution().Shareable<ShNote, ShNoteShare>(Notice, " "));
+
+            Assert.Equal("notificationCategory", exception.ParamName);
         }
 
         /// <summary>Composes a fixture feature, builds the provider and runs every startup check.</summary>

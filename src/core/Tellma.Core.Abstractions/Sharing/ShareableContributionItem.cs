@@ -22,5 +22,6 @@ namespace Tellma.Core.Abstractions.Sharing
     /// <param name="EntityType">The shareable entity, a top-level entity implementing <see cref="IShareable" />.</param>
     /// <param name="ShareType">The share entity beside it, an <c>Entity&lt;int&gt;</c> implementing <see cref="IShareRow" />.</param>
     /// <param name="NotificationType">The key of the notification type a newly added user grant raises, such as <c>core.report.shared</c>.</param>
-    public sealed record ShareableContributionItem(Type EntityType, Type ShareType, string NotificationType) : FeatureContributionItem;
+    /// <param name="NotificationCategory">The category that groups that type in the user's notification settings, such as <c>reports</c>.</param>
+    public sealed record ShareableContributionItem(Type EntityType, Type ShareType, string NotificationType, string NotificationCategory) : FeatureContributionItem;
 }

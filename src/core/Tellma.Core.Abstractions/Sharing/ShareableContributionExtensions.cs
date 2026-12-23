@@ -27,16 +27,23 @@ namespace Tellma.Core.Abstractions.Sharing
         /// <typeparam name="TShare">The share entity.</typeparam>
         /// <param name="contribution">The contribution.</param>
         /// <param name="notificationType">The key of the notification type a new user grant raises, such as <c>core.report.shared</c>.</param>
+        /// <param name="notificationCategory">
+        ///     The category that groups that type in the user's notification settings: a lowercase
+        ///     identifier, <c>reports</c> unless given. Its label is the resource
+        ///     <c>NotificationCategory_&lt;category&gt;</c>, which the package that first uses the
+        ///     category declares.
+        /// </param>
         /// <returns>The contribution, for chaining.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="contribution" /> is null.</exception>
-        /// <exception cref="ArgumentException"><paramref name="notificationType" /> is null, empty or white space.</exception>
-        public static FeatureContribution Shareable<TEntity, TShare>(this FeatureContribution contribution, string notificationType)
+        /// <exception cref="ArgumentException"><paramref name="notificationType" /> or <paramref name="notificationCategory" /> is null, empty or white space.</exception>
+        public static FeatureContribution Shareable<TEntity, TShare>(this FeatureContribution contribution, string notificationType, string notificationCategory = "reports")
             where TEntity : TopLevelEntity, IShareable
             where TShare : Entity<int>, IShareRow
         {
             ArgumentNullException.ThrowIfNull(contribution);
             ArgumentException.ThrowIfNullOrWhiteSpace(notificationType);
-            return contribution.Add(new ShareableContributionItem(typeof(TEntity), typeof(TShare), notificationType));
+            ArgumentException.ThrowIfNullOrWhiteSpace(notificationCategory);
+            return contribution.Add(new ShareableContributionItem(typeof(TEntity), typeof(TShare), notificationType, notificationCategory));
         }
     }
 }

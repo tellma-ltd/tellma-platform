@@ -27,10 +27,6 @@ namespace Tellma.Core.Composition.Realizers
     /// </summary>
     internal sealed class ShareableContributionRealizer : IContributionRealizer<ShareableContributionItem>
     {
-        // Spec 0021 §2.3 catalogues the share notice under the reports group.
-        /// <summary>The notification settings group every share notice belongs to.</summary>
-        private const string NoticeCategory = "reports";
-
         /// <inheritdoc />
         public void Realize(ShareableContributionItem item, ITellmaFeature owner, RealizationContext context)
         {
@@ -102,8 +98,9 @@ namespace Tellma.Core.Composition.Realizers
             context.Record.Services.Add(new ContributedService(commandsService, commands, owner));
 
             // --- The notice of a new user grant, which opens the shared row ---
+            // Its category is the declaration's, whose grammar the notification types' check judges with every other type's.
             // The row's resource is the entity's name: its table's schema and the declared class's name.
-            NotificationTypeDescriptor descriptor = new(item.NotificationType, NoticeCategory, Mutable: true, TargetResource: Resource(entity));
+            NotificationTypeDescriptor descriptor = new(item.NotificationType, item.NotificationCategory, Mutable: true, TargetResource: Resource(entity));
             context.Record.NotificationTypes.Add(new ContributedNotificationType(descriptor, owner));
             _ = context.Services.AddSingleton(descriptor);
         }
