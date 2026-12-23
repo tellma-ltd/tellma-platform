@@ -207,6 +207,33 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
+        public async Task A_coded_reports_background_export_asks_nothing_of_the_reports_which_an_inline_ones_start_and_run_both_check()
+        {
+            // --- The reports' read asks for a recent sign-in, which no job can give ---
+            await SeedWidgetsAsync(3);
+            using var document = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
+            ReportExportRequest inline = new(null, new ReportInline(Widgets, ReportKind.List, document.RootElement.Clone(), Name: null, Title: "Codes"), null, null);
+            _ = fixture.SensitiveReads.Add(CoreResources.Report);
+
+            // --- An inline report's start is refused for it before a job is stored ---
+            await RefusedAsync((CoreResources.Report, AccessActions.Read), () => InvokeAsync(ImporterId, CoreResources.Report, "export/start", inline));
+
+            // --- A coded one starts and runs to its workbook ---
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["Kind"] = JsonSerializer.SerializeToElement("Plain") };
+            JobAccepted coded = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, CoreResources.Report, "export/start", new ReportExportRequest(null, null, ExportedReports.PlatformKey, arguments)));
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(3, (int)(await fixture.RowAsync("[core].[Exports]", Invariant($"[JobId] = {coded.JobId}")))["RowCount"]!);
+
+            // --- An inline one queued before the read asked for it fails in its run, once, and keeps nothing ---
+            fixture.SensitiveReads.Clear();
+            JobAccepted queued = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, CoreResources.Report, "export/start", inline));
+            _ = fixture.SensitiveReads.Add(CoreResources.Report);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ExportStepUpRequired);
+            Assert.Equal(1, (await fixture.JobAsync(queued.JobId)).Attempts);
+            Assert.Equal(1, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Exports];"));
+        }
+
+        [Fact]
         public async Task An_export_for_import_start_writes_the_editable_shape_of_the_rows_it_names()
         {
             await SeedWidgetsAsync(3);

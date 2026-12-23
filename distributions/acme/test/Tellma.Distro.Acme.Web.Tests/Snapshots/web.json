@@ -13011,10 +13011,6 @@
           "200": {
             "description": "OK"
           }
-        },
-        "x-tellma-securable": {
-          "resource": "core.Report",
-          "action": "Read"
         }
       }
     },
@@ -13140,10 +13136,6 @@
               }
             }
           }
-        },
-        "x-tellma-securable": {
-          "resource": "core.Report",
-          "action": "Read"
         }
       }
     },

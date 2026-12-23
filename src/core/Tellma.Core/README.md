@@ -2419,6 +2419,11 @@ as no stack's `export/start` does.
 
 - **Pages.** `IReportEngine.PagesAsync` reads a list or a summary as every page of `MaxTake` rows.
   The first page of a list or a summary counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
+- **Who may export.** Both routes admit any member, and the source the request names decides, before
+  anything is loaded, on both routes and again when the job runs. A stored or an inline report asks
+  for `core.Report` × `Read`, then for the data it reads. A coded report asks for its own securable
+  and its data, and for nothing of `core.Report`: a role that opens a coded report also exports it.
+  A key no report has is a bad request for every caller.
   synchronously; `MaxExportRows`, within one worksheet, in a job), so an export past it is refused
   as `413 Excel.ExportRowLimitExceeded` before any file exists, naming `export/start` when that
   route writes more. A summary's partials fold page by page, so the last page's totals are the

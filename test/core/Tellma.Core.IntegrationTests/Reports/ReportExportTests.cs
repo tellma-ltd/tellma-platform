@@ -27,6 +27,7 @@ using Tellma.Core.IntegrationTests.Data;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 using Tellma.Core.Reports;
+using Tellma.Core.Sharing;
 using Tellma.Testing.Entities;
 
 namespace Tellma.Core.IntegrationTests.Reports
@@ -39,7 +40,8 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     invoking the report action once, a custom one titled by its title key, and the refusals of
     ///     a report without an export and of a custom export started in the background; a background
     ///     export's progress; a chart under the synchronous
-    ///     cap; a start's argument refusals; the viewer's grants; a file column; and a ragged tree's
+    ///     cap; a start's argument refusals; the grant each source asks for, on both routes and in the
+    ///     job; the viewer's grants; a file column; and a ragged tree's
     ///     empty levels.
     /// </summary>
     /// <param name="fixture">The seeded tenant databases.</param>
@@ -443,6 +445,108 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(0, instance.GetRequiredService<ExportedRuns>().Platform);
         }
 
+        // --- Authorization by source, on both routes and in the job (spec 0033 §12.1) ---
+
+        [Fact]
+        public async Task A_coded_report_exports_without_any_grant_on_the_reports_while_a_stored_and_an_inline_one_are_refused_before_they_load()
+        {
+            // --- One who reads widgets and runs the coded reports, on an instance that grants no one the reports ---
+            await using ServiceProvider instance = CreateInstance(grantReports: false);
+            string subject = await CallerAsync("Coded reports only", ReadWidgets, RunExported);
+            ReportExportRequest coded = Coded(ExportedReports.PlatformKey, ("Kind", "\"Plain\""));
+
+            // --- The platform's export, its background start and the job's own run, and a custom export ---
+            await using (ExportOutcome outcome = await ExportAsync(subject, coded, instance))
+            {
+                Assert.Equal(3, outcome.Rows);
+            }
+
+            _ = await StartAsync(subject, coded, instance);
+            await using (ExportOutcome outcome = await RunAsync(subject, coded, instance))
+            {
+                Assert.Equal(3, outcome.Rows);
+            }
+
+            await using (ExportOutcome outcome = await ExportAsync(subject, Coded(ExportedReports.CustomKey), instance))
+            {
+                Assert.Equal(5, outcome.Rows);
+            }
+
+            // --- A stored report everyone is granted, one that does not exist, one through a dashboard, an inline one
+            // and one whose document is no report: all refused alike, so none was looked up or read ---
+            int stored = await fixture.NextReportIdAsync();
+            await fixture.SeedStandardAsync(ConnectDatabase.TenantA, stored, ReportKind.List, Codes);
+            ReportExportRequest[] others =
+            [
+                new(stored, null, null, null),
+                new(int.MaxValue, null, null, null),
+                new(stored, null, null, null, DashboardId: 1),
+                Export(ReportKind.List, Codes),
+                Export(ReportKind.List, /*lang=json,strict*/ """{ "formatVersion": 2, "nonesuch": {} }"""),
+            ];
+            foreach (ReportExportRequest request in others)
+            {
+                foreach (Func<Task> export in (Func<Task>[])[() => ExportAsync(subject, request, instance), () => StartAsync(subject, request, instance), () => RunAsync(subject, request, instance)])
+                {
+                    ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(export);
+                    Assert.Equal((ReportRunDatabase.Reports, AccessActions.Read), (refused.Resource, refused.Action));
+                }
+            }
+
+            // --- With the reports' read and nothing else changed, the same caller exports the stored one and the inline one ---
+            string reader = await CallerAsync("Report reader", ReadWidgets, (ReportRunDatabase.Reports, AccessActions.Read, null));
+            foreach (ReportExportRequest request in (ReportExportRequest[])[others[0], others[3]])
+            {
+                await using ExportOutcome waited = await ExportAsync(reader, request, instance);
+                await using ExportOutcome queued = await RunAsync(reader, request, instance);
+                _ = await StartAsync(reader, request, instance);
+                Assert.Equal((5, 5), (waited.Rows, queued.Rows));
+            }
+        }
+
+        [Fact]
+        public async Task Reading_the_reports_opens_no_coded_report_whose_own_grant_is_checked_before_its_arguments_and_no_data()
+        {
+            await using ServiceProvider instance = CreateInstance();
+
+            // --- One who reads every report but runs no coded one: refused the coded report's own securable, though
+            // the required argument is missing, which only one who holds the grant is told ---
+            string reader = await CallerAsync("Every report reader", ReadWidgets, (ReportRunDatabase.Reports, AccessActions.Read, null));
+            ReportExportRequest missing = Coded(ExportedReports.PlatformKey);
+            foreach (Func<Task> export in (Func<Task>[])
+                [() => ExportAsync(reader, missing, instance), () => StartAsync(reader, missing, instance), () => RunAsync(reader, missing, instance), () => ExportAsync(reader, Coded(ExportedReports.CustomKey), instance)])
+            {
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(export);
+                Assert.Equal((ExportedResource, AccessActions.Read), (refused.Resource, refused.Action));
+            }
+
+            ExportedRuns runs = instance.GetRequiredService<ExportedRuns>();
+            Assert.Equal((0, 0), (runs.Platform, runs.Custom));
+
+            // --- One who holds both but not the data: every source is refused the widgets ---
+            string dataless = await CallerAsync("No data", RunExported, (ReportRunDatabase.Reports, AccessActions.Read, null));
+            int stored = await fixture.NextReportIdAsync();
+            await fixture.SeedStandardAsync(ConnectDatabase.TenantA, stored, ReportKind.List, Codes);
+            foreach (ReportExportRequest request in (ReportExportRequest[])
+                [Coded(ExportedReports.PlatformKey, ("Kind", "\"Plain\"")), Coded(ExportedReports.CustomKey), new(stored, null, null, null), Export(ReportKind.List, Codes)])
+            {
+                ForbiddenException refused = await Assert.ThrowsAsync<ForbiddenException>(() => ExportAsync(dataless, request, instance));
+                Assert.Equal((Widgets, AccessActions.Read), (refused.Resource, refused.Action));
+            }
+        }
+
+        [Fact]
+        public async Task An_unknown_key_is_a_bad_request_for_a_caller_with_no_grant_at_all_as_for_any_other()
+        {
+            await using ServiceProvider instance = CreateInstance(grantReports: false);
+            string subject = await CallerAsync("No grant at all");
+            ReportExportRequest unknown = Coded("exported-nonesuch");
+
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => ExportAsync(subject, unknown, instance));
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => StartAsync(subject, unknown, instance));
+            _ = await Assert.ThrowsAsync<BadRequestException>(() => RunAsync(subject, unknown, instance));
+        }
+
         // --- The background: an export's progress (spec 0019 §12.3) ---
 
         [Fact]
@@ -555,7 +659,6 @@ namespace Tellma.Core.IntegrationTests.Reports
         public async Task An_export_by_a_filtered_viewer_writes_only_their_rows_and_a_path_they_may_not_read_is_refused()
         {
             string filtered = await CallerAsync("Filtered exporter", (Widgets, AccessActions.Read, "Kind = 'Plain'"));
-            const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""";
 
             await using (ExportOutcome outcome = await ExportAsync(filtered, Export(ReportKind.List, Codes)))
             {
@@ -592,6 +695,9 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(["Owner", "contract.pdf"], Assert.Single(rows).Cells);
         }
 
+        /// <summary>Every widget by code.</summary>
+        private const string Codes = /*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""";
+
         /// <summary>Widgets by kind down and the year they are due across, counted.</summary>
         private const string KindsByYear = /*lang=json,strict*/ """
             {
@@ -617,11 +723,22 @@ namespace Tellma.Core.IntegrationTests.Reports
         }
 
         /// <summary>An instance composing the exported coded reports' feature.</summary>
+        /// <param name="grantReports">
+        ///     Whether every member reads the reports they own or are granted, as in production. Without
+        ///     it only a role's permission reads a report, so a caller may hold no right on them at all.
+        /// </param>
         /// <returns>The instance.</returns>
-        private ServiceProvider CreateInstance()
+        private ServiceProvider CreateInstance(bool grantReports = true)
         {
             return fixture.Connect.CreateInstance(
-                configure: static services => services.AddSingleton<ExportedRuns>(),
+                configure: services =>
+                {
+                    _ = services.AddSingleton<ExportedRuns>();
+                    if (!grantReports)
+                    {
+                        Assert.True(services.Remove(services.Single(static service => service.ImplementationType == typeof(ShareableAccessCriteria<Report, ReportShare>))));
+                    }
+                },
                 compose: static tellma => tellma.AddFeature(new ExportedReportsFeature()));
         }
 
@@ -673,6 +790,18 @@ namespace Tellma.Core.IntegrationTests.Reports
         {
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: services);
             return Assert.IsType<JobAccepted>(await InvokeAsync(scope, "export/start", request));
+        }
+
+        /// <summary>Runs a report's export as its background job does, as its requester.</summary>
+        /// <param name="subject">The requester's subject.</param>
+        /// <param name="request">The export, as its start received it.</param>
+        /// <param name="services">The instance.</param>
+        /// <returns>The workbook.</returns>
+        private async Task<ExportOutcome> RunAsync(string subject, ReportExportRequest request, IServiceProvider services)
+        {
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: services);
+            ExportRun run = new(scope.ServiceProvider.GetRequiredService<ExcelContextFactory>().Create(), static (_, _) => { });
+            return await scope.ServiceProvider.GetRequiredService<ReportExporter>().RunAsync(request, run, Token);
         }
 
         /// <summary>Invokes one of the reports' actions, as its route does.</summary>

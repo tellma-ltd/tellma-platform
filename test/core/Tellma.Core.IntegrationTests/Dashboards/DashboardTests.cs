@@ -16,6 +16,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Dashboards;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.Abstractions.Validation;
@@ -30,7 +31,8 @@ namespace Tellma.Core.IntegrationTests.Dashboards
     ///     The stored dashboards against a real tenant database: a save with its widgets and a later
     ///     save that syncs them; the default title in each content slot; shares beside the save; a
     ///     report a dashboard shows refused deletion; the dashboards that show a report, capped per
-    ///     report; a run admitted through a dashboard, as a two-step check admits it; the view extra
+    ///     report; a run admitted through a dashboard, as a two-step check admits it, and an export
+    ///     admitted the same way; the view extra
     ///     with each tile's report summary, parameters, readability and missing access in the read's own round
     ///     trip; and the audience's per-tile data.
     ///     The class has its own databases, so it alone seeds their users, roles, reports and dashboards.
@@ -382,6 +384,30 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         }
 
         [Fact]
+        public async Task A_viewer_exports_a_report_through_a_dashboard_that_shows_it_and_not_without_it()
+        {
+            (_, string owner) = await fixture.SeedCallerAsync("Exported owner", ReadWidgets);
+            (int viewer, string viewerSubject) = await fixture.SeedCallerAsync("Exported viewer", ReadWidgets);
+            (_, string stranger) = await fixture.SeedCallerAsync("Exported stranger", ReadWidgets);
+            int shown = await fixture.SaveAsync(owner, ReportKind.List, Codes);
+            int other = await fixture.SaveAsync(owner, ReportKind.List, Codes);
+            int board = await CreateAsync(owner, "Exported", Report(shown));
+            await ActAsync(owner, ShareableNames.ShareAction, [board], new ShareArguments([new UserGrant(viewer, ShareAccess.View)], null));
+
+            // --- The dashboard admits the report it shows, on both routes ---
+            Assert.Equal(5, await ExportAsync(viewerSubject, "export", shown, board));
+            Assert.Null(await ExportAsync(viewerSubject, "export/start", shown, board));
+
+            // --- Without the dashboard, for a report it does not show, and for one who may not view it: not found ---
+            foreach (string route in (string[])["export", "export/start"])
+            {
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => ExportAsync(viewerSubject, route, shown, null));
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => ExportAsync(viewerSubject, route, other, board));
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => ExportAsync(stranger, route, shown, board));
+            }
+        }
+
+        [Fact]
         public async Task A_reader_of_every_dashboard_runs_a_report_through_any_that_shows_it()
         {
             (_, string owner) = await fixture.SeedCallerAsync("Unrestricted owner", ReadWidgets);
@@ -716,6 +742,31 @@ namespace Tellma.Core.IntegrationTests.Dashboards
             {
                 return false;
             }
+        }
+
+        /// <summary>Exports a stored report through one of the reports' two routes.</summary>
+        /// <param name="subject">The caller's subject.</param>
+        /// <param name="route">The route: <c>export</c> or <c>export/start</c>.</param>
+        /// <param name="report">The report.</param>
+        /// <param name="dashboard">The dashboard it is read through; null for none.</param>
+        /// <returns>The workbook's rows; null for a started job.</returns>
+        private async Task<int?> ExportAsync(string subject, string route, int report, int? dashboard)
+        {
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
+            ApiActionDescriptor action = scope.ServiceProvider.GetRequiredService<IStackRegistry>().Find(ReportRunDatabase.Reports)!.Actions
+                .OfType<ApiActionDescriptor>()
+                .Single(candidate => candidate.Name == route);
+            object? answered = await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(action, new ReportExportRequest(report, null, null, null, dashboard), Token);
+            if (answered is ExportOutcome outcome)
+            {
+                await using (outcome)
+                {
+                    return outcome.Rows;
+                }
+            }
+
+            _ = Assert.IsType<JobAccepted>(answered);
+            return null;
         }
 
         /// <summary>A member of a JSON object, null when it is absent or null.</summary>

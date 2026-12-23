@@ -222,15 +222,20 @@ namespace Tellma.Core.Reports
         ///     coded report without an export.
         /// </exception>
         /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
-        /// <exception cref="ForbiddenException">The caller may not read the report's root, one of its paths, or a coded report.</exception>
+        /// <exception cref="ForbiddenException">
+        ///     The caller may not read reports, for a stored or an inline one, or its root or one of its
+        ///     paths; or a coded report, which asks for its own securable and no grant on the reports.
+        /// </exception>
         /// <exception cref="ValidationException">The inline document is invalid, or an argument is missing or does not convert.</exception>
         /// <exception cref="LimitExceededException">
         ///     The rows exceed the synchronous export's, naming the background route when it writes
         ///     more, or a pivot's sheet is wider or longer than a worksheet.
         /// </exception>
         // A workbook is no tool result, so the agents read reports through their own tool instead
-        // (spec 0033 §12, spec 0016 §11.6).
-        [ApiAction("export", Action = AccessActions.Read, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
+        // (spec 0033 §12, spec 0016 §11.6). The routes admit any member, since they also export the
+        // coded reports, whose readers may hold no grant on the reports: the exporter authorizes by
+        // the source the request names (spec 0033 §12.1).
+        [ApiAction("export", MemberOnly = true, Mutation = false, Idempotent = true, Long = true, Mcp = McpExposure.Hidden)]
         [RatePolicy(TellmaRatePolicies.Reports)]
         public Task<ExportOutcome> ExportAsync(ReportExportRequest request, CancellationToken cancellationToken = default)
         {
@@ -252,11 +257,14 @@ namespace Tellma.Core.Reports
         ///     export; or it is too large for a job.
         /// </exception>
         /// <exception cref="NotFoundException">The stored report does not exist, or the caller may not see it.</exception>
-        /// <exception cref="ForbiddenException">The caller may not read the report's root, or a coded report.</exception>
+        /// <exception cref="ForbiddenException">
+        ///     The caller may not read reports, for a stored or an inline one, or its root; or a coded
+        ///     report, which asks for its own securable and no grant on the reports.
+        /// </exception>
         /// <exception cref="ValidationException">The inline document is invalid, or an argument is missing or does not convert.</exception>
         // A start only enqueues, so it takes no reports' permit, as no stack's export/start does
         // (spec 0016 §4.3, §8.2).
-        [ApiAction("export/start", Action = AccessActions.Read, Mutation = true, Idempotent = false, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)]
+        [ApiAction("export/start", MemberOnly = true, Mutation = true, Idempotent = false, AllowWhenReadOnly = true, Mcp = McpExposure.Hidden)]
         public Task<JobAccepted> StartExportAsync(ReportExportRequest request, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
