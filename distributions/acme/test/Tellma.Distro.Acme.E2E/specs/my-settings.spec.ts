@@ -303,8 +303,11 @@ test.describe('my settings', () => {
     cast,
     lang,
   }) => {
-    // --- The provider's refusal, which the mail drop never gives: the server's answer for it ---
-    await page.route('**/users/me/test-notification', (route) => route.fulfill({ json: 'Rejected' }));
+    // --- The provider's refusal, which the mail drop never gives: the server's answer for it. On the
+    // context, whose routes also see what the service worker sends for the page ---
+    await page
+      .context()
+      .route('**/users/me/test-notification', (route) => route.fulfill({ json: 'Rejected' }));
     await openTenant(page, cast.user);
     await page.goto('/1/me/notifications');
     const row = page.locator('li.tm-notification-settings__test[data-channel="email"]');
