@@ -1,7 +1,8 @@
 /**
  * The Vitest preset of a Tellma client workspace: the unit runner's reporters, with a watchdog
  * that ends a run which stops making progress and writes what was pending; the restore of every
- * spy and stub before each test; and the browser server's port, outside every operating system's
+ * spy and stub before each test; the release of focus after each test, before the TestBed's reset;
+ * and the browser server's port, outside every operating system's
  * default range of ephemeral ports, which an environment variable can move.
  *
  * The Angular unit-test builder reads it as its runner configuration. A workspace's
@@ -23,6 +24,8 @@
 //
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
+
+import { fileURLToPath } from 'node:url';
 
 import { isAgent } from 'std-env';
 import type { ViteUserConfig } from 'vitest/config';
@@ -77,7 +80,8 @@ export interface TmVitestConfigOptions {
 /**
  * The Vitest preset: Vitest's default reporters, then the watchdog; and before each test, the
  * restore of every spy made with `vi.spyOn` and of every global and environment variable stubbed
- * with `vi.stubGlobal` or `vi.stubEnv`.
+ * with `vi.stubGlobal` or `vi.stubEnv`; and after each test, the release of the focus it left in a
+ * field, before the TestBed is reset.
  *
  * Naming any reporter replaces Vitest's defaults, so the preset names them again as Vitest picks
  * them itself: the agent reporter under a coding agent (as `std-env` detects one), else the default
@@ -89,6 +93,12 @@ export interface TmVitestConfigOptions {
  * would otherwise stay in force for whichever files follow it in the same page, which depends on
  * how the run splits the files between its workers. A test therefore starts from the real
  * implementations, whatever ran before it in its page or its file.
+ *
+ * A field that acts as focus leaves it, such as an entity picker with text typed in it, would
+ * otherwise act during the TestBed's reset, when Chromium fires `focusout` on the element being
+ * removed: its handler then reads an injector that is gone, and the error fails the whole run
+ * outside any test. A spec's own `afterEach` runs before the preset's, so a spec leaves the reset
+ * to the unit-test builder, which resets the TestBed after every test.
  *
  * The browser server listens on {@link TM_VITEST_BROWSER_PORT}, or on the port the
  * `TELLMA_VITEST_BROWSER_PORT` environment variable names, or the next free port when another run
@@ -120,6 +130,9 @@ export function tmVitestConfig(options: TmVitestConfigOptions = {}): ViteUserCon
       restoreMocks: true,
       unstubGlobals: true,
       unstubEnvs: true,
+      // After each test: focus leaves the field the test left it in, before the TestBed's reset. The
+      // builder's own setup files come first in the merged list, so their hooks run after this one's.
+      setupFiles: [fileURLToPath(new URL('./release-focus.js', import.meta.url))],
       // The browser server's first port, clear of the default ephemeral ranges unless the environment
       // moves it; a port in use moves it on.
       browser: { api: { port: browserPort(), strictPort: false } },

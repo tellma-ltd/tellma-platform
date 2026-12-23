@@ -19,8 +19,6 @@ import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 // back.
 
 describe('the Change owner dialog', () => {
-  afterEach(() => TestBed.resetTestingModule());
-
   it('opens small, picks an active individual member, and sends it as the new owner', async () => {
     const rig = await tmEntityRig({ access: { isSystem: true } });
     rig.api.respond('users/query', (call: TmFakeApiCall) => {

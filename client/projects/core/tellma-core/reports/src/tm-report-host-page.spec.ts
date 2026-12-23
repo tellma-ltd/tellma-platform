@@ -250,8 +250,6 @@ describe('TmReportHost in page mode', () => {
     shown.modifiedAt.set(undefined);
   });
 
-  afterEach(() => TestBed.resetTestingModule());
-
   describe('a stored report', () => {
     it("reads the record beside a run that sends the URL's text, p.Key= as null, and nothing without p.*", async () => {
       shown.declarations.set(undefined);

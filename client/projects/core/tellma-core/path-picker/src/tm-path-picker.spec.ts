@@ -223,8 +223,6 @@ function glyphIs(fixture: ComponentFixture<unknown>, key: string, icon: typeof H
 }
 
 describe('TmPathPicker', () => {
-  afterEach(() => TestBed.resetTestingModule());
-
   describe('the fields', () => {
     it('lists scalars, one node per multilingual group, and navigations, and hides foreign keys, non-queryable fields and closed slots', async () => {
       const { harness } = await picker(system({ languages: 3 }));

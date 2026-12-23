@@ -146,13 +146,15 @@ function invalid(...errors: readonly TmJsonObject[]): TmApiError {
 
 describe('the dashboard editor', () => {
   let rig: TmEntityRig;
-  let viewport: [number, number];
 
   beforeEach(async () => {
-    viewport = [window.innerWidth, window.innerHeight];
+    // The viewport before the test, restored once the app is gone, after every hook that follows the test.
+    const viewport: [number, number] = [window.innerWidth, window.innerHeight];
     await browser.viewport(1280, 900);
-    await start();
+    return () => browser.viewport(...viewport);
   });
+
+  beforeEach(() => start());
 
   /**
    * Starts the app over the scripted server.
@@ -180,10 +182,8 @@ describe('the dashboard editor', () => {
     rig.api.respond('reports/run', ran);
   }
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.restoreAllMocks();
-    TestBed.resetTestingModule();
-    await browser.viewport(...viewport);
   });
 
   /**

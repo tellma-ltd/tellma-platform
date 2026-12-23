@@ -314,18 +314,13 @@ describe('the report studio', () => {
     return (await harness.getItem())!;
   }
 
-  /** The viewport before the tests, restored after each. */
-  let viewport: [number, number];
-
   beforeEach(async () => {
-    viewport = [window.innerWidth, window.innerHeight];
+    // The viewport before the test, restored after it.
+    const viewport: [number, number] = [window.innerWidth, window.innerHeight];
     // From md, the panel and the preview sit side by side.
     await browser.viewport(1280, 900);
-  });
-
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    await browser.viewport(...viewport);
+    // Runs once the app is gone, after every hook that follows the test.
+    return () => browser.viewport(...viewport);
   });
 
   describe('create mode', () => {
