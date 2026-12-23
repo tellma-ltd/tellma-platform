@@ -2074,8 +2074,9 @@ the geometry is the global stylesheet's `styles/tm-dashboard.css`, which the hom
 A tile is a labelled section on a flush card whose body fills it and scrolls inside it. A type no
 declaration knows renders "This widget isn't available."; a type whose permission the user lacks
 leaves the grid, or shows its lock with `denied="show"`, and never loads its body; a body loads
-behind five skeleton rows in a busy section (`aria-busy`), and one whose chunk fails offers to try
-again. A tile takes what the grid resolved for it (`TmTileModel`) and shows one view of it
+behind five skeleton rows in a busy section (`aria-busy`). Tiles of one type load its chunk once
+between them, so one that fails is reported, and asks for its recovery, once; each tile that needed
+it then shows client-outdated (Reload) or offline (Try again), which follow the route host's rule. A tile takes what the grid resolved for it (`TmTileModel`) and shows one view of it
 (`TmTileView`); the grid reports each tile's state in `tiles`. The header never changes with
 state: a list type shows its count and "View all", any other type its options menu (Refresh; none
 on a denied tile or while presented), and a type with the status line reserves its row, which

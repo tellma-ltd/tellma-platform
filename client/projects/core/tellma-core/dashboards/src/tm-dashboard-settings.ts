@@ -274,10 +274,9 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
               <!-- The tiles it feeds; a removal that would leave a required parameter without a source is refused -->
               @let fed = feeds(item.parameter.key);
               <div class="tm-dashboard-settings__confirm" role="alert">
-                @if (fed.needing.length > 0) {
-                  <p>{{ text('parameters.needed', { label: labelOf(item.parameter), tiles: fed.needing.join(', ') }) }}</p>
-                } @else {
-                  <p>{{ text('parameters.bound', { label: labelOf(item.parameter), tiles: fed.tiles.join(', ') }) }}</p>
+                @let needed = fed.needing.length > 0;
+                <p>{{ text(needed ? 'parameters.needed' : 'parameters.bound', { label: labelOf(item.parameter), tiles: (needed ? fed.needing : fed.tiles).join(', ') }) }}</p>
+                @if (!needed) {
                   <button tmButton class="tm-dashboard-settings__remove-anyway" type="button" variant="danger" (click)="remove(item, true)">
                     {{ text('parameters.removeAnyway') }}
                   </button>

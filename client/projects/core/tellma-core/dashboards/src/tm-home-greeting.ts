@@ -41,9 +41,9 @@ const NAME_MARK = '';
  * @returns The time of day, in milliseconds since the zone's midnight.
  */
 function timeOfDayMs(now: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now);
-  const part = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
-  return ((part('hour') * 60 + part('minute')) * 60 + part('second')) * 1000 + (((now % 1000) + 1000) % 1000);
+  // British English writes the time as `09:05:07`, two digits each.
+  const [hour, minute, second] = new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', timeStyle: 'medium' }).format(now).split(':').map(Number);
+  return ((hour! * 60 + minute!) * 60 + second!) * 1000 + (((now % 1000) + 1000) % 1000);
 }
 
 /**
@@ -114,9 +114,7 @@ export class TmHomeGreeting {
     if (user === undefined) {
       return this.#session.profile()?.name ?? '';
     }
-    const slot = this.#l10n.contentSlot();
-    const name = slot === 3 ? user.name3 : slot === 2 ? user.name2 : user.name1;
-    return name?.trim() || user.name1;
+    return user[`name${this.#l10n.contentSlot()}` as const]?.trim() || user.name1;
   });
 
   /** The greeting's text before and after the name. */

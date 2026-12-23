@@ -36,7 +36,6 @@ export const TM_DASHBOARDS_STRINGS_AR: TmStringTree = {
   },
   dashboard: {
     unavailable: 'هذه الأداة غير متاحة.',
-    loadFailed: 'تعذّر تحميل هذه الأداة.',
     options: 'خيارات الأداة {title}',
     refresh: 'تحديث',
     openReport: 'فتح التقرير',

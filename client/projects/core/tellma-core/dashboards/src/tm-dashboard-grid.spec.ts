@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, type Provider, signal, type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import {
@@ -15,11 +15,15 @@ import {
   type TmLazyComponent,
   type TmClientMetadata,
   type TmReportArgs,
+  ɵTmChunkRecovery,
 } from '@tellma/core';
+import { TmFakeTelemetry } from '@tellma/core-testing';
 
 import { tmAppRig, tmAssignmentsTestRoute, tmGatedCoreWidget, tmNavigate, tmSettle } from '../../src/routes/tm-app.testing.util';
 import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
+import { TM_SESSION_HOST } from '../../src/session/tm-session-host';
+import { TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { TmDashboardGrid } from './tm-dashboard-grid';
 import { injectTmWidget, type TmWidgetContext } from './tm-widget-context';
 
@@ -179,7 +183,7 @@ class TmGridHost {
  * @param denied - Whether a denied tile shows.
  * @param loadFlaky - The controlled type's body.
  * @param slot - The active content slot, when not the first.
- * @param app - More features, the Core chunk when not the route test metadata, and a tenant route to open first, which the lists' links need.
+ * @param app - More features, the Core chunk when not the route test metadata, and a tenant route to open first, which the lists' links need; and more providers.
  * @returns The host's fixture.
  */
 async function render(
@@ -187,10 +191,11 @@ async function render(
   denied: 'show' | 'hide' = 'hide',
   loadFlaky: TmLazyComponent = () => Promise.resolve(TmCashBody),
   slot?: 2 | 3,
-  app: { readonly features?: readonly TmFeature[]; readonly metadata?: TmClientMetadata; readonly at?: string } = {},
+  app: { readonly features?: readonly TmFeature[]; readonly metadata?: TmClientMetadata; readonly at?: string; readonly providers?: readonly Provider[] } = {},
 ): Promise<ComponentFixture<TmGridHost>> {
   await tmAppRig({
     metadata: app.metadata,
+    providers: app.providers,
     features: [acme(loadFlaky), ...(app.features ?? [])],
     strings: {
       en: {
@@ -284,6 +289,22 @@ function statusLine(tile: HTMLElement): string | null {
   return [...line.querySelectorAll('.tm-dashboard-tile__description, time, .tm-dashboard-tile__updated > span')]
     .map((part) => (part.textContent ?? '').trim())
     .join(' · ');
+}
+
+/** What a module that failed to load rejects with in Chromium. */
+const LOST = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+
+/** The recovery reload, in the hands of a spec: whether it reloads the document, over a fake browser. */
+function recovery(reload: () => boolean): Provider[] {
+  return [
+    { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+    { provide: TM_SESSION_HOST, useValue: new TmFakeSessionHost() },
+  ];
+}
+
+/** Tiles of the type whose chunk the spec controls. */
+function flakyTiles(...keys: readonly string[]): TmDashboardWidgetModel[] {
+  return keys.map((key, index) => ({ key, type: 'acme.flaky', x: index * 4, y: 0, w: 4, h: 6 }));
 }
 
 describe('the dashboard grid', () => {
@@ -500,7 +521,7 @@ describe('the dashboard grid', () => {
     );
     const [tile] = tiles(fixture);
 
-    expect(state(tile!)).toBe("This widget couldn't be loaded.");
+    expect(state(tile!)).toBe("You're offline");
     expect(statuses(fixture)).toEqual([['flaky', 'error']]);
     const retry = tile!.querySelector<HTMLButtonElement>('.tm-empty-state button')!;
     expect(retry.textContent?.trim()).toBe('Try again');
@@ -509,6 +530,32 @@ describe('the dashboard grid', () => {
     await tmSettle();
     expect(tile!.querySelector('.cash')).not.toBeNull();
     expect(loadFlaky).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for one recovery, reported once, when the tiles of a type lose their chunk together, and shows no error while the document reloads', async () => {
+    const reload = vi.fn(() => true);
+    const loadFlaky = vi.fn<TmLazyComponent>(() => Promise.reject(LOST));
+    const fixture = await render(flakyTiles('one', 'two', 'three'), 'hide', loadFlaky, undefined, { providers: recovery(reload) });
+
+    expect(loadFlaky).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledExactlyOnceWith(LOST, 'lazy');
+    expect(TestBed.inject(TmFakeTelemetry).errors()).toEqual([LOST]);
+    expect(statuses(fixture)).toEqual([['one', 'loading'], ['two', 'loading'], ['three', 'loading']]);
+  });
+
+  it('shows offline in every tile once the recovery reload is refused, and Try again loads the document again, never the lost chunk in place', async () => {
+    const reload = vi.fn(() => false);
+    const loadFlaky = vi.fn<TmLazyComponent>(() => Promise.reject(LOST));
+    const fixture = await render(flakyTiles('one', 'two'), 'hide', loadFlaky, undefined, { providers: recovery(reload) });
+    const host = TestBed.inject(TM_SESSION_HOST) as TmFakeSessionHost;
+
+    expect(reload).toHaveBeenCalledOnce();
+    expect(tiles(fixture).map(state)).toEqual(["You're offline", "You're offline"]);
+    tiles(fixture)[1]!.querySelector<HTMLButtonElement>('tm-route-error button')!.click();
+    await tmSettle();
+    expect(host.reloads).toBe(1);
+    expect(loadFlaky).toHaveBeenCalledOnce();
+    expect(tiles(fixture).map(state)).toEqual(["You're offline", "You're offline"]);
   });
 
   it("gives a type's body its context: its key, type, size, settings, the dashboard's arguments, view mode and the first tick", async () => {
