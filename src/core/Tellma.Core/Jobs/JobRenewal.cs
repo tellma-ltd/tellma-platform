@@ -44,7 +44,9 @@ namespace Tellma.Core.Jobs
     // handler is abandoned, and such a renewal extends the lease only to the final end: it keeps the
     // end the final renewal wrote, or, when that renewal failed, the end it meant to set, estimated
     // on this instance's clock. While the registry is stale beyond its bound no scope opens, and a
-    // renewal, the final one included, goes through StaleLeaseRenewal for a further bounded period.
+    // renewal, the final one included, goes through StaleLeaseRenewal for a further bounded period. A
+    // tenant whose state or location this instance wrote is renewed by neither until the registry has
+    // reloaded since: the snapshot, fresh or stale, may still show it as it was (spec 0011 §3.4).
     /// <summary>Renews the leases a tenant's claims hold on this instance, carrying their buffered progress.</summary>
     internal sealed class JobRenewal : IJobRenewal
     {
@@ -185,6 +187,13 @@ namespace Tellma.Core.Jobs
                 {
                     lease.BindToStop(sentAt, final);
                 }
+            }
+
+            // --- What this instance knows of a tenant it wrote itself may predate the write until the
+            // registry reloads: moments after a write, longer only while the catalog is out of reach ---
+            if (_stale.IsWithheld(tenantId))
+            {
+                throw new TenantUnavailableException(tenantId, state: null, TenantProblemCodes.CatalogUnavailable, retryAfter: null);
             }
 
             try

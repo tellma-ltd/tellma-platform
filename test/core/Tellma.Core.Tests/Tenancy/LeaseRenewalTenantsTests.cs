@@ -17,8 +17,9 @@ namespace Tellma.Core.Tests.Tenancy
     /// <summary>
     ///     The one use of a snapshot too stale to serve: renewing the lease of a job already running. The
     ///     registry answers it for the grace past the staleness bound and no longer, only for a tenant
-    ///     last known active or read-only in the location the lease was claimed in, while every other
-    ///     door stays shut; and one class of the platform alone asks.
+    ///     last known active or read-only in the location the lease was claimed in, and never for one this
+    ///     instance has written since it last loaded, while every other door stays shut; and one class of
+    ///     the platform alone asks.
     /// </summary>
     public sealed class LeaseRenewalTenantsTests
     {
@@ -109,6 +110,101 @@ namespace Tellma.Core.Tests.Tenancy
         }
 
         [Fact]
+        public async Task A_tenant_this_instance_wrote_renews_nothing_when_the_refresh_after_the_write_fails()
+        {
+            using RegistryHarness harness = new();
+            await harness.LoadAsync(FakeCatalogReader.Row(1), FakeCatalogReader.Row(2));
+
+            // --- The write committed, and the catalog went out of reach before the refresh that follows it ---
+            Withhold(harness, 1);
+            harness.Catalog.Failure = new InvalidOperationException("The catalog is unreachable.");
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Registry.RefreshAsync(force: true, Token));
+
+            // --- The snapshot still shows the tenant active, and renews nothing: fresh, then within the grace ---
+            Assert.Equal(TenantState.Active, harness.Registry.Get(1).Descriptor.State);
+            Assert.True(IsWithheld(harness, 1));
+            Assert.Null(Find(harness, 1, Home));
+            harness.Time.Advance(TimeSpan.FromMinutes(6));
+            Assert.Null(Find(harness, 1, Home));
+
+            // --- A tenant this instance did not write goes on renewing ---
+            Assert.False(IsWithheld(harness, 2));
+            Assert.NotNull(Find(harness, 2, Home with { Database = "tenant-2" }));
+
+            // --- The catalog answers again, with the tenant active: its leases renew from the new entry ---
+            harness.Catalog.Failure = null;
+            harness.Catalog.Update(FakeCatalogReader.Row(1));
+            await harness.Registry.RefreshAsync(force: false, Token);
+            Assert.False(IsWithheld(harness, 1));
+            Assert.NotNull(Find(harness, 1, Home));
+        }
+
+        [Fact]
+        public async Task A_reload_that_began_before_the_write_does_not_release_the_tenant()
+        {
+            using RegistryHarness harness = new();
+            await harness.LoadAsync(FakeCatalogReader.Row(1));
+
+            // --- A reload is reading the catalog when the write commits, and publishes what it read ---
+            harness.Catalog.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task before = harness.Registry.RefreshAsync(force: true, Token);
+            await harness.Catalog.AtGate.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Withhold(harness, 1);
+            harness.Catalog.Gate.SetResult();
+            await before;
+            Assert.True(IsWithheld(harness, 1));
+            Assert.Null(Find(harness, 1, Home));
+
+            // --- The next one began after it ---
+            harness.Catalog.Gate = null;
+            await harness.Registry.RefreshAsync(force: true, Token);
+            Assert.False(IsWithheld(harness, 1));
+            Assert.NotNull(Find(harness, 1, Home));
+        }
+
+        [Fact]
+        public async Task A_withheld_tenant_makes_the_next_refresh_reload_though_the_version_did_not_move()
+        {
+            using RegistryHarness harness = new();
+            await harness.LoadAsync(FakeCatalogReader.Row(1));
+            int reloads = harness.Catalog.Reloads;
+
+            // --- A write whose outcome was never learned did not commit after all ---
+            Withhold(harness, 1);
+            await harness.Registry.RefreshAsync(force: false, Token);
+            Assert.Equal(reloads + 1, harness.Catalog.Reloads);
+            Assert.NotNull(Find(harness, 1, Home));
+
+            // --- With nothing withheld, an unchanged version is confirmed without a reload ---
+            await harness.Registry.RefreshAsync(force: false, Token);
+            Assert.Equal(reloads + 1, harness.Catalog.Reloads);
+        }
+
+        [Fact]
+        public async Task A_wall_clock_set_back_or_forward_moves_neither_bound()
+        {
+            using RegistryHarness harness = new();
+            await harness.LoadAsync(FakeCatalogReader.Row(1));
+
+            // --- Set forward an hour: a second later the snapshot still serves ---
+            harness.Time.StepWallClock(TimeSpan.FromHours(1));
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+            Assert.True(harness.Registry.IsAvailable);
+
+            // --- Set back two hours: it stops serving, and then renewing, no later than it would have ---
+            harness.Time.StepWallClock(TimeSpan.FromHours(-2));
+            harness.Time.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+            Assert.True(harness.Registry.IsAvailable);
+            harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.False(harness.Registry.IsAvailable);
+            Assert.NotNull(Find(harness, 1, Home));
+            harness.Time.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromMilliseconds(1));
+            Assert.NotNull(Find(harness, 1, Home));
+            harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Null(Find(harness, 1, Home));
+        }
+
+        [Fact]
         public void A_snapshot_never_loaded_renews_nothing()
         {
             using RegistryHarness harness = new();
@@ -188,6 +284,23 @@ namespace Tellma.Core.Tests.Tenancy
         private static TenantInfo? Find(RegistryHarness harness, int tenantId, TenantLocation claimedIn)
         {
             return ((ILeaseRenewalTenants)harness.Registry).FindForLeaseRenewal(tenantId, claimedIn);
+        }
+
+        /// <summary>Tells the registry that this instance wrote a tenant's state or location, as the catalog's write side does.</summary>
+        /// <param name="harness">The registry's harness.</param>
+        /// <param name="tenantId">The tenant.</param>
+        private static void Withhold(RegistryHarness harness, int tenantId)
+        {
+            ((ILeaseRenewalHold)harness.Registry).Withhold(tenantId);
+        }
+
+        /// <summary>Asks the registry whether a tenant is withheld from the lease renewals.</summary>
+        /// <param name="harness">The registry's harness.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <returns>True while it is.</returns>
+        private static bool IsWithheld(RegistryHarness harness, int tenantId)
+        {
+            return ((ILeaseRenewalTenants)harness.Registry).IsWithheld(tenantId);
         }
 
         /// <summary>Asserts a refusal is the stale catalog's.</summary>

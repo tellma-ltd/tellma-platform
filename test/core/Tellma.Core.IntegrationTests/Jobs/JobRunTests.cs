@@ -283,6 +283,82 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.DoesNotContain(fixture.Log.GetSnapshot(), static record => record.Id.Name == "JobLeasesRenewedOnStaleCatalog");
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_tenant_this_instance_wrote_and_has_not_reloaded_renews_no_lease_in_a_scope_or_without_one(bool stale)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) before = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) withheld = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) released = default;
+            TenantUnavailableException? refused = null;
+            fixture.Script.Probe = async (batch, _) =>
+            {
+                before = await fixture.LeaseAsync(id);
+                await fixture.UntilTheClockPassesAsync(before.Now);
+
+                // --- The registry still shows the tenant active where the lease was claimed ---
+                fixture.Tenant.Withheld = true;
+                fixture.Tenant.CatalogUnavailable = stale;
+                refused = await Assert.ThrowsAsync<TenantUnavailableException>(() => batch.Single.Progress.FlushAsync(Token));
+                withheld = await fixture.LeaseAsync(id);
+
+                // --- Reloaded: the lease renews again ---
+                fixture.Tenant.CatalogUnavailable = false;
+                fixture.Tenant.Withheld = false;
+                await batch.Single.Progress.FlushAsync(Token);
+                released = await fixture.LeaseAsync(id);
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.Equal(TenantProblemCodes.CatalogUnavailable, Assert.IsType<TenantUnavailableException>(refused).Code);
+            Assert.Equal(Assert.NotNull(before.ExpiresAt), withheld.ExpiresAt);
+            Assert.True(released.ExpiresAt > before.ExpiresAt, "The renewal after the reload extended the lease.");
+            Assert.Equal(JobStatus.Succeeded, polled.Status);
+        }
+
+        [Fact]
+        public async Task A_renewal_that_may_extend_only_the_leases_claimed_where_the_tenant_is_now_extends_them_and_fails_for_the_rest()
+        {
+            int moved = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            int here = await fixture.InsertJobAsync(JobRunKeys.Inbox);
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) movedBefore = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) movedAfter = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) hereBefore = default;
+            (DateTimeOffset? ExpiresAt, DateTimeOffset Now) hereAfter = default;
+            Exception? refused = null;
+
+            // --- One lease is claimed, the tenant moves, and another is claimed where it moved to ---
+            fixture.Script.Probe = async (_, _) =>
+            {
+                fixture.Tenant.Relocate("elsewhere");
+                _ = Assert.Single(await PollAsync(JobRunKeys.Inbox));
+            };
+            fixture.Script.Inbox = async (_, context) =>
+            {
+                movedBefore = await fixture.LeaseAsync(moved);
+                hereBefore = await fixture.LeaseAsync(here);
+                await fixture.UntilTheClockPassesAsync(hereBefore.Now);
+
+                // --- The catalog goes out of reach, and the tenant's one renewal carries both ---
+                fixture.Tenant.CatalogUnavailable = true;
+                refused = await Record.ExceptionAsync(() => context.Services.GetRequiredService<IJobRenewal>().RenewAsync(FixtureTenantId, Token));
+                movedAfter = await fixture.LeaseAsync(moved);
+                hereAfter = await fixture.LeaseAsync(here);
+                fixture.Tenant.CatalogUnavailable = false;
+            };
+
+            _ = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            // --- The lease claimed here was extended, the other was not, and the caller hears of it ---
+            Assert.True(hereAfter.ExpiresAt > hereBefore.ExpiresAt, "The lease claimed where the tenant is now was extended.");
+            Assert.Equal(Assert.NotNull(movedBefore.ExpiresAt), movedAfter.ExpiresAt);
+            Assert.Equal(TenantProblemCodes.CatalogUnavailable, Assert.IsType<TenantUnavailableException>(refused).Code);
+            _ = Assert.Single(fixture.Log.GetSnapshot(), static record => record.Id.Name == "JobLeasesRenewedOnStaleCatalog");
+        }
+
         [Fact]
         public async Task A_last_attempt_that_throws_fails_its_jobs_and_raises_the_failure_notice_in_the_inbox_alone()
         {

@@ -22,6 +22,7 @@ namespace Tellma.Core.Tenancy
     /// <param name="connections">Opens the catalog connection.</param>
     /// <param name="catalog">The catalog connection's server, the default of a registration.</param>
     /// <param name="registry">The registry refreshed after every write.</param>
+    /// <param name="renewals">Told of every write to a tenant's state or location, so no job lease is renewed from before it.</param>
     /// <param name="sqlOptions">The SQL options: the profiles, the allowed servers and the database prefix.</param>
     /// <param name="environment">The composition's slug and environment.</param>
     /// <param name="deployment">The running deployment, the application name of the strings <see cref="ListAsync" /> composes.</param>
@@ -31,6 +32,7 @@ namespace Tellma.Core.Tenancy
         ITenantConnectionFactory connections,
         CatalogConnection catalog,
         ITenantRegistry registry,
+        ILeaseRenewalHold renewals,
         IOptionsMonitor<TellmaSqlOptions> sqlOptions,
         TenancyEnvironment environment,
         DeploymentIdentity deployment,
@@ -180,7 +182,7 @@ namespace Tellma.Core.Tenancy
                 }
 
                 // --- The write, guarded by the state it was validated from ---
-                await TransitionAsync(connection, tenantId, current.State, state, reason, by, cancellationToken).ConfigureAwait(false);
+                await WithholdingAsync(tenantId, () => TransitionAsync(connection, tenantId, current.State, state, reason, by, cancellationToken)).ConfigureAwait(false);
             }
 
             TenancyLog.StateChanged(logger, tenantId, current.State, state, by);
@@ -266,28 +268,7 @@ namespace Tellma.Core.Tenancy
                     throw Refused(TenantProblemCodes.LocationRefused, $"The relocation of tenant {tenantId} was refused: it is {current.State}, and only a frozen or provisioning tenant moves.");
                 }
 
-                await using SqlCommand command = connection.CreateCommand();
-                command.CommandText = CatalogStatements.Relocate;
-                command.Parameters.AddRange(
-                [
-                    Parameter("@tenantId", SqlDbType.Int, 0, tenantId),
-                    Parameter("@server", SqlDbType.NVarChar, TenantLocations.MaxServerLength, location.Server),
-                    Parameter("@database", SqlDbType.NVarChar, TenantLocations.MaxDatabaseLength, location.Database),
-                    Parameter("@profile", SqlDbType.NVarChar, TenantLocations.MaxProfileLength, location.CredentialProfile),
-                ]);
-
-                try
-                {
-                    _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (SqlException exception) when (IsPrecondition(exception, TenantProblemCodes.LocationRefused))
-                {
-                    throw Refused(TenantProblemCodes.LocationRefused, $"The relocation of tenant {tenantId} was refused: its state moved away from frozen or provisioning first.");
-                }
-                catch (SqlException exception) when (exception.Number is CatalogStatements.UniqueIndexViolation or CatalogStatements.ConstraintViolation)
-                {
-                    throw Refused(TenantProblemCodes.LocationRefused, $"The relocation of tenant {tenantId} was refused: the location is another tenant's.");
-                }
+                await WithholdingAsync(tenantId, () => MoveAsync(connection, tenantId, location, cancellationToken)).ConfigureAwait(false);
             }
 
             TenancyLog.Relocated(logger, tenantId, location.Server, location.Database, location.CredentialProfile, by);
@@ -369,6 +350,39 @@ namespace Tellma.Core.Tenancy
                 throw new TenantStateException(
                     TenantProblemCodes.IllegalTransition,
                     $"Tenant {tenantId} cannot move from {from} to {to}: a concurrent transition changed its state first.");
+            }
+        }
+
+        /// <summary>Runs the relocation statement.</summary>
+        /// <param name="connection">The open catalog connection.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="location">Where it moves.</param>
+        /// <param name="cancellationToken">Cancels the write.</param>
+        /// <returns>A task that completes when the relocation committed.</returns>
+        /// <exception cref="TenantStateException"><c>tenant-location-refused</c>: the tenant is no longer frozen or provisioning, or the location is another tenant's.</exception>
+        private static async Task MoveAsync(SqlConnection connection, int tenantId, TenantLocation location, CancellationToken cancellationToken)
+        {
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = CatalogStatements.Relocate;
+            command.Parameters.AddRange(
+            [
+                Parameter("@tenantId", SqlDbType.Int, 0, tenantId),
+                Parameter("@server", SqlDbType.NVarChar, TenantLocations.MaxServerLength, location.Server),
+                Parameter("@database", SqlDbType.NVarChar, TenantLocations.MaxDatabaseLength, location.Database),
+                Parameter("@profile", SqlDbType.NVarChar, TenantLocations.MaxProfileLength, location.CredentialProfile),
+            ]);
+
+            try
+            {
+                _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (SqlException exception) when (IsPrecondition(exception, TenantProblemCodes.LocationRefused))
+            {
+                throw Refused(TenantProblemCodes.LocationRefused, $"The relocation of tenant {tenantId} was refused: its state moved away from frozen or provisioning first.");
+            }
+            catch (SqlException exception) when (exception.Number is CatalogStatements.UniqueIndexViolation or CatalogStatements.ConstraintViolation)
+            {
+                throw Refused(TenantProblemCodes.LocationRefused, $"The relocation of tenant {tenantId} was refused: the location is another tenant's.");
             }
         }
 
@@ -492,6 +506,31 @@ namespace Tellma.Core.Tenancy
         private string FirstLanguage()
         {
             return languages?.Offered is [LanguageInfo first, ..] ? first.Code : FallbackLanguage;
+        }
+
+        // Every write that can suspend, move or retire a tenant goes through here. Only a refusal by the
+        // catalog says that nothing was written; any other failure, such as a connection lost during the
+        // commit or a caller that gave up waiting, may hide a write that committed.
+        /// <summary>
+        ///     Runs a write to a tenant's state or location, and withholds the tenant from the job lease
+        ///     renewals of this instance once it committed or may have.
+        /// </summary>
+        /// <param name="tenantId">The tenant written.</param>
+        /// <param name="write">The write.</param>
+        /// <returns>A task that completes when the write committed.</returns>
+        private async Task WithholdingAsync(int tenantId, Func<Task> write)
+        {
+            try
+            {
+                await write().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not TenantStateException)
+            {
+                renewals.Withhold(tenantId);
+                throw;
+            }
+
+            renewals.Withhold(tenantId);
         }
 
         /// <summary>Refreshes this instance's registry after a committed write; a failure is logged, never thrown.</summary>

@@ -36,7 +36,9 @@ namespace Tellma.Core.Abstractions.Jobs
 
         /// <summary>
         ///     Whether an action the item ran is known to have committed, in part or with its result lost:
-        ///     the mark then outlives a completion that could not record it, so the item never runs again.
+        ///     the mark then outlives a completion whose other writes were refused, and the item does not
+        ///     run again once a completion has recorded it. When none can, its lease lapses and the next
+        ///     claim runs the item, and the action, once more.
         /// </summary>
         public bool HasCommitted => Kind == JobItemMarkKind.Failed && (IsPartialFailure || string.Equals(Error?.Code, JobErrorCodes.CommittedResultLost, StringComparison.Ordinal));
 

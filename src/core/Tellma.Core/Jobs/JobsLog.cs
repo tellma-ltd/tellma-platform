@@ -86,8 +86,9 @@ namespace Tellma.Core.Jobs
 
         /// <summary>
         ///     An action a handler ran committed only part of its work and the handler let that escape: its
-        ///     unmarked jobs fail with the action's code and do not run again. The recorded trace id is
-        ///     this event's.
+        ///     unmarked jobs fail with the action's code and do not run again. That holds once their
+        ///     completion has recorded it: when no completion can, their lease lapses and the next claim
+        ///     runs them once more. The recorded trace id is this event's.
         /// </summary>
         /// <param name="logger">The logger.</param>
         /// <param name="exception">The partial failure, which names the rows not finished.</param>

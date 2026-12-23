@@ -223,6 +223,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Audit.Suspended = false;
             Audit.Reset();
             Tenant.CatalogUnavailable = false;
+            Tenant.Withheld = false;
             Tenant.State = TenantState.Active;
             Tenant.Relocate(new SqlConnectionStringBuilder(ConnectionString).InitialCatalog);
             await SqlServerFixture.ExecuteAsync(

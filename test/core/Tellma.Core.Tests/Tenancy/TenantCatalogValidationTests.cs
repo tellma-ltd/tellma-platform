@@ -152,6 +152,7 @@ namespace Tellma.Core.Tests.Tenancy
                         Options.Create(new TellmaCatalogOptions { ConnectionString = $"Data Source={catalogServer};Initial Catalog=catalog;Encrypt=True" }),
                         RegistryHarness.Deployment),
                     _registry.Registry,
+                    _registry.Registry,
                     new ChangeableOptionsMonitor<TellmaSqlOptions>(sql),
                     new TenancyEnvironment("acme", IsDevelopment: false),
                     RegistryHarness.Deployment,

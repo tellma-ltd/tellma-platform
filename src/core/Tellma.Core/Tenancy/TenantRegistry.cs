@@ -26,13 +26,18 @@ namespace Tellma.Core.Tenancy
     ///         always starts after the write that asked for it committed.
     ///     </para>
     ///     <para>
+    ///         A tenant whose state or location this instance wrote is withheld from the renewals of job
+    ///         leases until a reload that began after the write is published, whether the refresh that
+    ///         follows the write succeeds or fails. While one is withheld, every refresh reloads.
+    ///     </para>
+    ///     <para>
     ///         Listeners hear of the tenants whose descriptor a reload changed or that left the
     ///         snapshot, in tenant order, from an ordered queue delivered after the refresh has ended,
     ///         each call in a scope of its own and within a bound. The first snapshot a process loads
     ///         tells no one.
     ///     </para>
     /// </remarks>
-    internal sealed class TenantRegistry : ITenantRegistry, ILeaseRenewalTenants, IDisposable
+    internal sealed class TenantRegistry : ITenantRegistry, ILeaseRenewalTenants, ILeaseRenewalHold, IDisposable
     {
         private const string StartupSource = "core.catalog";
 
@@ -50,6 +55,15 @@ namespace Tellma.Core.Tenancy
         private readonly CancellationToken _stopping;
         private readonly Lock _sync = new();
         private readonly IDisposable? _profilesChanged;
+
+        /// <summary>
+        ///     The tenants withheld from the lease renewals, each with the number of the write that
+        ///     withheld it; guarded by <see cref="_sync" />.
+        /// </summary>
+        private readonly Dictionary<int, long> _withheld = [];
+
+        /// <summary>How many writes withheld a tenant so far, the number of the last one; guarded by <see cref="_sync" />.</summary>
+        private long _writes;
 
         private volatile Published? _published;
         private volatile bool _catalogVerified;
@@ -145,14 +159,43 @@ namespace Tellma.Core.Tenancy
         /// <inheritdoc />
         TenantInfo? ILeaseRenewalTenants.FindForLeaseRenewal(int tenantId, TenantLocation claimedIn)
         {
-            Published? published = _published;
+            Published? published;
+            lock (_sync)
+            {
+                // Under the lock, so an entry released by a reload is never answered from the snapshot before it.
+                if (_withheld.ContainsKey(tenantId))
+                {
+                    return null;
+                }
+
+                published = _published;
+            }
+
             TellmaCatalogOptions options = _catalogOptions.Value;
             return published is not null
-                && _time.GetUtcNow() - published.ConfirmedAt <= options.MaxStaleness + options.LeaseRenewalGrace
+                && Age(published) <= options.MaxStaleness + options.LeaseRenewalGrace
                 && published.Snapshot.Find(tenantId) is TenantInfo tenant
                 && ILeaseRenewalTenants.Admits(tenant, claimedIn)
                     ? tenant
                     : null;
+        }
+
+        /// <inheritdoc />
+        bool ILeaseRenewalTenants.IsWithheld(int tenantId)
+        {
+            lock (_sync)
+            {
+                return _withheld.ContainsKey(tenantId);
+            }
+        }
+
+        /// <inheritdoc />
+        void ILeaseRenewalHold.Withhold(int tenantId)
+        {
+            lock (_sync)
+            {
+                _withheld[tenantId] = ++_writes;
+            }
         }
 
         /// <inheritdoc />
@@ -289,7 +332,40 @@ namespace Tellma.Core.Tenancy
         /// <returns>True when it may be served.</returns>
         private bool IsFresh(Published? published)
         {
-            return published is not null && _time.GetUtcNow() - published.ConfirmedAt <= _catalogOptions.Value.MaxStaleness;
+            return published is not null && Age(published) <= _catalogOptions.Value.MaxStaleness;
+        }
+
+        /// <summary>
+        ///     How long ago a snapshot was last confirmed, by the monotonic clock: setting the wall clock
+        ///     back or forward moves no bound measured from it.
+        /// </summary>
+        /// <param name="published">The published snapshot.</param>
+        /// <returns>The age.</returns>
+        private TimeSpan Age(Published published)
+        {
+            return _time.GetElapsedTime(published.ConfirmedTimestamp);
+        }
+
+        /// <summary>Publishes a snapshot, confirmed as of now.</summary>
+        /// <param name="snapshot">The snapshot.</param>
+        /// <param name="writesSeen">
+        ///     The number of the last withholding write made before the snapshot was read: the tenants of
+        ///     the writes up to it renew their leases again, those of a later one stay withheld.
+        /// </param>
+        private void Publish(TenantSnapshot snapshot, long writesSeen)
+        {
+            lock (_sync)
+            {
+                _published = new Published(snapshot, _time.GetUtcNow(), _time.GetTimestamp());
+                foreach ((int tenantId, long write) in _withheld)
+                {
+                    // Removing while enumerating is allowed; only an addition ends the enumeration.
+                    if (write <= writesSeen)
+                    {
+                        _ = _withheld.Remove(tenantId);
+                    }
+                }
+            }
         }
 
         /// <summary>How long a refused caller should wait: one refresh interval, in whole seconds.</summary>
@@ -352,7 +428,10 @@ namespace Tellma.Core.Tenancy
             }
         }
 
-        /// <summary>One refresh: the probe, and the reload when the version moved or the refresh is forced.</summary>
+        /// <summary>
+        ///     One refresh: the probe, and the reload when the version moved, a write of this instance
+        ///     withholds a tenant from the lease renewals, or the refresh is forced.
+        /// </summary>
         /// <param name="force">Reload regardless of the version.</param>
         /// <param name="cancellationToken">The registry's shutdown.</param>
         /// <returns>A task that completes when the refresh did.</returns>
@@ -368,14 +447,25 @@ namespace Tellma.Core.Tenancy
                     await VerifyCatalogAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                // --- The probe: an unchanged version only confirms the snapshot ---
+                // --- The writes the read below is sure to see: those counted before it starts ---
+                long writesSeen;
+                bool withholds;
+                lock (_sync)
+                {
+                    writesSeen = _writes;
+                    withholds = _withheld.Count > 0;
+                }
+
+                // --- The probe: an unchanged version only confirms the snapshot. A withheld tenant asks
+                // for a reload, which alone releases it: a write whose outcome was never learned may not
+                // have moved the version at all ---
                 Published? previous = _published;
-                if (!force && previous is not null)
+                if (!force && !withholds && previous is not null)
                 {
                     Guid version = await _reader.ReadVersionAsync(cancellationToken).ConfigureAwait(false);
                     if (version == previous.Snapshot.Version)
                     {
-                        _published = new Published(previous.Snapshot, _time.GetUtcNow());
+                        Publish(previous.Snapshot, writesSeen: 0);
                         outcome = TenancyMetrics.Unchanged;
                         return;
                     }
@@ -389,7 +479,7 @@ namespace Tellma.Core.Tenancy
                     reload.Rows,
                     new TenantRowComposer(sql, _environment.IsDevelopment, _deployment.DeploymentId));
 
-                _published = new Published(snapshot, _time.GetUtcNow());
+                Publish(snapshot, writesSeen);
                 outcome = TenancyMetrics.Reloaded;
 
                 // --- What the reload says about the rows, and who must hear of it ---
@@ -667,7 +757,7 @@ namespace Tellma.Core.Tenancy
         private IEnumerable<Measurement<double>> ObserveAge()
         {
             Published? published = _published;
-            return published is null ? [] : [new Measurement<double>((_time.GetUtcNow() - published.ConfirmedAt).TotalSeconds)];
+            return published is null ? [] : [new Measurement<double>(Age(published).TotalSeconds)];
         }
 
         /// <summary>The tenants gauge's measurements: the served tenants counted by category and state.</summary>
@@ -689,7 +779,8 @@ namespace Tellma.Core.Tenancy
         /// <summary>A published snapshot and when it was last confirmed against the catalog.</summary>
         /// <param name="Snapshot">The snapshot.</param>
         /// <param name="ConfirmedAt">When it was last loaded or found current.</param>
-        private sealed record Published(TenantSnapshot Snapshot, DateTimeOffset ConfirmedAt);
+        /// <param name="ConfirmedTimestamp">The same moment on the monotonic clock, which its age is measured by.</param>
+        private sealed record Published(TenantSnapshot Snapshot, DateTimeOffset ConfirmedAt, long ConfirmedTimestamp);
 
         /// <summary>One change a listener hears of.</summary>
         /// <param name="Tenant">The tenant as it is now, or as the snapshot last held it when removed.</param>

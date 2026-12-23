@@ -26,6 +26,17 @@ namespace Tellma.Core.Jobs
     internal sealed class StaleLeaseRenewal(ILeaseRenewalTenants tenants, DataExecutor executor, IServiceScopeFactory scopes)
     {
         /// <summary>
+        ///     Whether this instance wrote the tenant's state or location and has not reloaded it since:
+        ///     no lease of it may be renewed, in a scope or here.
+        /// </summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <returns>True while it is withheld.</returns>
+        public bool IsWithheld(int tenantId)
+        {
+            return tenants.IsWithheld(tenantId);
+        }
+
+        /// <summary>
         ///     The leases that may still be renewed, with the last-known entry to renew them at. A lease
         ///     claimed in another location than the entry's, or in one its claim could not tell, is left
         ///     out and lapses.

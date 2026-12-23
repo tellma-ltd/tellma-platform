@@ -101,8 +101,9 @@ namespace Tellma.Core.Jobs
         ///     The outcome of one item of a completion whose handler statements failed: the writes were
         ///     discarded, so the item's mark no longer stands; a requested cancel still stops it, and
         ///     every other item follows the failure as an exception from the invocation. An item whose
-        ///     action committed, in part or with its result lost, fails with that instead, and never
-        ///     runs again.
+        ///     action committed, in part or with its result lost, fails with that instead, and does not
+        ///     run again once a completion has recorded it. When the completion that carries it is refused
+        ///     as well, its lease lapses and the next claim runs the item, and the action, once more.
         /// </summary>
         /// <param name="item">The item.</param>
         /// <param name="failure">How the completion failed: a validation or an unexpected failure.</param>
@@ -128,8 +129,10 @@ namespace Tellma.Core.Jobs
 
         /// <summary>
         ///     The outcome of one item of a completion whose guard failed: an interruption, so the work
-        ///     runs again at once under the fresh permissions with no attempt spent, unless an action it
-        ///     ran committed, in part or with its result lost, which running again would repeat.
+        ///     runs again at once under the fresh permissions with no attempt spent. An item whose action
+        ///     committed, in part or with its result lost, fails with that instead, since running again
+        ///     would repeat it; a requested cancel still stops the item; and an item the handler never
+        ///     touched before its invocation was cancelled is released, since no run of it was interrupted.
         /// </summary>
         /// <param name="item">The item.</param>
         /// <param name="ending">How the invocation ended.</param>
@@ -139,7 +142,20 @@ namespace Tellma.Core.Jobs
         {
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(ending);
-            return Committed(item, ending, traceId) ?? JobOutcome.Interrupted(item.Interruptions, item.StateJson, traceId);
+            if (Committed(item, ending, traceId) is JobOutcome committed)
+            {
+                return committed;
+            }
+
+            if (item.Reason == JobCancellationReason.CancelRequested)
+            {
+                return JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson);
+            }
+
+            // Only a cancelled invocation leaves an item untouched: one that returned or threw answers
+            // for every item of its partition.
+            bool untouched = ending.Kind is JobEndingKind.HostStopped or JobEndingKind.Cancelled && item.Mark is null && !item.Observed;
+            return untouched ? JobOutcome.Released() : JobOutcome.Interrupted(item.Interruptions, item.StateJson, traceId);
         }
 
         // The completion's failure discards what the handler composed onto the batch, never what an

@@ -6,7 +6,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using System.Diagnostics.Metrics;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Tenancy;
@@ -89,7 +88,7 @@ namespace Tellma.Core.Tests.Tenancy
         public ChangeableOptionsMonitor<TellmaSqlOptions> Sql { get; }
 
         /// <summary>The clock.</summary>
-        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 9, 8, 0, 0, TimeSpan.Zero));
+        public SteppingTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 9, 8, 0, 0, TimeSpan.Zero));
 
         /// <summary>The registry's log.</summary>
         public FakeLogger<TenantRegistry> Logger { get; } = new();

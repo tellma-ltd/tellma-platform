@@ -82,8 +82,20 @@ namespace Tellma.Testing.Entities
         }
 
         /// <summary>
+        ///     Whether this instance wrote the tenant's state or location and its registry has not reloaded
+        ///     since; false when the host is composed. While it is, no job lease of the tenant is renewed,
+        ///     though the registry goes on answering every other lookup.
+        /// </summary>
+        public bool Withheld
+        {
+            get => _registry.IsHeld;
+            set => _registry.IsHeld = value;
+        }
+
+        /// <summary>
         ///     Moves the tenant's location in the registry alone, as a relocation the registry learned
-        ///     of; the connections still reach the fixture database.
+        ///     of: job leases claimed from then on are claimed there. The connections still reach the
+        ///     fixture database.
         /// </summary>
         /// <param name="database">The database the registry names from now on.</param>
         public void Relocate(string database)
@@ -132,13 +144,13 @@ namespace Tellma.Testing.Entities
             _ = services.AddLogging();
             _ = FixtureComposition.Compose(services, compose: compose);
             _ = services.Replace(ServiceDescriptor.Singleton<ITenantConnectionFactory>(new FixtureConnectionFactory(info)));
-            _ = services.Replace(ServiceDescriptor.Scoped<ITenantConnectionProvider>(_ => new FixtureConnectionProvider(info)));
 
             // The registry holds the fixture tenant alone, so the tenant scope factory opens the
             // background scopes the job machinery runs in without a catalog.
             FixtureTenantRegistry registry = new(info);
             _ = services.Replace(ServiceDescriptor.Singleton<ITenantRegistry>(registry));
             _ = services.Replace(ServiceDescriptor.Singleton<ILeaseRenewalTenants>(registry));
+            _ = services.Replace(ServiceDescriptor.Scoped<ITenantConnectionProvider>(_ => new FixtureConnectionProvider(registry)));
 
             // The data layer's suites append every statement the way a stack's own pipeline does, so
             // no stack owns a table here; the refusal of a write to a stack's table from outside it
@@ -236,6 +248,9 @@ namespace Tellma.Testing.Entities
             /// <summary>Whether the snapshot is stale beyond its bound.</summary>
             private volatile bool _stale;
 
+            /// <summary>Whether the tenant is withheld from the lease renewals.</summary>
+            private volatile bool _held;
+
             /// <summary>The tenant the registry holds now.</summary>
             public TenantInfo Current
             {
@@ -248,6 +263,13 @@ namespace Tellma.Testing.Entities
             {
                 get => _stale;
                 set => _stale = value;
+            }
+
+            /// <summary>Whether the tenant is withheld from the lease renewals, as after a write no reload has followed.</summary>
+            public bool IsHeld
+            {
+                get => _held;
+                set => _held = value;
             }
 
             /// <inheritdoc />
@@ -278,7 +300,13 @@ namespace Tellma.Testing.Entities
             public TenantInfo? FindForLeaseRenewal(int tenantId, TenantLocation claimedIn)
             {
                 TenantInfo current = _current;
-                return tenantId == current.Id && ILeaseRenewalTenants.Admits(current, claimedIn) ? current : null;
+                return tenantId == current.Id && !_held && ILeaseRenewalTenants.Admits(current, claimedIn) ? current : null;
+            }
+
+            /// <inheritdoc />
+            public bool IsWithheld(int tenantId)
+            {
+                return _held && tenantId == _current.Id;
             }
 
             /// <inheritdoc />
@@ -295,16 +323,16 @@ namespace Tellma.Testing.Entities
         }
 
         /// <summary>Opens connections to the fixture database within a scope.</summary>
-        /// <param name="info">The tenant.</param>
-        private sealed class FixtureConnectionProvider(TenantInfo info) : ITenantConnectionProvider
+        /// <param name="registry">The registry, which holds the tenant as it is now.</param>
+        private sealed class FixtureConnectionProvider(FixtureTenantRegistry registry) : ITenantConnectionProvider
         {
             /// <inheritdoc />
-            public TenantInfo Tenant => info;
+            public TenantInfo Tenant => registry.Current;
 
             /// <inheritdoc />
             public async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken = default)
             {
-                SqlConnection connection = new(info.ConnectionString);
+                SqlConnection connection = new(registry.Current.ConnectionString);
                 try
                 {
                     await connection.OpenAsync(cancellationToken).ConfigureAwait(false);

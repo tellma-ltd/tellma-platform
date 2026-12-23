@@ -4,6 +4,8 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.IntegrationTests.Infrastructure;
 using Tellma.Core.Tenancy;
@@ -13,7 +15,7 @@ namespace Tellma.Core.IntegrationTests.Catalog
     /// <summary>
     ///     The catalog's write side against a real catalog: registration and its refusals, version
     ///     bumps on every write, transitions that race, renames, relocations and their refusals, and
-    ///     the listing from the store.
+    ///     the listing from the store; and the writes that withhold a tenant from the job lease renewals.
     /// </summary>
     [Trait("Category", "Integration")]
     public class TenantCatalogTests(SqlServerFixture sql)
@@ -231,6 +233,9 @@ namespace Tellma.Core.IntegrationTests.Catalog
                 TenantStateException refused = await Assert.ThrowsAsync<TenantStateException>(() => suspend);
                 Assert.Equal(TenantProblemCodes.IllegalTransition, refused.Code);
                 Assert.Contains("concurrent transition", refused.Detail, StringComparison.Ordinal);
+
+                // --- The statement refused it, so this instance wrote nothing its lease renewals must wait for ---
+                Assert.False(host.Services.GetRequiredService<ILeaseRenewalTenants>().IsWithheld(tenant.Id));
             }
 
             Assert.Equal("ReadOnly", await host.StateAsync(tenant.Id));
@@ -317,6 +322,129 @@ namespace Tellma.Core.IntegrationTests.Catalog
             Assert.Null(host.Registry.Find(5));
             _ = Assert.Throws<TenantNotFoundException>(() => host.Connections.GetConnectionString(5));
             Assert.Contains(host.Logs.GetSnapshot(), static record => record.Id.Name == "TenantServerRefused" && record.Message.Contains("attacker.example.com", StringComparison.Ordinal));
+        }
+
+        [Theory]
+        [InlineData(nameof(TenantState.Suspended))]
+        [InlineData(nameof(TenantState.Frozen))]
+        [InlineData(nameof(TenantState.ReadOnly))]
+        [InlineData(nameof(TenantState.Retired))]
+        public async Task A_state_written_while_the_registry_cannot_reload_renews_no_job_lease_until_it_does(string state)
+        {
+            await using CatalogHost host = await CatalogHost.CreateAsync(sql, "withhold", configureServices: static services => services
+                .Replace(ServiceDescriptor.Singleton<ICatalogReader>(static provider => new FailingReader(ActivatorUtilities.CreateInstance<SqlCatalogReader>(provider)))));
+            var reader = (FailingReader)host.Services.GetRequiredService<ICatalogReader>();
+            ILeaseRenewalTenants renewals = host.Services.GetRequiredService<ILeaseRenewalTenants>();
+            TenantDescriptor tenant = await host.Catalog.RegisterAsync(new TenantRegistration("Acme", TenantCategory.Live, null, null), "migrator", cancellationToken: Token);
+            _ = await host.Catalog.SetStateAsync(tenant.Id, TenantState.Active, null, "migrator", Token);
+            TenantLocation claimedIn = host.Registry.Get(tenant.Id).Location;
+            Assert.NotNull(renewals.FindForLeaseRenewal(tenant.Id, claimedIn));
+
+            // --- A refused write changed nothing, so nothing is withheld ---
+            reader.Fails = true;
+            _ = await Assert.ThrowsAsync<TenantStateException>(() => host.Catalog.SetStateAsync(tenant.Id, TenantState.Provisioning, null, "operator", Token));
+            _ = await Assert.ThrowsAsync<TenantStateException>(() => host.Catalog.RelocateAsync(tenant.Id, claimedIn with { Database = "Tellma.it.moved" }, "operator", Token));
+            Assert.False(renewals.IsWithheld(tenant.Id));
+
+            // --- The write commits and answers as done, though the refresh after it failed ---
+            TenantState written = Enum.Parse<TenantState>(state);
+            Assert.Equal(written, (await host.Catalog.SetStateAsync(tenant.Id, written, "The operator says so.", "operator", Token)).State);
+            Assert.Equal(TenantState.Active, host.Registry.Get(tenant.Id).Descriptor.State);
+            Assert.True(renewals.IsWithheld(tenant.Id));
+            Assert.Null(renewals.FindForLeaseRenewal(tenant.Id, claimedIn));
+
+            // --- The next refresh reloads, and the entry it publishes decides ---
+            reader.Fails = false;
+            await host.Registry.RefreshAsync(force: false, Token);
+            Assert.False(renewals.IsWithheld(tenant.Id));
+            Assert.Equal(written is TenantState.ReadOnly, renewals.FindForLeaseRenewal(tenant.Id, claimedIn) is not null);
+        }
+
+        [Fact]
+        public async Task A_relocation_written_while_the_registry_cannot_reload_withholds_the_tenant_until_it_does()
+        {
+            await using CatalogHost host = await CatalogHost.CreateAsync(sql, "withhold_move", configureServices: static services => services
+                .Replace(ServiceDescriptor.Singleton<ICatalogReader>(static provider => new FailingReader(ActivatorUtilities.CreateInstance<SqlCatalogReader>(provider)))));
+            var reader = (FailingReader)host.Services.GetRequiredService<ICatalogReader>();
+            ILeaseRenewalTenants renewals = host.Services.GetRequiredService<ILeaseRenewalTenants>();
+            TenantDescriptor tenant = await host.Catalog.RegisterAsync(new TenantRegistration("Acme", TenantCategory.Live, null, null), "migrator", cancellationToken: Token);
+            Assert.False(renewals.IsWithheld(tenant.Id));
+
+            reader.Fails = true;
+            await host.Catalog.RelocateAsync(tenant.Id, new TenantLocation(sql.Server, "Tellma.it.moved", "default"), "operator", Token);
+            Assert.True(renewals.IsWithheld(tenant.Id));
+
+            reader.Fails = false;
+            await host.Registry.RefreshAsync(force: false, Token);
+            Assert.False(renewals.IsWithheld(tenant.Id));
+            Assert.Equal("Tellma.it.moved", host.Registry.Get(tenant.Id).Location.Database);
+        }
+
+        [Fact]
+        public async Task A_write_whose_outcome_the_caller_never_learned_withholds_the_tenant_as_one_that_committed()
+        {
+            await using CatalogHost host = await CatalogHost.CreateAsync(sql, "withhold_unknown");
+            ILeaseRenewalTenants renewals = host.Services.GetRequiredService<ILeaseRenewalTenants>();
+            TenantDescriptor tenant = await host.Catalog.RegisterAsync(new TenantRegistration("Acme", TenantCategory.Live, null, null), "migrator", cancellationToken: Token);
+            _ = await host.Catalog.SetStateAsync(tenant.Id, TenantState.Active, null, "migrator", Token);
+
+            // --- The write waits for a lock another session holds, and its caller gives up on it ---
+            await using SqlConnection blocker = new(host.ConnectionString);
+            await blocker.OpenAsync(Token);
+            await using var transaction = (SqlTransaction)await blocker.BeginTransactionAsync(Token);
+            await using (SqlCommand hold = blocker.CreateCommand())
+            {
+                hold.Transaction = transaction;
+                hold.CommandText = $"UPDATE [catalog].[Tenants] SET [StateReason] = N'held' WHERE [Id] = {tenant.Id}; SELECT @@SPID;";
+                short spid = (short)(await hold.ExecuteScalarAsync(Token))!;
+
+                using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                Task<TenantDescriptor> suspend = host.Catalog.SetStateAsync(tenant.Id, TenantState.Suspended, null, "operator", caller.Token);
+                await WaitUntilBlockedByAsync(spid);
+                await caller.CancelAsync();
+                _ = await Assert.ThrowsAnyAsync<Exception>(() => suspend);
+                await transaction.RollbackAsync(Token);
+            }
+
+            Assert.True(renewals.IsWithheld(tenant.Id));
+
+            // --- The next refresh finds that nothing was written, and releases the tenant though the version stands ---
+            await host.Registry.RefreshAsync(force: false, Token);
+            Assert.False(renewals.IsWithheld(tenant.Id));
+            Assert.Equal(TenantState.Active, host.Registry.Get(tenant.Id).Descriptor.State);
+        }
+
+        /// <summary>The catalog's reads, which fail while a test says so, as when the catalog goes out of reach.</summary>
+        /// <param name="inner">The reads over the real catalog.</param>
+        private sealed class FailingReader(ICatalogReader inner) : ICatalogReader
+        {
+            /// <summary>Whether every read fails.</summary>
+            public bool Fails { get; set; }
+
+            /// <inheritdoc />
+            public Task<CatalogHistoryState> ReadHistoryAsync(CancellationToken cancellationToken)
+            {
+                return Reachable().ReadHistoryAsync(cancellationToken);
+            }
+
+            /// <inheritdoc />
+            public Task<Guid> ReadVersionAsync(CancellationToken cancellationToken)
+            {
+                return Reachable().ReadVersionAsync(cancellationToken);
+            }
+
+            /// <inheritdoc />
+            public Task<CatalogReload> ReadTenantsAsync(CancellationToken cancellationToken)
+            {
+                return Reachable().ReadTenantsAsync(cancellationToken);
+            }
+
+            /// <summary>The reads, unless they fail.</summary>
+            /// <returns>The reads over the real catalog.</returns>
+            private ICatalogReader Reachable()
+            {
+                return Fails ? throw new InvalidOperationException("The catalog is unreachable.") : inner;
+            }
         }
 
         /// <summary>Waits until a request of another session is blocked by the given one.</summary>

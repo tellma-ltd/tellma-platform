@@ -55,8 +55,8 @@ namespace Tellma.Core.Tenancy
         ///     lease of a job this instance is already running; 15 minutes by default, and zero for
         ///     never. It keeps a longer catalog outage from starting a running job a second time on
         ///     another instance. It serves nothing else, and a suspension or a relocation the snapshot
-        ///     already shows stops the renewals at once; one made during the outage goes unseen by them
-        ///     for at most this long.
+        ///     already shows, or this instance wrote itself, stops the renewals at once; one another
+        ///     instance made during the outage goes unseen by them for at most this long.
         /// </summary>
         public TimeSpan LeaseRenewalGrace { get; set; } = TimeSpan.FromMinutes(15);
 

@@ -165,6 +165,42 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(InPart, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Of(new CommittedResultLostException(null), false, false), TraceId));
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(JobLimits.MaxInterruptions - 1)]
+        public void A_guard_that_fails_after_a_stop_releases_an_item_nobody_ran_and_counts_no_interruption(int interruptions)
+        {
+            var stopped = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: true);
+            var cancelled = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: false);
+
+            // --- The handler never touched the item: another claim runs it, however often its runs were interrupted before ---
+            Assert.Equal(JobOutcome.Released(), JobOutcomeRules.AfterGuardFailure(Item(interruptions: interruptions), stopped, TraceId));
+            Assert.Equal(JobOutcome.Released(), JobOutcomeRules.AfterGuardFailure(Item(interruptions: interruptions), cancelled, TraceId));
+
+            // --- One it reported on, one it marked, and one of an invocation that returned were run, so they are interrupted ---
+            var interrupted = JobOutcome.Interrupted(interruptions, State, TraceId);
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(observed: true, interruptions: interruptions), stopped, TraceId));
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(observed: true, interruptions: interruptions), cancelled, TraceId));
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(mark: JobItemMark.Succeeded, interruptions: interruptions), stopped, TraceId));
+            Assert.Equal(interrupted, JobOutcomeRules.AfterGuardFailure(Item(interruptions: interruptions), JobEnding.Returned, TraceId));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(JobLimits.MaxInterruptions - 1)]
+        public void A_guard_that_fails_does_not_hide_a_requested_cancel(int interruptions)
+        {
+            var expected = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
+            var cancelled = JobEnding.Of(new OperationCanceledException(), cancelled: true, hostStopping: false);
+
+            Assert.Equal(expected, JobOutcomeRules.AfterGuardFailure(Item(reason: JobCancellationReason.CancelRequested, observed: true, interruptions: interruptions), cancelled, TraceId));
+            Assert.Equal(expected, JobOutcomeRules.AfterGuardFailure(Item(reason: JobCancellationReason.CancelRequested, interruptions: interruptions), JobEnding.Returned, TraceId));
+
+            // --- An action that committed is still not hidden by the cancel ---
+            var lost = JobEnding.Of(new CommittedResultLostException(new InvalidOperationException()), cancelled: true, hostStopping: false);
+            Assert.Equal(Lost, JobOutcomeRules.AfterGuardFailure(Item(reason: JobCancellationReason.CancelRequested, interruptions: interruptions), lost, TraceId));
+        }
+
         [Fact]
         public void A_validation_failure_records_its_first_error_with_its_arguments()
         {

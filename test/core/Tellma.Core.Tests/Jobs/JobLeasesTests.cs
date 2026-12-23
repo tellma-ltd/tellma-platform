@@ -504,6 +504,12 @@ namespace Tellma.Core.Tests.Jobs
             {
                 return tenantId == entry.Id && ILeaseRenewalTenants.Admits(entry, claimedIn) ? entry : null;
             }
+
+            /// <inheritdoc />
+            public bool IsWithheld(int tenantId)
+            {
+                return false;
+            }
         }
 
         /// <summary>Tracks a claim of rows under a fresh token.</summary>
