@@ -1125,7 +1125,8 @@ adds.
   `?child={collection}:{id}` (spec 0031 §14). A grandchild row opens its top-level owner on the
   intermediate child.
 - **Back.** The crumb calls `history.back()` only when the entry just before is the source page,
-  that is when the entry's `tmDrill` is set without `back: false` and the tab can go back. The page
+  that is when the entry's `tmDrill` is set without `back: false` and the tab can go back: the
+  Navigation API's `canGoBack`, or, without that API, a history longer than one entry. The page
   then restores from its page state (§3.7, spec 0035 §11.4) with its arguments, active row and
   focused cell. Otherwise the crumb navigates to `fromUrl`. The browser's own Back is unchanged and
   steps through the list's pages. Pins and recents follow spec 0030 §17; a pin keeps the `#d=`

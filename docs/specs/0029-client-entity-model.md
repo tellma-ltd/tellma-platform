@@ -1395,8 +1395,10 @@ It renders one `tm-entity-picker` and provides `TM_FORM_FIELD_CONTROL` as a dele
   its own header insets, grey band and grid to the modal's edges, as it does as a page.
 - **A page that fails to load** shows the error state with Try again in the modal. Try again reloads
   the document only when the browser is online and the shared unsaved-work check (spec 0024 §4.4)
-  finds nothing to lose, on the page beneath or in any open dialog. Otherwise the modal stays, says
-  why it cannot recover, and offers Close, which returns the user to their work.
+  finds nothing to lose, on the page beneath or in any open dialog. Otherwise the modal stays and says
+  why it cannot recover: the offline text while the browser is offline, else "This needs a reload,
+  which could lose unsaved work. Save your changes and close any open dialogs, then try again."
+  (spec 0024 §11). Close returns the user to their work.
 - **Outcomes** follow spec 0006 §6:
   - the search page closes with `{ id, label, item }`; opened with `multiple`, it closes with
     `{ ids, picks }`, whose `ids` replace the field's value (spec 0010 §E.2), and

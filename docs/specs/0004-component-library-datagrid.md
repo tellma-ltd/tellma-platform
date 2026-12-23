@@ -593,7 +593,8 @@ that code arrives, a cell edits in a bare `<input>` draft:
   commits.
 - Entity text typed in the window resolves through the editor's own search once the editor arrives. Until
   then it stays **pending**, with its text kept, until it resolves or the user discards it. It is never
-  treated as null for a save: a Save is blocked while `pendingCount` or `errorCount` is above 0.
+  treated as null for a save: a Save is blocked while `pendingCount` or `errorCount` is above 0. A load
+  that fails is tried again (spec 0010 §C.15).
 - An IME composition started in the window is not captured.
 
 ### 8.5 Context menu — on the reusable `tm-menu`
@@ -708,7 +709,9 @@ context, where the tenant id is a signal.
 Both flavors are always written:
 
 - **`text/plain`** — TSV, Excel quoting rules (quote cells containing tab/newline/quote; CRLF row
-  separators). Cell content = the column's `format` output — exactly what the user sees.
+  separators). Cell content = the column's `format` output — exactly what the user sees. A cell that
+  holds a text in place of a value, rejected (§10) or waiting for its lookup (§9.4), is copied as that
+  text, and `text/html` gives it no raw value, so a paste looks it up again.
 - **`text/html`** — a `<table>` of the same display strings (Excel and Sheets both parse it), plus
   Tellma metadata woven into the markup: on `<table
   data-tm-grid='{"v":1,"tenantId":…,"distributionKey":…,"locale":…,"cols":[{key,type}…]}'`, per-cell
@@ -861,6 +864,15 @@ direction (clicking the chip itself = next). While §9.4 resolutions are in flig
 `errorCount`/`pendingCount` signals are exposed on the component API so consumers can gate their
 Save buttons.
 
+**What a save needs from the grid.** The component API also has:
+
+- `heldCells: Signal<readonly TmGridHeldCell[]>` — the cells whose value in the model is not what the
+  user entered, by row and then by column: those waiting for a lookup, and those holding rejected text
+  that the user can still edit. `TmGridHeldCell` is `{ rowId, column, message }`, where `message` says
+  why the text was rejected and is `null` while the cell waits.
+- `commitEdit(): void` — commits the open editor as Enter does, and keeps focus on its cell. A page
+  that saves by a shortcut calls it first, since the editor's text is not in the model yet.
+
 ## 11. Undo / redo
 
 - Engine-level command stack of **committed, data-mutating operations**: cell writes (single edits,
@@ -868,6 +880,10 @@ Save buttons.
   inserts/deletes/moves. Each entry stores inverse data keyed by `rowId` (values before/after,
   invalid-input raw texts before/after, row snapshots + positions for structural ops).
 - In-editor typing has the input's native undo; the grid stack only sees the commit.
+- **Waiting text.** A write over a cell whose text waits for its lookup is always an undo step. Its undo
+  brings the text back as `resolutionFailed`, since the lookup it waited for was dropped. So do undoing
+  the deletion of the cell's row, and redoing the commit that entered the text. Undoing a commit whose
+  lookup is still open drops the lookup and empties the redo stack.
 - Mod+Z / Mod+Y / Mod+Shift+Z when the grid has focus and no editor is open. Depth capped at 100
   ops.
 - Undo/redo restores data, invalid-input states, row existence/order — and restores the operation's
@@ -896,7 +912,7 @@ to have different lifetimes. One root-provided store keeps them, keyed by two co
 | Column widths | `gridId` | Survives navigation and `contentKey` changes (user expectation 2). `grid.resetColumnWidths()` clears every saved width of the grid; a double-click on any column divider calls it, and so does the column editor's "Reset to default" (spec 0030 §11) |
 | Scroll x/y | `gridId + contentKey` | Restored on remount for the same content; a different `contentKey` starts at 0,0 (expectation 1) |
 | Active cell + selection | `gridId + contentKey` | Same as scroll (restores the working position on tab-return) |
-| Undo/redo stack | `gridId + contentKey` | Survives remounts while editing the same record; cleared on `contentKey` change or explicit `grid.clearHistory()` — the consumer calls it on save/cancel (expectation 3) |
+| Undo/redo stack | `gridId + contentKey` | Survives remounts while editing the same record; cleared on `contentKey` change or explicit `grid.clearHistory()`, which also drops the cells' rejected text and the lookups in flight — the consumer calls it on save/cancel (expectation 3) |
 | Tree expansion set | `gridId + contentKey` | Same as scroll |
 
 The store is in-memory (app session) and **LRU-bounded** so long sessions can't grow it without

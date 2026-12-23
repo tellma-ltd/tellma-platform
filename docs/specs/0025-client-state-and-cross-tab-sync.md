@@ -247,7 +247,7 @@ A document can be on disk and still count as absent. An absent document reads as
 cold path runs for it.
 
 - **Format.** `TM_DOC_FORMATS` gives each fixed document name and each name prefix (`entity:`,
-  `tree:`) a client format. `me`'s is `2`, since its server `FormatVersion` is (spec 0016 §3.4). A
+  `tree:`) a client format. `me`'s is `3`, since its server `FormatVersion` is (spec 0016 §3.4). A
   leader document's format comes only from its `TM_LEADER_DOCUMENTS` entry's `formatVersion`
   (§8.6). A format is bumped whenever the stored shape changes, a server `FormatVersion` bump
   included. The store keeps the document under the stored name `<name>@<format>` (§2.2), so each
@@ -441,7 +441,7 @@ reports, in response headers and hub events. A mismatch is the only trigger of a
 | `entity:<Name>` | `{CachedEntitySet.FormatVersion}.{entity:<Name>:N}` | one cacheable list |
 
 **Example —** `permissions=2.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
-the format version `2.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
+the format version `3.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
 edit changes the first half for everyone. A change to Farah's memberships changes the second half,
 for Farah only.
 
@@ -548,14 +548,14 @@ public sealed record TenantFacts(
 
 ```json
 // POST /17/api/web/client/sync — a warm tab after a header showed a new preferences tag
-{ "held": { "settings": "1.9f04c2…", "preferences": "2.a1b7e3…", "permissions": "2.3f2a…d41e…",
-            "entities": "1.77c0d9…", "entity:acme.Currency": "1.5e12aa…" } }
+{ "held": { "settings": "1.9f04c2…", "preferences": "3.a1b7e3…", "permissions": "3.3f2a…d41e…",
+            "entities": "2.77c0d9…", "entity:acme.Currency": "2.5e12aa…" } }
 
 // 200 — only Me changed (nulls omitted, spec 0016 §3.1)
 { "tenant": { "id": 17, "category": "Live", "state": "Active", "realtime": true },
-  "tags": { "settings": "1.9f04c2…", "permissions": "2.3f2a…d41e…", "preferences": "2.c9d0f1…", "entities": "1.77c0d9…" },
-  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "2.c9d0f1…",
-          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "2.3f2a…d41e…", … }, "tags": { … } },
+  "tags": { "settings": "1.9f04c2…", "permissions": "3.3f2a…d41e…", "preferences": "3.c9d0f1…", "entities": "2.77c0d9…" },
+  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "3.c9d0f1…",
+          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "3.3f2a…d41e…", … }, "tags": { … } },
   "staleEntities": [] }
 ```
 
@@ -655,7 +655,7 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 1. The leader receives `cache.changed { tag: 'preferences', value: '2.c9d0…' }` and calls
    `observe`. Tab B's `centers/query` header carries the same value 400 ms later.
 2. The leader takes the lock and syncs. The result carries only `Me`, and the store writes `me`.
-3. Tab B's refresh queued behind the lock. Inside it, B finds `2.c9d0…` held and returns.
+3. Tab B's refresh queued behind the lock. Inside it, B finds `3.c9d0…` held and returns.
 4. All three pinned bars re-render from `store.changed`. Total: one `client/sync`.
 
 ## 6. The tab bus
@@ -745,9 +745,18 @@ declare class TmLeader {
    and a frozen tab is never granted a lock it cannot use.
 
 **Loading the lazy parts.** The leader, `/updates` (spec 0024 §5.5) and `/recents` load after the
-first render. A load that fails is tried again with capped exponential backoff and jitter, when
-connectivity returns, and at the end of the next navigation, never two attempts at once. Until the
-leader's code loads, the tab reports a hub that is down, holds no lock and does not poll.
+first render. A load that fails is tried again until it succeeds, never two attempts at once:
+
+- **The waits** are 2 s, doubling to 5 minutes, each ±20 %. The end of a navigation cuts one short.
+  When the server becomes reachable, an attempt runs at once and the waits start over.
+- **With no server in reach** nothing is tried again. The first load runs even then, since the worker
+  may hold the file.
+- **A retry's address.** A browser keeps a module that failed as failed, so a retry imports the same
+  file under an address with a new fragment, which no request carries. A lost file that the entry point
+  itself imports cannot be recovered this way: it needs a new document.
+- **A failure is reported once,** until the load succeeds or one of another kind follows.
+
+Until the leader's code loads, the tab reports a hub that is down, holds no lock and does not poll.
 
 **Failover is free.** The browser releases a closed, crashed or discarded leader's lock and grants
 it to the next queued tab. WebKit fires no `freeze`, so a suspended hidden leader can keep the
@@ -823,10 +832,10 @@ declare function tmCreateHub(tenantId: number, sink: TmHubSink, injector: Inject
 ```
 
 After election, the leader's code calls `import('@tellma/core/realtime')`. `@microsoft/signalr`
-therefore loads only in the leader tab. A load that fails is tried again with capped exponential
-backoff and jitter, one attempt at a time, cut short when `TmApi.online` turns true or a probe
-arrives. While it recovers the hub counts as down, so polling (§8.7) starts after 60 s, as for a hub
-that does not connect.
+therefore loads only in the leader tab. A load that fails is tried again by §7.2's rules, and a probe
+cuts a wait short too. The attempts end when the tab stops leading or `tenant.realtime` turns false.
+While it recovers the hub counts as down, so polling (§8.7) starts after 60 s, as for a hub that does
+not connect.
 
 ### 8.2 The connection
 

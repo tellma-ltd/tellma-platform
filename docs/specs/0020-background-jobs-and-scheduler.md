@@ -561,8 +561,11 @@ partitioning is moot.
 
 **No step-up in a job.** A job that runs as a user has no sign-in assurance (spec 0014 §4.3), so it
 can never satisfy step-up. An operation that enqueues user-run work checks this up front and
-refuses, rather than queue a job that must fail; spec 0019 §12.2 states the check for exports and
-imports.
+refuses, rather than queue a job that must fail. Every such operation asks the same check,
+`UnattendedWork`, about the securables the work is known to exercise. When one is sensitive, a user
+gets a 422 with one error at the root, `Jobs.InteractiveRequired` (arguments `resource`, `action`), and
+a service account gets `IndividualRequiredException`. Spec 0019 §12.2 says what exports and imports
+exercise.
 
 ### 3.6 The idempotency contract
 

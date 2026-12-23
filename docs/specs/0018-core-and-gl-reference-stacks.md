@@ -813,6 +813,8 @@ internal sealed class AccessService
 }
 ```
 
+Both actions are `Mcp = McpExposure.Hidden`.
+
 `CheckAsync`: `[ApiAction("check", MemberOnly = true, Idempotent = true, Mutation = false)]`.
 `UserId = null` → the caller: `IAccessEvaluator.EvaluateAsync(request.Securables)`. Another user →
 `IAccessEvaluator.RequireAsync("core.Role", "Read")` (effective grants are role-editor information)
@@ -1339,18 +1341,15 @@ Meter `Tellma.Core` (constants in `UsersTelemetryNames`): `tellma.users.invites`
 metered by spec 0012's `tellma.data.tree.recomputes` (tag `entity`). No tenant or user tag on any
 instrument.
 
-Log events (structured, Information unless stated):
-`IdentityCall(endpoint, count, outcome, elapsedMs)`;
-`UsersInvited(count, invited, reinvited, active, errors)`;
-`UsersInvitePartial(processed, remaining)` (Warning); `UsersInviteNotRecorded(answered)` (Warning, §3.3);
-`ServiceAccountDeleteFailed(userId)` (Warning,
-with the exception); `UserAccessRevoked(userId)`;
+Log events (structured, Information unless stated): `IdentityCall(endpoint, count, outcome, elapsedMs)`;
+`UsersInvited(count, invited, reinvited, active, errors)`; `UsersInvitePartial(processed, remaining)`
+(Warning); `UsersInviteNotRecorded(answered)` (Warning, §3.3); `ServiceAccountDeleteFailed(userId)`
+(Warning, with the exception); `UserAccessRevoked(userId)`;
 `UserPreferencesChangedByAdministrator(targetId, area)`; `SampleCentersProvisioned(tenantId, count)`;
-`TenantAdministratorInvited(tenantId, userId, status)`;
-`TenantAdministratorNotInvited(tenantId, userId, recovery)` (Warning; `recovery` names the run that
-invites, §6.1).
-Traces: the invite action's activity carries child activities per identity chunk (`identity.invite`)
-tagged with `identity.count` and `identity.outcome`.
+`TenantAdministratorInvited(tenantId, userId, status)`; `TenantAdministratorNotInvited(tenantId, userId,
+recovery)` (Warning; `recovery` names the run that invites, §6.1). Traces: the invite action's activity
+carries child activities per identity chunk (`identity.invite`) tagged with `identity.count` and
+`identity.outcome`.
 
 ## 9. Testing
 

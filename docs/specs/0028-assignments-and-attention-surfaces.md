@@ -85,7 +85,7 @@ documentation comments, bodies and cancellation tokens are omitted.
 |---|---|---|
 | `@tellma/core` (primary) | `TmBanners` and its types (§9.1); the attention mirrors `TmInboxSummary`, `TmInboxRunningJob`, `TmInboxVerbResult`, `TmAssignmentsSummary`, `TmNotificationTypeMetadata` and `TmNotificationSeverity` (§5.1); `TmInputIdle` (§9.3); the offline banner's source (§9.5); `TM_ATTENTION_DOCUMENTS`, the two `TM_LEADER_DOCUMENTS` entries (§5.1); `TM_TOAST_FEEDBACK_MS`, `TM_TOAST_ARRIVAL_MS` (§8.1); the eager parts of the core feature's page declarations (§10) | 1.35 KB |
 | `@tellma/core/attention` (eager, modulepreloaded) | `TmAttentionButton`, which draws `tm-bell-button` and `tm-tray-button`; `TmBannerHost`, `TmAttention`, `TmArrivals`; the panels `TmBellPanel` and `TmTrayPanel`, one chunk loaded by `import()` | 6.5 KB; the two panels 10.5 KB |
-| `@tellma/core/attention-rows` (lazy, shared by the panels, the toasts, the home lists and the pages) | `TmAttentionText` and `tmIcuArguments` (§11.1), `TmAssignmentList` (§7.3), `tmJobOwner` and `tmFollowJob` (§10.5) | 7.5 KB |
+| `@tellma/core/attention-rows` (lazy, shared by the panels, the toasts, the home lists and the pages) | `TmAttentionText` and `tmIcuArguments` (§11.1), `TmAssignmentList` (§7.3), and the internal `ɵtmJobOwner` and `ɵtmFollowJob` (§10.5) | 7.5 KB |
 | `@tellma/core/attention-pages` (lazy) | `TmNotificationSettingsPage`, `TmNotificationSettings`; platform-internal, `ɵTmNotificationOpenPage`, `ɵTmNotificationTextCell`, `ɵTmAssignmentTargetCell`, `ɵTmJobLabelCell`, `ɵTmJobProgressCell`, `ɵTmJobDetails` | 6 KB for the shared entry alone, `/search` and `/details` excluded; the bodies below |
 | `@tellma/core-testing` | `TmBellPanelHarness`, `TmTrayPanelHarness`, `TmBannerHostHarness`, `TmNotificationSettingsHarness`, `tmFakeInboxSummary()`, `tmFakeAssignmentsSummary()` | — |
 
@@ -823,6 +823,10 @@ footer link "See all notifications" (`TmUrls.search('core.Notification')`).
 - **Keys.** Up and Down move between rows; Home and End jump to the first or last. Left and Right,
   direction-mapped, move among a row's controls. Enter activates. Delete on a notification row
   clears it and announces "Notification cleared".
+- **Updates under the user.** When an update moves the focused row, focus stays on it. A click opens a
+  row only when its press began on that row, so a click whose press began on another row, or outside the
+  list, does nothing. Both rules hold for every list of rows with a roving `tabindex`: the bell's, the
+  tray's and the home page's.
 - **Names.** A row link reads the title, detail, time and state, for example "Export is ready,
   Customers · 1,284 rows, 2 minutes ago, unread". A job's progress bar is named by its label.
 - **Row controls.** Stop and Clear show on row hover and focus. While hidden, they stay in the
@@ -1329,7 +1333,7 @@ export const tmJobsPart = tmEntity('core.Job', {                                
   `Jobs.NotPendingConfirmation` means the list moved, so the page re-reads and shows the message.
   Confirm is disabled with spec 0029 §7's reason on a `ReadOnly` tenant (`confirm` is not
   `AllowWhenReadOnly`). Anyone else sees the badge and the message only.
-- **The job page follows its job** through `tmFollowJob`, so Track (§8.1) keeps its promise. Its
+- **The job page follows its job** through `ɵtmFollowJob`, so Track (§8.1) keeps its promise. Its
   polls and its `job.changed` refreshes are background reads, which never keep a session alive:
   - `job.changed` naming this id (`TmLeader.events`, spec 0025 §7.1) runs a quiet refresh
     (`refresh({ quiet: true })`, spec 0031 §4.1), with at most one read in flight and one queued;

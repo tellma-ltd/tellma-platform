@@ -786,7 +786,7 @@ public interface ITenantRegistry                            // singleton; snapsh
   regardless of the version.
 - **Listeners.** After a reload that changed any descriptor, and after every local write, the
   registry calls each `ITenantStateListener.OnStateChangedAsync(tenant, previous)` (§4.5) for the
-  changed tenants.
+  changed tenants, and `OnRemovedAsync(tenant)` for each that left the snapshot.
 - **Staleness bound.** A failed refresh keeps serving the snapshot for up to
   `Tellma:Catalog:MaxStaleness` (default `00:05:00`) at Warning; beyond it every tenant request
   answers `503 catalog-unavailable` (`TenantUnavailableException`, `Retry-After: 15`) and
@@ -1245,6 +1245,7 @@ provisioning steps and those reads (`Kind = System`). Scopes meter `tellma.tenan
 public interface ITenantStateListener
 {
     Task OnStateChangedAsync(TenantDescriptor tenant, TenantState? previous);
+    Task OnRemovedAsync(TenantDescriptor tenant);         // the tenant left the snapshot; it now answers as if it did not exist
 }
 
 public interface ISessionTerminationListener
@@ -1255,15 +1256,15 @@ public interface ISessionTerminationListener
 }
 ```
 
-Spec 0021's `TellmaHub` connection tracker implements both: it closes a suspended tenant's
+Spec 0021's `TellmaHub` connection tracker implements both: it closes a suspended or removed tenant's
 connections, closes a revoked user's connections for that tenant, and ends sessions. Spec 0020's
 worker also implements `ITenantStateListener`, to stop polling a tenant that leaves `Active` and
-`ReadOnly`. So does spec 0012's id allocator, to forget a tenant's buffered ids when it enters or leaves
-`Frozen`, the state a relocation and a point-in-time restore pass through: a restored database's sequences
-restart below ids already issued, at an unchanged location. An instance that saw no freeze is covered by
-the buffer's key (§3.4), when the location changed.
+`ReadOnly`. So does spec 0012's id allocator, to forget a tenant's buffered ids when it leaves the
+registry, and when it enters or leaves `Frozen`, the state a relocation and a point-in-time restore pass
+through: a restored database's sequences restart below ids already issued, at an unchanged location. An
+instance that saw no freeze is covered by the buffer's key (§3.4), when the location changed.
 
-- **`OnStateChangedAsync`** is called by the registry.
+- **`OnStateChangedAsync` and `OnRemovedAsync`** are called by the registry.
 - **`SessionsTerminatedAsync`** is called by the session store (§5.5) on back-channel logout and
   revocation, with the handles (§7.4) of the deleted rows. `POST /bff/logout` calls it with the
   caller's own handle before that row is deleted. A session key reaches no listener and no log. It
@@ -1288,15 +1289,14 @@ public sealed class TenantUnavailableException(
 public sealed class StepUpRequiredException(string Acr, TimeSpan? MaxAge) : TellmaException;   // 401 step-up-required + WWW-Authenticate
 ```
 
-`TenantNotFoundException` also covers a `Provisioning` tenant on a request, non-members and
-deactivated users (raised by the tenant middleware, the connect initializer and the executor's
-deferred verification). `TenantUnavailableException` carries `tenant-not-found` for a background scope on
-a `Provisioning`, `Retired` or unknown tenant (§4.4). With code `tenant-schema-behind`
-(`State = null`, `RetryAfter` 30 s) it is raised by spec 0012's executor when the tenant database's
-recorded schema fingerprints do not include the running model's (spec 0012 §4.3); a request answers it to
-an active member only (§3.3). Spec 0016 maps
-the three, and §3.7's `TenantStateException`, to problem details; CSRF rejection is
-`403 csrf-rejected` (§5.4). Problem codes are kebab-case.
+`TenantNotFoundException` also covers a `Provisioning` tenant on a request, non-members and deactivated
+users (raised by the tenant middleware, the connect initializer and the executor's deferred
+verification). `TenantUnavailableException` carries `tenant-not-found` for a background scope on a
+`Provisioning`, `Retired` or unknown tenant (§4.4). With code `tenant-schema-behind` (`State = null`,
+`RetryAfter` 30 s) it is raised by spec 0012's executor when the tenant database's recorded schema
+fingerprints do not include the running model's (spec 0012 §4.3); a request answers it to an active
+member only (§3.3). Spec 0016 maps the three, and §3.7's `TenantStateException`, to problem details; CSRF
+rejection is `403 csrf-rejected` (§5.4). Problem codes are kebab-case.
 
 ## 5. The web host
 
@@ -1590,9 +1590,9 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
     already moved (another instance refreshed), it adopts the newer ticket. Otherwise it redeems
     the refresh token at the authority and writes the new ticket with the compare-and-set of §7.5,
     stamping the incremented `TokensVersion` into its properties; a lost CAS re-reads and adopts.
-  - **Timings.** One redemption has 5 seconds, and is retried at most twice, 1 second apart. A failure
-    that never reached the authority backs off for 20 seconds instead, during which the session is served
-    without another attempt.
+  - **Timings.** One redemption has 5 seconds, and is retried at most twice, 1 second apart. One that
+    never reached the authority is not retried. When the refresh fails either way, it backs off for 20
+    seconds, during which the session is served without another attempt.
   - **One refresh per session.** Concurrent requests on one session refresh once: an in-process
     single flight per key, and the authority's 30 s reuse leeway covers the cross-instance race the
     CAS does not.
@@ -1879,7 +1879,7 @@ public interface ITenantProvisioningTrigger                 // Tellma.Core.Tenan
 | `POST /api/admin/v1/tenants/{id}/state` | Body `{ "state": "Active" \| "ReadOnly" \| "Suspended" \| "Retired", "reason": "…" }`, never `Frozen`, an operator's state (§3.3) → the descriptor plus `{ "effectiveWithinSeconds": 15 }`; `409` for an illegal transition. |
 | `POST /api/admin/v1/tenants` | Body `{ "name", "category", "liveTenantId" }` → `RegisterAsync` with no `Location` and no `requestedId`, so the id is sequence-allocated and the default placement applies (§3.7), then `ITenantProvisioningTrigger.StartAsync`. `501`, with nothing registered, while only `NotConfiguredProvisioningTrigger` is registered. |
 | `GET /api/admin/v1/tenants/{id}/members` | The hint table (§3.8). |
-| under `/api/admin/v1/tenants/{id}/support-requests` | The support-request reads (spec 0026 §12.7): the list, a request's dump and its screenshot; each read is logged as `SupportRequestRead`. |
+| under `/api/admin/v1/tenants/{id}/support-requests` | The support-request reads (spec 0026 §12.7): the list, one request by its number, a request's dump and its screenshot; each read is logged as `SupportRequestRead`. |
 
 - **Admin versions.** The control plane calls every distribution, and each distribution adopts
   platform releases on its own schedule, so the admin contract carries its own version, independent

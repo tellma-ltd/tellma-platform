@@ -595,22 +595,25 @@ FROM [core].[Notifications] AS [n] WHERE [n].[DedupKey] = @tb{b}_p0 AND [n].[Use
 ```
 
 Rules: ids are reserved inside the statement, never through the allocator (an id filtered out by a
-predicate is simply unused — sequences are not gap-free and nothing reads them as a count); the
-range is taken even when every recipient is filtered, because `@tb{b}_n > 0` is guaranteed by the C#
-side; `@tb{b}_p1 = 0` short-circuits the preferences seek for non-mutable types; the duplicate
-predicate is best effort — two concurrent batches can both pass it and both insert, which is
-accepted because a unique filtered index would fail a business save over a notification race (review
-flag 2); under `Ongoing` the same race can leave two rows for one condition, and one withdrawal
-removes both; under `Replace` the update runs first and the insert's duplicate predicate then skips
-every row it refreshed, so a recipient gets a refreshed row or a new one, never both, and a replace
-is exactly as best-effort as the predicate it rides; an unknown recipient id inserts nothing (the
-`EXISTS` on `core.Users`), and a recipient deactivated between validation and persist inserts
-nothing, so a save never fails for a notification reason. The withdrawal deletes read and unread
-rows alike and is idempotent. The `OUTPUT` result sets — the user ids inserted, under `Replace` the
-ids refreshed, and for a withdrawal the user ids and types deleted — are read by the notifier after
-execution and feed §3.4 and the `tellma.notifications.created`, `tellma.notifications.replaced` and
-`tellma.notifications.withdrawn` counters; the difference between `@tb{b}_n` and the rows returned
-feeds `tellma.notifications.suppressed`.
+predicate is simply unused — sequences are not gap-free and nothing reads them as a count); the range is
+taken even when every recipient is filtered, because `@tb{b}_n > 0` is guaranteed by the C# side;
+`@tb{b}_p1 = 0` short-circuits the preferences seek for non-mutable types; the duplicate predicate is
+best effort — two concurrent batches can both pass it and both insert, which is accepted because a unique
+filtered index would fail a business save over a notification race (review flag 2); under `Ongoing` the
+same race can leave two rows for one condition, and one withdrawal removes both; under `Replace` the
+update runs first and the insert's duplicate predicate then skips every row it refreshed, so a recipient
+gets a refreshed row or a new one, never both, and a replace is exactly as best-effort as the predicate
+it rides; an unknown recipient id inserts nothing (the `EXISTS` on `core.Users`), and a recipient
+deactivated between validation and persist inserts nothing, so a save never fails for a notification
+reason. The withdrawal deletes read and unread rows alike and is idempotent. The platform's own deletes
+know their rows' ids only inside the batch: a deleted report, dashboard or support request withdraws its
+notices through `Notifier.WithdrawEach`, internal to the core library, whose one statement deletes the
+rows of every key that is a prefix (`core.Report:`) followed by an id of the delete's id table. The
+`OUTPUT` result sets — the user ids inserted, under `Replace` the ids refreshed, and for a withdrawal the
+user ids and types deleted — are read by the notifier after execution and feed §3.4 and the
+`tellma.notifications.created`, `tellma.notifications.replaced` and `tellma.notifications.withdrawn`
+counters; the difference between `@tb{b}_n` and the rows returned feeds
+`tellma.notifications.suppressed`.
 
 The delivery enqueue inserts one `core.notification-delivery` job (§4.5) for each slice that holds
 an active recipient with some channel enabled for the type, by the user's preference row or else the

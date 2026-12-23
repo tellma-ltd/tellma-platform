@@ -2742,7 +2742,11 @@ public sealed class BadRequestException(string? Detail)
 public sealed class IndividualRequiredException()
     : TellmaException;                                  // 403 individual-required
 public sealed class DependencyUnavailableException(string Dependency, TimeSpan? RetryAfter, Exception? Inner)
-    : TellmaException;                                  // 503 dependency-unavailable, or commit-unknown for a write whose commit is neither proven nor ruled out
+    : TellmaException                                   // 503 dependency-unavailable: nothing was committed
+{
+    public bool IsCommitUnknown { get; }                // 503 commit-unknown: a write whose commit is neither proven nor ruled out
+    public static DependencyUnavailableException CommitUnknown(string dependency, Exception? inner);   // RetryAfter is null
+}
 public sealed class CommittedResultLostException(Exception? Inner)
     : TellmaException;                                  // 500 committed-result-lost: an action committed, and its result cannot be answered
 public sealed class PartialFailureException(string Code, object Results, IReadOnlyList<string> Failed)
@@ -2813,7 +2817,7 @@ translates a completion batch's failure by the rows below (spec 0020 §5.6); not
 | `ForeignKeyViolationException(ConstraintName)` | 547 on `FK_<Table>_<Column>` | save: `ValidationException(Fk.NotFound)` at `[i].<Property>` with `entity` and `id`; delete: `ValidationException(Fk.InUse)` at `Ids[i]` with `entity` and `property`, both derived from the constraint name; a save's own delete of a child the payload dropped: `ValidationException(Fk.InUse)` at the collection that dropped it, or at the root |
 | `ArithmeticFailureException(Reason)` | 8134 or 8115 in a compiled statement | in an operation whose request carries Queryex text — `query` (aggregate included, on a stack or a child surface), `get-by-parent-ids`, a by-query export and its job (spec 0019), `delete-by-query` — `ValidationException` with one error, `Path = ValidationPath.Root`, `Code = Query.ArithmeticFailed`, argument `reason`, because the caller can change the text; anywhere else it passes through as a 500 |
 | a value-returning action's method failing after its commit | the batch committed, or the probe proved it (§8) | `CommittedResultLostException` |
-| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException` for `database` under the code `commit-unknown`, with no `RetryAfter`: no client retries it |
+| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException.CommitUnknown("database", …)`: the code `commit-unknown`, with no `RetryAfter`, so no client retries it |
 | `DataAccessRetryExhaustedException(Inner, Attempts)` | retries exhausted on `50503` (applock timeout or deadlock victim) or a reported transient failure (deadlocks) | `DependencyUnavailableException("database", RetryAfter = 1 s)` |
 | `THROW 50501` | the tenant database's schema is behind the build (spec 0012 §4.3) | `TenantUnavailableException` with code `tenant-schema-behind` (503) |
 | `THROW 50412`, `50401` | stale tags, caller invalid at write time | the runner's `StaleContextException` / `TenantNotFoundException`; passed through |

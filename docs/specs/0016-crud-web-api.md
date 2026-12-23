@@ -354,7 +354,7 @@ empty object or no body.
 |---|---|---|
 | spec 0018 | `users/invite`, `users/issue-credentials`, `users/preferences/set`, `users/preferences/delete`, `users/notification-preferences/save` | `[EntityAction]`s of the users stack (§2.3) |
 | spec 0018 | `users/invitation-status`, `users/me`, `users/me/save`, `users/me/locale`, `users/me/preferences/set`, `users/me/preferences/delete`, `users/preferences/get`, `users/notification-preferences/get`, `users/me/test-notification` | `[ApiAction]`s of the users stack; `users/me/locale` (spec 0018 §3.1) is member-only and a mutation |
-| spec 0018 | `access/check`, `access/holders` | |
+| spec 0018 | `access/check`, `access/holders` | member-only, idempotent, not a mutation, `Mcp = Hidden` |
 | spec 0013 | `settings/client`, `settings/entity-tags`, `settings/details`, `settings/save`, `settings/refresh-caches` | `settings/client` is member-only, not anonymous: the client settings document is tenant content |
 | spec 0021 | `inbox/summary`, `inbox/seen`, `inbox/read`, `inbox/read-all`, `inbox/clear`, `inbox/clear-read`, `notification-preferences/get`, `notification-preferences/save` | |
 | spec 0020 | `jobs/retry`, `jobs/cancel`, `jobs/resume`, `jobs/confirm`, `schedules/take-over`, `schedules/run-now` | entity-service actions; `jobs/confirm` is `Mcp = Hidden` |
@@ -622,7 +622,7 @@ public sealed record MeResult(
     UserProfileView User, string PreferencesTag, IReadOnlyDictionary<string, string> Preferences,   // the caller's bag (spec 0014)
     AccessSummary Access, IReadOnlyDictionary<string, string> Tags)
 {
-    public const int FormatVersion = 2;                     // the preferences and permissions wire tags' format (spec 0013 §2.7)
+    public const int FormatVersion = 3;                     // the preferences and permissions wire tags' format (spec 0013 §2.7)
 }
 
 public sealed record UserProfileView(
@@ -1951,10 +1951,10 @@ runs on the former, as on the web. A handle is a name, not a capability: `tellma
 entity grants nothing.
 
 **Limits per tool call.** 120 tool calls per minute per `{tenantId}:{sub}`, 60 s per call, any wait for a
-permit included. Beside them a
-tool call takes the limits its work would take over HTTP (§8.2): an action runs under its own route
-policy, and under the user's and the tenant's limits. An agent's report runs in the interactive lane. A
-refusal is an `isError` result with the code `rate-limited` and the wait `Retry-After` would carry.
+permit included. Beside them a tool call takes the limits its work would take over HTTP (§8.2): an action
+runs under its own route policy, and under the user's and the tenant's limits. An agent's report runs in
+the interactive lane. A refusal is an `isError` result with the code `rate-limited` and the wait
+`Retry-After` would carry.
 
 ### 11.5 The tools
 
@@ -2116,18 +2116,17 @@ filter, validation and concurrency rule is the service's:
   (`tellma_save`, `tellma_delete` and a `tellma_action` whose descriptor has `Mutation = true`,
   spec 0015 §2.3, answer `isError` with the code `agent-read-only` (403) and "this entity is read-only for
   agents").
-- **Sensitive securables stay in the web app.** A tool call whose securable is sensitive
-  (`IsSensitive`, spec 0014 §4.3) — `tellma_save` on `(E, Save)`, `tellma_delete` on `(E, Delete)`,
-  `tellma_action` on the action's securable (`(E, Action)` of an `EntityActionDescriptor`, the
-  `Securable` of an `ApiActionDescriptor`), so `activate` and `deactivate` on `(E, Activate)`, and each of
-  them on `(E, Read)` as well — is refused before the service is called, as `isError` with the code `sensitive-operation` and the
-  text "this operation requires the {displayName} web app". `{displayName}` is the distribution's
-  display name in the message language: the `Distribution_DisplayName` string, else the configured
-  name (spec 0024 §3.1). An API action is held to `(E, Read)` only when its securable is `E`'s own `Save`,
+- **Sensitive securables stay in the web app.** A tool call whose securable is sensitive (`IsSensitive`,
+  spec 0014 §4.3) — `tellma_save` on `(E, Save)`, `tellma_delete` on `(E, Delete)`, `tellma_action` on the
+  action's securable (`(E, Action)` of an `EntityActionDescriptor`, the `Securable` of an
+  `ApiActionDescriptor`), so `activate` and `deactivate` on `(E, Activate)`, and each of them on `(E, Read)`
+  as well — is refused before the service is called, as `isError` with the code `sensitive-operation` and
+  the text "this operation requires the {displayName} web app". `{displayName}` is the distribution's
+  display name in the message language: the `Distribution_DisplayName` string, else the configured name
+  (spec 0024 §3.1). An API action is held to `(E, Read)` only when its securable is `E`'s own `Save`,
   `Delete` or an entity action's, so an import is. `tellma_describe` omits sensitive operations and actions
-  from an
-  entity's description, and `tellma_whoami`'s matrix omits them. A distribution that removes a
-  pair from the step-up set (spec 0014 §4.3) opens that operation to agents.
+  from an entity's description, and `tellma_whoami`'s matrix omits them. A distribution that removes a pair
+  from the step-up set (spec 0014 §4.3) opens that operation to agents.
 
 ### 11.7 Result shaping and errors
 

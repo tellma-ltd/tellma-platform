@@ -213,8 +213,8 @@ Three parameter and table-variable prefixes are reserved and enforced by `TELLMA
   `@tb{b}_due`, `@tb{b}_fired`, `@tb{b}_jobIds`).
 - `@tm_` — the once-per-batch names of the schema guard, the connect prologue, the tag guard and the
   tag bumps (`@tm_schema`, `@tm_UserId`, `@tm_Guard`, `@tm_expectedTags`, `@tm_tag`, `@tm_tagNames`,
-  `@tm_callerIds`, `@tm_userIds_<Column>`, `@tm_visible`, and the prologue's parameters of spec
-  0014).
+  `@tm_bumpOrder`, `@tm_bumpName`, `@tm_bumpCount`, `@tm_callerIds`, `@tm_userIds_<Column>`,
+  `@tm_visible`, and the prologue's parameters of spec 0014).
 
 `{b}` is the statement's batch ordinal. Distribution and pack raw SQL may declare none of these;
 it names its own parameters through the `FormattableString` holes of `IDataBatch.Sql`, which the
@@ -1375,6 +1375,7 @@ executor rejects an unknown `50xxx` as an `InvalidOperationException`.
 | 233, 64, −2, 10053, 10054, any failure after the command was sent with no server response | ambiguous (§6.5) |
 | a server error numbered outside both bands of §6.3 in an `Auto` batch that declares a write, such as a `RAISERROR` at severity 11 to 18, which `XACT_ABORT` does not abort on | a defect that may have committed (§6.5) |
 | a failure of the client while it sends, with the connection still open, such as a TVP value that will not convert | unsent: it surfaces, with no probe and no re-run |
+| a failure of the client while it reads the results, with the connection still open, such as a reader's defect | a defect that may have committed (§6.5) |
 | every other number | final; surfaces as `SqlException` wrapped in `DataAccessException` (internal base) → 500 |
 
 Internal data-layer exceptions (`Tellma.Core.Data`, never mapped by the web layer, translated by

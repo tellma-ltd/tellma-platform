@@ -437,16 +437,16 @@ IF @tm_guardStale = 1
 Spec 0014's caller re-check (`THROW 50401`) follows immediately; the business statements follow
 that.
 
-**The bump** — `IDataBatchContributor` at `Order` 50, stage `Epilogue`; contributed to every batch
-whose `WrittenTables` resolve to at least one name or rule, or that called `BumpVersionTag`. It
-is the last statement before `COMMIT`. `@tm_tag` is one `Guid` bound from C# for the whole batch,
-so the writing instance stamps its own caches without a read-back. `@tm_tagNames : StringList`
-holds the distinct tenant-level names (`entities` added whenever any `entity:*` name is present).
-Each `@tm_userIds_<Column>` is a batch-local table the epilogue declares and fills by `INSERT …
-SELECT DISTINCT … WHERE NOT EXISTS` from every source: the emitter's rows (the rule's
-`UserIdColumn` read from both TVPs and from the deleted-children capture of every statement that
-writes the table), the capture ahead of a delete (below) and every raw statement's
-`SqlOptions.UserIds` table.
+**The bump** — `IDataBatchContributor` at `Order` 50, stage `Epilogue`; contributed to every batch whose
+`WrittenTables` resolve to at least one name or rule, or that called `BumpVersionTag`. It is the last
+statement before `COMMIT`. The tenant-level names move one at a time, in the guard's binary order, so a
+batch without the guard takes its locks in the order every guard does. `@tm_tag` is one `Guid` bound from
+C# for the whole batch, so the writing instance stamps its own caches without a read-back. `@tm_tagNames
+: StringList` holds the distinct tenant-level names (`entities` added whenever any `entity:*` name is
+present). Each `@tm_userIds_<Column>` is a batch-local table the epilogue declares and fills by `INSERT …
+SELECT DISTINCT … WHERE NOT EXISTS` from every source: the emitter's rows (the rule's `UserIdColumn` read
+from both TVPs and from the deleted-children capture of every statement that writes the table), the
+capture ahead of a delete (below) and every raw statement's `SqlOptions.UserIds` table.
 
 **Users a key's action reaches.** A delete can change rows of a table with a user-level rule through a
 referencing key's `ON DELETE` action. Such a delete selects those rows' users first, under `UPDLOCK` and
@@ -455,8 +455,16 @@ capture is refused at startup (`core.version-tags`).
 
 ```sql
 -- Bump (executor epilogue, last before COMMIT; @tm_tag one Guid per batch; @tm_tagNames : StringList = declared writes' names + BumpVersionTag(name) calls; 'entities' added when any 'entity:*' name is present):
-UPDATE [core].[VersionTags] SET [Tag] = @tm_tag WHERE [Name] IN (SELECT [Id] FROM @tm_tagNames);
-IF @@ROWCOUNT <> (SELECT COUNT(*) FROM @tm_tagNames) THROW 50422, N'VersionTag.Missing', 1;   -- a registered name absent from the table is never silent; metered tellma.versiontags.missing
+DECLARE @tm_bumpOrder TABLE ([Name] nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL PRIMARY KEY);
+INSERT INTO @tm_bumpOrder ([Name]) SELECT [Id] FROM @tm_tagNames;
+DECLARE @tm_bumpName nvarchar(128) = (SELECT MIN([Name]) FROM @tm_bumpOrder), @tm_bumpCount int = 0;
+WHILE @tm_bumpName IS NOT NULL
+BEGIN
+    UPDATE [core].[VersionTags] SET [Tag] = @tm_tag WHERE [Name] = @tm_bumpName;
+    SET @tm_bumpCount += @@ROWCOUNT;
+    SET @tm_bumpName = (SELECT TOP (1) [Name] FROM @tm_bumpOrder WHERE [Name] > @tm_bumpName ORDER BY [Name]);
+END;
+IF @tm_bumpCount <> (SELECT COUNT(*) FROM @tm_bumpOrder) THROW 50422, N'VersionTag.Missing', 1;   -- a registered name absent from the table is never silent; metered tellma.versiontags.missing
 -- Only when a user-level rule fired; one statement per column named. @tm_userIds_<Column> : a batch-local id table the epilogue fills by UNION from every source:
 -- the emitter's rows (the rule's UserIdColumn read from the TVPs) and every raw statement's SqlOptions.UserIds.
 UPDATE u SET u.[PermissionsTag] = @tm_tag FROM [core].[UserStamps] AS u JOIN @tm_userIds_Permissions AS i ON i.[Id] = u.[UserId];
