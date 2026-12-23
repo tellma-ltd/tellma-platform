@@ -24,7 +24,6 @@ import {
   ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
-import { ɵtmDetailsPagingLoader } from '@tellma/core/details';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
@@ -662,14 +661,19 @@ describe('TmSearchHost', () => {
       /** Whether a details page was up at each load of the pager's code, in order. */
       let loads: boolean[];
 
-      beforeEach(() => {
+      /** Whether the pager's code fails to load. */
+      let fails: boolean;
+
+      beforeEach(async () => {
         loads = [];
-        const { load } = ɵtmDetailsPagingLoader;
-        ɵtmDetailsPagingLoader.load = () => {
+        fails = false;
+        const { ɵtmDetailsPagingLoader: loader } = await import('@tellma/core/details');
+        const { load } = loader;
+        loader.load = () => {
           loads.push(document.querySelector('tm-details-host') !== null);
-          return load();
+          return fails ? Promise.reject(new Error('The chunk failed to load.')) : load();
         };
-        onTestFinished(() => void (ɵtmDetailsPagingLoader.load = load));
+        onTestFinished(() => void (loader.load = load));
       });
 
       it.each([
@@ -704,10 +708,7 @@ describe('TmSearchHost', () => {
       });
 
       it('leaves the row opening when the load fails', async () => {
-        ɵtmDetailsPagingLoader.load = () => {
-          loads.push(false);
-          return Promise.reject(new Error('The chunk failed to load.'));
-        };
+        fails = true;
         await open();
         await tmSearchTestReturnLoads();
         await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });

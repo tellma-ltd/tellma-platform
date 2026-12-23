@@ -126,7 +126,7 @@ import type { ɵTmSearchBulkPage } from './tm-search-bulk-host';
 import type { ɵTmSearchColumnEditorApi, ɵTmSearchColumnsPage } from './tm-search-columns-host';
 import { ɵTM_SEARCH_CONTEXT } from './tm-search-context';
 import { ɵTmSearchDrillRow } from './tm-search-drill-row';
-import { tmSearchContextErrors, tmSearchDiagnose, tmSearchRefusedState } from './tm-search-diagnostics';
+import { tmSearchContextErrors, tmSearchRefusedState } from './tm-search-diagnostics';
 import type { TmSearchTabView, ɵTmSearchFilterPanelsApi, ɵTmSearchFiltersPage } from './tm-search-filters-host';
 import { ɵTM_SEARCH_DEFAULT_FLEX, type TmSearchGridColumn, type TmSearchShown, type ɵTmSearchGridPage, type ɵTmSearchTreeView } from './tm-search-grid-page';
 import { TmSearchKeys } from './tm-search-keys';
@@ -664,7 +664,8 @@ class TmSearchChunkFailed {
           }
         </a>
       }
-      @if (!selecting() && createRefused(); as action) {
+      <!-- As a button: refused, or a picker's New, which is the picker's own Create over the search page while the picker offers it. -->
+      @if (!selecting() && createButton(); as action) {
         <button
           tmButton
           tmPageToolbar
@@ -673,27 +674,11 @@ class TmSearchChunkFailed {
           data-tm-create
           [disabledReason]="action.reason"
           [attr.aria-label]="compact() ? action.label : null"
-        >
-          <tm-icon [svg]="glyphs.create" />
-          @if (!compact()) {
-            {{ action.label }}
-          }
-        </button>
-      }
-      <!-- A picker's New: the picker's own Create, over the search page, while the picker offers it. -->
-      @if (pickerCreate(); as label) {
-        <button
-          tmButton
-          tmPageToolbar
-          type="button"
-          variant="primary"
-          data-tm-create
-          [attr.aria-label]="compact() ? label : null"
           (click)="createInPicker()"
         >
           <tm-icon [svg]="glyphs.create" />
           @if (!compact()) {
-            {{ label }}
+            {{ action.label }}
           }
         </button>
       }
@@ -1989,12 +1974,6 @@ export class TmSearchHost implements OnInit {
   /** The router state a row opens with: this page's state key and the shown page, for the details page's stepping. */
   protected readonly openState = computed(() => ({ tmFrom: this.from, tmPage: this.state().query.page ?? 1 }));
 
-  /** A picker's New: its label while the picker offers its Create, which the picker has judged; `null` else, and outside a picker. */
-  protected readonly pickerCreate = computed(() => {
-    const summary = this.#entities.summary(this.descriptor().name);
-    return this.#picker?.create === undefined || summary === undefined ? null : this.#l10n.ɵtext(summary.newLabelKey, undefined, summary.labelFallback)();
-  });
-
   /** Runs a picker's New: the picker page opens its Create over the search page, with the search field's text. */
   protected createInPicker(): void {
     this.#picker?.create?.(untracked(this.fieldText));
@@ -2006,10 +1985,18 @@ export class TmSearchHost implements OnInit {
     return action !== null && action.reason === null ? action : null;
   });
 
-  /** Create as a disabled button that says why, while the user may not create. */
-  protected readonly createRefused = computed(() => {
+  /**
+   * Create as a button: disabled, saying why, while the user may not create;
+   * or a picker's New while the picker offers its Create, which the picker
+   * has judged.
+   */
+  protected readonly createButton = computed(() => {
+    if (this.#picker?.create !== undefined) {
+      const summary = this.#entities.summary(this.descriptor().name);
+      return summary === undefined ? null : { label: this.#l10n.ɵtext(summary.newLabelKey, undefined, summary.labelFallback)(), reason: null };
+    }
     const action = this.create();
-    return action !== null && action.reason !== null ? { label: action.label, reason: action.reason } : null;
+    return action !== null && action.reason !== null ? action : null;
   });
 
   /** The declared page actions the toolbar shows: not over the selection, and permitted; none in a picker. */
@@ -3622,20 +3609,27 @@ export class TmSearchHost implements OnInit {
   #emptyState(key: TmSearchReadKey): TmSearchRegionState {
     // Nothing narrows a browse tree, so only the user's grant can hide its rows; the cached access summary says so (spec 0030 §5.3).
     if (key.request.tree === 'browse' && this.#permissions.filtered(this.descriptor().name, 'Read')()) {
-      return { kind: 'no-roots' };
+      return { kind: 'no-rows', icon: 'inbox', heading: 'tm.searchTree.noRoots', message: 'tm.searchTree.noRootsMessage', clear: 'tree' };
     }
     const query = answered(key);
     const filtered = query.columnFilters !== undefined || query.filter !== undefined || query.custom !== undefined;
     if (!filtered && query.q === undefined && query.inactive !== true) {
-      const create = this.create();
       return {
-        kind: 'no-data',
-        create: create !== null && create.reason === null ? { href: create.href, label: create.label } : null,
+        kind: 'no-rows',
+        icon: 'inbox',
+        heading: 'tm.search.noData',
+        create: this.createLink(),
         // What the tab's, else the entity's, declaration says of where its rows come from, else the generic invitation to add one.
-        messageKey: tmSearchEffective(this.#setting(), query).tab?.emptyKey ?? this.#declared().emptyKey ?? 'tm.search.noDataMessage',
+        message: tmSearchEffective(this.#setting(), query).tab?.emptyKey ?? this.#declared().emptyKey ?? 'tm.search.noDataMessage',
       };
     }
-    return { kind: 'no-matches', clear: filtered || query.inactive === true ? 'filters' : query.q !== undefined ? 'search' : null };
+    return {
+      kind: 'no-rows',
+      icon: 'search-x',
+      heading: 'tm.search.noMatches',
+      message: 'tm.search.noMatchesMessage',
+      clear: filtered || query.inactive === true ? 'filters' : 'search',
+    };
   }
 
   /**
@@ -3682,7 +3676,7 @@ export class TmSearchHost implements OnInit {
       this.#speak(message);
     }
     // A leaf or a named filter from code that the server refused is a distribution's bug.
-    if (held.failure !== null && held.failure !== previous.failure && tmSearchDiagnose(held.failure.key.request, this.mode, held.failure.error)?.state === 'invalid-code') {
+    if (shown?.kind === 'invalid-code' && held.failure !== previous.failure) {
       this.#telemetry.event('tm.search.custom-filter-invalid');
     }
   }

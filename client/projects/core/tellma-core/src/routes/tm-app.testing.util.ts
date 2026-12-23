@@ -319,7 +319,7 @@ export async function tmAppRig(options: TmAppRigOptions = {}): Promise<TmAppRig>
   const api = TestBed.inject(TmFakeApi);
   api.respond('client/sync', TM_COLD_SYNC);
   api.respond('/bff/user', { tenants: options.tenants ?? [] });
-  api.respond('/api/distribution-info', {});
+  api.respond('/api/distribution-info', { support: { enabled: false, providerAccess: false } });
   return {
     router: TestBed.inject(Router),
     urls: TestBed.inject(TmUrls),
