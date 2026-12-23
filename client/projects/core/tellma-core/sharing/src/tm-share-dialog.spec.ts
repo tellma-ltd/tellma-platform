@@ -461,6 +461,28 @@ describe('the share dialog', () => {
     expect(await dialog.getCapped()).toBe('Showing 4 of 2,431 people');
   });
 
+  /** Auditors' stored permission, whose filter reads the current user, so it confirms no one. */
+  const CONDITIONAL = { kind: 'Permission', permissionId: 40, roleId: 12, access: 'View', members: 0, cannotRead: [0], dependsOnViewer: true } as const;
+
+  it('counts confirmed viewers only, and says others may have access, when a grant depends on the viewer', async () => {
+    await open({ audience: audience({ cannotRead: [0], grants: [...audience().grants, CONDITIONAL] }) });
+    // The conditional grant's zero shows nowhere: the Sharing tab says what it said without the grant.
+    expect(await dialog.getWarnings()).toHaveLength(2);
+    expect(await dialog.getGrants('people')).toEqual([{ name: 'Omar', access: 'Can view', inactive: false }]);
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe('4 confirmed viewers. Additional users may have access depending on their individual permissions.');
+  });
+
+  it("keeps who can't read the data in the confirmed count, and says one viewer in the singular", async () => {
+    await open({ audience: audience({ total: 1, members: null, grants: [CONDITIONAL] }) });
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe(
+      "1 confirmed viewer, 1 of them can't read Customers. Additional users may have access depending on their individual permissions.",
+    );
+  });
+
   it('shows a caller who may not read roles the total but no members, and no Show who', async () => {
     await open({ audience: audience({ members: null }) });
     expect(await dialog.getWarnings()).toHaveLength(2);
@@ -580,6 +602,18 @@ describe('the share dialog', () => {
       ['Ahmad', null],
       ['Omar', "Can't see Sales by region and Margins; Credit exposure (built-in; access through roles)"],
     ]);
+  });
+
+  it('counts confirmed viewers only on a dashboard too, for a tile or a row seen through whose grant depends on the viewer', async () => {
+    await openDashboard({
+      data: DASHBOARD_DATA,
+      cannotRead: [0, 0],
+      members: null,
+      grants: [{ kind: 'Through', throughId: 3, access: 'View', members: 2, cannotRead: [0, 0], dependsOnViewer: true }],
+    });
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe('4 confirmed viewers. Additional users may have access depending on their individual permissions.');
   });
 
   it("names a dashboard's counts by the securables the server echoes, and a securable the dialog doesn't know as some tiles", async () => {

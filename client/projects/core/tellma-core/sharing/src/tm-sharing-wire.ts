@@ -62,7 +62,11 @@ export interface TmAudienceGrant {
   readonly members: number;
   /** Per data securable of the audience query, how many of those users lack it. */
   readonly cannotRead: readonly number[];
-  /** Whether the grant is a stored permission whose filter reads the current user. */
+  /**
+   * Whether the grant's filter reads the current user, or, for a row seen
+   * through, one of that row's own grants' does. Such a grant confirms no
+   * one, so its zero says nothing about who has access.
+   */
   readonly dependsOnViewer: boolean;
 }
 

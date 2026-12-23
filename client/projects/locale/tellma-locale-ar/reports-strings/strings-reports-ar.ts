@@ -161,7 +161,9 @@ export const TM_REPORTS_STRINGS_AR: TmStringTree = {
       showWho: 'عرض الأسماء',
     },
     audience: {
-      people: '{total, plural, zero {لا أحد} one {شخص واحد} two {شخصان} few {# أشخاص} many {# شخصًا} other {# شخص}}',
+      people: '{total, plural, zero {لا أحد} one {شخص واحد} two {شخصان} few {# أشخاص} many {# شخصًا} other {# شخص}}{lacking}',
+      confirmed:
+        '{total, plural, zero {لا مشاهدين مؤكدين} one {مشاهد مؤكد واحد} two {مشاهدان مؤكدان} few {# مشاهدين مؤكدين} many {# مشاهدًا مؤكدًا} other {# مشاهد مؤكد}}{lacking}. وقد يكون لمستخدمين آخرين حق الوصول تبعًا لصلاحياتهم الفردية.',
       cannotReadOf: '{n} منهم لا يمكنهم قراءة {data}',
       search: 'البحث عن الأشخاص',
       cannotReadChip: 'لا يمكنهم قراءة البيانات ({n})',

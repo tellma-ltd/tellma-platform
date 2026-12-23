@@ -174,6 +174,27 @@ namespace Tellma.Core.Tests.Sharing
         }
 
         [Fact]
+        public void A_row_seen_through_depends_on_the_viewer_when_one_of_its_grants_does_and_still_counts_its_other_users()
+        {
+            // The first dashboard is Omar's (3) and a filtered permission's; the second is the permission's alone; the third has no such permission.
+            AudiencePermission mine = new(90, 4, false, AudienceAccess.View, true, DependsOnViewer: true);
+            AudienceSubject row = new(null, 1, true, [], [new AudiencePermission(80, 5, false, AudienceAccess.View, true)]);
+            AudienceSubject shared = new(77, 2, true, [UserShare(5, 3, ShareAccess.View)], [mine]);
+            AudienceSubject alone = new(78, null, false, [], [mine]);
+            AudienceSubject plain = new(79, 2, true, [], []);
+
+            AudienceComposition audience = Compose(Facts(10, [row, shared, alone, plain], Roles((4, [6, 7]), (5, [8]))));
+
+            Assert.Equal(
+                [(77, true, 2), (78, true, 0), (79, false, 1)],
+                audience.Grants.Where(static grant => grant.Kind == AudienceReasonKind.Through).Select(static grant => (grant.ThroughId!.Value, grant.DependsOnViewer, grant.Members)));
+            Assert.All(audience.Grants.Where(static grant => grant.Kind != AudienceReasonKind.Through), static grant => Assert.False(grant.DependsOnViewer));
+            // The permission's holders are never counted or listed as confirmed viewers.
+            Assert.Equal(4, audience.Total);
+            Assert.Equal([1, 2, 3, 8], audience.Members!.Select(static member => member.UserId).Order());
+        }
+
+        [Fact]
         public void The_members_are_cut_at_the_cap_while_the_total_stays_exact()
         {
             AudienceSubject row = new(null, null, false, [RoleShare(1, 4, ShareAccess.View)], []);

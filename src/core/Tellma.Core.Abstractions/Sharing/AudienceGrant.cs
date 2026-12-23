@@ -22,10 +22,11 @@ namespace Tellma.Core.Abstractions.Sharing
     /// </param>
     /// <param name="CannotRead">Parallel to the query's data securables: how many of those users lack each one.</param>
     /// <param name="DependsOnViewer">
-    ///     Whether the grant is a stored permission whose filter reads the current user (<c>me()</c>), so
-    ///     whether it reaches the row differs from one holder to the next. Such a grant counts no member
-    ///     and gives no member a reason: its holders reach the row only when the row satisfies the
-    ///     filter for them.
+    ///     Whether more users may have the grant's access than it counts, depending on who they are: the
+    ///     grant is a stored permission whose filter reads the current user (<c>me()</c>), or a row seen
+    ///     through that such a permission reaches. Such a permission counts no member and gives no member
+    ///     a reason: its holders reach the row only when the row satisfies the filter for them. A row
+    ///     seen through counts the users its other grants reach.
     /// </param>
     public sealed record AudienceGrant(
         AudienceReasonKind Kind,

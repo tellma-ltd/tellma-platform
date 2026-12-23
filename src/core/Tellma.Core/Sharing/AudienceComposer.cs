@@ -47,7 +47,7 @@ namespace Tellma.Core.Sharing
 
                 var seen = Reach.Union(own.Select(static entry => entry.Reach));
                 AudienceReason reason = new(AudienceReasonKind.Through, AudienceAccess.View, null, null, null, null, false, through);
-                entries.Add(new Entry(AudienceReasonKind.Through, null, null, null, through, reason, seen));
+                entries.Add(new Entry(AudienceReasonKind.Through, null, null, null, through, reason, seen, own.Any(static entry => entry.DependsOnViewer)));
             }
 
             // --- The audience: every grant's users, exact ---
@@ -168,7 +168,10 @@ namespace Tellma.Core.Sharing
         /// <param name="ThroughId">The row seen through.</param>
         /// <param name="Reason">The reason it gives.</param>
         /// <param name="Reach">The audience users it reaches.</param>
-        /// <param name="DependsOnViewer">Whether it is a stored permission whose filter reads the current user, so it reaches no one.</param>
+        /// <param name="DependsOnViewer">
+        ///     Whether it is a stored permission whose filter reads the current user, which reaches no
+        ///     one, or a row seen through that such a permission reaches, whose reach leaves its holders out.
+        /// </param>
         private sealed record Entry(AudienceReasonKind Kind, int? UserId, int? RoleId, int? PermissionId, int? ThroughId, AudienceReason Reason, Reach Reach, bool DependsOnViewer = false);
 
         /// <summary>The audience users a grant reaches: every one, or a set.</summary>
