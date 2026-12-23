@@ -469,7 +469,9 @@ export class TmCacheRefresher {
       run.needless = run.needless.filter((needless) => !needless());
     }
     for (const own of [settings?.tag, tag ?? me?.preferencesTag]) {
-      this.#own.add('header' + own).add('event' + own);
+      if (own !== undefined) {
+        this.#own.add('header' + own).add('event' + own);
+      }
     }
     // An out-of-order adoption may store an older bag; the next header repairs it.
     this.#locked(partition, () => this.#store.ɵwrite(partition, updates).finally(release));
