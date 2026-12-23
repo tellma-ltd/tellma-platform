@@ -680,7 +680,9 @@ export class TmLocalization {
     }
     const load = this.#config.calendars?.find((calendar) => calendar.code === code)?.load ?? CALENDAR_LOADERS[code];
     if (load === undefined) {
-      return Promise.reject(new Error(`No calendar has the code "${code}"; register it in the app configuration's calendars.`));
+      // The advice is for whoever configures the app, so a production build drops it.
+      const advice = typeof ngDevMode !== 'undefined' && ngDevMode ? "; register it in the app configuration's calendars" : '';
+      return Promise.reject(new Error(`No calendar has the code "${code}"${advice}.`));
     }
     return this.#once(`calendar:${code}`, async () => {
       const calendar = await load();

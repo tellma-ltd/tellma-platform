@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { inject, Injectable, type Provider } from '@angular/core';
+import { computed, createEnvironmentInjector, DestroyRef, EnvironmentInjector, inject, Injectable, type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TmClientCache, type TmClientCacheArea, type TmClientCacheClearOptions } from '@tellma/core-ui';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
@@ -16,6 +16,8 @@ import { TmApiError } from '../api/tm-api-error';
 import { TM_NOW } from '../app/tm-now';
 import { TM_BOOT_RESULT } from '../boot/tm-boot-result';
 import type { TmBootResult } from '../boot/tm-boot-types';
+import type { TmPageContext } from '../context/tm-page-context';
+import { TmPageContexts } from '../context/tm-page-contexts';
 import { TmLocalization } from '../l10n/tm-localization';
 import { tmAppRig, tmNavigate, tmSettle, tmSettleUntil, tmWaitUntil, TM_T17, TM_TEST_SUB, type TmAppRig } from '../routes/tm-app.testing.util';
 import type { TmBusMessage } from '../state/bus/tm-bus-messages';
@@ -720,14 +722,56 @@ describe('TmSessionFlows', () => {
     });
 
     it('answers with the drafts service once it exists', async () => {
-      const rig = await setUp();
+      // The service's chunk loads before the app starts. Two seconds after the start the page under test counts as
+      // visited, and the visit waits unsent among the preferences; a drafts query sends it first and answers busy, as
+      // the sign-out needs, which is not what this test is about.
       const { TmDrafts } = await import('@tellma/core/drafts');
+      const rig = await setUp();
       const service = TestBed.inject(TmDrafts);
       service.save(service.key(17, 'test.Center', 5), { name: 'Unsaved' });
       rig.bus.receive({ type: 'drafts.query', replyTo: 'q2' });
       await tmSettleUntil(() => rig.bus.session().length > 0, 'the drafts query was answered');
       expect(rig.bus.session()).toEqual([{ type: 'drafts.reply', replyTo: 'q2', dirty: service.dirtyCount(), busy: false }]);
       expect(service.dirtyCount()).toBeGreaterThan(0);
+    });
+
+    it('answers dirty for a page or an open dialog whose unsaved change no draft holds, such as a file still uploading', async () => {
+      const { TmDrafts } = await import('@tellma/core/drafts');
+      const rig = await setUp();
+      TestBed.inject(TmDrafts);
+      const dirty = signal(true);
+      const lifetime = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+      const contexts = TestBed.inject(TmPageContexts);
+      const answer = async (replyTo: string): Promise<unknown> => {
+        rig.bus.receive({ type: 'drafts.query', replyTo });
+        const reply = (): TmBusMessage | undefined => rig.bus.session().find((message) => message.type === 'drafts.reply' && message.replyTo === replyTo);
+        await tmSettleUntil(() => reply() !== undefined, 'the drafts query was answered');
+        return (reply() as { readonly dirty: number }).dirty;
+      };
+      expect(await answer('clean')).toBe(0);
+
+      // --- An open dialog's record, then the same one saved ---
+      const context: TmPageContext = {
+        kind: 'details',
+        routeTemplate: 'test/:id',
+        overlay: true,
+        title: signal('Center'),
+        status: signal('ready'),
+        state: computed(() => ({ dirty: dirty() })),
+        errors: signal([]),
+        actions: signal([]),
+      };
+      contexts.register(context, lifetime.get(DestroyRef));
+      expect(await answer('dialog')).toBe(1);
+      dirty.set(false);
+      expect(await answer('saved')).toBe(0);
+
+      // --- The page's own record ---
+      dirty.set(true);
+      contexts.register({ ...context, overlay: false }, lifetime.get(DestroyRef));
+      expect(await answer('page')).toBe(1);
+      lifetime.destroy();
+      expect(await answer('gone')).toBe(0);
     });
   });
 

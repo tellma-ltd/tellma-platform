@@ -880,6 +880,26 @@ describe('the role page', () => {
       expect(periods[1]).toMatch(/^Active until /u);
     });
 
+    it('tells a reader who may read some users alone that the list holds the members they may see, and says no more when it holds none', async () => {
+      const access: TmEntityRigOptions['access'] = {
+        isSystem: false,
+        securables: [
+          { resource: 'core.Role', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: true },
+        ],
+      };
+      await start({ access });
+      let list = await membersTab(await render());
+      expect(await list.getNames()).toEqual(['Huda', 'Omar']);
+      expect(await list.getLines()).toEqual(['You can only see members you have permission to view.', "Add a role to a user from the user's page."]);
+
+      TestBed.resetTestingModule();
+      await start({ access });
+      list = await membersTab(await render(role(), { problems: [], members: members([]) }));
+      expect(await list.getEmptyText()).toBe('No members are visible to you.');
+      expect(await list.getLines()).toEqual(["Add a role to a user from the user's page."]);
+    });
+
     it("says a role has no members, a reader who may read no user can't see them, and a public role has none", async () => {
       await start();
       let list = await membersTab(await render(role(), { problems: [], members: members([]) }));

@@ -281,15 +281,9 @@ namespace Tellma.Core.Crud.Query
         /// <returns>The owner navigation's name; null when the entity is no child surface or has a grant of its own.</returns>
         private string? Owner(EntityDescriptor entity, Func<string, AccessDecision> decisions)
         {
-            if (surfaces.Facts(entity.Name)?.OwnerNavigation is not string owner)
-            {
-                return null;
-            }
-
-            bool direct = decisions(entity.Name).Grants.Any(grant =>
-                string.Equals(grant.Resource, entity.Name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(grant.Resource, CoreResources.Wildcard, StringComparison.Ordinal));
-            return direct ? null : owner;
+            return surfaces.Facts(entity.Name)?.OwnerNavigation is string owner && !DirectGrants.Any(decisions(entity.Name))
+                ? owner
+                : null;
         }
     }
 }

@@ -7,6 +7,7 @@ import { DestroyRef, effect, inject, Injectable, Injector, signal, untracked, ty
 import { Router } from '@angular/router';
 import type { TmBlobFetchOptions, TmBlobFetchResult } from '@tellma/core-ui/blob-fetcher';
 
+import { tmLoadOnce } from '../app/tm-load-once';
 import { TM_NOW } from '../app/tm-now';
 import { TmLaunch } from '../launch/tm-launch';
 import { tmRoutedTenant } from '../launch/tm-routed-tenant';
@@ -273,7 +274,15 @@ export class TmHttpApi implements TmApi {
   // §5.6's second verdict, as after a rollback, and asks the worker.
   readonly #judgedOlder = new Map<string, number>();
   #contracts: TmContractIndex | null = null;
-  #contractsLoad: Promise<TmContractIndex> | null = null;
+  /** Loads and indexes the Contracts chunk once; a failed load is tried again by the next call. */
+  readonly #loadIndex = tmLoadOnce(async () => {
+    const chunk = await this.#loaders!.contracts();
+    return (this.#contracts = {
+      fingerprints: new Map(Object.entries(chunk.fingerprints)),
+      long: new Set(chunk.long),
+      idempotent: new Set(chunk.idempotent),
+    });
+  });
   #client: string | null = null;
 
   // The services below are resolved at each use, never in a field
@@ -728,25 +737,11 @@ export class TmHttpApi implements TmApi {
     if (this.#contracts !== null) {
       return this.#contracts;
     }
-    const loaders = this.#loaders;
-    if (loaders === null) {
+    if (this.#loaders === null) {
       return NO_CONTRACTS;
     }
-    // Concurrent first calls share one load; a failed load is tried again by the next call.
-    this.#contractsLoad ??= loaders.contracts().then(
-      (chunk) =>
-        (this.#contracts = {
-          fingerprints: new Map(Object.entries(chunk.fingerprints)),
-          long: new Set(chunk.long),
-          idempotent: new Set(chunk.idempotent),
-        }),
-      (error: unknown) => {
-        this.#contractsLoad = null;
-        throw error;
-      },
-    );
     try {
-      return await this.#contractsLoad;
+      return await this.#loadIndex();
     } catch {
       throw new TmApiError({ kind: 'offline', code, traceId });
     }

@@ -61,6 +61,10 @@ const REVOKE_AFTER_MS = 60_000;
  * @returns A promise that settles once the file is saved, the background export started, or the failure presented.
  */
 export async function ɵtmReportExport(run: ɵTmReportExportRun): Promise<void> {
+  // The user may have left while this code loaded: leaving cancels an export, so none starts.
+  if (run.destroyRef.destroyed) {
+    return;
+  }
   const { injector, body } = run;
   const api = injector.get(TmApi);
   // Only a list or a summary pages, so only they ever need the background route.

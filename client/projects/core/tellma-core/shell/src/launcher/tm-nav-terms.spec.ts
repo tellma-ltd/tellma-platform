@@ -53,7 +53,7 @@ interface TmExtraEntries {
 /** Starts the app in Arabic, enters tenant 17, loads English too and returns the registry; the test creates the reader. */
 async function rig(extra: TmExtraEntries = { entries: [], en: {}, ar: {} }): Promise<{ readonly navigation: TmNavigation }> {
   const { me, settings } = TM_T17_DOCS;
-  const grants = ['acme.Customer', 'acme.Currency'].map((resource) => ({ resource, action: 'Read', hasFilter: false }));
+  const grants = ['acme.Customer', 'acme.Currency'].map((resource) => ({ resource, action: 'Read', hasFilter: false, hasDirectGrant: true }));
   await tmAppRig({
     docs: {
       ...TM_T17_DOCS,

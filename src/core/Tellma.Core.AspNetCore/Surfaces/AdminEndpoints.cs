@@ -52,6 +52,7 @@ namespace Tellma.Core.AspNetCore.Surfaces
             _ = v1.MapPost("/tenants/{id:int:min(1)}/state", SetStateAsync);
             _ = v1.MapGet("/tenants/{id:int:min(1)}/members", MembersAsync);
             _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests", SupportRequestsAsync);
+            _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests/{requestId:int:min(1)}", SupportRequestAsync);
             _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests/{requestId:int:min(1)}/dump", SupportRequestDumpAsync);
             _ = v1.MapGet("/tenants/{id:int:min(1)}/support-requests/{requestId:int:min(1)}/screenshot", SupportRequestScreenshotAsync);
         }
@@ -196,6 +197,23 @@ namespace Tellma.Core.AspNetCore.Surfaces
                 .ConfigureAwait(false);
             NoStore(context);
             await WriteJsonAsync(context, StatusCodes.Status200OK, JsonSerializer.SerializeToNode(page, TellmaJson.Options)).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        ///     <c>GET tenants/{id}/support-requests/{requestId}</c>: one of the tenant's support requests
+        ///     by its number, as the list shows it; 404 when the tenant holds no such request.
+        /// </summary>
+        /// <param name="context">The request.</param>
+        /// <param name="id">The tenant id.</param>
+        /// <param name="requestId">The support request.</param>
+        /// <returns>A task that completes when the answer is written.</returns>
+        internal static async Task SupportRequestAsync(HttpContext context, int id, int requestId)
+        {
+            AdminSupportRequest request = await AdminSupportRequests
+                .GetAsync(context.RequestServices, id, requestId, Client(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            NoStore(context);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, JsonSerializer.SerializeToNode(request, TellmaJson.Options)).ConfigureAwait(false);
         }
 
         /// <summary><c>GET tenants/{id}/support-requests/{requestId}/dump</c>: the request's diagnostic document, as a JSON attachment.</summary>

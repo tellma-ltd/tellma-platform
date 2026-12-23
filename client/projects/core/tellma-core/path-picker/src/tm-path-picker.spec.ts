@@ -298,7 +298,7 @@ describe('TmPathPicker', () => {
       const { harness } = await picker({
         chunk: unqueryable,
         labels: { en: LABELS },
-        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] },
       });
       expect(await harness.getKeys()).not.toContain('Currency');
 

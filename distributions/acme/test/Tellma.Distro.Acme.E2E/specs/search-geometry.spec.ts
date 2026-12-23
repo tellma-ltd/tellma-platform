@@ -29,8 +29,9 @@ import {
 // while rows are selected (the selection bar swaps the leading group alone,
 // its count at the slot's start and its controls one gap apart), while the
 // user types and the read runs, and through a result of another
-// total, a filter and an empty result, the pager's width and what it
-// moves aside (a known gap with a flow of its own); with the scrollbars
+// total, a filter and an empty result, but for the pager's width, which a
+// total of another digit count changes, and what that moves, which a flow
+// of its own holds; with the scrollbars
 // shown, which headless Chromium hides unless told not to. Below sm,
 // Refresh, the view toggle and a tree's Tree/List toggle fold into the
 // leading group's More, so the trailing group is the pager alone, and a
@@ -112,8 +113,8 @@ async function openAt(page: Page, url: string, segment: string, width: number): 
 /**
  * The boxes of rows 1 and 2 less what the pager's reservation per total
  * moves when a total of another digit count shows: the pager's inline
- * position and width and Refresh's inline position beside it. A pin of
- * its own holds those (a known gap). Below sm Refresh and the view toggle
+ * position and width and Refresh's inline position beside it. A flow of
+ * its own holds those. Below sm Refresh and the view toggle
  * are folded into More, so they have no box.
  *
  * @param boxes - The boxes.
@@ -292,13 +293,12 @@ test.describe('search geometry', () => {
       expect(steady(await controlBoxes(page), width), 'with no rows').toEqual(base);
     });
 
-    // A known gap, pinned as it stands so that its fix shows: the pager
-    // reserves its status's width for the digits of the total it shows (spec
-    // 0023 §8.1), so a total of another digit count (one row against the
-    // page's tens) narrows it, where spec 0030 §19 keeps the pager's reserved
-    // width. The two specs disagree; once they are aligned the pin fails and
-    // turns into the equality it stands for.
-    test(`known gap: the pager narrows for a total of fewer digits (${width})${tag}`, async ({
+    // The pager reserves its status's width for the digits of the total it
+    // shows (spec 0023 §8.1), never the widest seen, so paging within one
+    // total moves nothing and a total of another digit count (one row
+    // against the page's tens) resizes it, and Refresh shifts beside it
+    // (spec 0030 §19).
+    test(`the pager reserves its width for the current total's digits, and narrows for a total of fewer (${width})${tag}`, async ({
       page,
       cast,
     }) => {
@@ -313,7 +313,7 @@ test.describe('search geometry', () => {
       await settleRead(page, 'customers', () => searchField(page).fill('C-001'));
       await expect(gridRows(page)).toHaveCount(1);
       const after = await controlBoxes(page);
-      expect(after.pager!.width, 'known gap: the pager keeps no reserved width').toBeLessThan(
+      expect(after.pager!.width, 'the width a total of fewer digits needs').toBeLessThan(
         pager!.width,
       );
     });

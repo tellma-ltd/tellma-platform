@@ -260,6 +260,22 @@ describe("the details page's child files", () => {
     }
   });
 
+  it('previews nothing once the user left while the viewer loaded', async () => {
+    const open = vi.spyOn(TmFilePreview.prototype, 'open').mockImplementation(() => undefined as unknown as ReturnType<TmFilePreview['open']>);
+    try {
+      const rendered = await render();
+      element(rendered)
+        .querySelector<HTMLAnchorElement>('tm-child-files a')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+      rendered.fixture.destroy();
+      await import('@tellma/core-ui/file-preview');
+      await tmSettle();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('keeps the placeholder while the record loads, never an empty list, and shows the chips once it lands', async () => {
     const rendered = await render(TmTestAttachmentsLayout, { record: undefined });
     expect(element(rendered).querySelector('.tm-child-files__placeholder')).not.toBeNull();

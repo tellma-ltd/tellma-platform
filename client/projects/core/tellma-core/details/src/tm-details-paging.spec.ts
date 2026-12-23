@@ -222,7 +222,7 @@ describe('the details pager', () => {
   /** Starts the app with the customers' search page and their reads. */
   async function start(): Promise<void> {
     rig = await tmEntityRig({
-      access: { securables: ['Read', 'Save', 'Delete'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false })) },
+      access: { securables: ['Read', 'Save', 'Delete'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true })) },
       customer: { columns: ['Code', 'Name'], orderBy: 'Code' },
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {

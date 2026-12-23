@@ -343,6 +343,8 @@ describe("the details page's child grid", () => {
     const grid = await child.getGrid();
     const card = await rendered.loader.getHarness(TmCardHarness);
     const host = rendered.fixture.nativeElement.querySelector('tm-child-grid') as HTMLElement;
+    // The flash outlasts the test: a slow machine would find one of the usual length already over.
+    host.style.setProperty('--grid-flash-duration', '60s');
     await card.toggle();
     await tmSettle();
     expect(await card.isExpanded()).toBe(false);

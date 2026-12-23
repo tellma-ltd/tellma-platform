@@ -258,7 +258,7 @@ async function centersRig(options: TmTreeOpenOptions = {}): Promise<TmEntityRig>
     current: width.asReadonly(),
     atLeast: (at) => computed(() => order.indexOf(width()) >= order.indexOf(at)),
   };
-  const access = options.restricted === true ? { securables: [{ resource: 'test.Center', action: 'Read', hasFilter: true }] } : { isSystem: true };
+  const access = options.restricted === true ? { securables: [{ resource: 'test.Center', action: 'Read', hasFilter: true, hasDirectGrant: true }] } : { isSystem: true };
   const rig = await tmEntityRig({ access, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
   rig.api.respond('centers/get-by-parent-ids', options.parents ?? byParents(CENTERS));
   rig.api.respond('centers/query', searched(CENTERS));

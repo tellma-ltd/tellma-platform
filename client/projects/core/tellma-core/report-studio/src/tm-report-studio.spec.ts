@@ -317,6 +317,27 @@ describe('the report studio', () => {
   /** The viewport before the tests, restored after each. */
   let viewport: [number, number];
 
+  // The studio opens once before the first test, with its own long limit, so every chunk behind the page (the panel,
+  // the preview, the checks, and the details page's action bar) is loaded: the tests' waits are for what the page
+  // draws, and must not also time a cold load.
+  beforeAll(async () => {
+    const size = [window.innerWidth, window.innerHeight] as const;
+    // From md, the preview shows beside the panel.
+    await browser.viewport(1280, 900);
+    await start();
+    await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+    await vi.waitFor(
+      () => {
+        TestBed.tick();
+        const drawn = ['tm-studio-definition tm-segmented', 'tm-studio-preview', 'tm-studio-checks', '[data-tm-action="studio.preview"]'];
+        expect(drawn.filter((selector) => document.querySelector(selector) === null)).toEqual([]);
+      },
+      { timeout: 50_000 },
+    );
+    TestBed.resetTestingModule();
+    await browser.viewport(...size);
+  }, 60_000);
+
   beforeEach(async () => {
     viewport = [window.innerWidth, window.innerHeight];
     // From md, the panel and the preview sit side by side.
@@ -414,9 +435,9 @@ describe('the report studio', () => {
     it("preselects the query's root once the Root select comes to list it after the studio opens", async () => {
       // The user may create reports and read customer contacts, but not yet customers: the query's root is not listed.
       const grants = [
-        { resource: 'core.Report', action: 'Read', hasFilter: false },
-        { resource: 'core.Report', action: 'Save', hasFilter: false },
-        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false },
+        { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+        { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false, hasDirectGrant: true },
       ];
       await start({}, { access: { isSystem: false, securables: grants } });
       const harness = await open('/17/reports/new?root=acme.Customer');
@@ -427,7 +448,7 @@ describe('the report studio', () => {
       const docs = rig.docs;
       await rig.move({
         ...docs,
-        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false }] } },
+        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } },
       });
       await tmSettle();
       expect(await harness.getRoot()).toBe('Customers');
@@ -1121,8 +1142,8 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },
@@ -1143,9 +1164,9 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'core.Report', action: 'Save', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },

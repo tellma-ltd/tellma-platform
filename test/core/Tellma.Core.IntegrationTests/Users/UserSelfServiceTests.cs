@@ -96,7 +96,7 @@ namespace Tellma.Core.IntegrationTests.Users
             Assert.Equal(me.Tags[VersionTagWire.PreferencesItem], me.PreferencesTag);
             Assert.Equal(me.Tags[VersionTagWire.PermissionsItem], me.Access.Tag);
             Assert.Equal(MeResult.FormatVersion, me.Access.FormatVersion);
-            Assert.Contains(new SecurableSummary(CoreResources.User, AccessActions.Save, false), me.Access.Securables);
+            Assert.Contains(new SecurableSummary(CoreResources.User, AccessActions.Save, false, true), me.Access.Securables);
         }
 
         [Fact]
@@ -106,7 +106,9 @@ namespace Tellma.Core.IntegrationTests.Users
             (int other, _) = await fixture.SeedCallerAsync("Other");
 
             MeResult me = await MeAsync(member);
-            Assert.Contains(new SecurableSummary(CoreResources.User, AccessActions.Read, true), me.Access.Securables);
+            // The self criterion is the member's own hold on the users; their memberships stand on it alone, as the users' child.
+            Assert.Contains(new SecurableSummary(CoreResources.User, AccessActions.Read, true, true), me.Access.Securables);
+            Assert.Contains(new SecurableSummary("core.RoleMembership", AccessActions.Read, true, false), me.Access.Securables);
             Assert.DoesNotContain(me.Access.Securables, static securable => securable.Resource == CoreResources.User && securable.Action == AccessActions.Save);
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(member, services: Instance);

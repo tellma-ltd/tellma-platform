@@ -295,8 +295,8 @@ function notFound(): TmApiError {
  * @param permission - The permission's action.
  * @returns The grant.
  */
-function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action: permission, hasFilter: false };
+function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action: permission, hasFilter: false, hasDirectGrant: true };
 }
 
 /** Whether the overlay's scrim shows. */
@@ -717,7 +717,8 @@ describe("the details page's record actions", () => {
         ɵtmDetailsActionRunLoader.load = load;
       }
 
-      expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' });
+      // The answer does not wait for the presenter's own chunk.
+      await vi.waitFor(() => expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' }));
       expect(TmTestActionsLayout.latest!.details.busy()).toBe(false);
       expect(calls('customers/deactivate')).toEqual([]);
       expect(await page.isEnabled('edit')).toBe(true);

@@ -251,7 +251,7 @@ describe('search changes', () => {
     it('delete the preference at the code default as the user may read it', async () => {
       // A reader of customers alone: a currency's creation time is outside what a customer's read projects of its currency.
       TestBed.resetTestingModule();
-      await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       const setting = tmSearchTestSetting('acme.Customer', { ...TM_TEST_CUSTOMERS, columns: ['Code', 'Name', 'Currency.CreatedAt'] });
       const state = opened(setting, '/17/customers');
       expect(state.columns).toEqual(['Code', 'Name']);

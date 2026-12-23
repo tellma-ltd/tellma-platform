@@ -36,7 +36,7 @@ describe('TmStateDump', () => {
     expect(dump.store.docs).toEqual(
       expect.arrayContaining([
         { partition: 'device', name: 'zone@1', tag: null, savedAt: 1 },
-        expect.objectContaining({ partition: 'tenant', name: 'me@2' }),
+        expect.objectContaining({ partition: 'tenant', name: 'me@3' }),
         expect.objectContaining({ partition: 'tenant', name: 'settings@1' }),
       ]),
     );

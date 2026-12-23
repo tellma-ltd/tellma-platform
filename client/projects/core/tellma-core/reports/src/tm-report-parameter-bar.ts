@@ -10,6 +10,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   Injector,
@@ -162,6 +163,7 @@ export class ɵTmReportParameterBar {
   readonly #format = inject(ɵTmReportFormat);
   readonly #names = inject(TmDisplayNames);
   readonly #injector = inject(Injector);
+  readonly #destroyRef = inject(DestroyRef);
 
   /** The fields on screen. */
   private readonly shownFields = viewChildren(TmReportParameterField);
@@ -328,6 +330,10 @@ export class ɵTmReportParameterBar {
    */
   protected async open(focus: readonly string[] = []): Promise<void> {
     const [{ TmModal }, { ɵTmReportParameterDrawer }] = await Promise.all([import('@tellma/core-ui/modal'), import('./tm-report-parameter-drawer')]);
+    // A user who left while the drawer loaded gets no drawer over the page they went to.
+    if (this.#destroyRef.destroyed) {
+      return;
+    }
     this.#injector.get(TmModal).open(ɵTmReportParameterDrawer, {
       placement: 'end',
       title: this.titleText(),

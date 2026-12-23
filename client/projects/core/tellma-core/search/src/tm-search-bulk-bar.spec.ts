@@ -856,7 +856,7 @@ describe("the search page's selection bar and bulk actions", () => {
     });
 
     it('disable each action whose grant is missing, saying which permission it needs', async () => {
-      const { page } = await open({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      const { page } = await open({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       await select(page, 0);
       const menu = await page.openSelectionActions();
       expect(await menu.getDisabledReason('Deactivate')).toBeTruthy();
@@ -954,7 +954,7 @@ describe("the search page's selection bar and bulk actions", () => {
         run: () => Promise.resolve(),
       });
       const { page } = await open({
-        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] },
         customer: { ...CUSTOMER, pageActions: [declared('acme.customer.flag', 'Acme_Flag', ['acme.Customer', 'Update']), declared('acme.customer.note', 'Acme_Note', ['acme.Customer', 'Read'])] },
         labels: { en: { Acme_Flag: 'Flag', Acme_Note: 'Note' } },
       });

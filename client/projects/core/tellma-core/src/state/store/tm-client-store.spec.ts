@@ -289,7 +289,7 @@ describe('TmClientStore', () => {
       await store.readAll(USER, T17, T170);
       const swept = store.sweep({ tenant: 17 });
       expect(store.doc(T17, 'me')()).toBeUndefined();
-      expect(store.doc(T170, 'me')()?.data).toBe('u:0b4f/t170 me@2');
+      expect(store.doc(T170, 'me')()?.data).toBe('u:0b4f/t170 me@3');
       expect(store.doc(USER, 'tenants')()?.data).toBe('u:0b4f/ tenants@2');
       await swept;
     });
@@ -517,14 +517,14 @@ describe('TmClientStore', () => {
 
     it("patches in one readwrite transaction, from the stored value, keeping the tag and stamping now", async () => {
       const { store, bus } = setUp();
-      await tmWriteRawRecords([{ p: 'u:0b4f/t17', n: 'me@2', tag: 'held', savedAt: 1, data: { pins: ['a'] } }]);
+      await tmWriteRawRecords([{ p: 'u:0b4f/t17', n: 'me@3', tag: 'held', savedAt: 1, data: { pins: ['a'] } }]);
       const transactions = spyTransactions();
       await store.patch<{ pins: string[] }>(T17, 'me', (current) => ({ pins: [...(current?.pins ?? []), 'b'] }));
       expect(transactions()).toEqual(['readwrite']);
       expect(await tmReadRawRecords()).toEqual([
-        { p: 'u:0b4f/t17', n: 'me@2', tag: 'held', savedAt: NOW, data: { pins: ['a', 'b'] } },
+        { p: 'u:0b4f/t17', n: 'me@3', tag: 'held', savedAt: NOW, data: { pins: ['a', 'b'] } },
       ]);
-      expect(bus.posted).toEqual([{ type: 'store.changed', partition: 'u:0b4f/t17', names: ['me@2'] }]);
+      expect(bus.posted).toEqual([{ type: 'store.changed', partition: 'u:0b4f/t17', names: ['me@3'] }]);
     });
 
     it('deletes the document when the update returns undefined', async () => {
@@ -568,7 +568,7 @@ describe('TmClientStore', () => {
       db.close();
       bus.receive({ type: 'store.changed', partition: 'u:0b4f/t17', names: null });
       await vi.waitFor(() => expect(store.doc(T17, 'me')()).toBeUndefined());
-      expect(store.doc(T170, 'me')()?.data).toBe('u:0b4f/t170 me@2');
+      expect(store.doc(T170, 'me')()?.data).toBe('u:0b4f/t170 me@3');
     });
 
     it('reads every mirrored document again when the page comes back from the back-forward cache', async () => {
@@ -599,7 +599,7 @@ describe('TmClientStore', () => {
       const { store, bus } = setUp();
       await tmWriteRawRecords([
         { p: 'u:0b4f/t17', n: 'sync@1', tag: null, savedAt: 1, data: { at: 1, entities: 'E1', entityTags: {} } },
-        { p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 1, data: 'kept' },
+        { p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 1, data: 'kept' },
       ]);
       await store.readAll(T17);
       const transactions = spyTransactions();
@@ -611,7 +611,7 @@ describe('TmClientStore', () => {
 
       expect(transactions()).toEqual(['readwrite']);
       expect(await tmReadRawRecords()).toEqual([
-        { p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 1, data: 'kept' },
+        { p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 1, data: 'kept' },
         { p: 'u:0b4f/t17', n: 'sync@1', tag: null, savedAt: NOW, data: { at: NOW, entities: 'E1', entityTags: {} } },
         { p: 'u:0b4f/t17', n: 'tenant@1', tag: null, savedAt: NOW, data: 'tenant' },
       ]);
@@ -646,13 +646,13 @@ describe('TmClientStore', () => {
 
     it('shows a result at once, and keeps it over a re-read until released', async () => {
       const { store } = setUp();
-      await tmWriteRawRecords([syncRecord('u:0b4f/t17'), { p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 1, data: 'stored' }]);
+      await tmWriteRawRecords([syncRecord('u:0b4f/t17'), { p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 1, data: 'stored' }]);
       await store.readAll(T17);
       const release = store.ɵshow(T17, { me: (current) => docOf(`${String(current?.data)} and shown`) });
       expect(store.doc(T17, 'me')()?.data).toBe('stored and shown');
 
       // Another tab's commit does not replace the shown copy while it is held.
-      await tmWriteRawRecords([{ p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 2, data: 'committed' }]);
+      await tmWriteRawRecords([{ p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 2, data: 'committed' }]);
       await store.ɵreread(T17, ['me']);
       expect(store.doc(T17, 'me')()?.data).toBe('stored and shown');
       // Releasing twice releases once.
@@ -687,7 +687,7 @@ describe('TmClientStore', () => {
       await tmWriteRawRecords([syncRecord('u:0b4f/t17')]);
       await store.readAll(T17);
       await tmWriteRawRecords([
-        { p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 1, data: 'me' },
+        { p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 1, data: 'me' },
         { p: 'u:0b4f/t17', n: 'tenant@1', tag: null, savedAt: 1, data: 'tenant' },
       ]);
       const transactions = spyTransactions();
@@ -699,7 +699,7 @@ describe('TmClientStore', () => {
 
     it('reads a partition once however often it is entered', async () => {
       const { store } = setUp();
-      await tmWriteRawRecords([syncRecord('u:0b4f/t17'), { p: 'u:0b4f/t17', n: 'me@2', tag: null, savedAt: 1, data: 'me' }]);
+      await tmWriteRawRecords([syncRecord('u:0b4f/t17'), { p: 'u:0b4f/t17', n: 'me@3', tag: null, savedAt: 1, data: 'me' }]);
       const transactions = spyTransactions();
       const first = store.ɵreadOnce(T17);
       expect(store.ɵreadOnce(T17)).toBe(first);
@@ -950,7 +950,7 @@ describe('TmClientStore', () => {
       expect(transactions()).toEqual(['readonly']);
       expect(store.doc(DEVICE, 'zone')()?.data).toBe('device zone@1');
       expect(store.doc(USER, 'tenants')()?.data).toBe('u:0b4f/ tenants@2');
-      expect(store.doc(T17, 'me')()?.data).toBe('u:0b4f/t17 me@2');
+      expect(store.doc(T17, 'me')()?.data).toBe('u:0b4f/t17 me@3');
       // The current session's partition too, so a tree page's first load finds its expansion.
       expect(store.doc(SESSION, 'tree:/17/centers')()?.data).toEqual({ ids: [5] });
       expect(store.ɵreadOnce(SESSION)).toBe(store.ɵreadOnce(T17));
@@ -968,7 +968,7 @@ describe('TmClientStore', () => {
         expect.arrayContaining([
           { partition: 'device', name: 'zone@1', tag: null, savedAt: expect.any(Number) as number },
           expect.objectContaining({ partition: 'user', name: 'tenants@2' }),
-          expect.objectContaining({ partition: 'tenant', name: 'me@2' }),
+          expect.objectContaining({ partition: 'tenant', name: 'me@3' }),
           { partition: 'session', name: 'tree:/17/centers@1', tag: null, savedAt: NOW },
         ]),
       );
@@ -984,7 +984,7 @@ describe('TmClientStore', () => {
       // The entry, before the database has opened, waits for the start.
       const entry = store.ɵreadOnce(T17);
       await entry;
-      expect(store.doc(T17, 'me')()?.data).toBe('u:0b4f/t17 me@2');
+      expect(store.doc(T17, 'me')()?.data).toBe('u:0b4f/t17 me@3');
       await start;
       expect(transactions()).toEqual(['readonly']);
     });

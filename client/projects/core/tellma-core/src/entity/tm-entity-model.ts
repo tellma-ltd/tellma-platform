@@ -9,7 +9,7 @@ import type { TmApi } from '../api/tm-api';
 import { TmApiError } from '../api/tm-api-error';
 import type { TmJson, TmJsonObject } from '../json/tm-json';
 import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
-import type { TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
+import type { TmSecurableSummary, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import type { TmEntityActionDeclaration, TmEntityDeclaration } from './tm-entity-declaration';
 import type {
   TmChildDescriptor,
@@ -396,21 +396,23 @@ export class TmEntityModel {
 
   /**
    * Whether a path passes the traversal rule, walked segment by segment as
-   * the server walks it: at each entity after the root that the user reads
-   * with a filter or not at all, the one segment read there must be in the
-   * entity's related projection. A navigation segment passes by its name or
-   * its foreign key's, and a group anchor reads every admitted slot. The
-   * caller checks the root's own `Read`.
+   * the server walks it: the user reads the root, and at each entity after
+   * it that the user reads with a filter or not at all, the one segment read
+   * there must be in the entity's related projection. A navigation segment
+   * passes by its name or its foreign key's, and a group anchor reads every
+   * admitted slot. The owner of a child root counts as the root itself when
+   * the child's `Read` comes only through it, and so on up a chain of
+   * owners.
    *
    * @param root - The entity the path starts from.
    * @param key - The path.
    * @param shape - The tenant's number of content languages.
-   * @param restricted - Whether the user's `Read` on an entity is filtered or absent.
+   * @param read - The user's `Read` on an entity: `true` for the system user's, `undefined` for none.
    * @returns Whether the path is reachable; `false` when it does not resolve.
    */
-  reachable(root: string, key: string, shape: 1 | 2 | 3, restricted: (entity: string) => boolean): boolean {
+  reachable(root: string, key: string, shape: 1 | 2 | 3, read: (entity: string) => true | TmSecurableSummary | undefined): boolean {
     const resolution = this.resolve(root, key, shape);
-    if (resolution === null) {
+    if (resolution === null || !read(root)) {
       return false;
     }
 
@@ -424,16 +426,25 @@ export class TmEntityModel {
           : [[end.navigation.name, end.navigation.foreignKey]];
 
     // --- Each restricted entity a step reaches projects the segment read there ---
-    // Spec 0015 §5.2 step 4 also counts a child root's owner as the root when
-    // the child's Read carries no grant of its own. The access summary does
-    // not say which of a child's grants are its own (spec 0014 §5.5 composes
-    // the owner's into it), so the client never assumes so: it may under-offer
-    // an owner's columns, but never offers one the server refuses.
+    // Spec 0015 §5.2 step 4: a child without a direct grant stands on its
+    // owner's rows, which the user reads, so the owner is walked as the root
+    // is. A summary that does not say (an older server's) counts as a direct
+    // grant, so the client may under-offer an owner's columns but never
+    // offers one the server refuses.
+    let at = root;
+    let rootLike = true;
     return steps.every((step, index) => {
-      if (step.target !== 'core.Blob' && !restricted(step.target)) {
+      const held = read(at);
+      rootLike &&=
+        held !== true &&
+        held?.hasDirectGrant === false &&
+        this.metadata(at)?.owner?.navigation.toLowerCase() === step.name.toLowerCase();
+      at = step.target;
+      const target = read(at);
+      if (rootLike || (at !== 'core.Blob' && (target === true || target?.hasFilter === false))) {
         return true;
       }
-      const projection = new Set(this.descriptor(step.target, shape)?.relatedSelect.map((name) => name.toLowerCase()));
+      const projection = new Set(this.descriptor(at, shape)?.relatedSelect.map((name) => name.toLowerCase()));
       const next = steps[index + 1];
       const reads = next === undefined ? last : [[next.name, next.foreignKey]];
       return reads.every((names) => names.some((name) => projection.has(name.toLowerCase())));

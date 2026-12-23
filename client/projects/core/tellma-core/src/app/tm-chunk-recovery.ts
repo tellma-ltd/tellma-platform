@@ -100,24 +100,17 @@ export class TmChunkRecovery {
 }
 
 /**
- * Whether the update check answered `unreachable` only because its own code
- * did not load, on a page a worker controls, with the server in reach: the
- * update service's chunk failed as a module does, so the check never asked
- * the worker; loading the chunk again answers at once, since the browser
- * keeps a module that failed to load as failed. A probe past the worker then
- * stands in for the worker's verdict that the server answers, so a down
- * server or a degraded worker keeps the offline view.
+ * Whether the server is in reach of a page a worker controls: a probe past
+ * the worker stands in for the worker's verdict when the update check's own
+ * code was lost, so a down server or a degraded worker keeps the offline
+ * view.
  *
  * @param injector - An injector of the app.
- * @returns True when the check's own code was lost and the server answers.
+ * @returns True when the server answers.
  */
-async function tmUpdatesLostInReach(injector: Injector): Promise<boolean> {
+async function tmInReach(injector: Injector): Promise<boolean> {
   const nav = injector.get(TM_SESSION_HOST).navigator;
-  if (!nav.onLine || !nav.serviceWorker?.controller) {
-    return false;
-  }
-  const lost = await injector.get(TM_UPDATES_LOAD)().then(() => false, tmIsChunkError);
-  return lost && (await injector.get(TmApiOnline).reach());
+  return nav.onLine && !!nav.serviceWorker?.controller && (await injector.get(TmApiOnline).reach());
 }
 
 /**
@@ -142,13 +135,16 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   if (!kind) {
     return 'offline';
   }
+  // Whether the bug lost the update service's chunk too. The check loads it as well, and may recover it, so its answer
+  // cannot say: the load is asked first, and a loss counts even when the check then gets the chunk.
+  const lost = await injector.get(TM_UPDATES_LOAD)().then(() => false, tmIsChunkError);
   const update = await injector.get(TM_API_UPDATES).check();
   if (update === 'ready' || update === 'failed') {
     return 'client-outdated';
   }
   // The bug loses only a script the worker answers: `disabled` (no worker) and `unreachable` keep the offline view.
   // `none` means the controlling worker has just reached the server, so the browser is online. An `unreachable`
-  // whose cause is the update service's own lost chunk is no verdict on the server: a probe past the worker decides.
-  const eligible = update === 'none' || (update === 'unreachable' && (await tmUpdatesLostInReach(injector)));
+  // beside the update service's own lost chunk is no verdict on the server: a probe past the worker decides.
+  const eligible = update === 'none' || (update === 'unreachable' && lost && (await tmInReach(injector)));
   return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? NEVER : 'offline';
 }

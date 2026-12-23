@@ -24,14 +24,13 @@ import {
   TmTelemetry,
   type TmBusMessage,
   type TmHubStatusMessage,
-  type TmLeaderDocument,
   type TmPartition,
   ɵTM_API_HOST,
   ɵTM_UNIQUE_LEADER_DOCUMENTS,
   ɵTmClientMetadataStore,
 } from '@tellma/core';
 
-import { tmAccessEnded, tmKnowsEvent, TmLeadership } from './tm-leadership';
+import { tmAccessEnded, tmKnowsEvent, TmLeadership, tmPollWhile } from './tm-leadership';
 
 // Leader election (spec 0025 §7). While a tab shows tenant t to a signed-in
 // user, it queues on the exclusive Web Lock tm:<slug>:<sub>:<t>:hub; the
@@ -101,8 +100,6 @@ interface TmTerm {
   readonly partition: TmTenantPartition;
   /** The hub lock's name. */
   readonly lock: string;
-  /** Whether the term ended. */
-  ended: boolean;
   /** Aborts the queued request, while one is queued. */
   request: AbortController | null;
   /** Releases the lock, while the tab holds it. */
@@ -224,7 +221,6 @@ export class TmLeaderElection {
     const term: TmTerm = {
       partition,
       lock: `tm:${slug}:${partition.sub}:${partition.tenantId}:hub`,
-      ended: false,
       request: null,
       release: null,
       leadership: null,
@@ -244,11 +240,12 @@ export class TmLeaderElection {
   }
 
   /**
-   * Ends a term: aborts its queued request, or, for the leader, stops the
-   * leader's work and releases the lock.
+   * Ends the current term: aborts its queued request, or, for the leader,
+   * stops the leader's work and releases the lock. Whatever still waits on
+   * the term finds that it is no longer the current one.
    */
   #end(term: TmTerm, why: TmWhy | null): void {
-    term.ended = true;
+    this.#term = null;
     this.#calm(term);
     term.request?.abort();
     term.request = null;
@@ -263,9 +260,6 @@ export class TmLeaderElection {
     }
     term.release?.();
     term.release = null;
-    if (this.#term === term) {
-      this.#term = null;
-    }
   }
 
   /** Stops a term's follower timers. */
@@ -273,7 +267,6 @@ export class TmLeaderElection {
     term.timers.forEach((timer) => clearTimeout(timer));
     term.timers.clear();
     clearTimeout(term.tick);
-    term.tick = undefined;
   }
 
   // --- The lock ---
@@ -283,7 +276,7 @@ export class TmLeaderElection {
    * The lock stays held until the term releases it, or another tab steals it.
    */
   #request(term: TmTerm, steal: Exclude<TmHow, 'granted'> | null): void {
-    if (term.ended || term !== this.#term || term.leadership !== null) {
+    if (term !== this.#term || term.leadership !== null) {
       return;
     }
     const locks = this.#locks;
@@ -299,7 +292,7 @@ export class TmLeaderElection {
     const options: LockOptions = controller === null ? { steal: true } : { signal: controller.signal };
     locks
       .request(term.lock, options, () => {
-        if (term.ended || term !== this.#term || term.leadership !== null) {
+        if (term !== this.#term || term.leadership !== null) {
           // Granted after the tab left, or a steal granted after the queued
           // request it raced with already led: the lock goes at once, and the
           // leadership it was taken from ends as stolen.
@@ -313,7 +306,7 @@ export class TmLeaderElection {
         return held;
       })
       .catch((error: unknown) => {
-        if (term.release === release && !term.ended) {
+        if (term.release === release && term === this.#term) {
           // Another tab stole the lock this tab held.
           this.#end(term, 'stolen');
           this.#reconcile();
@@ -335,11 +328,7 @@ export class TmLeaderElection {
       // A leader that cannot start lets the lock go, so another tab may lead.
       this.#telemetry.error(error, { where: 'tm-leader' });
       this.#leader.ɵisLeader.set(false);
-      term.ended = true;
-      term.release?.();
-      if (this.#term === term) {
-        this.#term = null;
-      }
+      this.#end(term, null);
     }
   }
 
@@ -357,7 +346,7 @@ export class TmLeaderElection {
 
   /** Asks the leader to report, and notes who holds the lock. */
   #probe(term: TmTerm): void {
-    if (term.ended || term.leadership !== null) {
+    if (term !== this.#term || term.leadership !== null) {
       return;
     }
     const probe: TmProbe = { id: crypto.randomUUID() };
@@ -382,28 +371,15 @@ export class TmLeaderElection {
   /** The follower's minute between probes, while it is visible; it probes when the leader's hub is down or a document asks for polling. */
   #tick(term: TmTerm): void {
     clearTimeout(term.tick);
-    term.tick = undefined;
-    if (term.ended || term.leadership !== null || !this.#host.visible()) {
+    if (term !== this.#term || term.leadership !== null || !this.#host.visible()) {
       return;
     }
     term.tick = setTimeout(() => {
-      term.tick = undefined;
-      if (untracked(this.#leader.hubStatus).state !== 'connected' || this.#docs.some((doc) => this.#pollWhile(term, doc))) {
+      if (untracked(this.#leader.hubStatus).state !== 'connected' || this.#docs.some((doc) => tmPollWhile(this.#store, term.partition, doc))) {
         this.#probe(term);
       }
       this.#tick(term);
     }, PROBE_MS);
-  }
-
-  /** Whether a leader document's stored copy asks for polling, by the document's own rule. */
-  #pollWhile(term: TmTerm, doc: TmLeaderDocument): boolean {
-    const pollWhile = doc.pollWhile;
-    const stored = pollWhile && untracked(this.#store.doc(term.partition, doc.name));
-    try {
-      return stored !== undefined && pollWhile !== undefined && pollWhile(stored.data);
-    } catch {
-      return false;
-    }
   }
 
   /** Whether the follower's last report shows a hidden leader whose hub has been down for over 30 s. */
@@ -420,7 +396,6 @@ export class TmLeaderElection {
   /** Whether a steal's condition still holds: a visible follower, the same probe, and a hung or hidden disconnected leader. */
   #holds(term: TmTerm, how: Exclude<TmHow, 'granted'>, probe: TmProbe): boolean {
     return (
-      !term.ended &&
       term === this.#term &&
       term.leadership === null &&
       term.probe === probe &&

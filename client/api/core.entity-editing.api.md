@@ -181,6 +181,7 @@ export class TmValueEditor {
     protected setExact(text: string): void;
     protected readonly target: _angular_core.Signal<string>;
     protected readonly textField: _angular_core.Signal<FieldTree<string>>;
+    protected readonly uploadedSrc: _angular_core.Signal<string>;
     protected readonly uploading: _angular_core.WritableSignal<boolean>;
     protected readonly writable: _angular_core.Signal<boolean>;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmValueEditor, "tm-value-editor", never, { "property": { "alias": "property"; "required": true; "isSignal": true; }; "field": { "alias": "field"; "required": true; "isSignal": true; }; "path": { "alias": "path"; "required": false; "isSignal": true; }; "create": { "alias": "create"; "required": false; "isSignal": true; }; "blob": { "alias": "blob"; "required": false; "isSignal": true; }; "imageWidth": { "alias": "imageWidth"; "required": false; "isSignal": true; }; "imageHeight": { "alias": "imageHeight"; "required": false; "isSignal": true; }; "omitValues": { "alias": "omitValues"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;

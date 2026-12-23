@@ -28,8 +28,8 @@ import { TM_SESSION_HOST } from '../session/tm-session-host';
 // caller loads again in place. The check sits here, in the first bundle, and
 // loads nothing: it runs just when chunks fail to load.
 
-/** What a module that failed to load throws, in each engine and bundler. */
-const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i;
+/** What a module that failed to load throws, in each engine and bundler, and Angular for a `@defer` block whose modules did. */
+const CHUNK_ERROR = /NG0750|dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i;
 
 /**
  * Whether an error is a module that failed to load, by its message.

@@ -13,6 +13,7 @@ import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
+import { TmDrafts } from '@tellma/core/drafts';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -34,7 +35,8 @@ import { TM_DETAILS_RECORD } from './tm-details-record';
 // failed refresh in view and edit mode, a layout that fails to load (loaded
 // again in place, or the document again after its module failed), an id
 // no record can have, create and clone, Save waiting for the form's
-// uploads, and a page left while Save runs.
+// uploads, a picked file that still uploads or waits for a retry counting as
+// an unsaved change, and a page left while Save runs.
 
 /** A layout over the record: a name input it registers as its first field, and the server copy's name. */
 @Component({
@@ -195,8 +197,8 @@ function offline(): never {
 }
 
 /** The grant of a customer permission. */
-function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action, hasFilter: false };
+function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true };
 }
 
 describe('the details host', () => {
@@ -324,6 +326,18 @@ describe('the details host', () => {
   /** What the status strip's notice says, or `null` while it shows none. */
   function notice(): string | null {
     return document.querySelector('.tm-details__notice')?.textContent?.trim() ?? null;
+  }
+
+  /**
+   * Waits for the question before changes are lost, and answers it, for a
+   * test that settles the page itself.
+   *
+   * @param answer - The answer's label.
+   */
+  async function answerDiscard(answer: string): Promise<void> {
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question before changes are lost opens');
+    await (await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmConfirmHarness)).choose(answer);
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') === null, 'the question closes');
   }
 
   /** The latest layout instance. */
@@ -1266,6 +1280,7 @@ describe('the details host', () => {
 
       // --- Cancel aborts the upload; its result, arriving after, is ignored ---
       await page.click('cancel');
+      await answerDiscard('Discard changes');
       await tmSettle();
       expect(layout.details.mode()).toBe('view');
       expect(aborted).toBe(true);
@@ -1447,12 +1462,67 @@ describe('the details host', () => {
         })
         .catch(() => undefined);
       await page.click('cancel');
+      await answerDiscard('Discard changes');
       await tmSettle();
     });
     expect(aborted).toBe(true);
     expect(record.uploads.running().size).toBe(0);
     expect(TestBed.inject(Location).path()).toBe('/17');
     expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+  });
+
+  it('asks before Cancel or a navigation discards a picked file that still uploads, though no field has changed, and keeps no draft of it', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    const { record } = layout;
+    let aborted = false;
+
+    await manualChangeDetection(async () => {
+      void record.uploads
+        .start('imageId', (signal) => {
+          signal.addEventListener('abort', () => (aborted = true));
+          return new Promise<TmBlobDescriptor>(() => undefined);
+        })
+        .catch(() => undefined);
+      await tmSettle();
+      expect(layout.details.dirty()).toBe(true);
+      expect(await page.getBadges()).toEqual(['Active', 'Unsaved changes']);
+
+      // --- Cancel, kept: the upload goes on ---
+      await page.click('cancel');
+      await answerDiscard('Keep editing');
+      expect([layout.details.mode(), aborted, record.uploads.running().size]).toEqual(['edit', false, 1]);
+
+      // --- A navigation away asks too ---
+      const leaving = TestBed.inject(Router).navigateByUrl('/17');
+      await answerDiscard('Stay');
+      expect([await leaving, aborted]).toEqual([false, false]);
+      // Nothing a draft holds has changed.
+      expect(TestBed.inject(TmDrafts).load(TestBed.inject(TmDrafts).key(17, 'acme.Customer', 5))).toBeUndefined();
+
+      // --- Cancel, confirmed: the pick goes, and the page is clean ---
+      await page.click('cancel');
+      await answerDiscard('Discard changes');
+      await tmSettle();
+    });
+    expect([layout.details.mode(), aborted, layout.details.dirty()]).toEqual(['view', true, false]);
+  });
+
+  it('asks before Cancel discards a picked file whose upload failed and waits to be tried again', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    await layout.record.uploads.start('imageId', () => Promise.reject(new TmApiError({ kind: 'server', status: 500 }))).catch(() => undefined);
+    await manualChangeDetection(async () => {
+      await tmSettle();
+      await page.click('cancel');
+      await answerDiscard('Discard changes');
+      await tmSettle();
+    });
+    expect([layout.details.mode(), layout.record.uploads.failed().size]).toEqual(['view', 0]);
   });
 
   it('aborts an upload in flight once the Discard question is answered, restoring the server copy', async () => {

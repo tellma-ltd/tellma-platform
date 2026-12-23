@@ -194,6 +194,7 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
 
         [Theory]
         [InlineData("/api/admin/v1/tenants/9/support-requests")]
+        [InlineData("/api/admin/v1/tenants/9/support-requests/1")]
         [InlineData("/api/admin/v1/tenants/9/support-requests/1/dump")]
         [InlineData("/api/admin/v1/tenants/9/support-requests/1/screenshot")]
         public async Task Support_requests_of_an_unknown_tenant_are_404(string path)
@@ -203,6 +204,35 @@ namespace Tellma.Core.AspNetCore.Tests.Surfaces
             using HttpResponseMessage response = await SendAsync(host, HttpMethod.Get, path, body: null);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             Assert.Equal(TenantProblemCodes.NotFound, (await Problem.ReadAsync(response)).Code);
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("-1")]
+        [InlineData("latest")]
+        [InlineData("2147483648")]
+        public async Task A_support_request_is_named_by_a_positive_number_alone(string number)
+        {
+            FakeTenantCatalog catalog = new();
+            catalog.Add(1);
+            await using TellmaTestHost host = await StartAsync(catalog);
+
+            using HttpResponseMessage response = await SendAsync(host, HttpMethod.Get, "/api/admin/v1/tenants/1/support-requests/" + number, body: null);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task A_support_request_is_read_with_the_control_plane_scope_alone()
+        {
+            await using TellmaTestHost host = await StartAsync(new FakeTenantCatalog());
+            const string path = "/api/admin/v1/tenants/1/support-requests/1";
+
+            using HttpResponseMessage anonymous = await host.Client.GetAsync(path, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+            using HttpRequestMessage request = TellmaTestHost.BearerRequest(HttpMethod.Get, path, TellmaTestHost.ServiceToken(ControlPlane, scope: "tellma_api"));
+            using HttpResponseMessage otherScope = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, otherScope.StatusCode);
         }
 
         [Fact]
