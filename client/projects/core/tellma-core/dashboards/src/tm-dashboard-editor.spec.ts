@@ -5,11 +5,12 @@
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Directionality } from '@angular/cdk/bidi';
+import { Dialog } from '@angular/cdk/dialog';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { getDebugNode } from '@angular/core';
+import { Component, getDebugNode, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { TmApiError, TmLocalization, type TmClientMetadata, type TmDashboardWidgetModel, type TmJson, type TmJsonObject } from '@tellma/core';
+import { TmApiError, TmLocalization, type TmClientMetadata, type TmDashboardWidgetModel, type TmFeature, tmFeature, type TmJson, type TmJsonObject, tmWidget } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type TmDetailsContext } from '@tellma/core/details';
 import {
   TmDashboardEditorHarness,
@@ -29,6 +30,7 @@ import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testin
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { TmDashboardEditor } from './tm-dashboard-editor';
 import { TmDashboardPage } from './tm-dashboard-page';
+import type { TmWidgetSettingsEditorInputs } from './tm-widget-context';
 
 // The dashboard editor on a routed app with a scripted server, as the
 // dashboard page swaps it in for the grid in edit mode: the tiles keep
@@ -144,6 +146,39 @@ function invalid(...errors: readonly TmJsonObject[]): TmApiError {
   });
 }
 
+/** The body of the type Note, which has settings of its own. */
+@Component({ selector: 'tm-test-note', template: 'Note' })
+class NoteTile {}
+
+/** The write the last Note settings editor was given, which a test calls when it likes. */
+let changeNote: TmWidgetSettingsEditorInputs['change'];
+
+/** The type Note's settings editor. */
+@Component({ selector: 'tm-test-note-settings', template: 'Note settings' })
+class NoteSettings {
+  readonly settings = input.required<TmJson | null>();
+  readonly change = input.required<TmWidgetSettingsEditorInputs['change']>();
+
+  ngOnInit(): void {
+    changeNote = this.change();
+  }
+}
+
+/** The feature that declares the type Note. */
+const NOTES: TmFeature = tmFeature({
+  key: 'notes',
+  widgets: [
+    tmWidget('acme.note', {
+      labelKey: 'Core_Dashboard',
+      icon: 'chart-column',
+      component: () => Promise.resolve(NoteTile),
+      settingsEditor: () => Promise.resolve(NoteSettings),
+      defaultSize: { w: 6, h: 8 },
+      minSize: { w: 1, h: 1 },
+    }),
+  ],
+});
+
 describe('the dashboard editor', () => {
   let rig: TmEntityRig;
   let viewport: [number, number];
@@ -160,9 +195,11 @@ describe('the dashboard editor', () => {
    * @param metadata - The Core chunk's members to replace.
    * @param languages - The tenant's number of content languages; one when omitted.
    * @param language - The user's language; English when omitted.
+   * @param features - Features after the rig's own; none when omitted.
    */
-  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3, language?: 'ar'): Promise<void> {
+  async function start(metadata?: Partial<TmClientMetadata>, languages?: 1 | 2 | 3, language?: 'ar', features?: readonly TmFeature[]): Promise<void> {
     rig = await tmEntityRig({
+      ...(features !== undefined && { features }),
       metadata,
       ...(languages !== undefined && { languages }),
       ...(language !== undefined && { language }),
@@ -1221,6 +1258,160 @@ describe('the dashboard editor', () => {
     expect(bindings()).toEqual({ bindings: { Client: { parameter: 'Customer' } } });
     expect(notice()).toBeNull();
     await settings.done();
+  });
+
+  /** The ways out of a dialog other than its Done, by name. */
+  const WAYS: readonly (readonly [string, () => void])[] = [
+    ['Cancel', () => [...document.querySelectorAll<HTMLButtonElement>('[tmModalFooter] button')].find((button) => button.textContent.trim() === 'Cancel')!.click()],
+    ['Escape', () => document.querySelector('.tm-modal-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))],
+    ['its close button', () => document.querySelector<HTMLElement>('.tm-modal__close')!.click()],
+    ['the backdrop', () => document.querySelector<HTMLElement>('.tm-modal-backdrop')!.click()],
+    // As the browser's Back closes every dialog.
+    ['a navigation', () => TestBed.inject(Dialog).closeAll()],
+  ];
+
+  /**
+   * Leaves the open dialog.
+   *
+   * @param leave - The way out.
+   */
+  async function dismiss(leave: () => void): Promise<void> {
+    leave();
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog, tm-dashboard-settings') === null, 'the dialog closes');
+    await tmSettle();
+  }
+
+  /**
+   * Types a value into a dialog's text control.
+   *
+   * @param field - The member the control edits.
+   * @param value - The value.
+   */
+  async function type(field: string, value: string): Promise<void> {
+    const control = document.querySelector<HTMLInputElement>(`tm-widget-dialog [data-field="${field}"] input, tm-dashboard-settings [data-field="${field}"] input`)!;
+    control.value = value;
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    await tmSettle();
+  }
+
+  it.each(WAYS)('puts a widget back as it was when %s leaves its dialog, and keeps what the edit did before', async (_, leave) => {
+    await edit();
+    // Nothing edited before: the dashboard has no unsaved changes again.
+    let dialog = await editWidget('w41');
+    await type('title1', 'Draft title');
+    expect([rows()[0]!['title1'], details().dirty()]).toEqual(['Draft title', true]);
+    await dismiss(leave);
+    expect([rows()[0]!['title1'], details().dirty()]).toEqual([null, false]);
+
+    // A tile resized, and a widget's edits kept with Done, before the dialog opens again.
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
+    dialog = await editWidget('w42');
+    await type('title1', 'Kept');
+    await dialog.done();
+    await tmSettle();
+    const before = JSON.stringify(details().model());
+    const reported = telemetry('tm.dashboard.edited');
+
+    dialog = await editWidget('w41');
+    await type('title1', 'Draft title');
+    await dialog.setSource('Customer', 'Fixed value');
+    widgetDialog().bind('Customer', { value: 7 });
+    await tmSettle();
+    expect(JSON.parse(String(rows()[0]!['settingsJson']))).toEqual({ bindings: { Customer: { value: 7 } } });
+    await dismiss(leave);
+    expect(JSON.stringify(details().model())).toBe(before);
+    expect([rows()[1]!['title1'], rows()[1]!['h'], details().dirty()]).toEqual(['Kept', 9, true]);
+    // An edit put back is no edit made.
+    expect(telemetry('tm.dashboard.edited')).toEqual(reported);
+  });
+
+  it.each(WAYS)("puts the settings, the parameters and the tiles' bindings back when %s leaves the settings dialog", async (_, leave) => {
+    rig.api.respond('dashboards/get', () =>
+      readBound([CUSTOMER, { key: 'Segment', type: 'String' }], [{ key: 'Client', type: 'Numeric' }, { key: 'Region', type: 'String' }], {
+        Client: { parameter: 'Customer' },
+        Region: { parameter: 'Segment' },
+      }),
+    );
+    await edit();
+    await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
+    await tmSettle();
+    const before = JSON.stringify(details().model());
+
+    const settings = await openSettings();
+    await type('title1', 'Another title');
+    await settings.setKey('Customer', 'Buyer');
+    await settings.removeParameter('Segment');
+    await settings.removeAnyway();
+    await tmSettle();
+    // The renamed parameter's binding followed it, and the removed one's went.
+    expect(JSON.parse(String(rows()[0]!['settingsJson']))).toEqual({ bindings: { Client: { parameter: 'Buyer' } } });
+    await dismiss(leave);
+    expect(JSON.stringify(details().model())).toBe(before);
+    expect(details().dirty()).toBe(true);
+  });
+
+  it("keeps what Done kept until the page's Cancel, which puts back the whole edit", async () => {
+    await edit();
+    const before = JSON.stringify(details().model());
+    const dialog = await editWidget('w41');
+    await type('title1', 'Kept');
+    await dialog.done();
+    await tmSettle();
+    const settings = await openSettings();
+    await type('title1', 'Another title');
+    await settings.done();
+    await tmSettle();
+    expect([rows()[0]!['title1'], details().model()['title1']]).toEqual(['Kept', 'Another title']);
+    expect(telemetry('tm.dashboard.edited')).toEqual([{ op: 'configure', via: 'menu' }]);
+
+    const context = details();
+    const cancelled = invoke('details.cancel');
+    const discard = (): HTMLButtonElement | undefined => [...document.querySelectorAll<HTMLButtonElement>('.tm-modal-panel button')].find((button) => /discard/i.test(button.textContent));
+    await tmSettleUntil(() => discard() !== undefined, 'the page asks');
+    discard()!.click();
+    await cancelled;
+    await tmSettleUntil(() => document.querySelector('tm-dashboard-grid') !== null, 'the grid shows again');
+    expect(JSON.stringify(context.model())).toBe(before);
+  });
+
+  it('keeps a tile the gallery just added when the dialog it opened is cancelled', async () => {
+    galleryReport([{ key: 'Center', type: 'Numeric', required: true }]);
+    await edit();
+    await addFromGallery('Open orders');
+    await tmSettleUntil(() => document.querySelector('tm-widget-dialog') !== null, "the widget's dialog opens");
+    await tmSettle();
+    await type('title1', 'Draft title');
+    await dismiss(WAYS[0]![1]);
+    expect(rows().map((row) => [row['reportId'], row['title1']])).toEqual([
+      [9, null],
+      [10, null],
+      [12, null],
+    ]);
+  });
+
+  it("drops a settings editor's write that comes after its dialog was cancelled, and takes one while it is open", async () => {
+    await tmSettle();
+    TestBed.resetTestingModule();
+    await start(undefined, undefined, undefined, [NOTES]);
+    rig.api.respond('dashboards/get', () => {
+      const result = read() as unknown as { entities: { widgets: TmJsonObject[] }[]; extras: { view: { widgets: TmJsonObject[] } } };
+      result.entities[0]!.widgets[0] = { ...widget(41, 9, 0, 0, JSON.stringify({ text: 'stored' })), type: 'acme.note', reportId: null };
+      result.extras.view.widgets[0] = { widgetId: 41, missingAccess: null };
+      return result as unknown as TmJsonObject;
+    });
+    await edit(1);
+    await editWidget('w41');
+    await tmSettleUntil(() => document.querySelector('tm-test-note-settings') !== null, 'the settings editor loads');
+    changeNote({ text: 'typed' });
+    await tmSettle();
+    expect(rows()[0]!['settingsJson']).toBe('{"text":"typed"}');
+
+    await dismiss(WAYS[0]![1]);
+    expect(rows()[0]!['settingsJson']).toBe('{"text":"stored"}');
+    // Such as a debounced editor's last write.
+    changeNote({ text: 'late' });
+    await tmSettle();
+    expect([rows()[0]!['settingsJson'], details().dirty()]).toEqual(['{"text":"stored"}', false]);
   });
 
   it("prefills a new parameter's type and entity from the first report parameter its key feeds", async () => {
