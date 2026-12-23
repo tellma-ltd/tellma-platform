@@ -117,7 +117,8 @@ SPEC-AMENDMENTS.md already holds the rows for all seven items. These would add t
 - 0031 §12.1: "Refresh waits for the pager's code for three seconds at most. A load that lands later still shows the pager,
   and the next record that carries a search origin tries a failed load again."
 - 0031 §12.1: "A row that opens a declared `rowLink` prefetches nothing."
-- 0031 §4.2: "While the error state shows, Save is not available."
+- 0031 §4.2: "Save is not available until the layout and the declaration's rules have loaded, nor after they failed to. A failure
+  that is not a lost module says that something went wrong, and is reported."
 - 0034 §8.3: "Whether the tab can go back is the Navigation API's `canGoBack`, else a history longer than one entry."
 
 ### Older code simplified for its bytes
@@ -213,11 +214,200 @@ against the old code, so for them no failing run was seen; the unit tests of the
    session.
 2. The no-roots state trusts the cached access summary. A stale one shows the wrong sentence, never a wrong row.
 3. The merged no-rows state in the host: the three former states' texts, buttons and spoken words should be unchanged.
-4. Save turned off while the error state shows, in the page and in the picker's page.
+4. Save turned off until the layout and the rules are in, in the page and in the picker's page.
 5. The idle build of the launcher's index runs the registry's `visibleWhen` rules in every session, where only an open did.
 
 ## Review 1
 
 ### Findings
 
+Range `c1ef516cf..43ca76c98`, reviewed by reading only (D-424). Nothing was built or run. CI skipped this branch's push
+(run 51361240247), so the check table above is the only evidence that the tests ran.
+
+**Verdict: fix the major, then land. 0 blocking, 1 major, 5 minor.**
+
+#### R1-1 (major): Save still runs without the declaration's rules while they load, and again after Try again
+
+`client/projects/core/tellma-core/details/src/tm-details-controller.ts:579` (`ɵsavable`), with `:561-572` (`status`),
+`:1236-1241` (`refresh`) and `:1194` (`save`).
+
+- **What happens.** `ɵsavable` turns Save off only while `status()` is `error`. `status()` never looks at the layout: a
+  record that has landed is `ready` while `#layout()` is still `null`. Until the rules land, the record's form holds the
+  platform's rules alone (`tm-details-record.ts:443`), and nothing in `tm-details-save.ts` waits for the layout. So Save,
+  `Mod+S` and the picker's Save are on, and the write goes out unchecked by the rules.
+- **Which records.** Those that hold something to write before the layout renders: a resumed create or edit draft, a
+  clone, and a picker's new record seeded with the typed text. A plain new record can pass too, when the platform's own
+  rules accept its defaults.
+- **Scenario 1, the first load.** Acme's customer declares `validate: () => import('./customers/customer-rules')`. The tab
+  resumes a draft of a corporate customer with no credit limit, on a slow network. The band is empty, Save is on, and
+  `Mod+S` writes the customer that `customerRules` refuses.
+- **Scenario 2, the retry this batch adds.** The rules fail, the error state shows and Save is off. Try again calls
+  `refresh()`, which clears `#layoutFailure` before `#loadLayout` ends. Save comes back on for the whole of the second
+  load, with still no rules.
+- **Against.** The ruling on #72 item 37 says "Never proceed as if missing validation rules had passed". The first load
+  had this hole before the batch, but PC-F365 claims to close it, and `ɵsavable`'s comment says so.
+- **Tests.** `tm-details-host.spec.ts` "saves no new record whose declaration's rules did not load…" checks Save only in the
+  settled error state, then waits for `ready` and the layout. It passes with both holes open.
+- **Fix.** Require `this.#layout() !== null` in `ɵsavable`. Keep the `status()` test, since a layout that changes and then
+  fails leaves the old one in `#layout`. Add a test that holds the `validate` promise on a resumed draft or a clone, and
+  one that holds it after Try again: Save is disabled, `save()` answers `false` and no `customers/save` is sent. `/details`
+  has 0.04 KB left, so check its size.
+
+#### R1-2 (minor): an earlier load's three-second timer ends a later load's wait
+
+`tm-details-controller.ts:1894-1896`.
+
+`setTimeout(settle, PAGER_WAIT_MS)` is never cleared, and `settle` belongs to no load in particular. Scenario: the load
+for record A fails after 1 s, and Back or Forward shows record B on the same page at 1.5 s, which loads again. A's timer
+fires at 3 s and clears `ɵpagerLoading` while B's load runs. Refresh shows alone and the pager then arrives beside it,
+which the wait exists to prevent. A third record in that gap also starts a third load. It is rare and harms nothing else.
+Fix: keep the timer's id and clear it in `settle`. The spec has no test of a failed load followed by a slow one.
+
+#### R1-3 (minor): the pager's browser test counts downloads it may not have read yet
+
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/details-paging.spec.ts`, `expect(pagers).toHaveLength(1)` in "comes with
+a row the search page opens…".
+
+`pagers` is filled after `response.text()` answers, which is a separate round trip from the chunk running in the page. The
+direct-link half awaits `Promise.all(reads)` first; this half does not, although the comment on `reads` says that the last
+check waits for every one. On a slow runner the pager can be on screen while its body is still being read, and the count is 0.
+CI fails a run on a flaky test. Fix: `await Promise.all(reads)` before the count, or `expect.poll(() => pagers.length)`.
+
+The test also passes without the prefetch, since the details page would load the pager itself. That is acceptable: the
+unit test in `tm-search-host.spec.ts` ("starts loading as a row opens…") holds that rule.
+
+#### R1-4 (minor): the crumb's path without the Navigation API has no test
+
+`client/projects/core/tellma-core/search/src/tm-search-host.ts:2444`; `tm-search-list.spec.ts:107` (`tabGoesBack`).
+
+Every test that clicks a crumb with a drill now stubs `navigation.canGoBack`, so nothing runs `history.length > 1`. The
+code treats Safari before 26.2 as supported (`tm-shell-history.ts:19`), and unit tests run in Chromium alone. If that branch
+broke, the crumb would do nothing or always push in those browsers, and no test would say so. Fix: one test with
+`window.navigation` undefined, where a drill's own entry steps back once and a pushed entry opens `fromUrl`.
+
+#### R1-5 (minor): rules that are missing tell an online user "You're offline", and nobody else hears of it
+
+`tm-details-controller.ts:1701` and `:1715`.
+
+A module without a rules function is a distribution's bug, not a lost connection. It takes the `offline` kind, whose
+view reads "You're offline / Check your connection, then try again." (`tm-error-presenter.spec.ts:247`). Try again
+can never help, and no telemetry is sent, so the fault shows only as a user's report about their network. The ruling
+asks for "an explicit error". Fix: report the thrown error through `TmTelemetry.error`, and use a kind whose words fit
+if the size allows. If it does not, record the wording as a deviation.
+
+#### R1-6 (minor): a TSDoc comment cites a spec
+
+`client/projects/core/tellma-core/search/src/tm-search-return.ts`, the comment on `open()`: "(spec 0031 §12.1)".
+
+AGENTS.md and PLAN.md §7.1 item 5 allow spec references in inline comments only. It is the one such line this range adds.
+Fix: move the reference to an inline comment in the body.
+
+#### Checked, with no finding
+
+- **PC-F359.** Every `JobAccepted` operation in `src/` (run-now, the exports and the import, child and report exports) is
+  `job` in the goldens, and no other action is. `tm-action-run.ts` is the only reader of an action's result kind; the
+  export, import and report-export flows call their routes directly and always start a job. No action answers a job only
+  sometimes: the result type decides both the 202 and the kind. While a deploy is under way, a client and a server of
+  different versions show such an action as finished, with no job toast. The job still runs. The ruling accepts that.
+- **PC-F360.** The second run has the same context and no ids, with the confirmed keys. A decline or Escape answers
+  `cancelled`. A lost outcome goes to the presenter with no retry, as before. The dialog closes on a history move, which
+  counts as a decline.
+- **PC-F361.** A push adds `back: false`, a replace keeps it, and a bare link gets no state. A write that replaces a push
+  still under way reads the drill's own entry, which is right, as no entry was added. A trimmed or first entry has
+  `canGoBack` false and opens `fromUrl`. No path was found that leaves the app or lands on another page's entry.
+- **PC-F362.** The state needs a landed browse read, which a filter, a tab with a filter or a search never makes, and a
+  filtered `Read`. A restricted reader of a truly empty tree sees it too, as spec 0030 §5.3's row says. Deviation 2 is
+  right: `emptyKey` belongs to the "no data" row, and this is a row of its own.
+- **The Arabic timeout.** The new click writes the reader's list preference, and a stored one would make the next run's
+  tree read never happen. The writes are held before the app loads and aborted after the page leaves (`holdUserWrites`,
+  `leaveHeldWrites`), so that way is closed. Reading found no other. The page watch should decide if it happens again.
+- **PC-F363.** The build is one task of about the cold figure, off the startup. A change makes the computed stale and the
+  next open rebuilds it. A `visibleWhen` that throws is caught and reported once.
+- **PC-F364.** The prefetch's rejection is caught, so it cannot reach the error handler. New tabs and `rowLink` start none.
+  Reports and dashboards, whose compact header has no pager, do fetch it; spec 0031 §12's wording allows that.
+- **The merge and the simplified code.** The three conflicts keep the base's form with this batch's changes. The merged
+  no-rows state, the Create button (a picker has no selection bar, so `selecting()` changes nothing there) and the
+  `invalid-code` event behave as before.
+
 ### Responses
+
+All six are fixed. Each new test was run against the code as reviewed and seen to fail there, except those named as guards.
+
+**R1-1 (major): fixed.** `ɵsavable` now needs the layout, which is set only with the rules beside it. The toolbar's Save, `Mod+S`,
+`save()` and the picker's Save all read it. One change to the fix proposed: a failed load now clears `#layout`, so a layout that
+loaded before a failure does not hold Save on during the next load either. With that, the `status()` test in `ɵsavable` could
+never decide anything (a landed record in edit or create mode shows the error state for a failed layout load alone), so it is gone.
+What was checked to lose nothing: a declaration without `validate` whose layout is a component renders at once, and Save with it;
+one whose layout is lazy gets Save as the layout renders; view mode never had it. Every details spec passes unchanged.
+Tests: `tm-details-host.spec.ts` holds the rules of an edited clone on the first load and again after Try again: Save is disabled, the
+page action does not run, `save()` answers `false`, and nothing is sent. Once the rules land the edit is still there, a value they
+refuse is not written, and one they take is. `tm-details-picker-page.spec.ts` does the same for the picker's Save, over a layout
+still loading.
+
+**R1-2: fixed.** Each load clears its own timer as it settles, and ends only its own wait. That also covers a case the finding does not
+name: a load that fails after its three seconds, while the next one runs. `tm-details-paging.spec.ts` has both. A third test, a late load
+that brings the pager while the next one still runs, is a guard.
+
+**R1-3: fixed.** The test awaits the reads before the count.
+
+**R1-4: fixed.** `tm-search-list.spec.ts` runs the crumb with `window.navigation` undefined: the drill's own entry steps back once, a pushed
+entry opens the source page, and so does a tab's only entry. The code was right, so they pass on it. With the length's comparison
+turned round, the first and the third fail.
+
+**R1-5: fixed.** A failure that is no lost module (`ɵtmRetryInPlace` decides, as it does for Try again) takes the `server` kind, whose existing
+words are "Something went wrong" with Try again, and goes to `TmTelemetry.error`. A lost module keeps `offline`, as spec 0024 §4.4
+has it, and is not reported. No string was added. Two older tests that reject with an error of their own were called "shows the
+offline state…"; they never read its words, and are now called "shows the error state…". Their assertions stand.
+
+**R1-6: fixed.** The reference is an inline comment in the body of `open()`.
+
+### The merge of PC-FB56 (78119d501)
+
+One conflict, in `tm-details-controller.ts`: the import lines. PC-FB56's are kept, less `TmDetailsPagingHost`, whose only reader this batch
+had folded into the pager's load. Git joined the rest, and it was read through afterwards:
+
+- PC-FB56's rules stand unchanged in the record, the context and the draft writer: a working copy that differs, a held cell, and
+  a picked file not stored yet all count as unsaved, and only the first two write a draft.
+- Its shared forms (`#gone`, `scrollTo`, `#leaveClean`, `tmPresentError`, `enroll`) are the only ones. This batch's `ɵsavable`, layout
+  failure and pager load sit beside them.
+- The securable in `tm-search-host-tree.spec.ts` got the now required `hasDirectGrant`.
+- No golden needed regenerating: `api:check` and the snapshot tests pass on the merged files.
+
+### Sizes on the merged tree
+
+KB, compressed. No limit was raised.
+
+| What | Limit | Now |
+| --- | --- | --- |
+| `@tellma/core` | 58 | 57.82 |
+| `@tellma/core/details` | 30.5 | 30.49 (31,225 of 31,232 bytes) |
+| `/details`, save and draft chunks | 7, 2.5 | 6.98, 2.01 |
+| `@tellma/core/search` | 32.5 | 32.03 |
+| `/attention-rows`, `/drafts` | 7.5, 1.5 | 7.49, 1.46 |
+| Grid engine | 15.04 | 15.01 |
+| Acme initial JavaScript | 260, warns at 244 | 243.86 |
+| Acme search route, details route, first frame | 122, 94.5, 56.5 | 121.77, 86.21, 56.47 |
+| Fixture build: search route, details route, first frame | 121, 90, 56 | 120.89, 81.97, 55.78 |
+
+The fixes cost `/details` 34 bytes after two older forms were shortened (`error`, and the pager's construction). **Seven bytes are left**, so
+the next change to it must recover its own.
+
+### Checks on the merged tree
+
+| Check | Result |
+| --- | --- |
+| Solution build; `dotnet format` on the changed files | 0 warnings; clean |
+| `Tellma.Core.Tests` | 8010 passed, 2 skipped |
+| `Tellma.Core.Abstractions.Tests`, `Tellma.Core.AspNetCore.Tests` | 1093 and 1220 passed |
+| `Tellma.Distro.Acme.Web.Tests` | 81 passed, the API snapshot among them |
+| Client lint, both typechecks, build, `size:check`, `api:check` | Clean |
+| `lint:test` | 624 passed |
+| The `core` specs of details, search, entity, shell, drafts and errors | 1949 passed at the first run |
+| Acme client unit tests, lint; the Acme Release publish | 42 passed, clean; 0 errors, 0 warnings |
+| Browser, Chromium, en and ar, on a container: `details-paging`, `report-journeys`, `entity-access`, `details-draft`, `search-page` | 47 passed, 1 skipped, at the first run |
+
+The unit and browser runs used two workers.
+
+**Not run on the merged tree:** the other `core` specs (dashboards, reports, the studio, admin, attention and the rest) and the other
+client projects' unit tests; the integration tests; `Tellma.Core.Testing.Tests`; the rest of the browser suite, Firefox and WebKit; the
+performance gates.
