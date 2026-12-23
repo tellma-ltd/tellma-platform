@@ -882,8 +882,8 @@ Save buttons.
 - In-editor typing has the input's native undo; the grid stack only sees the commit.
 - **Waiting text.** A write over a cell whose text waits for its lookup is always an undo step. Its undo
   brings the text back as `resolutionFailed`, since the lookup it waited for was dropped. So do undoing
-  the deletion of the cell's row, and redoing the commit that entered the text. Undoing a commit whose
-  lookup is still open drops the lookup and empties the redo stack.
+  the deletion of the cell's row, and redoing, on its own, a commit whose lookup never answered. Undoing
+  a commit whose lookup is still open drops the lookup and empties the redo stack.
 - Mod+Z / Mod+Y / Mod+Shift+Z when the grid has focus and no editor is open. Depth capped at 100
   ops.
 - Undo/redo restores data, invalid-input states, row existence/order — and restores the operation's

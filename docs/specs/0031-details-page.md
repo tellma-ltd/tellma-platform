@@ -1413,8 +1413,9 @@ interface TmDetailsDraft {
     concurrency dialog (§9.1);
   - otherwise: "Your unsaved changes were restored."
 
-  Any version adds "{n, plural, one {# change} other {# changes}} couldn't be carried over." when
-  the reconcile dropped something or the draft left out a held cell.
+  "{n, plural, one {# change} other {# changes}} couldn't be carried over." follows any version when
+  the draft left out held cells, and the second one also when the reconcile dropped something; `n`
+  counts both.
   When the edit changed a secret the draft did not keep, any version adds "Secret values weren't
   kept. Enter them again before saving."
 - **Covered:** a reload, step-up and expiry sign-in (spec 0024 §8.3, §8.6), the outdated-client

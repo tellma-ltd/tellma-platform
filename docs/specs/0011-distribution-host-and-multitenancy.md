@@ -750,8 +750,9 @@ any state `→ Retired`; `Retired` is terminal. One verdict is not a state:
 `503 tenant-schema-behind`, raised by spec 0012's executor at the head of every round trip against
 a database whose recorded schema fingerprints do not include the running model's (spec 0012
 §4.3), so a database the migrator has not yet reached — or one two migrations ahead —
-is refused before any statement runs, whatever the snapshot says. The guard tells it to an active member
-only, whom it finds by reading `core.Users` alone; anyone else gets 404 `tenant-not-found`.
+is refused before any statement runs, whatever the snapshot says. On a request, the access guard
+(§4.3) tells it to an active member only, whom it finds by reading `core.Users` alone; anyone else
+gets 404 `tenant-not-found`.
 
 ### 3.4 The registry: an in-memory snapshot with a bounded staleness
 

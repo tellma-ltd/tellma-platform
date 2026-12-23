@@ -779,7 +779,7 @@ public sealed record CachedEntitySet<TEntity>(
     VersionTag Tag, DateTimeOffset LoadedAt, IReadOnlyList<TEntity> Items,
     IReadOnlyDictionary<int, TEntity> ById)
 {
-    public const int FormatVersion = 1;                 // the list shape's wire format version
+    public const int FormatVersion = 2;                 // the list shape's wire format version
 }
 
 public interface ICacheableEntities                    // scoped façade over the singleton CacheableEntityStore (§3.2)

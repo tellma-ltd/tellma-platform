@@ -1188,9 +1188,9 @@ registers in place of the null one.
 `HubConnectionTracker` (singleton) implements spec 0011's `ISessionTerminationListener` and
 `ITenantStateListener` (restated members: `SessionsTerminatedAsync(subject, sessionHandles)`,
 `SessionsReplacedAsync(subject, sessionHandles)`, `TenantAccessRevokedAsync(tenantId, subject)`,
-`OnStateChangedAsync(tenant, previous)`), and maps
-each connection this instance hosts to `(tenantId, userId, subject, handle, HubCallerContext)`; the
-listener delivers handles (spec 0011 §7.4), so no session key is held, matched or logged here.
+`OnStateChangedAsync(tenant, previous)`, `OnRemovedAsync(tenant)`), and maps each connection this
+instance hosts to `(tenantId, userId, subject, handle, HubCallerContext)`; the listener delivers
+handles (spec 0011 §7.4), so no session key is held, matched or logged here.
 
 | Call | Event sent first | Then closed |
 |---|---|---|

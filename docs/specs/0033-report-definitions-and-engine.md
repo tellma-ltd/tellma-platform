@@ -526,7 +526,7 @@ round trip: the schema and metadata are in memory, and the engine compiles witho
     - Parameters follow §4.5.
     - Unknown JSON members, and the reserved `running`, are refused
       (`Report.UnknownMember`).
-    - A higher format version is refused (`Report.FormatUnsupported`).
+    - Any format version but the current one is refused (`Report.FormatUnsupported`).
     - A document over 256 KB is refused (`Report.TooLarge`).
 
 ### 3.5 Examples

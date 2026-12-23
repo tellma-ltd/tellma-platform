@@ -867,8 +867,8 @@ interface TmRouteData {
 - **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
   every Try again that reloads, a failed navigation's included. It covers the writes in flight, the
   routed page and every open dialog. That a page keeps a draft does not by itself make a reload safe.
-  - A page says it holds input with `dirty: true` in its context's `state`, or with a `form` (spec
-    0026 §9.1).
+  - A page says it holds input with `dirty: true` in its context's `state`, or with a `form` that
+    is `dirty` (spec 0026 §9.1).
   - A dialog says so with `unsaved`, on the modal's configuration or its reference (spec 0010 §D.2).
     One that says nothing counts as unknown, and unknown blocks the reload.
 - **Title and focus.** `TmTitleStrategy` sets `document.title` to `<page title> · {displayName}`.

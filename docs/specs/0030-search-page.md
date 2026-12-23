@@ -1211,8 +1211,8 @@ steps over spec 0019 §2.1.
 3. **Import.**
    - **In the foreground** (no `RequiresBackground`): "Import" calls `import`. It is a write, never
      aborted, and the dialog cannot be dismissed while it runs.
-   - **In the background** (`RequiresBackground`, and Save not sensitive): the step says "This file
-     is large, so it imports in the background.", offers "All or nothing" (`atomic`) when
+   - **In the background** (`RequiresBackground`, and the import not sensitive, below): the step says
+     "This file is large, so it imports in the background.", offers "All or nothing" (`atomic`) when
      `AtomicAllowed`, and calls `import/start`. Without `AtomicAllowed` it says instead "This file is
      large. Nothing is imported yet: Import saves its rows in parts, in the background."
    - **Larger than the check found.** When `import` answers `Excel.Import.TooLargeForSynchronous`,
@@ -1492,7 +1492,7 @@ Six suites pin the design, and all of them run on every PR.
     a known count, and a 413 without the remedy shown as a failure; import steps with a plan, a 422,
     a confirmable 422 sent again with its keys, a 202 and a stopped outcome; a too-large import sent
     once to `import/start` with `atomic: true`, returned to the check when it may not be atomic, and
-    refused when Save is sensitive;
+    refused when the import is sensitive;
   - the column editor writes the preference and the URL, a removal sends nothing, and its button
     stays over the error and empty states; a declared expression column keeps its label across an
     edit, and a list equal to the default deletes the key;

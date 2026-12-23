@@ -441,7 +441,7 @@ reports, in response headers and hub events. A mismatch is the only trigger of a
 | `entities` | `{CachedEntitySet.FormatVersion}.{entities:N}` | `sync.entityTags`: some cacheable list changed |
 | `entity:<Name>` | `{CachedEntitySet.FormatVersion}.{entity:<Name>:N}` | one cacheable list |
 
-**Example —** `permissions=2.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
+**Example —** `permissions=3.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
 the format version `3.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
 edit changes the first half for everyone. A change to Farah's memberships changes the second half,
 for Farah only.
@@ -653,7 +653,7 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 
 **Example —** Farah has three tabs on tenant 17. An administrator changes her pins:
 
-1. The leader receives `cache.changed { tag: 'preferences', value: '2.c9d0…' }` and calls
+1. The leader receives `cache.changed { tag: 'preferences', value: '3.c9d0…' }` and calls
    `observe`. Tab B's `centers/query` header carries the same value 400 ms later.
 2. The leader takes the lock and syncs. The result carries only `Me`, and the store writes `me`.
 3. Tab B's refresh queued behind the lock. Inside it, B finds `3.c9d0…` held and returns.
