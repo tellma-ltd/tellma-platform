@@ -32,8 +32,15 @@ export interface TmPermissionProblem {
   readonly diagnostics: readonly TmPermissionDiagnostic[];
 }
 
-/** The reasons the client knows, each with a text of its own; any other code reads as its own name. */
-const PROBLEMS: readonly string[] = ['UnknownResource', 'UnknownAction', 'FilterUnsupported', 'FilterInvalid', 'VersionUnsupported', 'WildcardResourceOnPublicRole'];
+/** The key of each reason's text; a code the client does not know reads as its own name. */
+const PROBLEM_KEYS: readonly string[] = [
+  'Access_Problem_UnknownResource',
+  'Access_Problem_UnknownAction',
+  'Access_Problem_FilterUnsupported',
+  'Access_Problem_FilterInvalid',
+  'Access_Problem_VersionUnsupported',
+  'Access_Problem_WildcardResourceOnPublicRole',
+];
 
 /**
  * The key of a reason's text.
@@ -42,7 +49,7 @@ const PROBLEMS: readonly string[] = ['UnknownResource', 'UnknownAction', 'Filter
  * @returns The key, or `undefined` for a code the client does not know.
  */
 export function tmProblemKey(code: string): string | undefined {
-  return PROBLEMS.includes(code) ? `Access_Problem_${code}` : undefined;
+  return PROBLEM_KEYS.find((key) => key === `Access_Problem_${code}`);
 }
 
 /**

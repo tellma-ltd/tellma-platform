@@ -14,8 +14,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
     ///     Every projected role operation end to end on the reference distribution's live tenant, as a
     ///     stepped-up administrator calls them: a role saved with a permission, read every way and
     ///     through the permissions' child query surface, given a second permission from its details,
-    ///     deactivated, reactivated and deleted; and the child surfaces as a member who may not read
-    ///     roles sees them: the permissions refused, the memberships narrowed to the member's own.
+    ///     deactivated, reactivated and deleted; a filter written in an older version of the query
+    ///     language, reviewed and confirmed; and the child surfaces as a member who may not read roles
+    ///     sees them: the permissions refused, the memberships narrowed to the member's own.
     /// </summary>
     /// <param name="deployment">The suite's deployment.</param>
     [Trait("Category", "Integration")]
@@ -66,6 +67,65 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             _ = (await admin.PostAsync(Tenant, "roles/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
             Assert.Empty(Wire.IdsOf((await admin.PostAsync(Tenant, "roles/get-by-ids", Wire.Ids(id))).Expect(HttpStatusCode.OK)));
             Assert.Empty(Wire.Rows((await admin.PostAsync(Tenant, "permissions/query", Wire.Query("Resource", byRole))).Expect(HttpStatusCode.OK)));
+        }
+
+        [Fact]
+        public async Task A_filter_written_in_an_older_version_is_reported_with_its_role_and_confirmed_as_it_was_read()
+        {
+            using SpaClient admin = await deployment.SteppedUpAsync(deployment.Administrator);
+
+            // --- A role whose filter the engine no longer compiles: its stored stamp is one before every supported version ---
+            JsonObject permission = Permission("gl.Center", "Read");
+            permission["filter"] = "Id != 0";
+            JsonNode saved = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(new JsonObject
+            {
+                ["id"] = 0,
+                ["name1"] = "Suite reviewers",
+                ["code"] = "suite-reviewers",
+                ["permissions"] = new JsonArray(permission),
+            }))).Expect(HttpStatusCode.OK);
+            int id = Assert.Single(Wire.IdsOf(saved));
+            Assert.Equal(1, await deployment.ScalarAsync<int>(Tenant, string.Create(
+                CultureInfo.InvariantCulture,
+                $"UPDATE [core].[Permissions] SET [FilterQueryexVersion] = 0 WHERE [RoleId] = {id}; SELECT @@ROWCOUNT;")));
+
+            // --- The role's read says so, and its save refuses the unchanged text ---
+            JsonNode read = (await admin.PostAsync(Tenant, "roles/get", new JsonObject { ["id"] = id, ["include"] = new JsonArray("problems") })).Expect(HttpStatusCode.OK);
+            Assert.Equal("VersionUnsupported", Assert.Single(read["extras"]!["problems"]!.AsArray())!["code"]!.GetValue<string>());
+            JsonObject role = Assert.Single(Wire.Entities(read));
+            JsonNode unsaved = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(role))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+            Assert.Equal("Permissions.FilterVersionUnsupported", Assert.Single(unsaved["errors"]!.AsArray())!["code"]!.GetValue<string>());
+
+            // --- A text other than the stored one is refused at the filter it names; the text that was read is confirmed ---
+            int permissionId = role["permissions"]![0]!["id"]!.GetValue<int>();
+            JsonNode refused = (await admin.PostAsync(Tenant, "roles/confirm-filters", Confirmation("Id = 0"))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+            JsonNode error = Assert.Single(refused["errors"]!.AsArray())!;
+            Assert.Equal(("Permissions.FilterChanged", "arguments.filters[0].filter"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
+            JsonNode confirmed = (await admin.PostAsync(Tenant, "roles/confirm-filters", Confirmation("Id != 0"))).Expect(HttpStatusCode.OK);
+            Assert.Empty(confirmed["extras"]!["problems"]!.AsArray());
+            JsonObject after = Assert.Single(Wire.Entities(confirmed));
+            Assert.Equal("Id != 0", after["permissions"]![0]!["filter"]!.GetValue<string>());
+
+            // --- The confirmed role saves again ---
+            _ = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(after))).Expect(HttpStatusCode.OK);
+            _ = (await admin.PostAsync(Tenant, "roles/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
+
+            JsonObject Confirmation(string filter)
+            {
+                JsonObject body = Wire.Ids(id);
+                body["include"] = new JsonArray("problems");
+                body["returnEntities"] = true;
+                body["arguments"] = new JsonObject
+                {
+                    ["filters"] = new JsonArray(new JsonObject
+                    {
+                        ["permissionId"] = permissionId,
+                        ["filter"] = filter,
+                        ["modifiedAt"] = role["modifiedAt"]!.DeepClone(),
+                    }),
+                };
+                return body;
+            }
         }
 
         [Fact]

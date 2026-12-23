@@ -117,6 +117,11 @@ function read(record: TmJsonObject = {}, refused: Readonly<Record<string, string
 describe('the report studio', () => {
   let rig: TmEntityRig;
 
+  // The studio's deferred blocks load once, so a test that waits for one does not time its cold load.
+  beforeAll(async () => {
+    await Promise.all([import('./tm-studio-definition'), import('./tm-studio-item-editor'), import('./tm-studio-checks'), import('./tm-studio-preview')]);
+  }, 60_000);
+
   /**
    * Starts the app with the stored report scripted.
    *

@@ -7,7 +7,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Directionality } from '@angular/cdk/bidi';
 import { Dialog } from '@angular/cdk/dialog';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { Component, getDebugNode, input } from '@angular/core';
+import { Component, getDebugNode, input, type OnInit } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { TmApiError, TmLocalization, type TmClientMetadata, type TmDashboardWidgetModel, type TmFeature, tmFeature, type TmJson, type TmJsonObject, tmWidget } from '@tellma/core';
@@ -155,10 +155,14 @@ let changeNote: TmWidgetSettingsEditorInputs['change'];
 
 /** The type Note's settings editor. */
 @Component({ selector: 'tm-test-note-settings', template: 'Note settings' })
-class NoteSettings {
+class NoteSettings implements OnInit {
+  /** The widget's settings. */
   readonly settings = input.required<TmJson | null>();
+
+  /** Writes the settings. */
   readonly change = input.required<TmWidgetSettingsEditorInputs['change']>();
 
+  /** Hands the write to the tests. */
   ngOnInit(): void {
     changeNote = this.change();
   }
@@ -1297,7 +1301,7 @@ describe('the dashboard editor', () => {
   it.each(WAYS)('puts a widget back as it was when %s leaves its dialog, and keeps what the edit did before', async (_, leave) => {
     await edit();
     // Nothing edited before: the dashboard has no unsaved changes again.
-    let dialog = await editWidget('w41');
+    await editWidget('w41');
     await type('title1', 'Draft title');
     expect([rows()[0]!['title1'], details().dirty()]).toEqual(['Draft title', true]);
     await dismiss(leave);
@@ -1305,7 +1309,7 @@ describe('the dashboard editor', () => {
 
     // A tile resized, and a widget's edits kept with Done, before the dialog opens again.
     await (await (await canvas()).getTile({ key: 'w42' })).pressKey('ArrowDown', { shift: true });
-    dialog = await editWidget('w42');
+    let dialog = await editWidget('w42');
     await type('title1', 'Kept');
     await dialog.done();
     await tmSettle();

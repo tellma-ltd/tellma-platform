@@ -9,8 +9,6 @@ import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
 import { ɵTM_DETAILS_RECORD } from '@tellma/core/details';
 import { TmEntityActions } from '@tellma/core/entity';
-import { TmErrorPresenter } from '@tellma/core/errors';
-import { TmPageState } from '@tellma/core/memory';
 
 // "Review and confirm" of a filter written in an older version of the
 // expression language (spec 0032 §5.3, spec 0014 §3.7 rule 4), under the
@@ -122,6 +120,7 @@ export class ɵTmFilterReview {
         const server = this.#injector.get(TmServerText);
         this.refusal.set((errors as readonly TmProblemError[]).map((item) => untracked(server.error(item, ROLE))));
       } else {
+        const { TmErrorPresenter } = await import('@tellma/core/errors');
         void this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: ROLE });
       }
     } finally {
@@ -133,6 +132,8 @@ export class ɵTmFilterReview {
   async #run(): Promise<void> {
     const record = this.#record;
     const permissionId = untracked(this.permissionId);
+    // Loaded before anything is sent, so a success has nothing left to load.
+    const { TmPageState } = await import('@tellma/core/memory');
     // An edit began from its base, which a restored draft gives the draft's own stamp; the role in view mode is the server copy.
     const read = untracked(() => record.base() ?? record.entity()) as TmRoleFacts | undefined;
     const outcome = await this.#injector.get(TmEntityActions).run(ROLE, 'confirm-filters', [untracked(record.id)!], {

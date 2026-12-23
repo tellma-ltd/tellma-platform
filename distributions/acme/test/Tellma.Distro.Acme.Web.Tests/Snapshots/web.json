@@ -4365,6 +4365,129 @@
         }
       }
     },
+    "/{tenantId}/api/web/roles/confirm-filters": {
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityActionRequestOfConfirmFiltersArguments"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitiesResultOfRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Role",
+          "action": "Save"
+        }
+      }
+    },
     "/{tenantId}/api/web/roles/export": {
       "post": {
         "tags": [
@@ -27468,6 +27591,23 @@
       "ConcurrencyMode": {
         "description": "Whether a save compares each updated row's stamp with the one the client read. Defined once,\nhere, for every layer that saves."
       },
+      "ConfirmFiltersArguments": {
+        "required": [
+          "filters"
+        ],
+        "type": "object",
+        "properties": {
+          "filters": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewedFilter"
+            },
+            "description": "The reviewed filters, at least one, each on a permission of a target role."
+          }
+        },
+        "description": "The arguments of the roles' `confirm-filters` action: the stored filters a person\nreviewed, to be affirmed under the current version of the query language with their text\nunchanged."
+      },
       "ConfirmJobArguments": {
         "required": [
           "keys"
@@ -28250,6 +28390,44 @@
               {
                 "description": "The action's arguments; never null.",
                 "$ref": "#/components/schemas/AssignInvoiceArguments"
+              }
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "description": "The target rows' ids; numbers or strings on the wire, narrowed to the stack's key type. Never null."
+          },
+          "returnEntities": {
+            "type": "boolean",
+            "description": "Whether the answer carries the target rows read back in details shape; true by default."
+          },
+          "include": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The details extras to include with the rows read back, by name; null or empty for none."
+          }
+        },
+        "description": "The body of an entity action that answers its target rows read back and takes arguments."
+      },
+      "EntityActionRequestOfConfirmFiltersArguments": {
+        "required": [
+          "arguments"
+        ],
+        "type": "object",
+        "properties": {
+          "arguments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The action's arguments; never null.",
+                "$ref": "#/components/schemas/ConfirmFiltersArguments"
               }
             ]
           },
@@ -31933,6 +32111,30 @@
       },
       "ReportTone": {
         "description": "The tone of a chart's threshold line."
+      },
+      "ReviewedFilter": {
+        "required": [
+          "permissionId",
+          "modifiedAt",
+          "filter"
+        ],
+        "type": "object",
+        "properties": {
+          "permissionId": {
+            "type": "integer",
+            "description": "The permission that holds the filter.",
+            "format": "int32"
+          },
+          "modifiedAt": {
+            "description": "When its role was last modified, as reviewed; the confirmation is refused when the role changed since.",
+            "format": "date-time"
+          },
+          "filter": {
+            "type": "string",
+            "description": "The text reviewed; the confirmation is refused when the stored text differs."
+          }
+        },
+        "description": "One stored filter as the person who confirms it read it."
       },
       "Role": {
         "type": "object",

@@ -54,8 +54,11 @@ type TmBlockMembers = Readonly<Record<string, unknown>>;
  * @returns The object.
  */
 function withMember(target: TmBlockMembers | undefined, name: string, value: unknown): TmBlockMembers {
-  const { [name]: _, ...rest } = target ?? {};
-  return value === undefined ? rest : { ...target, [name]: value };
+  const next: Record<string, unknown> = { ...target, [name]: value };
+  if (value === undefined) {
+    delete next[name];
+  }
+  return next;
 }
 
 /** The next id suffix of the column's headings. */

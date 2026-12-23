@@ -86,13 +86,24 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
             {
                 ["id"] = 0,
                 ["name1"] = "Budget role",
-                ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read" }),
+                ["permissions"] = new JsonArray(new JsonObject { ["id"] = 0, ["resource"] = "gl.Center", ["action"] = "Read", ["filter"] = "Id != 0" }),
             }), "core.Role:save", 2);
             int roleId = Wire.IdsOf(role)[0];
             string byRole = string.Create(CultureInfo.InvariantCulture, $"RoleId = {roleId}");
             JsonObject roleDetails = Wire.Entities(role)[0];
             roleDetails["name1"] = "Budget role, edited";
-            _ = await budget.MeasureAsync("roles/save", Wire.Save(roleDetails), "core.Role:save", 2);
+            JsonObject reviewed = Assert.Single(Wire.Entities(await budget.MeasureAsync("roles/save", Wire.Save(roleDetails), "core.Role:save", 2)));
+            JsonObject confirmation = Wire.Ids(roleId);
+            confirmation["arguments"] = new JsonObject
+            {
+                ["filters"] = new JsonArray(new JsonObject
+                {
+                    ["permissionId"] = reviewed["permissions"]![0]!["id"]!.DeepClone(),
+                    ["filter"] = "Id != 0",
+                    ["modifiedAt"] = reviewed["modifiedAt"]!.DeepClone(),
+                }),
+            };
+            _ = await budget.MeasureAsync("roles/confirm-filters", confirmation, "core.Role:action", 2);
             _ = await budget.MeasureAsync("roles/query", Wire.Query("Name1", "Name1 = 'Budget role, edited'"), "core.Role:query", 1);
             _ = await budget.MeasureAsync("roles/get", new JsonObject { ["id"] = roleId }, "core.Role:get", 1);
             _ = await budget.MeasureAsync("roles/get-by-ids", Wire.Ids(roleId), "core.Role:get_by_ids", 1);
