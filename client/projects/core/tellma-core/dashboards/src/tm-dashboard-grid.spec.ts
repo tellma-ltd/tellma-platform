@@ -22,8 +22,7 @@ import { TmFakeTelemetry } from '@tellma/core-testing';
 import { tmAppRig, tmAssignmentsTestRoute, tmGatedCoreWidget, tmNavigate, tmSettle } from '../../src/routes/tm-app.testing.util';
 import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
-import { TM_SESSION_HOST } from '../../src/session/tm-session-host';
-import { TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
+import { TmFakeSessionHost, tmFakeSessionHostProvider } from '../../src/session/tm-session.testing.util';
 import { TmDashboardGrid } from './tm-dashboard-grid';
 import { injectTmWidget, type TmWidgetContext } from './tm-widget-context';
 
@@ -295,10 +294,10 @@ function statusLine(tile: HTMLElement): string | null {
 const LOST = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
 
 /** The recovery reload, in the hands of a spec: whether it reloads the document, over a fake browser. */
-function recovery(reload: () => boolean): Provider[] {
+function recovery(reload: () => boolean, host = new TmFakeSessionHost()): Provider[] {
   return [
     { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
-    { provide: TM_SESSION_HOST, useValue: new TmFakeSessionHost() },
+    tmFakeSessionHostProvider(host),
   ];
 }
 
@@ -544,10 +543,10 @@ describe('the dashboard grid', () => {
   });
 
   it('shows offline in every tile once the recovery reload is refused, and Try again loads the document again, never the lost chunk in place', async () => {
+    const host = new TmFakeSessionHost();
     const reload = vi.fn(() => false);
     const loadFlaky = vi.fn<TmLazyComponent>(() => Promise.reject(LOST));
-    const fixture = await render(flakyTiles('one', 'two'), 'hide', loadFlaky, undefined, { providers: recovery(reload) });
-    const host = TestBed.inject(TM_SESSION_HOST) as TmFakeSessionHost;
+    const fixture = await render(flakyTiles('one', 'two'), 'hide', loadFlaky, undefined, { providers: recovery(reload, host) });
 
     expect(reload).toHaveBeenCalledOnce();
     expect(tiles(fixture).map(state)).toEqual(["You're offline", "You're offline"]);

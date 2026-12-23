@@ -86,11 +86,12 @@ export class TmDashboardTile {
     protected readonly bodyInjector: _angular_core.DestroyableInjector;
     protected readonly busy: Signal<boolean>;
     protected readonly descriptionId: string;
+    protected readonly errorViews: Readonly<Record<"forbidden" | "not-found" | _tellma_core.ɵTmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
     readonly executedAt: Signal<string | null>;
+    protected readonly failed: Signal<ɵTmDashboardChunkFailure | null>;
     protected readonly forbiddenMessage: Signal<string>;
     protected readonly forbiddenTitle: Signal<string>;
     protected href(url: string): string;
-    protected readonly loadFailed: Signal<string>;
     protected readonly menu: Signal<readonly TmMenuEntry[]>;
     protected readonly menuShown: Signal<boolean>;
     readonly mode: _angular_core.InputSignal<"edit" | "view">;
@@ -100,7 +101,6 @@ export class TmDashboardTile {
     readonly presenting: _angular_core.InputSignal<boolean>;
     refresh(): void;
     protected retry(): void;
-    protected readonly retryLabel: Signal<string>;
     readonly run: Signal<TmWidgetRun | null>;
     protected readonly statusPending: Signal<boolean>;
     protected readonly statusTooltip: Signal<string>;
