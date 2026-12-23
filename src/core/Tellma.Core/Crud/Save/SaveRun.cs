@@ -297,11 +297,17 @@ namespace Tellma.Core.Crud.Save
         ///     Walks the payload into its rows at every depth, each with its path and its owner. A walk
         ///     after the preprocessing hook keeps the path each child row had in the payload, so a row
         ///     after one the hook dropped or collapsed keeps its own index; a row the hook added takes
-        ///     its position.
+        ///     an index past every row the payload had in that collection, dropped ones included, so
+        ///     its errors never land on a row the caller sent.
         /// </summary>
         private void Walk()
         {
-            Dictionary<object, ValidationPath> sent = new(_paths, ReferenceEqualityComparer.Instance);
+            Dictionary<object, SaveRow> sent = new(ReferenceEqualityComparer.Instance);
+            foreach (SaveRow row in _rows)
+            {
+                sent[row.Row] = row;
+            }
+
             _paths.Clear();
             _rows.Clear();
             _roots.Clear();
@@ -318,9 +324,10 @@ namespace Tellma.Core.Crud.Save
 
         /// <summary>Adds a row's children, and theirs, in collection order.</summary>
         /// <param name="owner">The row.</param>
-        /// <param name="sent">The paths the payload gave its rows, by reference; empty on the first walk.</param>
-        private void Descend(SaveRow owner, Dictionary<object, ValidationPath> sent)
+        /// <param name="sent">The rows as the payload had them, by reference; empty on the first walk.</param>
+        private void Descend(SaveRow owner, Dictionary<object, SaveRow> sent)
         {
+            SaveRow? before = sent.GetValueOrDefault(owner.Row);
             foreach (ChildCollectionMetadata collection in owner.Entity.Children)
             {
                 if (collection.Getter(owner.Row) is not IReadOnlyList<object> children)
@@ -330,11 +337,15 @@ namespace Tellma.Core.Crud.Save
 
                 var rules = RowRules.Of(collection.Child);
                 ValidationPath path = owner.Path.Property(collection.Property);
-                for (int index = 0; index < children.Count; index++)
+
+                // An error path indexes the payload as the caller sent it, not as the hook left it: a
+                // row the hook added is counted on from the rows this owner's collection was sent with.
+                // The first walk counts from zero, and gives every row its position.
+                int next = before?.Children.Count(sibling => sibling.Collection == collection) ?? 0;
+                foreach (object row in children)
                 {
-                    // An error path indexes the payload as the caller sent it, not as the hook left it.
-                    ValidationPath at = sent.TryGetValue(children[index], out ValidationPath? kept) ? kept : path.Index(index);
-                    SaveRow child = new(rules, children[index], at, owner.RootIndex, owner, collection);
+                    ValidationPath at = sent.TryGetValue(row, out SaveRow? kept) ? kept.Path : path.Index(next++);
+                    SaveRow child = new(rules, row, at, owner.RootIndex, owner, collection);
                     owner.Children.Add(child);
                     _rows.Add(child);
                     _paths[child.Row] = child.Path;
