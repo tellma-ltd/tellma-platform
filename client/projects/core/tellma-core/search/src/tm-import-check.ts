@@ -13,7 +13,8 @@ import {
   type Signal,
   type WritableSignal,
 } from '@angular/core';
-import { type TmJsonObject, TmLocalization, type TmProblemError, TmServerText } from '@tellma/core';
+import { type TmJsonObject, TmLocalization } from '@tellma/core';
+import { ɵtmImportColumn, ɵtmImportItems, ɵtmImportMessages } from '@tellma/core/import-result';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmCheckbox } from '@tellma/core-ui/checkbox';
@@ -22,7 +23,7 @@ import { TmRadio, TmRadioGroup } from '@tellma/core-ui/radio';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 
 import { ɵTM_IMPORT_CHECK_STRINGS_EN } from './tm-import-check-strings';
-import { ɵtmImportCount, ɵtmImportItems, ɵtmImportText, ɵtmImportTexts } from './tm-import-json';
+import { ɵtmImportCount, ɵtmImportText, ɵtmImportTexts } from './tm-import-json';
 
 // The import dialog's check step (spec 0030 §13.3, spec 0019 §2.3), loaded
 // in a chunk of its own beside the file's first inspection, so the dialog's
@@ -145,9 +146,6 @@ interface TmImportColumnLine {
 /** The value of a column's choice that ignores it; a path is never empty. */
 const IGNORE = '';
 
-/** The modes in the order the step offers them; each one's label's key is its name in lower case. */
-const MODES: readonly ɵTmImportMode[] = ['Insert', 'Update', 'Upsert'];
-
 /** The columns' statuses that import nothing; each one's label's key is `column` and the status. */
 const COLUMN_STATUS: readonly string[] = ['Ignored', 'Duplicate', 'ServerOwned'];
 
@@ -159,17 +157,6 @@ const COLUMN_STATUS: readonly string[] = ['Ignored', 'Duplicate', 'ServerOwned']
  */
 function imports(sheet: TmImportPlanSheet): boolean {
   return sheet.status === 'Parent' || sheet.status === 'Child';
-}
-
-/**
- * A name with its detail in brackets, or the name alone.
- *
- * @param name - The name.
- * @param detail - The detail; empty or `null` for none.
- * @returns The text.
- */
-function named(name: string, detail: string | null): string {
-  return detail ? `${name} (${detail})` : name;
 }
 
 /**
@@ -396,13 +383,14 @@ function planOf(body: TmJsonObject): TmImportPlan {
 })
 export class ɵTmImportCheck {
   readonly #l10n = inject(TmLocalization);
-  readonly #serverText = inject(TmServerText);
+  /** Words a warning. */
+  readonly #message = ɵtmImportMessages();
 
   /** What the step reads and writes of the dialog. */
   readonly model: InputSignal<ɵTmImportCheckModel> = input.required<ɵTmImportCheckModel>();
 
-  /** The modes the step offers. */
-  protected readonly modes = MODES;
+  /** The modes in the order the step offers them; each one's label's key is its name in lower case. */
+  protected readonly modes: readonly ɵTmImportMode[] = ['Insert', 'Update', 'Upsert'];
 
   /** The value of a column's choice that ignores it. */
   protected readonly ignore = IGNORE;
@@ -426,13 +414,13 @@ export class ɵTmImportCheck {
           const key = `${sheet.sheet}\n${column.column}`;
           const chosen = choices.get(key);
           const status = column.status;
-          const label = named(column.column, column.header);
+          const label = ɵtmImportColumn(column.column, column.header);
           // A column that came unmapped keeps its choice through every inspection after it.
           const choice =
             status === 'Unmapped' || chosen
               ? { value: chosen && (chosen.path ?? IGNORE), options: chosen?.suggestions ?? column.suggestions }
               : null;
-          const into = column.path && named(column.path, column.language);
+          const into = column.path && ɵtmImportColumn(column.path, column.language);
           return { key, sheet: sheet.sheet, column: column.column, label, choice, text: COLUMN_STATUS.includes(status) ? this.text(`column${status}`) : into };
         }),
       );
@@ -463,7 +451,7 @@ export class ɵTmImportCheck {
   /** The plan's warnings, each with the sheet and row it is at. */
   protected readonly warnings = computed(() =>
     (this.plan()?.warnings ?? []).map((warning) => {
-      const message = this.#message(warning);
+      const message = this.#message(warning, this.model().entity);
       const sheet = ɵtmImportText(warning['sheet']);
       const row = warning['row'];
       return sheet && typeof row === 'number' ? this.text('at', { sheet, row: String(row), message }) : message;
@@ -513,17 +501,5 @@ export class ɵTmImportCheck {
     const model = this.model();
     model.choices.update((choices) => new Map(choices).set(line.key, { sheet: line.sheet, column: line.column, path: value === IGNORE ? null : value, suggestions: choice.options }));
     model.inspect();
-  }
-
-  /**
-   * A warning's message: the server's text when it rendered one, else its
-   * code's message from the server packs in the active language.
-   *
-   * @param item - The warning.
-   * @returns The message.
-   */
-  #message(item: TmJsonObject): string {
-    const code = ɵtmImportText(item['code']) ?? '';
-    return ɵtmImportText(item['message']) || this.#serverText.error({ ...item, code, message: code } as TmProblemError, this.model().entity)();
   }
 }

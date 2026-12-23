@@ -4,11 +4,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, type InputSignal } from '@angular/core';
-import { type TmJson, type TmJsonObject, TmLocalization, type TmProblemError, TmServerText } from '@tellma/core';
+import { type TmJson, type TmJsonObject, TmLocalization } from '@tellma/core';
 import { TmL10n } from '@tellma/core-ui';
 import { TmCopyButton } from '@tellma/core-ui/copy';
 import { TmProgressBar } from '@tellma/core-ui/progress';
 
+import { ɵtmImportColumn, ɵtmImportItems, ɵtmImportMessages } from './tm-import-errors';
 import { ɵTM_IMPORT_RESULT_STRINGS_EN } from './tm-import-result-strings';
 
 // What an import came to (spec 0030 §13.3, spec 0019 §2.1, §12.6): the
@@ -92,16 +93,6 @@ function objectOf(value: TmJson | undefined): TmJsonObject | null {
 }
 
 /**
- * The objects of a JSON array member, or none when it is not an array.
- *
- * @param value - The value.
- * @returns The array's objects.
- */
-function itemsOf(value: TmJson | undefined): readonly TmJsonObject[] {
-  return Array.isArray(value) ? value.filter((item): item is TmJsonObject => objectOf(item) !== null) : [];
-}
-
-/**
  * A count member, `0` when it is missing or not a number.
  *
  * @param value - The value.
@@ -128,7 +119,7 @@ function textOf(value: TmJson | undefined): string {
  * @returns The runs.
  */
 function rangesOf(value: TmJson | undefined): readonly TmImportRange[] {
-  return itemsOf(value).flatMap((range) =>
+  return ɵtmImportItems(value).flatMap((range) =>
     typeof range['from'] === 'number' && typeof range['to'] === 'number' ? [{ from: range['from'], to: range['to'] }] : [],
   );
 }
@@ -297,7 +288,8 @@ function cell(text: string): string {
 })
 export class TmImportResultView {
   readonly #l10n = inject(TmLocalization);
-  readonly #serverText = inject(TmServerText);
+  /** Words an error or a warning. */
+  readonly #message = ɵtmImportMessages();
   readonly #numbers = inject(TmL10n);
 
   /**
@@ -330,7 +322,7 @@ export class TmImportResultView {
     const details = objectOf(result['errorDetails']) ?? result;
     const committed = rangesOf(details['committedRowRanges']);
     if (Array.isArray(result['errors'])) {
-      const errors = itemsOf(result['errors']);
+      const errors = ɵtmImportItems(result['errors']);
       const total = Math.max(errors.length, countOf(details['totalErrors']));
       const lines = this.#lines(errors);
       return {
@@ -341,7 +333,7 @@ export class TmImportResultView {
         committed: this.#committed(committed),
       };
     }
-    const warnings = itemsOf(result['warnings']);
+    const warnings = ɵtmImportItems(result['warnings']);
     const lines = this.#lines(warnings);
     const [inserted, updated, deleted] = ['childrenInserted', 'childrenUpdated', 'childrenDeleted'].map((key) => countOf(result[key]));
     return {
@@ -386,32 +378,12 @@ export class TmImportResultView {
    * @returns The lines.
    */
   #lines(items: readonly TmJsonObject[]): readonly TmImportResultLine[] {
-    return items.slice(0, LISTED).map((item) => {
-      const column = textOf(item['column']);
-      const header = textOf(item['header']);
-      return {
-        sheet: textOf(item['sheet']),
-        row: textOf(item['row']),
-        column: column !== '' && header !== '' ? `${column} (${header})` : column || header,
-        message: this.#message(item),
-      };
-    });
-  }
-
-  /**
-   * An error's message: the server's text when it rendered one, else its
-   * code's message from the server packs in the active language.
-   *
-   * @param item - The error.
-   * @returns The message.
-   */
-  #message(item: TmJsonObject): string {
-    const message = textOf(item['message']);
-    if (message !== '') {
-      return message;
-    }
-    const code = textOf(item['code']);
-    return this.#serverText.error({ ...item, code, message: code } as TmProblemError)();
+    return items.slice(0, LISTED).map((item) => ({
+      sheet: textOf(item['sheet']),
+      row: textOf(item['row']),
+      column: ɵtmImportColumn(textOf(item['column']), textOf(item['header'])),
+      message: this.#message(item),
+    }));
   }
 
   /**

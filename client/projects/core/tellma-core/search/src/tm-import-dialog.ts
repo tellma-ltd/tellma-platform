@@ -37,9 +37,9 @@ import {
   ɵTmLeaveChecks,
 } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
-import { ɵtmByteSize, ɵtmLoad } from '@tellma/core/entity';
+import { ɵtmFileTooLarge, ɵtmLoad } from '@tellma/core/entity';
 import { ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
-import { TmImportResultView } from '@tellma/core/import-result';
+import { TmImportResultView, ɵtmImportItems } from '@tellma/core/import-result';
 import { TmPageState } from '@tellma/core/memory';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -49,7 +49,7 @@ import { TmProgressBar } from '@tellma/core-ui/progress';
 
 import type { ɵTmImportCheck, ɵTmImportCheckModel, ɵTmImportChoice, ɵTmImportMode } from './tm-import-check';
 import { ɵTM_IMPORT_DIALOG_STRINGS_EN } from './tm-import-dialog-strings';
-import { ɵtmImportCount, ɵtmImportItems, ɵtmImportText, ɵtmImportTexts } from './tm-import-json';
+import { ɵtmImportCount, ɵtmImportText, ɵtmImportTexts } from './tm-import-json';
 
 // The import dialog (spec 0030 §13.3, spec 0019 §2.1, §2.3, §11.3), the
 // search page's one import surface, loaded in a chunk of its own the first
@@ -315,9 +315,7 @@ export async function ɵtmOpenImportDialog(host: ɵTmImportDialogHost): Promise<
 
       @case ('check') {
         <!-- Step 2: the check, whose component loaded before the step showed. -->
-        @if (check(); as type) {
-          <ng-container *ngComponentOutlet="type; inputs: checkInputs" />
-        }
+        <ng-container *ngComponentOutlet="check(); inputs: checkInputs" />
       }
 
       @case ('result') {
@@ -399,11 +397,11 @@ export class ɵTmImportDialog {
   /** The mode and row key the entity's last import ran with, which a new file starts from. */
   readonly #remembered = this.#preferences.get(importKey(this.#entity));
 
-  /** How the import adds and updates rows. */
-  readonly #mode = signal<ɵTmImportMode>(untracked(this.#remembered).mode ?? 'Insert');
+  /** How the import adds and updates rows; each picked file starts it, and the row key, from the remembered import. */
+  readonly #mode = signal<ɵTmImportMode>('Insert');
 
   /** The natural key the update modes match rows by. */
-  readonly #rowKey = signal<string | null>(untracked(this.#remembered).rowKey ?? null);
+  readonly #rowKey = signal<string | null>(null);
 
   /** Whether a background import runs all or nothing. */
   readonly #atomic = signal(false);
@@ -426,11 +424,8 @@ export class ɵTmImportDialog {
   /** Whether the result is a refusal. */
   protected readonly failed = signal(false);
 
-  /** The codes Import anyway confirms: every refusal's since the last plain Import, while each error is a warning; none otherwise. */
+  /** The warnings' codes Import anyway confirms: every refusal's since the last plain Import, while each error is a warning; none otherwise. */
   protected readonly confirmable = signal<readonly string[]>([]);
-
-  /** The warnings' codes the refusals since the last plain Import named, which Import anyway confirms together. */
-  #warned: readonly string[] = [];
 
   /** The check step's component, once its chunk has loaded. */
   protected readonly check = signal<Type<ɵTmImportCheck> | null>(checkType);
@@ -508,12 +503,7 @@ export class ɵTmImportDialog {
   protected async pick(selection: TmFileSelection): Promise<void> {
     const file = selection.accepted[0];
     if (file === undefined) {
-      const rejected = selection.rejected[0];
-      this.problem.set(
-        rejected?.reason === 'size'
-          ? this.#l10n.ɵtext('tm.value.fileTooLarge', { max: ɵtmByteSize(this.policy.maxSize, untracked(this.#l10n.locale)) })()
-          : this.text('choose'),
-      );
+      this.problem.set(selection.rejected[0]?.reason === 'size' ? ɵtmFileTooLarge(this.#l10n, this.policy.maxSize) : this.text('choose'));
       return;
     }
     // A new file starts with nothing of the last one's: its plan, its choices, its mode and its key.
@@ -554,10 +544,8 @@ export class ɵTmImportDialog {
     if (answer === null || this.#fileId === null || untracked(this.data.busy) || untracked(this.#split)) {
       return;
     }
-    // A plain Import starts the warnings to confirm afresh.
-    if (confirmations.length === 0) {
-      this.#warned = [];
-    }
+    // A refusal adds to the warnings this import confirms, which a plain Import starts afresh.
+    this.confirmable.set(confirmations);
     const mode = untracked(this.#mode);
     const rowKey = mode === 'Insert' ? null : (untracked(this.#rowKey) ?? ɵtmImportText(answer['defaultRowKey']));
     // The entity's next import starts from this one's mode and key.
@@ -741,8 +729,8 @@ export class ɵTmImportDialog {
       this.failed.set(true);
       // Each refusal's warnings join the earlier ones', so a resend confirms them all, up to the most one request may.
       const codes = imported ? confirmableOf(problem) : [];
-      this.#warned = codes.length > 0 ? [...new Set([...this.#warned, ...codes])] : [];
-      this.confirmable.set(this.#warned.length <= MAX_CONFIRMATIONS ? this.#warned : []);
+      const warned = codes.length > 0 ? [...new Set([...untracked(this.confirmable), ...codes])] : [];
+      this.confirmable.set(warned.length <= MAX_CONFIRMATIONS ? warned : []);
       this.step.set('result');
       return;
     }

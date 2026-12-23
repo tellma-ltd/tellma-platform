@@ -169,13 +169,50 @@ values. No behaviour was meant to change there; please read those lines as part 
 | Acme corePrimaryFirstFrame | 56.32 | 56.30 | 56.30 | 56.5 |
 
 The library rows were measured here on both sides. The Acme "before" is PC-FB54's last measure. Nothing in the boot
-script changed. The dialog chunk has 9 bytes left and the check chunk 6, so the next change to either needs room made
-first. To fit the review fixes I shortened a few conditions in both, and in the check took out one wrapping `<span>` and
+script changed. The dialog chunk had 9 bytes left and the check chunk 6; the merge with PC-FB52 used them up, and the
+trim after it is below. To fit the review fixes I shortened a few conditions in both, and in the check took out one wrapping `<span>` and
 a `vertical-align: middle`, which is what a table cell has anyway.
+
+### After the merge with PC-FB52
+
+PC-FB52's failure handling took the merged dialog over its limit. No limit was raised.
+
+| Budget (gzip KB) | Merged | After the trim | Limit |
+|---|---|---|---|
+| `tm-import-dialog` chunk | 5.02 | 4.94 | 5 |
+| `tm-import-check` chunk | 4.00 | 3.96 | 4 |
+| `@tellma/core/import-result` | 2.85 | 2.91 | 3 |
+
+The room came from work that was done twice:
+
+- The result view and the check step each worded an error and labelled a column. They now share the view's helpers
+  (`tm-import-errors.ts`, internal exports of `@tellma/core/import-result`), with the reader of an array's objects.
+- The value editor, the child files editor and the dialog each built the "file too large" message. They now share
+  `ɵtmFileTooLarge` of `@tellma/core/entity`.
+- The dialog kept the warnings to confirm in a field and in a signal. The signal is enough.
+- The dialog read the remembered mode and key as it was created, and again with every picked file. Only the second read
+  was ever used.
+- The dialog guarded the check's outlet against a missing component, which `NgComponentOutlet` does itself.
+
+Four new cases in `tm-import-dialog.spec.ts` cover where the two batches meet: a background start, after the tab's
+import was refused as too large, whose outcome is unknown (sent on whole, or started by the user in parts), that provably
+failed, or that was refused with errors. Each failed without its rule.
 
 ## Checks
 
 `TELLMA_TEST_SQL` unset; the integration and browser tests ran on SQL Server containers.
+
+After the trim, on the merged branch:
+
+| Check | Result |
+|---|---|
+| Client build, `size:check`, `api:check`, `lint`, `lint:test`, `typecheck`, `typecheck:emitted` | clean; no golden changed |
+| `ng test core`: search, import-result, entity, entity-editing, the child files and the transfer pages | 1,079 of 1,080. The first case of `tm-import-dialog.spec.ts` ran out of its wait for the search page to load; that file alone: 40 passed |
+| Acme Release publish, with its budgets | 0 errors, 0 warnings |
+| Acme E2E, en and ar: search-transfer, transfer-pages, import-confirmation | 14 passed |
+| `Tellma.slnx`, build | succeeded, 0 warnings |
+| `Tellma.Core.IntegrationTests`: the Excel and Jobs classes | 312 passed |
+| `Tellma.Core.Tests`, in full | 7,977 passed, 2 skipped |
 
 After the review fixes:
 

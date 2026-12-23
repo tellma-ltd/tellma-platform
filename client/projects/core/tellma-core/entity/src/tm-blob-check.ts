@@ -3,7 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmBlobKindPolicy } from '@tellma/core';
+import { untracked } from '@angular/core';
+import type { TmBlobKindPolicy, TmLocalization } from '@tellma/core';
 
 // Client blob-kind policies (spec 0029 §16): a file is checked against its
 // kind's policy before it uploads, so a refusal is immediate and the upload
@@ -84,4 +85,17 @@ export function ɵtmByteSize(bytes: number | string, locale: string): string {
     BYTE_FORMATS.set(key, format);
   }
   return format.format(size);
+}
+
+/**
+ * What a control says of a file larger than its kind's policy allows, with
+ * the limit, in the active language. Internal: every control that picks a
+ * file says it in these words.
+ *
+ * @param localization - The app's localization.
+ * @param maxSize - The policy's largest file, in bytes.
+ * @returns The message; reading it tracks nothing.
+ */
+export function ɵtmFileTooLarge(localization: TmLocalization, maxSize: number): string {
+  return untracked(() => localization.ɵtext('tm.value.fileTooLarge', { max: ɵtmByteSize(maxSize, localization.locale()) })());
 }

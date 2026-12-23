@@ -48,7 +48,7 @@ import { TmNumber } from '@tellma/core-ui/number';
 import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { TmMultiSelect } from '@tellma/core-ui/multi-select';
 import { TmProgressRing } from '@tellma/core-ui/progress-ring';
-import { ɵtmByteSize, tmCheckBlobFile, TmFormats, ɵtmEditorKind, ɵtmParseExact, type ɵTmEditorKind } from '@tellma/core/entity';
+import { tmCheckBlobFile, TmFormats, ɵtmEditorKind, ɵtmFileTooLarge, ɵtmParseExact, type ɵTmEditorKind } from '@tellma/core/entity';
 import { tmUploadFailure, TmUploads } from '@tellma/core/uploads';
 
 import { ɵTmExactBinding } from './tm-exact-binding';
@@ -722,8 +722,7 @@ export class TmValueEditor {
       this.#fail('fileType', 'tm.value.fileType');
       return;
     }
-    const max = ɵtmByteSize(policy.maxSize, untracked(this.#localization.locale));
-    this.#local.set([{ kind: 'fileTooLarge', message: untracked(this.#localization.ɵtext('tm.value.fileTooLarge', { max })) }]);
+    this.#local.set([{ kind: 'fileTooLarge', message: ɵtmFileTooLarge(this.#localization, policy.maxSize) }]);
   }
 
   /**

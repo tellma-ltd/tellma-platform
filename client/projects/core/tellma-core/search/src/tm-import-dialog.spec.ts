@@ -732,6 +732,79 @@ describe('the search page’s import dialog', () => {
     expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
   });
 
+  it.each([
+    ['the dialog sent on whole', true],
+    ['the user started in parts', false],
+  ])('closes when a file the tab found too large may have started in the background, by the start %s, and never sends it again', async (_, atomicAllowed) => {
+    const opened = await open();
+    opened.api.respond('customers/import', () => refuseLarge({ atomicAllowed }));
+    opened.api.respond('customers/import/start', () => {
+      throw new TmApiError({ kind: 'offline', code: 'outcome-unknown' });
+    });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    const reads = calls(opened.api, 'customers/query').length;
+
+    await dialog.import();
+    if (!atomicAllowed) {
+      await tmSettleUntil(() => document.querySelector('[data-tm-import-large=parts]') !== null, 'the check says so');
+      await dialog.import();
+    }
+
+    // --- The page says to check the list first, and reads it again ---
+    const shown = (): string => document.querySelector('tm-modal-shell')?.textContent ?? '';
+    await tmSettleUntil(() => shown().includes("We couldn't confirm this"), 'the error dialog opens');
+    expect(shown()).toContain('Check the Customers list before trying to save again.');
+    expect(shown()).not.toContain('Try again');
+    expect(dialogOpen()).toBe(false);
+    await tmSettleUntil(() => calls(opened.api, 'customers/query').length > reads, 'the page reads again');
+    expect(calls(opened.api, 'customers/import')).toHaveLength(1);
+    expect(calls(opened.api, 'customers/import/start').map((call) => (call.body as TmJsonObject)['atomic'])).toEqual([atomicAllowed]);
+  });
+
+  it('stays on the check as a large file when the background start provably saved nothing, and starts it whole again', async () => {
+    const opened = await open();
+    vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+    opened.api.respond('customers/import', () => refuseLarge({ atomicAllowed: true }));
+    opened.api.respond('customers/import/start', () => {
+      throw new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' });
+    });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    await dialog.import();
+    await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+    await tmSettle();
+    expect(presented.mock.calls[0]![1].kind).toBe('action');
+    expect([await dialog.getStep(), await dialog.isBackground(), await dialog.hasAtomic()]).toEqual(['check', true, true]);
+
+    // --- Import again goes straight to the background, all or nothing still ---
+    opened.api.respond('customers/import/start', { jobId: 96, resourceId: 9 });
+    await dialog.import();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(calls(opened.api, 'customers/import')).toHaveLength(1);
+    expect(calls(opened.api, 'customers/import/start').map((call) => (call.body as TmJsonObject)['atomic'])).toEqual([true, true]);
+  });
+
+  it('shows why the background start refused a file sent on from the tab, with Back to the check as a large file', async () => {
+    const opened = await open();
+    opened.api.respond('customers/import', () => refuseLarge({ atomicAllowed: true }));
+    opened.api.respond('customers/import/start', () => {
+      throw refusal([{ code: 'Jobs.InteractiveRequired', message: 'This needs a recent sign-in.', arguments: {} }]);
+    });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    await dialog.import();
+    await result();
+    expect(await (await dialog.getResult()).getErrors()).toBe('1 error');
+    await dialog.back();
+    await tmSettle();
+    expect([await dialog.getStep(), await dialog.isBackground()]).toEqual(['check', true]);
+  });
+
   it('names the rows a stopped import saved', async () => {
     const opened = await open();
     opened.api.respond('customers/import', { inserted: 40, updated: 0, warnings: [], stopped: true, committedRowRanges: [{ from: 2, to: 41 }] });
