@@ -27440,7 +27440,7 @@
               },
               {
                 "description": "The tenant's settings as the client sees them, written from the bytes the settings cache\nserialized when it loaded them; null when the held `settings` tag is current.",
-                "$ref": "#/components/schemas/PreSerializedJsonOfTenantSettingsForClient"
+                "$ref": "#/components/schemas/TenantSettingsForClient"
               }
             ]
           },
@@ -30282,9 +30282,6 @@
           }
         },
         "description": "The caller's own preference bag after a write, with the caller's preferences tag as it\ntravels in the version-tags header, so the calling tab adopts both at once."
-      },
-      "PreSerializedJsonOfTenantSettingsForClient": {
-        "description": "A value of T already serialized as UTF-8 JSON under the platform's\nrules, which a result member writes as those bytes, unchanged: serving a document the\nplatform serialized once and caches never serializes it again."
       },
       "ProblemDetails": {
         "type": "object",
