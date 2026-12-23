@@ -212,6 +212,20 @@ function root(on: TmEntityRig): HTMLElement {
 }
 
 /** The current address. */
+/**
+ * An element of the page once it renders: the parameter bar and the band's
+ * states load in chunks of their own, which settling the page does not
+ * wait for.
+ *
+ * @param on - The rig.
+ * @param selector - Its selector.
+ * @returns It.
+ */
+async function rendered<T extends HTMLElement>(on: TmEntityRig, selector: string): Promise<T> {
+  await tmSettleUntil(() => root(on).querySelector(selector) !== null, `"${selector}" renders`);
+  return root(on).querySelector<T>(selector)!;
+}
+
 function address(): string {
   return TestBed.inject(Location).path(true);
 }
@@ -340,7 +354,7 @@ describe('TmReportHost in page mode', () => {
       const host = await open(on, `${PATH}?p.Posted=maybe`);
       expect(host.status()).toBe('waiting');
       expect(host.ɵinvalid()).toEqual(['posted']);
-      const field = root(on).querySelector('tm-report-parameter-field[data-key="Posted"]')!;
+      const field = await rendered(on, 'tm-report-parameter-field[data-key="Posted"]');
       await tmSettleUntil(() => field.textContent!.includes('This value is not valid.'), "the field's error");
       expect(root(on).querySelector('tm-report-parameter-field[data-key="From"]')!.textContent).not.toContain('This value is not valid.');
     });
@@ -378,7 +392,7 @@ describe('TmReportHost in page mode', () => {
       expect(host.args()).toEqual({ From: '2026-03-01', Customer: 1012, posted: null });
       expect(address()).toBe(`${PATH}?p.From=2026-03-01&p.Customer=1012`);
 
-      (root(on).querySelector('.tm-report-parameter-bar__reset') as HTMLButtonElement).click();
+      (await rendered(on, '.tm-report-parameter-bar__reset')).click();
       await tmSettle();
       expect(host.args()).toEqual({});
       expect(address()).toBe(PATH);
@@ -419,7 +433,7 @@ describe('TmReportHost in page mode', () => {
       const on = await rig();
       on.api.respond('reports/run', echoing());
       const host = await open(on, `${PATH}?p.Region=West`);
-      expect(root(on).querySelector('.tm-report-parameter-bar__summary')!.textContent!.trim()).toBe('Region: West');
+      expect((await rendered(on, '.tm-report-parameter-bar__summary')).textContent!.trim()).toBe('Region: West');
 
       root(on).querySelector<HTMLButtonElement>('.tm-report-parameter-bar__compact button')!.click();
       const input = (key: string): HTMLInputElement | null => document.querySelector(`tm-report-parameter-drawer tm-report-parameter-field[data-key="${key}"] input`);
@@ -456,7 +470,7 @@ describe('TmReportHost in page mode', () => {
       on.api.respond('reports/run', () => Promise.reject(argumentInvalid('Posted')));
       await open(on, `${PATH}?p.Posted=maybe`);
       await tmSettleUntil(() => root(on).querySelector('tm-report-parameter-bar button') !== null, 'the bar loads');
-      root(on).querySelector<HTMLButtonElement>('tm-empty-state[data-state="waiting"] button')!.click();
+      (await rendered(on, 'tm-empty-state[data-state="waiting"] button')).click();
       const field = (): Element | null => document.querySelector('tm-report-parameter-drawer tm-report-parameter-field[data-key="Posted"]');
       await tmSettleUntil(() => field()?.textContent?.includes('This value is not valid.') === true, "the drawer's field shows the error");
       await tmSettleUntil(() => field()!.contains(document.activeElement), 'the refused field takes the focus');
