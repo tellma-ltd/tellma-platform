@@ -48,6 +48,9 @@ type TmExportMode = 'sync' | 'background';
 /** The row limit's code, which a 413 names as its `limit`. */
 const ROW_LIMIT = 'Excel.Export.RowLimitExceeded';
 
+/** The operation a 413 names as its `remedy` when the background export takes the same body. */
+const REMEDY = 'export/start';
+
 /** How long a saved file's object URL lives, so the browser has read it before it goes. */
 const REVOKE_AFTER_MS = 60_000;
 
@@ -123,8 +126,9 @@ export async function ɵtmReportExport(run: ɵTmReportExportRun): Promise<void> 
 }
 
 /**
- * Whether a 413 is the row limit with the background route as its remedy.
- * A coded report's own export names none, so its refusal is presented.
+ * Whether a 413 is the row limit with the background export as its remedy.
+ * A coded report's own export names none, and any other remedy is one this
+ * export does not know, so either refusal is presented.
  *
  * @param error - The refusal.
  * @returns Whether the background export may take the same body.
@@ -132,7 +136,7 @@ export async function ɵtmReportExport(run: ɵTmReportExportRun): Promise<void> 
 function remedied(error: TmApiError): boolean {
   const args = error.problem?.['arguments'];
   const named: TmJsonObject = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as TmJsonObject) : {};
-  return named['limit'] === ROW_LIMIT && typeof named['remedy'] === 'string';
+  return named['limit'] === ROW_LIMIT && named['remedy'] === REMEDY;
 }
 
 /**

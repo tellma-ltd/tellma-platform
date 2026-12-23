@@ -66,12 +66,32 @@ export interface TmDetailsFieldRef {
   message?(code: string): string | null;
 }
 
+/** A cell of a child collection whose working copy value is not what the cell shows, which holds Save. */
+export interface TmDetailsHeldCell {
+  /** The row's id. */
+  readonly rowId: TmId;
+  /** The row's member the cell edits, by its json name, such as `amount`. */
+  readonly column: string;
+  /** Why its text was rejected, in the active language; `null` while it is still being looked up. */
+  readonly message: string | null;
+}
+
 /** A rendered child collection, as the kit registers it. */
 export interface TmDetailsCollectionRef {
   /** Whether its deferred grid has rendered its rows. */
   readonly ready: Signal<boolean>;
   /** Its columns and rows as displayed. */
   readonly visible: Signal<TmVisibleData>;
+  /** How many of its cells are still being looked up. */
+  readonly pending: Signal<number>;
+  /** How many of its cells hold rejected text, such as a bad number. */
+  readonly invalid: Signal<number>;
+  /** Those cells, pending and invalid: Save refuses while there is any, and lists and reveals them. */
+  readonly held: Signal<readonly TmDetailsHeldCell[]>;
+  /** Commits the editor open in it, so a Save by its shortcut sends the text the user sees; nothing to commit when absent. */
+  commitEdit?(): void;
+  /** Drops the cells it holds, their text and their lookups, with its undo history, as Cancel ends the edit; nothing to drop when absent. */
+  reset?(): void;
   /**
    * Scrolls a row into view, and focuses its cell with `column`.
    *
@@ -154,9 +174,10 @@ export interface TmDetailsContext<T = TmJsonObject> {
   /** The Signal Forms tree over the working copy. */
   readonly form: FieldTree<T>;
   /**
-   * Whether the record holds unsaved changes: an edit wrote to the working
-   * copy, or a file the user picked still uploads or waits to be tried
-   * again. Such a file is in no field yet, so `model` may equal the base.
+   * Whether the record holds unsaved work: its working copy differs from the
+   * base, a cell of a registered collection holds text that is not in it yet,
+   * or a file the user picked still uploads or waits to be tried again. Such
+   * a text or file is in no field yet, so `model` may equal the base.
    */
   readonly dirty: Signal<boolean>;
   /** Whether a write is in flight. */

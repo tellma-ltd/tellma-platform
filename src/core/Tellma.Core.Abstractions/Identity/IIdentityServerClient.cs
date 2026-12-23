@@ -10,8 +10,9 @@ namespace Tellma.Core.Abstractions.Identity
     /// <summary>
     ///     The distribution's machine-to-machine client of its identity server's management API: bulk
     ///     invitation, bulk delivery status, and service accounts. One per distribution, shared by every
-    ///     tenant; it carries no tenant and is never called inside a database transaction, because a
-    ///     remote call under row locks would block every other save of the tenant.
+    ///     tenant; it holds no tenant of its own, so the service-account members take the one they act
+    ///     for. It is never called inside a database transaction, because a remote call under row locks
+    ///     would block every other save of the tenant.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -81,29 +82,35 @@ namespace Tellma.Core.Abstractions.Identity
 
         /// <summary>
         ///     Registers a confidential <c>client_credentials</c> client at the identity server whose
-        ///     tokens are accepted by this distribution's bearer surface. The secret is answered once and
-        ///     never logged.
+        ///     tokens are accepted by this distribution's bearer surface. The server records the
+        ///     distribution and the tenant as the client's owner, and only the same pair can delete it.
+        ///     The secret is answered once and never logged.
         /// </summary>
+        /// <param name="tenantId">The tenant the account is for: the one bound to the caller's scope, never one a request names.</param>
         /// <param name="displayName">The account's display name at the identity server.</param>
         /// <param name="cancellationToken">Stops the call.</param>
         /// <returns>The new account's client id and its one-time secret.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="tenantId" /> is not positive.</exception>
         /// <exception cref="ArgumentException"><paramref name="displayName" /> is null, empty or white space.</exception>
         /// <exception cref="DependencyUnavailableException">The identity server is unreachable.</exception>
         /// <exception cref="InvalidOperationException">The identity server refused the distribution or the request.</exception>
         /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
-        Task<IdentityServiceAccount> CreateServiceAccountAsync(string displayName, CancellationToken cancellationToken = default);
+        Task<IdentityServiceAccount> CreateServiceAccountAsync(int tenantId, string displayName, CancellationToken cancellationToken = default);
 
         /// <summary>
-        ///     Deletes a service account this distribution created. The server scopes the delete to the
-        ///     distribution's own accounts, and an account it does not find counts as deleted.
+        ///     Deletes a service account this distribution created for a tenant. The server scopes the
+        ///     delete to that tenant's own accounts and does not find any other, which counts as
+        ///     deleted: a copy of a tenant that kept the original's client id cannot delete that client.
         /// </summary>
+        /// <param name="tenantId">The tenant the account belongs to: the one bound to the caller's scope, never one a request names.</param>
         /// <param name="clientId">The account's client id.</param>
         /// <param name="cancellationToken">Stops the call.</param>
-        /// <returns>A task that completes when the account no longer exists.</returns>
+        /// <returns>A task that completes when the tenant has no such account.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="tenantId" /> is not positive.</exception>
         /// <exception cref="ArgumentException"><paramref name="clientId" /> is null, empty or white space.</exception>
         /// <exception cref="DependencyUnavailableException">The identity server is unreachable.</exception>
         /// <exception cref="InvalidOperationException">The identity server refused the distribution or the request.</exception>
         /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
-        Task DeleteServiceAccountAsync(string clientId, CancellationToken cancellationToken = default);
+        Task DeleteServiceAccountAsync(int tenantId, string clientId, CancellationToken cancellationToken = default);
     }
 }

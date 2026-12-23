@@ -33,7 +33,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
-├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, syncs, tab controls, real tabs
+├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, what a tab sends, syncs, tab controls, real tabs
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
@@ -407,8 +407,9 @@ the development host on `ACME_WEB` or with another worktree.
   alone: the restricted-role flows sign in as it in both projects.
 - A flow over several tabs (spec 0025 §14) takes its parts from `support/tabs.ts`: `openTab` opens
   a tab with a watch of its hub connections (`watchHub`), `hubLock` reads which tab leads and how
-  many wait, `recordSyncs` and `refresherSettled` count a context's syncs, and `callWeb` calls the
-  web surface through a context's session. A Playwright page reports itself visible in every
+  many wait, `recordSends` records a tab's requests in the order its script sends them,
+  `recordSyncs` and `refresherSettled` count a context's syncs, and `callWeb` calls the web surface
+  through a context's session. A Playwright page reports itself visible in every
   engine and runs its timers unthrottled, and has focus whenever it is visible, so
   `installTabControls` lets a flow hide a tab, take its focus away and stop it hearing and
   answering the others (`setTabHidden`, `setTabFocused`, `setTabMuted`). A flow that needs a tab the

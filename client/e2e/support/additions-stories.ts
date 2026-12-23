@@ -917,18 +917,14 @@ export const ADDITIONS_STORIES: readonly AdditionsStory[] = [
     ],
     probes: [
       {
-        // Tracked exemption, for every host of the date picker's popup (the
-        // date range here, the date-time field below): the popup opens in
-        // the key's frame, and that is what the probe pins. Its calendar
-        // renders a frame or more later, because the date picker defers the
-        // popup's views until first open (spec 0005 §16); the "calendar
-        // open" axe states check the calendar once it shows.
+        // The popup itself, in the key's frame: at its calendar's size, busy
+        // until the calendar's code, loaded on first open, arrives.
         name: 'Alt+ArrowDown opens the calendar popup',
         focus: (page) =>
           page.getByTestId('range-period').getByRole('combobox', { name: 'From' }).focus(),
         key: 'Alt+ArrowDown',
         painted: {
-          selector: '[data-testid="range-period"] [role="combobox"][aria-expanded="true"]',
+          selector: '.tm-date-picker__shell, .tm-date-popup',
           count: 1,
         },
       },
@@ -974,14 +970,13 @@ export const ADDITIONS_STORIES: readonly AdditionsStory[] = [
         painted: { selector: '[data-testid="time-closes"] input', value: '12:15 AM' },
       },
       {
-        // The same tracked exemption as the date range's: the popup's open
-        // state is pinned, its deferred calendar is not (spec 0005 §16).
+        // As the date range's.
         name: 'Alt+ArrowDown opens the calendar popup',
         focus: (page) =>
           page.getByTestId('dt-beirut').getByRole('combobox', { name: 'Date' }).focus(),
         key: 'Alt+ArrowDown',
         painted: {
-          selector: '[data-testid="dt-beirut"] [role="combobox"][aria-expanded="true"]',
+          selector: '.tm-date-picker__shell, .tm-date-popup',
           count: 1,
         },
       },

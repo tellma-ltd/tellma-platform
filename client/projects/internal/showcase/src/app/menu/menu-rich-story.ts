@@ -188,7 +188,8 @@ export class MenuRichStory {
       href: `${this.here}#my-settings`,
       action: () => this.run('settings'),
     },
-    { id: 'jump', label: 'Jump to the note', href: `${this.here}#menu-rich-anchor` },
+    // On this very page, so marked as the current one.
+    { id: 'jump', label: 'Jump to the note', href: `${this.here}#menu-rich-anchor`, current: true },
     {
       id: 'docs',
       label: 'Documentation',

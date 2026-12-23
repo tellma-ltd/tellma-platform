@@ -313,6 +313,42 @@ namespace Tellma.Identity.IntegrationTests.Flows
                 AuthorizationResources.Read(await authorizations.GetPropertiesAsync(authorization, TestContext.Current.CancellationToken)));
         }
 
+        [Fact]
+        public async Task Consent_for_an_origin_that_was_retired_is_asked_again_when_the_origin_is_used_again()
+        {
+            using StandaloneFactory factory = CreateFactory("idconsentretired");
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            await SignInAsync(factory, flow, "retired@example.com");
+            using (HttpResponseMessage consentPage = await RequestConsentAsync(flow, ApiScopes, Tenant17))
+            {
+                using HttpResponseMessage granted = await AcceptAsync(flow, consentPage);
+                Assert.Equal(HttpStatusCode.Redirect, granted.StatusCode);
+            }
+
+            // --- The distribution leaves its origin, and returns to it ---
+            foreach (string origin in (string[])["https://acme.tellma.example", Origin])
+            {
+                using IServiceScope scope = factory.Services.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<IClientProvisioningService>().CreateDistributionAsync(
+                    "acme", new Uri(origin), backchannelLogoutUri: null, allowTokenExchange: false, TestContext.Current.CancellationToken);
+            }
+
+            // --- The user is asked again, and the answer is remembered ---
+            using (HttpResponseMessage silent = await RequestConsentAsync(flow, ApiScopes, Tenant17, prompt: "none"))
+            {
+                Assert.Contains("error=consent_required", silent.Headers.Location!.ToString(), StringComparison.Ordinal);
+            }
+
+            using (HttpResponseMessage consentPage = await RequestConsentAsync(flow, ApiScopes, Tenant17))
+            {
+                using HttpResponseMessage granted = await AcceptAsync(flow, consentPage);
+                Assert.Contains("code=", granted.Headers.Location!.ToString(), StringComparison.Ordinal);
+            }
+
+            using HttpResponseMessage remembered = await RequestConsentAsync(flow, ApiScopes, Tenant17, prompt: "none");
+            Assert.Contains("code=", remembered.Headers.Location!.ToString(), StringComparison.Ordinal);
+        }
+
         /// <summary>
         ///     Boots a host that seeds one consent-requiring third-party client alongside the
         ///     first-party distribution the sign-in itself runs through.

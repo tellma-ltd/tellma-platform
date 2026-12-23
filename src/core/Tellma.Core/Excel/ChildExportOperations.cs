@@ -87,6 +87,7 @@ namespace Tellma.Core.Excel
         /// <param name="cancellationToken">Cancels the enqueue.</param>
         /// <returns>The job; no export row exists until the job has a file for it.</returns>
         /// <exception cref="BadRequestException">The request names its rows both ways, by no id, or by named filters, its columns are out of bounds, or it is too large for a job.</exception>
+        /// <exception cref="ValidationException">The export reads a sensitive entity, so it runs only while the caller waits.</exception>
         [ApiAction("export/start", Action = AccessActions.Read, Mutation = true, AllowWhenReadOnly = true, Idempotent = false)]
         public Task<JobAccepted> StartExportAsync(ExportRequest request, CancellationToken cancellationToken = default)
         {
@@ -95,10 +96,10 @@ namespace Tellma.Core.Excel
             // A request the job could never run is refused here, before it is enqueued: its source,
             // its ceilings and its plan, whose columns compile under the request's context. Its
             // filters, ordering and search compile only in the run.
-            _exports.CheckDisplay(_target, request);
+            ExportRead read = _exports.CheckDisplay(_target, request);
             ExportSources.CheckLimits(request, _limits);
             ExcelJobStarts starts = _starts();
-            return starts.ExportAsync(new DisplayExportJobArguments(_resource, starts.Culture, request), cancellationToken);
+            return starts.ExportAsync(new DisplayExportJobArguments(_resource, starts.Culture, request), read, cancellationToken);
         }
 
         /// <summary>Creates the operations of the scope's child query surface over <typeparamref name="TChild" />.</summary>

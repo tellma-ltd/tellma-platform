@@ -30,6 +30,9 @@ namespace Tellma.Core.Crud.ExcelRows
     /// <param name="database">The tenant's database.</param>
     /// <param name="accessor">The request context, whose content slot a localized field reads.</param>
     /// <param name="planner">The query planner.</param>
+    /// <param name="discoveries">The discovery of a query's own clauses, which a background start reads its paths from.</param>
+    /// <param name="unattended">Finds what a stream's text reads, for a background start.</param>
+    /// <param name="work">Refuses background work that a sensitive securable would stop.</param>
     /// <param name="traversal">The traversal rule.</param>
     /// <param name="surfaces">The query surfaces.</param>
     /// <param name="reads">The reads of the lookup targets.</param>
@@ -41,6 +44,9 @@ namespace Tellma.Core.Crud.ExcelRows
         ITenantDatabase database,
         IRequestContextAccessor accessor,
         QueryPlanner planner,
+        QueryDiscoveries discoveries,
+        UnattendedReads unattended,
+        UnattendedWork work,
         QueryTraversalRule traversal,
         QuerySurfaces surfaces,
         TargetReads reads,
@@ -94,6 +100,52 @@ namespace Tellma.Core.Crud.ExcelRows
             return new ExcelRowSource(this, surface, source, searchFilter);
         }
 
+        /// <summary>
+        ///     The entities whose read a page stream asks for, found without reading a row: the root,
+        ///     and every entity a path of the query, its dependents or the source's clauses reads
+        ///     beyond its related projection; the root alone when the source names no row, since the
+        ///     stream then runs no statement. A clause that does not compile is left to the run, which
+        ///     reports it.
+        /// </summary>
+        /// <param name="resource">The row source's root: a stack's or an exportable child query surface's.</param>
+        /// <param name="source">The rows to read.</param>
+        /// <param name="query">The page stream's root query.</param>
+        /// <param name="cancellationToken">Cancels the decisions.</param>
+        /// <returns>The entities' names, the root first.</returns>
+        /// <exception cref="ArgumentException">The query is not one a row source reads.</exception>
+        /// <exception cref="BadRequestException">Two arguments of the source have names that differ only in case.</exception>
+        /// <exception cref="ForbiddenException">The caller may not read a path, as the stream would refuse it.</exception>
+        /// <exception cref="InvalidOperationException">No surface has the resource.</exception>
+        public Task<IReadOnlyList<string>> ReadsOfAsync(string resource, ExportSource source, ExcelQuery query, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(resource);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(query);
+            QuerySurface surface = Surfaces.Root(resource) ?? throw new InvalidOperationException($"No query surface has the resource '{resource}'.");
+            var admitted = RowsNode.Admit(query, Surfaces, surface, source, paged: true);
+            List<UnattendedText> texts = [];
+            if (source is not ExportSource.ByIds { Ids.Count: 0 })
+            {
+                Add(admitted);
+            }
+
+            return unattended.OfAsync(surface.Resource, texts, cancellationToken);
+
+            // The statements of the run, node by node, each with the paths its traversal check walks.
+            void Add(RowsNode node)
+            {
+                QueryexSchema schema = Database.Schema;
+                EntityDescriptor root = schema.FindEntity(node.Entity.Name)
+                    ?? throw new InvalidOperationException($"The tenant's schema has no entity for the row source root '{node.Entity.Name}'.");
+                QueryShape shape = node.Shape(source, skip: 0, take: 1);
+                texts.Add(new UnattendedText(root.Name, discoveries.Discover(schema, root, shape).Result.Paths));
+                foreach (RowsNode dependent in node.Dependents)
+                {
+                    Add(dependent);
+                }
+            }
+        }
+
         /// <summary>The lane of a read over some payload rows.</summary>
         /// <param name="count">The ids or values the read binds.</param>
         /// <returns>The <c>crud.lane</c> value.</returns>
@@ -110,6 +162,42 @@ namespace Tellma.Core.Crud.ExcelRows
         internal Task RequireAsync(string resource, CancellationToken cancellationToken)
         {
             return evaluator.RequireAsync(resource, AccessActions.Read, cancellationToken);
+        }
+
+        /// <summary>
+        ///     Refuses, before any of them runs, a background run's lookups that would read under a
+        ///     sensitive securable: the root's own read, which every batch of lookups is held to, or a
+        ///     target's. A target the caller may not read is left out, since its lookup finds nothing.
+        /// </summary>
+        /// <param name="resource">The row source's root.</param>
+        /// <param name="reads">What the lookups read.</param>
+        /// <param name="cancellationToken">Cancels the checks.</param>
+        /// <returns>A task that completes when nothing is refused.</returns>
+        /// <exception cref="ForbiddenException">There is a lookup, and the caller holds no read grant on the root.</exception>
+        /// <exception cref="ValidationException">A read is sensitive, as a start is refused for one.</exception>
+        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot sign in either.</exception>
+        internal async Task RequireLookupsAsync(string resource, LookupReads reads, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(reads);
+            List<SecurableRef> pairs = [];
+            if (reads.LooksUp)
+            {
+                SecurableRef root = new(resource, AccessActions.Read);
+                await work.RequireGrantAsync(root, cancellationToken).ConfigureAwait(false);
+                pairs.Add(root);
+            }
+
+            if (reads.Targets.Count > 0)
+            {
+                // --- A child without a read of its own is judged, and named, under its owner's ---
+                UserAccess access = await evaluator.GetAccessAsync(cancellationToken).ConfigureAwait(false);
+                pairs.AddRange(reads.Targets
+                    .Select(target => Reads.Of(access, target.Target, target.Open))
+                    .Where(static read => read.IsSensitive)
+                    .Select(static read => new SecurableRef(read.Securable!.Resource, read.Securable.Action)));
+            }
+
+            work.Require(pairs);
         }
 
         /// <summary>Runs one call of a row source as an <c>excel_rows</c> operation, its data failures translated.</summary>
@@ -168,6 +256,11 @@ namespace Tellma.Core.Crud.ExcelRows
             }
         }
     }
+
+    /// <summary>What batches of lookups read, known before any of them runs.</summary>
+    /// <param name="LooksUp">Whether there is a lookup at all, which the row source's root is asked for.</param>
+    /// <param name="Targets">The entities read, each with whether its use is a declared open lookup.</param>
+    internal sealed record LookupReads(bool LooksUp, IReadOnlyCollection<(EntityMetadata Target, bool Open)> Targets);
 
     /// <summary>What a row source is bound to, and what its first call's admission found.</summary>
     /// <param name="Surface">The root's surface.</param>

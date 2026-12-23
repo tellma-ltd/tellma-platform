@@ -24,6 +24,7 @@ import { firstValueFrom } from 'rxjs';
 import { TM_API_HOST } from '../api/tm-api-host';
 import { ɵTM_APP_CONFIG, type TmLanguageDefinition, type TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
+import { tmLoadOnce } from '../app/tm-load-once';
 import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
@@ -143,8 +144,8 @@ export class TmLocalization {
   /** The locale write, once the first change it saves has loaded it. */
   readonly #writer = signal<TmLocaleWrite | undefined>(undefined);
 
-  /** The locale write's load, while it runs or once it succeeded. */
-  #writerLoad: Promise<TmLocaleWrite> | undefined;
+  /** Loads the locale write's chunk once and creates the writer; a failed load is tried again on the next change. */
+  readonly #loadWriter = tmLoadOnce(async () => this.#injector.get((await import('./tm-locale-write')).TmLocaleWrite));
 
   /** The languages whose strings have loaded. */
   readonly #loadedLanguages = signal<ReadonlySet<string>>(new Set());
@@ -645,18 +646,6 @@ export class TmLocalization {
     }
   }
 
-  /** Loads the locale write's chunk once and creates the writer; a failed load is tried again on the next change. */
-  #loadWriter(): Promise<TmLocaleWrite> {
-    this.#writerLoad ??= import('./tm-locale-write').then(
-      ({ TmLocaleWrite: writer }) => this.#injector.get(writer),
-      (error: unknown) => {
-        this.#writerLoad = undefined;
-        throw error;
-      },
-    );
-    return this.#writerLoad;
-  }
-
   /** Points Transloco and `<html lang dir>` at a language. */
   #applyDocument(language: string, dir: 'ltr' | 'rtl'): void {
     if (this.#transloco.getActiveLang() !== language) {
@@ -676,7 +665,9 @@ export class TmLocalization {
       return Promise.resolve();
     }
     return this.#once(`language:${code}`, async () => {
-      await firstValueFrom(this.#transloco.load(code));
+      // Transloco answers any failure with an error of its own, which hides that a chunk was lost. The tables'
+      // own load, shared with Transloco's, fails first and with the browser's error, which the callers go by.
+      await Promise.all([this.#definition(code)?.strings(), this.#definition('en')?.strings(), firstValueFrom(this.#transloco.load(code))]);
       // Loading a language other than English loads English beside it, as its fallback.
       this.#loadedLanguages.update((loaded) => new Set(loaded).add(code).add('en'));
     });

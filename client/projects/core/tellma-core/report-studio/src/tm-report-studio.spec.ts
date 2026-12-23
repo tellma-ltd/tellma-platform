@@ -469,6 +469,7 @@ describe('the report studio', () => {
       await start();
       TestBed.inject(TmDrafts).save(key, draft);
       const restored = await open('/17/reports/new');
+      await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('restored') === true, 'the draft resumes');
       expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
       expect([await restored.getKind(), await restored.getRoot()]).toEqual(['Summary', 'Choose what the report reads']);
       await tmSettleUntil(() => document.activeElement?.closest('.tm-report-studio__root') != null, 'the Root select takes focus');
@@ -1010,6 +1011,7 @@ describe('the report studio', () => {
 
       await harness.removeTerm('columns', 0);
       await cancel();
+      await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
       await (await TestbedHarnessEnvironment.documentRootLoader(rig.router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
       await tmSettleUntil(() => TestBed.inject(Router).url === '/17/reports/5', "the report's page opens");
       expect(calls('reports/save')).toHaveLength(1);
@@ -1117,6 +1119,7 @@ describe('the report studio', () => {
       const restored = await open('/17/reports/5/studio');
       await tmSettleUntil(() => document.querySelectorAll('tm-studio-terms[data-list="columns"] .tm-studio-terms__label').length === 1, 'the draft resumes');
       expect(await restored.getTermTexts('columns')).toEqual(['sum(CreditLimit)']);
+      await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('restored') === true, 'the draft resumes');
       expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
       expect(telemetry('tm.studio.draft-restored').length > 0).toBe(true);
     });

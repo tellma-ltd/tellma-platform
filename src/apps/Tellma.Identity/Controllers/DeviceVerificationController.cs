@@ -14,6 +14,7 @@ using System.Security.Claims;
 using Tellma.Identity.Controllers.ViewModels;
 using Tellma.Identity.Data;
 using Tellma.Identity.Infrastructure;
+using Tellma.Identity.Services;
 using Tellma.Identity.Services.Audit;
 using Tellma.Identity.Services.AuthenticationPolicy;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -112,12 +113,14 @@ namespace Tellma.Identity.Controllers
 
             // The device grant reuses the shared principal builder, so a device sign-in carries
             // the same assurance, session, and audience claims as an authorization-code sign-in.
-            // Its scopes and resources come from the stored user-code principal.
+            // Its scopes and resources come from the stored user-code principal, and so does what was
+            // retired when the device asked: approving a request does not make it a newer one.
             GrantRequest grant = new(
                 clientId,
                 [.. result.Principal.GetScopes()],
                 [.. result.Principal.GetResources()],
-                AllowedMethodsRaw: null);
+                AllowedMethodsRaw: null,
+                OriginRetirements.SequenceOf(result.Principal));
             PrincipalResult principal = await principalFactory.CreateAsync(
                 user, User, grant, application, HttpContext.RequestAborted);
             if (principal.Identity is null)

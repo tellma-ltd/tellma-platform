@@ -4,9 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using OpenIddict.Abstractions;
+using System.Security.Claims;
 using System.Text.Json;
 using Tellma.Identity.Options;
+using Tellma.Identity.Services;
 using Tellma.Identity.Services.Audit;
 using Tellma.Identity.Services.Provisioning;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -235,6 +239,102 @@ namespace Tellma.Identity.Tests.Provisioning
         }
 
         [Fact]
+        public async Task Each_retirement_of_an_origin_is_recorded_once()
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+            Assert.Equal(0, (await RetirementsAsync()).Current);
+
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = NewOrigin;
+            await ConvergeAsync(moved);
+            Assert.Equal(1, (await RetirementsAsync()).Current);
+            Assert.True((await RetirementsAsync()).IsRetired(Origin, 1));
+
+            // Running the same entry again is no second retirement: it would spend the grants made since.
+            await ConvergeAsync(moved);
+            Assert.Equal(1, (await RetirementsAsync()).Current);
+
+            // Moving back retires the other origin, and the first is in use for new grants alone.
+            await ConvergeAsync(Entry());
+            OriginRetirements back = await RetirementsAsync();
+            Assert.Equal(2, back.Current);
+            Assert.True(back.IsRetired(NewOrigin, 2));
+            Assert.True(back.IsRetired(Origin, 0));
+            Assert.False(back.IsRetired(Origin, 2));
+
+            // Leaving it a second time is a retirement of its own.
+            await ConvergeAsync(moved);
+            Assert.Equal(3, (await RetirementsAsync()).Current);
+        }
+
+        [Theory]
+        [InlineData("scope")]
+        [InlineData("tellma-cli")]
+        [InlineData("acme")]
+        [InlineData("acme-svc")]
+        public async Task A_move_that_fails_part_way_retires_the_origin_on_the_next_run(string failingWrite)
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = NewOrigin;
+
+            // --- The store goes away at one of the move's writes ---
+            Scopes.BeforeUpdate = _ => failingWrite == "scope" ? new InvalidOperationException("The store is unavailable.") : null;
+            Applications.BeforeUpdate = application => application.ClientId == failingWrite
+                ? new InvalidOperationException("The store is unavailable.")
+                : null;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ConvergeAsync(moved));
+            Scopes.BeforeUpdate = null;
+            Applications.BeforeUpdate = null;
+
+            // --- The next start finishes the move ---
+            await ConvergeAsync(moved);
+            OriginRetirements retirements = await RetirementsAsync();
+            Assert.True(retirements.IsRetired(Origin, 0));
+            Assert.Equal(1, retirements.Current);
+            Assert.Equal([NewOrigin], Scopes.Find(TellmaIdentityConstants.ApiScope)!.Resources);
+            Assert.DoesNotContain(Permissions.Prefixes.Resource + Origin, Applications.Find("tellma-cli")!.Permissions);
+            Assert.Equal(
+                NewOrigin, TellmaClientProperties.Get(Applications.Find("acme-svc")!.Properties, TellmaClientProperties.Origin));
+        }
+
+        [Fact]
+        public async Task Two_distributions_that_leave_a_shared_origin_at_once_retire_it()
+        {
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+            TellmaIdentitySeedClientOptions twin = Entry();
+            twin.ClientId = "twin";
+            await ConvergeAsync(twin);
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = "https://acme.tellma.example";
+            twin.Origin = "https://twin.tellma.example";
+
+            // The twin moves after acme saw it on the origin and before the last of acme's own two
+            // clients left: each finds the other there when it first asks.
+            DistributionConvergence? overtaking = null;
+            Applications.BeforeUpdate = application =>
+            {
+                if (overtaking is null && application.ClientId == "acme-svc")
+                {
+                    Applications.BeforeUpdate = null;
+                    overtaking = ConvergeAsync(twin).GetAwaiter().GetResult();
+                }
+
+                return null;
+            };
+            DistributionConvergence convergence = await ConvergeAsync(moved);
+
+            Assert.Null(overtaking!.RetiredOrigin);
+            Assert.Equal(Origin, convergence.RetiredOrigin);
+            Assert.True((await RetirementsAsync()).IsRetired(Origin, 0));
+        }
+
+        [Fact]
         public async Task A_moved_distribution_takes_its_service_accounts_with_it()
         {
             const string NewOrigin = "https://acme.tellma.example";
@@ -244,7 +344,7 @@ namespace Tellma.Identity.Tests.Provisioning
             using (IServiceScope scope = _services.CreateScope())
             {
                 account = await scope.ServiceProvider.GetRequiredService<IClientProvisioningService>().CreateServiceAccountAsync(
-                    "Nightly import", [Origin], "acme-svc", TestContext.Current.CancellationToken);
+                    17, "Nightly import", [Origin], "acme-svc", TestContext.Current.CancellationToken);
             }
 
             TellmaIdentitySeedClientOptions moved = Entry();
@@ -256,9 +356,169 @@ namespace Tellma.Identity.Tests.Provisioning
             Assert.Equal(Origin, convergence.RetiredOrigin);
             InMemoryApplication serviceAccount = Applications.Find(account.ClientId)!;
             Assert.Equal(NewOrigin, TellmaClientProperties.Get(serviceAccount.Properties, TellmaClientProperties.Origin));
+            Assert.Equal(17, TellmaClientProperties.GetTenantId(serviceAccount.Properties));
             Assert.Contains(Permissions.Prefixes.Resource + NewOrigin, serviceAccount.Permissions);
             Assert.DoesNotContain(Permissions.Prefixes.Resource + Origin, serviceAccount.Permissions);
             Assert.DoesNotContain(Origin, Scopes.Find(TellmaIdentityConstants.ApiScope)!.Resources);
+        }
+
+        [Theory]
+        [InlineData("scope", false)]
+        [InlineData("acme-svc", false)]
+        [InlineData("acme-svc", true)]
+        public async Task A_service_account_that_appears_during_the_move_ends_on_the_new_origin(string duringWrite, bool failsFirst)
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            const string AccountId = "svc_during_the_move";
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+
+            // --- The account lands on the old origin just before one of the move's writes ---
+            bool landed = false;
+            void Land(string? write)
+            {
+                if (!landed && write == duringWrite)
+                {
+                    landed = true;
+                    CreateApplicationAsync(ClientDescriptorFactory.ServiceAccount(
+                        AccountId, "Nightly import", "account-secret-0123456789abcdef", [Origin], Origin, 17, DateTimeOffset.UnixEpoch))
+                        .GetAwaiter().GetResult();
+                }
+            }
+
+            Scopes.BeforeUpdate = _ =>
+            {
+                Land("scope");
+                return null;
+            };
+            Applications.BeforeUpdate = application =>
+            {
+                Land(application.ClientId);
+                return failsFirst && application.ClientId == AccountId
+                    ? new InvalidOperationException("The store is unavailable.")
+                    : null;
+            };
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = NewOrigin;
+            if (failsFirst)
+            {
+                // The account's own write is the one that fails; the next start still finds it.
+                await Assert.ThrowsAsync<InvalidOperationException>(() => ConvergeAsync(moved));
+                Applications.BeforeUpdate = null;
+            }
+
+            await ConvergeAsync(moved);
+
+            // --- It belongs to the moved distribution, which reads it and deletes it ---
+            Assert.True(landed);
+            InMemoryApplication account = Applications.Find(AccountId)!;
+            Assert.Equal(NewOrigin, TellmaClientProperties.Get(account.Properties, TellmaClientProperties.Origin));
+            Assert.Contains(Permissions.Prefixes.Resource + NewOrigin, account.Permissions);
+            Assert.DoesNotContain(Permissions.Prefixes.Resource + Origin, account.Permissions);
+            Assert.NotNull(await ProvisionAsync(service => service.GetServiceAccountAsync(
+                AccountId, 17, AcmeBackend, TestContext.Current.CancellationToken)));
+            Assert.True(await ProvisionAsync(service => service.DeleteServiceAccountAsync(
+                AccountId, 17, AcmeBackend, TestContext.Current.CancellationToken)));
+        }
+
+        [Fact]
+        public async Task A_distribution_being_moved_creates_no_service_account_and_is_told_of_none_missing()
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+            Task<ServiceAccountCredentials> CreateAsync()
+            {
+                return ProvisionAsync(service => service.CreateServiceAccountAsync(
+                    17, "Nightly import", [], "acme-svc", TestContext.Current.CancellationToken));
+            }
+
+            Task<bool> DeleteAsync(string clientId, int tenantId)
+            {
+                return ProvisionAsync(service => service.DeleteServiceAccountAsync(
+                    clientId, tenantId, AcmeBackend, TestContext.Current.CancellationToken));
+            }
+
+            string account = (await CreateAsync()).ClientId;
+
+            // --- The move stops between the accounts and the backend client that owns them ---
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = NewOrigin;
+            Applications.BeforeUpdate = static application => application.ClientId == "acme-svc"
+                ? new InvalidOperationException("The store is unavailable.")
+                : null;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ConvergeAsync(moved));
+            Applications.BeforeUpdate = null;
+
+            // A create leaves nothing behind. An account that is not found may be on its way, so a
+            // delete is not told it is gone, and an unknown id gets the same answer.
+            int registered = Applications.Rows.Count;
+            await Assert.ThrowsAsync<DistributionMovingException>(CreateAsync);
+            Assert.Equal(registered, Applications.Rows.Count);
+            await Assert.ThrowsAsync<DistributionMovingException>(() => DeleteAsync(account, 17));
+            await Assert.ThrowsAsync<DistributionMovingException>(() => DeleteAsync("svc_unknown", 17));
+            await Assert.ThrowsAsync<DistributionMovingException>(() => ProvisionAsync(service => service.GetServiceAccountAsync(
+                account, 17, AcmeBackend, TestContext.Current.CancellationToken)));
+            Assert.NotNull(Applications.Find(account));
+
+            // --- Once it is finished, each call has its ordinary answer ---
+            await ConvergeAsync(moved);
+            Assert.False(await DeleteAsync("svc_unknown", 17));
+            Assert.False(await DeleteAsync(account, 18));
+            Assert.True(await DeleteAsync(account, 17));
+            Assert.NotNull(Applications.Find((await CreateAsync()).ClientId));
+        }
+
+        [Fact]
+        public async Task An_origin_another_distribution_takes_up_while_it_is_retired_is_put_back()
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            await SeedPlatformClientsAsync(_services);
+            await ConvergeAsync(Entry());
+            string account = (await ProvisionAsync(service => service.CreateServiceAccountAsync(
+                17, "Nightly import", [], "acme-svc", TestContext.Current.CancellationToken))).ClientId;
+
+            // --- The twin's clients appear after acme saw none and before the origin leaves the list ---
+            Scopes.BeforeUpdate = _ =>
+            {
+                Scopes.BeforeUpdate = null;
+                Uri origin = new(Origin);
+                CreateApplicationAsync(ClientDescriptorFactory.DistributionService(
+                    "twin", origin, "twin-service-secret-0123456789abcdef", allowTokenExchange: false)).GetAwaiter().GetResult();
+                CreateApplicationAsync(ClientDescriptorFactory.Distribution(
+                    "twin", origin, backchannelLogoutUri: null, "twin-secret-0123456789abcdef")).GetAwaiter().GetResult();
+                return null;
+            };
+            TellmaIdentitySeedClientOptions moved = Entry();
+            moved.Origin = NewOrigin;
+            DistributionConvergence convergence = await ConvergeAsync(moved);
+
+            // --- The origin is the twin's: listed, granted, and good for what is granted from now on ---
+            Assert.NotNull(Applications.Find("twin"));
+            Assert.Null(convergence.RetiredOrigin);
+            Assert.Equal(
+                [Origin, NewOrigin],
+                Scopes.Find(TellmaIdentityConstants.ApiScope)!.Resources.Order(StringComparer.Ordinal));
+            Assert.Contains(Permissions.Prefixes.Resource + Origin, Applications.Find("tellma-cli")!.Permissions);
+            OriginRetirements retirements = await RetirementsAsync();
+            Assert.False(retirements.IsRetired(Origin, retirements.Current));
+
+            // What was granted before stays spent, and an account there stays, as on any shared origin.
+            Assert.True(retirements.IsRetired(Origin, 0));
+            Assert.Equal(
+                Origin, TellmaClientProperties.Get(Applications.Find(account)!.Properties, TellmaClientProperties.Origin));
+
+            // The operator is told.
+            Assert.Single(
+                _services.GetRequiredService<FakeLogger<ClientRegistrationConverger>>().Collector.GetSnapshot(),
+                static record => record.Level == LogLevel.Warning
+                    && record.Message.Contains("was put back", StringComparison.Ordinal));
+
+            // --- When the twin leaves in its turn, the origin is retired after all ---
+            TellmaIdentitySeedClientOptions twin = Entry();
+            twin.ClientId = "twin";
+            twin.Origin = "https://twin.tellma.example";
+            Assert.Equal(Origin, (await ConvergeAsync(twin)).RetiredOrigin);
         }
 
         [Fact]
@@ -280,6 +540,7 @@ namespace Tellma.Identity.Tests.Provisioning
             Assert.Null(convergence.RetiredOrigin);
             Assert.Contains(Origin, Scopes.Find(TellmaIdentityConstants.ApiScope)!.Resources);
             Assert.Contains(Permissions.Prefixes.Resource + Origin, Applications.Find("tellma-cli")!.Permissions);
+            Assert.False((await RetirementsAsync()).IsRetired(Origin, 0));
         }
 
         [Fact]
@@ -645,6 +906,9 @@ namespace Tellma.Identity.Tests.Provisioning
             services.AddSingleton<IAuditLogger, RecordingAuditLogger>();
             services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new TellmaIdentityOptions { Issuer = new Uri(Issuer) }));
             services.AddSingleton(TimeProvider.System);
+            services.AddSingleton<FakeLogger<ClientRegistrationConverger>>();
+            services.AddSingleton<ILogger<ClientRegistrationConverger>>(
+                static provider => provider.GetRequiredService<FakeLogger<ClientRegistrationConverger>>());
             services.AddScoped<ClientRegistrationConverger>();
             services.AddScoped<IClientProvisioningService, ClientProvisioningService>();
             return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
@@ -718,6 +982,33 @@ namespace Tellma.Identity.Tests.Provisioning
             using IServiceScope scope = _services.CreateScope();
             return await scope.ServiceProvider.GetRequiredService<ClientRegistrationConverger>().ConvergeDistributionAsync(
                 ClientDescriptorFactory.SeededDistribution(entry), TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>The principal acme's backend client calls the management API with.</summary>
+        private static ClaimsPrincipal AcmeBackend =>
+            new(new ClaimsIdentity([new Claim(Claims.ClientId, "acme-svc")], "Bearer"));
+
+        /// <summary>Calls the provisioning service in a scope of its own, as a request would.</summary>
+        private async Task<T> ProvisionAsync<T>(Func<IClientProvisioningService, Task<T>> call)
+        {
+            using IServiceScope scope = _services.CreateScope();
+            return await call(scope.ServiceProvider.GetRequiredService<IClientProvisioningService>());
+        }
+
+        /// <summary>Registers an application directly, as a concurrent writer's insert lands.</summary>
+        private async Task CreateApplicationAsync(OpenIddictApplicationDescriptor descriptor)
+        {
+            using IServiceScope scope = _services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>()
+                .CreateAsync(descriptor, TestContext.Current.CancellationToken);
+        }
+
+        /// <summary>Reads the retired origins in a scope of its own, as a request would.</summary>
+        private async Task<OriginRetirements> RetirementsAsync()
+        {
+            using IServiceScope scope = _services.CreateScope();
+            return await OriginRetirements.ReadAsync(
+                scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>(), TestContext.Current.CancellationToken);
         }
 
         /// <summary>Whether the stored client accepts the secret.</summary>

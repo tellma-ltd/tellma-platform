@@ -10,6 +10,7 @@
 // boot script bundles it too: the boot script and `TmSession` must agree on
 // which cookie counts as a session.
 
+import { tmDecodeBase64Url } from '../json/tm-base64-url';
 import { tmIsText, tmParseJsonObject } from '../state/tm-storage-json';
 
 /** The name of the profile cookie. */
@@ -44,21 +45,8 @@ export interface TmProfile {
  * @returns The profile, or `null`.
  */
 export function tmDecodeProfile(value: string | undefined): TmProfile | null {
-  let text: string | null = null;
-  try {
-    // `atob` checks the rest: padding is optional, but when present it must
-    // complete the last group, and a lone character in the last group fails.
-    // `fatal` refuses an invalid UTF-8 sequence instead of replacing it.
-    // The pattern is base64url text, optionally padded with up to two `=`; it
-    // stands here, and not in a constant, for the boot script's size.
-    if (value && /^[\w-]*={0,2}$/.test(value)) {
-      const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
-      text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-    }
-  } catch {
-    // Not base64, or not UTF-8.
-  }
-  const { v, sub, sh, name, email, locale } = tmParseJsonObject(text) || {};
+  // No cookie decodes to empty text, which holds no JSON object.
+  const { v, sub, sh, name, email, locale } = tmParseJsonObject(tmDecodeBase64Url(value || '')) || {};
   // A new object with known members only: nothing else the JSON carried
   // reaches the app.
   return v === 2 && tmIsText(sub) && tmIsText(sh)

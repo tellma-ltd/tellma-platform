@@ -27,10 +27,6 @@ export interface TmSearchDiagnostic {
   readonly start: number;
   /** The problem's length in the clause's text. */
   readonly length: number;
-  /** The problem's location, when the server names one. */
-  readonly location: string | null;
-  /** The message's arguments. */
-  readonly arguments: TmJsonObject;
   /** The message in the request's language; `null` when the problem carries none. */
   readonly message: string | null;
   /** The leaf or named filter the clause holds; `null` for any other clause, such as the select. */
@@ -98,8 +94,6 @@ export function tmSearchDiagnose(request: TmSearchRequest, mode: TmSearchMode, e
       code: value['code'],
       start: typeof value['start'] === 'number' ? value['start'] : 0,
       length: typeof value['length'] === 'number' ? value['length'] : 0,
-      location: typeof value['location'] === 'string' ? value['location'] : null,
-      arguments: asObject(value['arguments']) ?? {},
       message: typeof message === 'string' ? message : null,
       origin: originOf(request, clause),
     });
@@ -142,12 +136,12 @@ export function tmSearchRefusedState(request: TmSearchRequest, mode: TmSearchMod
     return { kind: 'invalid-link' };
   }
   // The token is the slice of the leaf's own text the diagnostic points at;
-  // a list's fixed leaf is the link's, and shows none.
-  const diagnostic = diagnosis.diagnostic;
-  const filters = request.body['filters'];
-  const clause = diagnostic?.origin?.kind === 'fixed' || diagnostic === null ? null : Array.isArray(filters) ? filters[indexOf(diagnostic.clause)] : null;
-  const token = typeof clause === 'string' && diagnostic !== null && diagnostic.length > 0 ? clause.slice(diagnostic.start, diagnostic.start + diagnostic.length) : null;
-  return { kind: diagnosis.state, message: diagnostic?.message ?? null, token };
+  // a list's fixed leaf is the link's, and shows none, as a named filter does.
+  // A state other than `other` has a diagnostic, whose clause has an origin.
+  const { clause, start, length, message, origin } = diagnosis.diagnostic!;
+  const [, list, index] = CLAUSE.exec(clause)!;
+  const text = list === 'filters' && origin!.kind !== 'fixed' && (request.body[list] as readonly string[] | undefined)?.[Number(index)];
+  return { kind: diagnosis.state, message, token: (text && text.slice(start, start + length)) || null };
 }
 
 /**
@@ -172,17 +166,6 @@ export function tmSearchContextErrors(request: TmSearchRequest, mode: TmSearchMo
     }));
   }
   return [{ source: 'request', code: error.code, message: error.message, ...trace }];
-}
-
-/**
- * The index a clause such as `filters[1]` names.
- *
- * @param clause - The clause.
- * @returns The index, or -1.
- */
-function indexOf(clause: string): number {
-  const match = /^filters\[(\d+)\]$/.exec(clause);
-  return match === null ? -1 : Number(match[1]);
 }
 
 /**

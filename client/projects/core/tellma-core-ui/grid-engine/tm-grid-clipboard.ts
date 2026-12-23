@@ -231,11 +231,14 @@ export class TmGridClipboard<T = unknown> {
           rawRow.push(undefined);
         } else {
           const column = model.columnAt(col);
-          const invalid =
-            view !== null && this.options.annotations.invalidInput(view.id, column.id);
-          // An invalid input's raw text must round-trip as text — never as
-          // the cleared model value a typed paste would silently write.
-          rawRow.push(invalid ? undefined : { value: column.getValue(view.row) });
+          const { annotations } = this.options;
+          // An invalid input's raw text, and a text still being looked up, must
+          // round-trip as text — never as the cleared model value a typed paste
+          // would silently write.
+          const held =
+            annotations.invalidInput(view.id, column.id) ??
+            annotations.pendingLabel(view.id, column.id);
+          rawRow.push(held ? undefined : { value: column.getValue(view.row) });
         }
       }
       matrix.push(textRow);
@@ -955,7 +958,15 @@ export class TmGridClipboard<T = unknown> {
         }
         // (4) The async resolver; without one, a definitive invalid input.
         if (column.hasResolver) {
-          writes.push({ ...base, after: column.clearedValue, invalidAfter: null });
+          writes.push({
+            ...base,
+            after: column.clearedValue,
+            // What a redo restores: its lookup is over by then, yet the text must still hold the cell.
+            invalidAfter: {
+              rawText: text,
+              reason: 'resolutionFailed' satisfies TmGridInvalidInputReason,
+            },
+          });
           let entry = collect.get(column.id);
           if (entry === undefined) {
             entry = { columnKey: column.key, labels: [], seen: new Set<string>(), cells: [] };

@@ -95,7 +95,7 @@ namespace Tellma.Core.Users
             {
                 foreach (LinkedAccount user in linked.Where(static user => user.IsService))
                 {
-                    await DeleteServiceAccountQuietlyAsync(user.Subject, user.Id).ConfigureAwait(false);
+                    await DeleteServiceAccountQuietlyAsync(tenantId, user.Subject, user.Id).ConfigureAwait(false);
                 }
             }
         }
@@ -189,15 +189,16 @@ namespace Tellma.Core.Users
         }
 
         /// <summary>Deletes a service account's client at the identity server, best effort: a failure is logged.</summary>
+        /// <param name="tenantId">The bound tenant; a client the server recorded for another is left alone.</param>
         /// <param name="clientId">The client's id; never logged.</param>
         /// <param name="userId">The service account's user id, which the failure is logged with.</param>
         /// <returns>A task that completes when the client was deleted or the failure logged.</returns>
-        private async Task DeleteServiceAccountQuietlyAsync(string clientId, int userId)
+        private async Task DeleteServiceAccountQuietlyAsync(int tenantId, string clientId, int userId)
         {
             try
             {
                 // The request may be gone by now; the delete runs regardless, under the client's own timeout.
-                await _dependencies.Identity.DeleteServiceAccountAsync(clientId, CancellationToken.None).ConfigureAwait(false);
+                await _dependencies.Identity.DeleteServiceAccountAsync(tenantId, clientId, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {

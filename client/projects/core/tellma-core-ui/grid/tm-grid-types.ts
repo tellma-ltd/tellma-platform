@@ -36,6 +36,20 @@ export interface TmGridSort {
 }
 
 /**
+ * A cell whose model value is not what the cell shows: the grid rejected
+ * the text the user entered, or is still looking it up. The model holds the
+ * column's cleared value meanwhile, so saving it would lose the text.
+ */
+export interface TmGridHeldCell {
+  /** The row's id. */
+  readonly rowId: TmRowId;
+  /** The column's `key`, or its generated id when it has none. */
+  readonly column: string;
+  /** Why the text was rejected, in the active language; `null` while the cell is still being looked up. */
+  readonly message: string | null;
+}
+
+/**
  * How a column's editor opens when it is taller than a row: in a pane over
  * its cell that spills past the grid's edge while every row keeps its
  * height. The pane covers the cell and grows toward the block end (or

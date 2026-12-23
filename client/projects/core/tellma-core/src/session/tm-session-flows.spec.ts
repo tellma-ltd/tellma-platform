@@ -831,7 +831,7 @@ describe('TmSessionFlows', () => {
       expect(drafts(rig)).toBe(0);
     });
 
-    it('waits for a running save, says so, and signs out with no question once it ends', async () => {
+    it('waits for a running save and says so, then signs out with no question and says that', async () => {
       const rig = await setUp();
       const other = { dirty: 0, busy: true };
       rig.bus.tabs.push(other);
@@ -841,6 +841,9 @@ describe('TmSessionFlows', () => {
       const label = (): string => (overlay.mock.calls[0]?.[1]?.label as () => string)();
       await tmSettleUntil(() => overlay.mock.calls.length > 0 && label() === 'Waiting for a save to finish…', 'the overlay says it waits for a save');
       other.busy = false;
+      // The save has ended: while the server ends the session, the overlay names the sign-out again.
+      await tmSettleUntil(() => rig.bus.types().includes('session.signing-out'), 'the sign-out goes on');
+      expect(label()).toBe('Signing out…');
       await tmSettleUntil(() => rig.host.replaced.length > 0, 'the tab left for the signed-out page');
       expect(rig.host.replaced).toEqual(['/signed-out']);
       expect(rig.confirm.asked).toEqual([]);

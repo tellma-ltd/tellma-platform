@@ -143,7 +143,8 @@ namespace Tellma.Core.Crud.Query
         /// </summary>
         /// <param name="surface">The surface of the statement's root.</param>
         /// <param name="select">The select, the columns joined.</param>
-        /// <param name="orderBy">The ordering.</param>
+        /// <param name="orderBy">The ordering the caller names; null for none.</param>
+        /// <param name="defaultOrderBy">The platform's ordering when the caller names none, which answers for no path of its own.</param>
         /// <param name="clauses">The by-query source's clauses; null for none.</param>
         /// <param name="skip">The rows to skip.</param>
         /// <param name="take">The page size.</param>
@@ -151,11 +152,11 @@ namespace Tellma.Core.Crud.Query
         /// <exception cref="BadRequestException">Two arguments whose names differ only in case.</exception>
         /// <exception cref="LimitExceededException">The search text exceeds its ceiling.</exception>
         /// <exception cref="InvalidQueryException">A named filter the surface does not declare.</exception>
-        public static QueryShape AdmitRows(QuerySurface surface, string select, string orderBy, ExportSource.ByQuery? clauses, int skip, int take)
+        public static QueryShape AdmitRows(QuerySurface surface, string select, string? orderBy, string defaultOrderBy, ExportSource.ByQuery? clauses, int skip, int take)
         {
             ArgumentNullException.ThrowIfNull(surface);
             ArgumentException.ThrowIfNullOrWhiteSpace(select);
-            ArgumentException.ThrowIfNullOrWhiteSpace(orderBy);
+            ArgumentException.ThrowIfNullOrWhiteSpace(defaultOrderBy);
 
             // --- The search, once its bidi controls are stripped, under its ceiling: empty is no search ---
             string? search = Strip(clauses?.Search);
@@ -182,6 +183,7 @@ namespace Tellma.Core.Crud.Query
                 Filters = filters,
                 NamedFilters = Named(clauses?.NamedFilters, surface),
                 OrderBy = orderBy,
+                DefaultOrderBy = defaultOrderBy,
                 Skip = skip,
                 Take = take,
                 Search = search,

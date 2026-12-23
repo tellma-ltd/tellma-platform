@@ -123,7 +123,7 @@ segment. Version 1 is:
 | Routes | Scope | Audience |
 |---|---|---|
 | `POST invitations`, `POST invitations/delivery-status` | `tellma_identity` | `urn:tellma:identity` |
-| `POST service-accounts`; `GET`, `DELETE service-accounts/{clientId}` | `tellma_identity` | `urn:tellma:identity` |
+| `POST service-accounts`; `GET`, `DELETE service-accounts/{clientId}?tenantId=` | `tellma_identity` | `urn:tellma:identity` |
 | `GET users/{sub}`; `POST users/{sub}/temporary-access-passes` | `tellma_control_plane`, standalone only | `urn:tellma:control-plane` |
 
 Each policy in `ApiPolicies` requires its scope **and** its audience (`ApiPolicies.HasAudience`
@@ -135,9 +135,29 @@ whatever it carries, and no interactive client — the CLI included — is permi
 `tellma_identity` in the first place. Both audiences are fixed
 URNs, never an origin: in-proc the issuer shares the distribution's origin, and an origin-valued
 management audience would make one token valid at both. The two platform scopes converge on exactly
-their URN at every start. A caller reads and deletes
-every service account only with control-plane authority (`ApiPolicies.HasControlPlaneAuthority`:
-the control-plane scope, the control-plane audience and a machine principal).
+their URN at every start.
+
+A service account belongs to one tenant of one distribution. A create names the tenant (`tenantId`,
+required), and the account records it (`tellma:tenant_id`) beside the creating distribution's origin.
+The pair scopes who may manage the account and nothing else: no membership is resolved from it, and no
+token carries it. A read or a delete by a distribution names the tenant too, in the `tenantId` query
+parameter (`400` without it), and finds the account only when both the caller's origin and the tenant
+match its record. Anything else answers the `404` an unknown id answers, changes nothing, and is
+recorded for the operator: a Warning, and a `ServiceAccountRefused` audit row naming the operation, the
+caller and both owners. The tenant id is the distribution's own word, so the check stops a copied
+database and a defect from reaching another tenant's client, not a distribution backend whose service
+credentials are compromised. A caller reads and deletes every service account only with control-plane
+authority (`ApiPolicies.HasControlPlaneAuthority`: the control-plane scope, the control-plane audience
+and a machine principal). It may leave `tenantId` out; a tenant it does name must match. An account
+that records no tenant, created before tenants were recorded, is reachable by the control plane alone,
+and every start logs a Warning naming it.
+
+While a distribution is being moved to another origin, its service accounts and its backend client are
+on different origins for a moment, and for longer if the move failed part way. A distribution whose
+origin is not in the distribution-origin list is therefore answered `503`, with a Warning in the log,
+when it creates an account or names one it is not found to own, so no account is created on the origin
+it is leaving and no delete is mistaken for done. The calls work again once the move is finished: the
+next start finishes a seeded distribution's, and onboarding it again an onboarded one's.
 
 The version is the API's own integer, not the engine's release. An additive change — a new endpoint,
 response member or optional request member — stays inside a version, and callers ignore response
@@ -178,7 +198,8 @@ a requested resource is granted when it equals a granted one exactly, or when it
 `ResourceGrantValidator` decides what a request is evaluated against and audits every refusal as
 `ResourceRefused`, and one OpenIddict handler per endpoint asks it (`Handlers/ResourceGrantHandlers.cs`):
 authorization, pushed authorization, device authorization, and the token endpoint for every grant.
-OpenIddict's own resource checks are turned off, and a refusal is always `invalid_target`.
+OpenIddict's own resource checks are turned off, and the refusal of a resource is always
+`invalid_target`; a stored grant for a retired origin is refused before that, as described below.
 
 | Request | Evaluated against |
 |---|---|
@@ -187,14 +208,39 @@ OpenIddict's own resource checks are turned off, and a refusal is always `invali
 | A control-plane client (one permitted `tellma_control_plane`) | its own permissions exactly, never the tenant pattern; with the control-plane scope on `client_credentials`, also any origin of the distribution-origin list, exactly |
 
 The distribution-origin list is the `tellma_api` scope's resources, which onboarding appends each
-distribution's origin to. Converging a distribution at a new origin retires the old one: the
-service accounts it created move with it (owner origin and audience), and the old origin leaves the
-list and the grants of the clients that call distribution APIs, unless another distribution's clients
-still carry it, which is logged as a Warning. Refresh tokens issued before the move keep their
-grant's audience until they lapse or are revoked. A device request's resources are carried into its codes. A token request
-against a stored grant narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the
-rotated refresh token keeps the grant, so every refresh is evaluated against the original
-authorization.
+distribution's origin to. Converging a distribution at a new origin retires the old one: the old
+origin leaves the list and the grants of the clients that call distribution APIs, and the service
+accounts the distribution created move with it (owner origin and audience), those that appeared
+during the move included. None of it happens while another distribution's clients still carry the
+origin, which is logged as a Warning. A distribution registered at the origin in the very moment it is
+being retired gets it back, also with a Warning.
+
+What was granted for a retired origin, or for a tenant's resource under it, is spent. The origin
+leaves the list and is recorded as retired in one write to the scope (`OriginRetirements`, property
+`tellma:retired_origins`), with the number of its last retirement counted over all origins. Every
+interactive grant carries the last number it was made after, in a claim that no token exposes
+(`tellma_origin_sequence`) and that its refresh tokens inherit; a device code carries the number of
+its request, not of its approval. The token endpoint compares the two: a code, device code or refresh
+token that carries an origin retired since is refused with `invalid_grant`, whether or not the
+request names a resource, and audited as `RetiredGrantRefused`. The client then authorizes again; no
+grant is ever moved to the new origin. An origin that is used again starts afresh: entries are never
+removed, so a grant or a remembered consent older than the retirement stays spent, also when the
+origin was put back for a distribution that registered there meanwhile. A grant that
+carries no number is older than every retirement. Grants for other origins stand, also when the same
+user made them on the same authorization, and so do those for an origin another distribution still
+carries. Access tokens already issued lapse on their own (ten minutes by default), and no
+distribution API request checks any of this. The distribution's BFF client is rewritten last, after
+the old origin is retired and its service accounts have moved, so a convergence that fails on the way
+finishes both on its next run.
+
+The authorization and device endpoints read the same record: they stamp each grant, and refuse with
+`invalid_target` a request for an origin that is out of use, one that was pushed before the retirement
+included. Machine requests keep no grant and are not compared with it: they are decided by the
+client's own permissions, which the retirement and the move take away.
+
+A device request's resources are carried into its codes. A token request against a stored grant
+narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the rotated refresh token keeps
+the grant, so every refresh is evaluated against the original authorization.
 
 A token's audience is exactly its named resources — for a machine token (`MachineTokenAudiences`,
 for `client_credentials` and token exchange) and an interactive one (`TellmaPrincipalFactory`)
@@ -215,7 +261,8 @@ origin, and one without a resource for the identity server's own APIs.
 A `Native` seed entry with `ThirdParty` is third-party software, such as a coding agent: it carries
 no `tellma:first_party` marker, so no first-party treatment applies to it, and its consent is always
 explicit. Remembered consent is bound to places: every permanent authorization records the resources
-the user granted the client through it (`AuthorizationResources`, property `tellma:resources`), and
+the user granted the client through it (`AuthorizationResources`, property `tellma:resources`, with
+the last origin retirement they were recorded after in `tellma:resources_sequence`), and
 an explicit-consent request naming a resource its authorization does not cover shows the consent
 page again (`consent_required` under `prompt=none`); accepting adds the resource to that same
 authorization rather than creating a second. Grants of one user to one client may extend that

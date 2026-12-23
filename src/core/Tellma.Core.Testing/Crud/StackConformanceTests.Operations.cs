@@ -63,7 +63,10 @@ namespace Tellma.Core.Testing.Crud
             // An import inspection and an import name an upload that does not exist, so each answers
             // the upload as not found. A background import keeps the request as an import row that
             // owns the upload, so the row's save refuses the upload as one it cannot attach. A
-            // background export answers its queued job.
+            // background export answers its queued job. Either start may be refused before that, for
+            // a sensitive securable its run would exercise.
+            ISecurableRegistry securables = Harness.Services.GetRequiredService<ISecurableRegistry>();
+            Dictionary<string, ApiActionDescriptor> apis = new(StringComparer.Ordinal);
             foreach (ApiActionDescriptor action in Stack.Actions.OfType<ApiActionDescriptor>())
             {
                 Reach reach = action.RequestType == typeof(StartImportRequest)
@@ -71,7 +74,9 @@ namespace Tellma.Core.Testing.Crud
                     : action.RequestType == typeof(InspectImportRequest) || action.RequestType == typeof(ImportRequest)
                     ? Reach.UploadNotFound
                     : Reach.Answers;
-                operations.Add(($"the API action {action.Name}", true, reach, (scope, _) => InvokeAsync(scope, action)));
+                string called = $"the API action {action.Name}";
+                apis[called] = action;
+                operations.Add((called, true, reach, (scope, _) => InvokeAsync(scope, action)));
             }
 
             operations.Add(("an undeclared action", false, Reach.Answers, (scope, id) => ActAsync(scope, "conformance-undeclared", id, null)));
@@ -86,6 +91,11 @@ namespace Tellma.Core.Testing.Crud
                 if (!served)
                 {
                     Assert.True(failure is InvalidOperationException, $"{Stack.Resource} omits {name}, yet its service answered {failure?.GetType().Name ?? "a result"} rather than refusing it.");
+                    continue;
+                }
+
+                if (apis.TryGetValue(name, out ApiActionDescriptor? api) && BackgroundStartRefusals.IsRightful(securables, Stack.Resource, api, ApiActionArguments(api), failure))
+                {
                     continue;
                 }
 

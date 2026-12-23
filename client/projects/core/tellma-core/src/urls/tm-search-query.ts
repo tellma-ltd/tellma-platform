@@ -5,6 +5,9 @@
 
 import { tmStripBidiControls } from '@tellma/core-ui/l10n';
 
+import { tmDecodeBase64Url } from '../json/tm-base64-url';
+import { tmParseJsonObject } from '../state/tm-storage-json';
+
 // The search query's URL codec (spec 0024 §9.5). A search page's whole query
 // state rides its URL: every field in the query string, in one canonical
 // order with the defaults left out, except the advanced filter, which rides
@@ -135,26 +138,6 @@ function toBase64Url(text: string): string {
 }
 
 /**
- * Decodes base64url text, padded or not, into the string its UTF-8 bytes
- * hold.
- *
- * @param data - The base64url text.
- * @returns The string, or `null` when the text is not base64url or its bytes are not UTF-8.
- */
-function fromBase64Url(data: string): string | null {
-  if (!/^[A-Za-z0-9_-]*$/.test(data) || data.length % 4 === 1) {
-    return null;
-  }
-  try {
-    const binary = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The `#d=` fragment of a JSON value.
  *
  * @param value - The payload.
@@ -175,18 +158,10 @@ function payloadOf(hash: string): Readonly<Record<string, unknown>> | null | und
   if (!hash.startsWith(FRAGMENT_PREFIX)) {
     return undefined;
   }
-  const text = fromBase64Url(hash.slice(FRAGMENT_PREFIX.length));
-  if (text === null) {
-    return null;
-  }
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? (value as Readonly<Record<string, unknown>>)
-      : null;
-  } catch {
-    return null;
-  }
+  const data = hash.slice(FRAGMENT_PREFIX.length);
+  // The app writes no padding, so a payload that has some is malformed.
+  // An array has none of a payload's members, so its readers refuse it.
+  return data.includes('=') ? null : tmParseJsonObject(tmDecodeBase64Url(data));
 }
 
 // -----------------------------------------------------------------------------

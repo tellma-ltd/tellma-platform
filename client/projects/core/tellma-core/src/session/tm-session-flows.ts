@@ -525,12 +525,10 @@ export class TmSessionFlows {
     // --- 4. A confirmed sign-out waits, without asking again, for a save
     // that started while the confirm was open; a save it already waited the
     // full minute for is not waited for again ---
-    waiting.set(false);
     await overlay.run(
       (async () => {
         if (!answers.busy) {
           await this.#wait(sub, this.#now() + TM_SIGN_OUT_WAIT_MS, waiting);
-          waiting.set(false);
         }
         await this.#leave(sub);
       })(),
@@ -544,7 +542,7 @@ export class TmSessionFlows {
    *
    * @param sub - The user.
    * @param deadline - When the wait ends, in epoch milliseconds.
-   * @param waiting - Set while a save runs, so the overlay says so.
+   * @param waiting - True while a save runs, so the overlay says so; false again once the wait is over.
    * @returns The last answers.
    */
   async #wait(sub: string, deadline: number, waiting: WritableSignal<boolean>): Promise<TmDraftsAnswers> {
@@ -555,6 +553,8 @@ export class TmSessionFlows {
       await delay(WAIT_STEP_MS - TM_DRAFTS_QUERY_MS);
       answers = await this.#ask(sub);
     }
+    // The overlay outlasts the wait: from here it covers the sign-out itself.
+    waiting.set(false);
     return answers;
   }
 

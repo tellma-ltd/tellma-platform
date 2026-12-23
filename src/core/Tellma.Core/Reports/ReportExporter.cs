@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Excel;
 using Tellma.Core.Localization;
@@ -37,7 +38,7 @@ namespace Tellma.Core.Reports
     /// <param name="engine">The report engine, which pages stored and inline reports.</param>
     /// <param name="registry">The coded reports, by key, with their report and export actions.</param>
     /// <param name="invoker">Invokes a coded report's action under its securable.</param>
-    /// <param name="access">Checks the caller's read of a coded report before its job is queued.</param>
+    /// <param name="unattended">Checks the caller's read of a coded report before its job is queued.</param>
     /// <param name="workbooks">Writes the pages as a workbook.</param>
     /// <param name="contexts">Builds a workbook's context from the request's.</param>
     /// <param name="starts">Queues the background export.</param>
@@ -48,7 +49,7 @@ namespace Tellma.Core.Reports
         ReportEngine engine,
         CodedReportRegistry registry,
         IApiActionInvoker invoker,
-        IAccessEvaluator access,
+        UnattendedWork unattended,
         ReportWorkbooks workbooks,
         ExcelContextFactory contexts,
         ExcelJobStarts starts,
@@ -77,8 +78,8 @@ namespace Tellma.Core.Reports
         /// <summary>The action invoker.</summary>
         private readonly IApiActionInvoker _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
 
-        /// <summary>The access evaluator.</summary>
-        private readonly IAccessEvaluator _access = access ?? throw new ArgumentNullException(nameof(access));
+        /// <summary>Checks the grant of work a job runs as the caller.</summary>
+        private readonly UnattendedWork _unattended = unattended ?? throw new ArgumentNullException(nameof(unattended));
 
         /// <summary>The workbook writer.</summary>
         private readonly ReportWorkbooks _workbooks = workbooks ?? throw new ArgumentNullException(nameof(workbooks));
@@ -141,11 +142,15 @@ namespace Tellma.Core.Reports
         ///     The request names no report or more than one, an unknown key, or a coded report whose
         ///     export is its own or none; or the arguments name a parameter twice in two cases.
         /// </exception>
-        /// <exception cref="ValidationException">A required argument is missing, or an argument does not convert, at <c>arguments.&lt;key&gt;</c>.</exception>
+        /// <exception cref="ValidationException">
+        ///     A required argument is missing, or an argument does not convert, at <c>arguments.&lt;key&gt;</c>;
+        ///     or the report reads under a sensitive securable, so it exports only while the caller waits.
+        /// </exception>
         public async Task<JobAccepted> StartAsync(ReportExportRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
             string title;
+            IEnumerable<SecurableRef> pairs;
             if (Coded(request) is CodedReportDescriptor coded)
             {
                 // --- A coded report: the platform's export only; a custom export is synchronous ---
@@ -162,22 +167,25 @@ namespace Tellma.Core.Reports
                 }
 
                 ApiActionDescriptor action = ActionOf(coded);
-                _ = await _access.RequireAsync(coded.Securable.Resource, coded.Securable.Action, cancellationToken).ConfigureAwait(false);
+                SecurableRef securable = new(coded.Securable.Resource, coded.Securable.Action);
+                await _unattended.RequireGrantAsync(securable, cancellationToken).ConfigureAwait(false);
                 _ = Bind(coded, action, request.Arguments);
                 RequestContext context = _accessor.Current;
+                pairs = [securable];
                 title = _titles.Keyed(coded.TitleKey, context.TenantSettings, ContentSlots.Of(context) - 1);
             }
             else
             {
                 // --- A stored or an inline report: loaded, and its root's read checked ---
                 ReportSource source = Source(request);
-                (ReportKind kind, string? described) = await _engine.DescribeAsync(source, request.Arguments, cancellationToken).ConfigureAwait(false);
+                (ReportKind kind, string? described, IReadOnlyList<string> reads) = await _engine.DescribeAsync(source, request.Arguments, cancellationToken).ConfigureAwait(false);
                 title = described ?? (source is ReportSource.Inline inline ? inline.Title ?? inline.Root : kind.ToString());
+                pairs = reads.Select(static entity => new SecurableRef(entity, AccessActions.Read));
             }
 
             ReportExportJobArguments arguments = new(CoreResources.Report, _starts.Culture, request);
             JobMessage label = new(JobLabel, new Dictionary<string, object?>(StringComparer.Ordinal) { [TitleArgument] = title });
-            return await _starts.ExportAsync(arguments, label, cancellationToken).ConfigureAwait(false);
+            return await _starts.ExportAsync(arguments, pairs, label, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>Runs a report's export in its background job, as its requester, under the job's localization.</summary>

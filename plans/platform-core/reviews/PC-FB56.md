@@ -318,3 +318,33 @@ written again); no limit was raised.
 `lint:test` (624 passed) and `api:check` (no golden changed) are clean; `size:check` has `@tellma/core` alone over, as at the base; the
 Acme Release publish has only the `initialJs` warning (244.06 KB); `attention-keyboard` in Chromium, en and ar, on a container: 6 passed.
 Not run: the full client suites again, the other browser specs, Firefox and WebKit, and the .NET suites, as no C# changed.
+
+## Merge of the integration branch (c1ef516cf)
+
+Six files conflicted; the rest merged by text.
+
+- **`dirty` counts all three**: a working copy that differs from the base, a cell a grid still holds, and a picked file not stored
+  yet. The comments of the record and the context, and the README, say so.
+- **The draft writer does not read `dirty`.** It writes while the copy differs from the base or a grid holds a cell, and clears the
+  draft it wrote once neither is so. A picked file alone writes no draft and keeps none alive. A new test in
+  `tm-details-save-cells.spec.ts` holds a cell and an upload at once, and lets them go one after the other.
+- **A draft that could not be opened** keeps the other branch's mark and notice, behind this branch's `#gone` check.
+- **"Discard changes?" from the dialogs' chunk**: the tests here that press Cancel already waited for the question.
+- **The signature**: `uploadedSrc` and the other branch's shared text for a file too large sit side by side in the value editor.
+- **`session-sign-out.spec.ts`** is the other branch's version, with the hub-lock wait of R1-8.
+- **The drafts answer of R1-5** now also covers a held cell, through the page context's `dirty`, before its draft is written.
+
+**Sizes, no limit raised:** `@tellma/core` 57.92 of 58; `/details` 30.45 of 30.5 (31,178 B), its draft chunk 2.01 of 2.5 and save chunk 6.98
+of 7; `/attention-rows` 7.49 of 7.5; `/drafts` 1.46 of 1.5; grid-engine 15.01 of 15.04. Acme: `initialJs` 243.87, so its warning is gone,
+`searchRoute` 121.83 of 122, `detailsRoute` 86.17 of 94.5, first frame 56.36 of 56.5.
+
+**Checks on the merged tree:** `build`, `size:check`, `lint`, `typecheck`, `typecheck:emitted`, `api:check`, `lint:test` (624 passed), the
+browser suite's lint and typecheck, the solution build (0 warnings) and the Acme Release publish are clean. .NET:
+`Tellma.Core.AspNetCore.Tests` 1,220, `Tellma.Core.Tests` 7,966, `Tellma.Core.Abstractions.Tests` 1,093 and `Tellma.Core.Testing.Tests` 182
+passed. Browser, Chromium, en and ar, on a container: `attention-keyboard`, `attention-panels`, `signature-geometry`, `details-cells`,
+`details-draft`, `session`, `session-sign-out` and `device-zone`, 64 passed at the first run.
+- **The full core client run**: 5,304 passed, 15 failed in 10 files, on waits and time limits with the machine at full load. Each of the
+  10 files then passed whole when run alone.
+- **`SupportRequestTests`** failed one existing test on its 5 s tolerance for a time stamp (17 of 18 passed), as before; run again, all 18 passed.
+- **Not run on the merged tree:** the core-ui, locale-ar and Acme client suites, the other browser specs, Firefox and WebKit, the
+  identity server's tests and the other integration suites.

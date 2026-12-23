@@ -13,7 +13,7 @@ import { TmIcon } from '@tellma/core-ui/icon';
 import { TmInput } from '@tellma/core-ui/input';
 import { TmProgressRing } from '@tellma/core-ui/progress-ring';
 import { TmApi, type TmBlobDescriptor, TmEntities, type TmId, type TmJsonObject, TmLocalization, TmServerText } from '@tellma/core';
-import { TmFormats, ɵtmByteSize, tmCheckBlobFile } from '@tellma/core/entity';
+import { TmFormats, ɵtmByteSize, tmCheckBlobFile, ɵtmFileTooLarge } from '@tellma/core/entity';
 import { tmUploadFailure } from '@tellma/core/uploads';
 
 import type { ɵTmChildFileItem, ɵTmChildFilesRef, ɵTmChildFilesShape } from './tm-child-files-body';
@@ -406,11 +406,8 @@ export class ɵTmChildFilesEditor {
    * @returns The message.
    */
   #refusal(shape: ɵTmChildFilesShape, file: File, reason: TmFileRejectionReason): string {
-    const message =
-      reason === 'size'
-        ? this.#l10n.ɵtext('tm.value.fileTooLarge', { max: ɵtmByteSize(shape.policy.maxSize, untracked(this.#l10n.locale)) })
-        : this.#l10n.ɵtext('tm.value.fileType');
-    return untracked(this.#l10n.ɵtext('tm.details.fileRefused', { name: file.name, message: untracked(message) }));
+    const message = reason === 'size' ? ɵtmFileTooLarge(this.#l10n, shape.policy.maxSize) : untracked(this.#l10n.ɵtext('tm.value.fileType'));
+    return untracked(this.#l10n.ɵtext('tm.details.fileRefused', { name: file.name, message }));
   }
 
   /**

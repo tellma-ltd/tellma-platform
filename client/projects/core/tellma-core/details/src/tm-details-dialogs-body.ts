@@ -10,8 +10,8 @@ import { TM_NOW, TmLaunchCache, TmLocalization, TmPageContexts, type TmStringTre
 
 import type { TmConflictInfo } from './tm-details-dialogs';
 
-// The editor's dialogs' copy and logic (spec 0031 §9.1, §9.2, §11.3), loaded
-// on first use: each is a `TmConfirm` alert dialog focused on its primary
+// The editor's dialogs' copy and logic (spec 0031 §3.4, §9.1, §9.2, §11.3),
+// loaded as an edit starts, else on first use: each is a `TmConfirm` alert dialog focused on its primary
 // choice, so Escape answers the safe way. The concurrency dialog's copy
 // names who saved the newer version: another user by name, the current
 // user in another tab or window, or no one known; its choice is recorded
@@ -41,6 +41,12 @@ export const TM_DETAILS_DIALOGS_STRINGS_EN = {
     message: "This record has unsaved changes. They're lost if you leave now.",
     discard: 'Discard changes',
     stay: 'Stay',
+  },
+  discard: {
+    title: 'Discard changes?',
+    message: 'Your changes to this record will be lost.',
+    confirm: 'Discard changes',
+    keep: 'Keep editing',
   },
 } as const satisfies TmStringTree;
 
@@ -156,4 +162,24 @@ export async function ɵtmLeaveDialog(injector: Injector): Promise<'discard' | '
     initialFocus: 'stay',
   });
   return answer ?? 'stay';
+}
+
+/**
+ * Asks whether to give an edit's changes up. Internal: `TmDetailsDialogs.ɵdiscard` calls it.
+ *
+ * @param injector - The app's injector.
+ * @returns Whether to discard them; Escape keeps the edit.
+ */
+export async function ɵtmDiscardDialog(injector: Injector): Promise<boolean> {
+  const text = strings(injector);
+  const answer = await ask<'discard' | 'keep'>(injector, 'discard', {
+    title: text('discard.title'),
+    message: text('discard.message'),
+    choices: [
+      { key: 'discard', label: text('discard.confirm'), variant: 'ghost' },
+      { key: 'keep', label: text('discard.keep'), variant: 'primary' },
+    ],
+    initialFocus: 'keep',
+  });
+  return answer === 'discard';
 }

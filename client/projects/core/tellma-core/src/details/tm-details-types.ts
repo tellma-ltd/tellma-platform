@@ -42,6 +42,8 @@ export interface TmDetailsDraft {
   readonly savingAt?: number;
   /** Whether the working copy changed a secret value, which the draft never keeps; absent when it changed none. */
   readonly withheld?: true;
+  /** How many cells of its child grids held text that was no value yet, which the draft never keeps; absent when none did. */
+  readonly unkept?: number;
   /** The staged uploads the working copy references, for their previews. */
   readonly uploads?: readonly TmBlobDescriptor[];
   /** The selected tab of each tab group, by the group's id. */

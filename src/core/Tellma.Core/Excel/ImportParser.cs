@@ -30,9 +30,6 @@ namespace Tellma.Core.Excel
     /// <param name="decoders">What each mapped column decodes into.</param>
     internal sealed class ImportParser(EntityMetadata entity, StackLimits limits, ExcelOptions options, ExcelContext context, ImportDecoders decoders)
     {
-        /// <summary>How many rows the parse reads between two checks of its cancellation.</summary>
-        private const int CancellationStride = 1024;
-
         /// <summary>The stack's entity.</summary>
         private readonly EntityMetadata _entity = entity ?? throw new ArgumentNullException(nameof(entity));
 
@@ -124,12 +121,12 @@ namespace Tellma.Core.Excel
         {
             if (workbook.CompressedBytes > _options.MaxSynchronousImportFileBytes)
             {
-                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes);
+                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes, atomicAllowed: null);
             }
 
             if (workbook.UncompressedBytes > _options.MaxSynchronousImportUncompressedBytes)
             {
-                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.UncompressedBytes, _options.MaxSynchronousImportUncompressedBytes);
+                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.UncompressedBytes, _options.MaxSynchronousImportUncompressedBytes, atomicAllowed: null);
             }
         }
 
@@ -423,7 +420,6 @@ namespace Tellma.Core.Excel
             long total = 0;
             long parents = 0;
             bool over = false;
-            int read = 0;
             List<SheetCell> cells = [];
             foreach (ImportSheet sheet in sheets)
             {
@@ -432,10 +428,7 @@ namespace Tellma.Core.Excel
                 using SheetReader reader = workbook.OpenSheet(sheet.Mapped.Sheet);
                 while (true)
                 {
-                    if (++read % CancellationStride == 0)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
 
                     // --- Past a limit, the rest is skimmed for its size alone ---
                     if (over)
@@ -482,11 +475,13 @@ namespace Tellma.Core.Excel
                 return;
             }
 
-            // --- The row limit crossed, by the true counts ---
+            // --- The row limit crossed, by the true counts; a sheet that declared fewer rows than it
+            // holds was planned by the declared ones, so the refusal tells the true answer ---
             (long rows, long maxRows) = total > _options.MaxSynchronousImportRows ? (total, _options.MaxSynchronousImportRows)
                 : parents > ceiling ? (parents, ceiling)
                 : (total, (long)_limits.MaxRowsPerSave);
-            throw ImportFaults.TooLargeForSynchronous(rows, maxRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes);
+            bool atomicAllowed = AtomicImportCeiling.Crossed(total, parents, _limits, _options.MaxAtomicImportRows) is null;
+            throw ImportFaults.TooLargeForSynchronous(rows, maxRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes, atomicAllowed);
         }
 
         /// <summary>Decodes one data row's mapped cells, raising each cell that does not decode.</summary>
