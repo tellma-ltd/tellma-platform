@@ -148,7 +148,8 @@ describe('TmAttention', () => {
 
       // --- A refresh, which no press asked for, is reported alone ---
       await attention.refresh('assignments');
-      expect(rig.telemetry.recent().filter((item) => item.kind === 'error')).toHaveLength(1);
+      // Another chunk an idle moment loads may meet the lost module too, so only the model's own report counts.
+      expect(rig.telemetry.recent().filter((item) => item.props['where'] === 'tm-attention')).toHaveLength(1);
       expect(reload).not.toHaveBeenCalled();
       expect(show).not.toHaveBeenCalled();
 

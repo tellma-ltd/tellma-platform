@@ -53,6 +53,17 @@ async function spendRecovery(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Opens the tenant's home, so the tab has a document of the app, whose
+ * session storage a script may write.
+ *
+ * @param page - The page, signed in.
+ */
+async function openHome(page: Page): Promise<void> {
+  await page.goto('/1');
+  await expect(attentionButton(page, 'bell')).toBeVisible({ timeout: 20_000 });
+}
+
 /** How the refusal to reload over unsaved work begins, in each language. */
 const BLOCKED: Readonly<Record<AcmeLanguage, string>> = {
   en: 'This needs a reload, which could lose unsaved work.',
@@ -226,6 +237,7 @@ test.describe('a chunk that fails to load', () => {
     cast,
   }) => {
     await signInAs(page, cast.user);
+    await openHome(page);
     await spendRecovery(page);
     const failed = await failChunksWith(page, BELL_PANEL);
     await page.goto('/1/customers');
@@ -268,6 +280,7 @@ test.describe('a chunk that fails to load', () => {
     cast,
   }) => {
     await signInAs(page, cast.admin);
+    await openHome(page);
     await spendRecovery(page);
     const failed = await failChunksWith(page, DEFINITION_PANEL);
     await page.goto('/1/reports/new?root=acme.Customer');
