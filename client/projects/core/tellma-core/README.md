@@ -1880,7 +1880,9 @@ export default class CustomerDetails {
   reason shown with the drop zone's refusals. When the edit side fails to load, the grid and the
   list say so in edit mode, with Try again. Both load through `when` triggers rather than
   `on viewport` and `on idle`, whose code would ride every app's first frame in `@angular/core`.
-- **Save.** Save checks the form on the client, then sends one write (the base's `modifiedAt`
+- **Save.** Save refuses while a registered collection holds a cell that is still being looked up or
+  whose text its grid rejected, since the copy has that cell's cleared value: the summary lists each
+  such cell and goes to it. Save checks the form on the client, then sends one write (the base's `modifiedAt`
   as its stamp, `Check` concurrency; a create sends no key and no stamp) through the confirmation
   loop under the busy overlay, which blocks the page in the click's frame and shows its scrim
   after 200 ms. The saved read-back becomes the server copy in view mode, the page says "Saved"

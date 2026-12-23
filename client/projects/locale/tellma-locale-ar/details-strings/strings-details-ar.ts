@@ -14,7 +14,7 @@ import type { TmStringTree } from '@tellma/core';
 /**
  * The Arabic of the details page, under `tm`: the toolbar's buttons, the
  * Active, Inactive and Unsaved changes badges, the status lines, the
- * Discard changes question, the notice of a refresh that failed under an edit, the step-up notice and a notice's
+ * Discard changes question, the notices of a refresh that failed under an edit and of a draft that did not load, the step-up notice and a notice's
  * Dismiss, Edit's reason for a record outside the user's permission, and the layout kit's read-only lock, error names,
  * audit card, aside and failed editor load, and its child grids' totals and failed load and its child files' list,
  * the pager's previous and next record, the glyph of a field the assistant filled in, and the action bar's More actions;
@@ -41,6 +41,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     saved: 'تم الحفظ',
     uploadsFailed: 'لم يُحفظ شيء: تعذّر رفع ملف.',
     refreshFailed: 'تعذّر تحديث هذا السجل. تغييراتك محفوظة.',
+    draftFailed: 'تعذّر تحميل تغييراتك غير المحفوظة. لم تُفقد؛ أعد التحميل.',
     retry: 'إعادة المحاولة',
     stepUp: 'سيطلب منك الحفظ تأكيد هويتك.',
     dismiss: 'إغلاق',
@@ -72,7 +73,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
   detailsSave: {
     finishing: 'جارٍ إكمال الرفع…',
     saving: 'جارٍ الحفظ…',
-    heading: 'أصلح {count, plural, one {مشكلة واحدة} two {مشكلتين} few {# مشكلات} many {# مشكلة} other {# مشكلة}} للحفظ',
+    heading: 'أصلح {count, plural, one {مشكلة واحدة} two {مشكلتين} few {# مشكلات} other {# مشكلة}} للحفظ',
     show: 'عرض المشكلات',
     more: 'و{count} أخرى',
     fixed: 'تم الإصلاح',
@@ -80,6 +81,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     cell: '{collection} · الصف {row} · {column}: {message}',
     row: '{collection} · الصف {row}: {message}',
     uploadFailed: 'تعذّر رفع الملف. أعد المحاولة أو أزِله.',
+    held: 'غير جاهز للحفظ بعد.',
   },
   detailsDialogs: {
     conflict: {
@@ -120,8 +122,7 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
   detailsDraft: {
     saving: 'ربما اكتمل حفظك الأخير. تحقّق من السجل قبل الحفظ مرة أخرى.',
     updated: 'حُدِّث {displayName} أثناء تعديلك. استُعيدت تغييراتك؛ راجعها قبل الحفظ.',
-    dropped:
-      '{count, plural, one {تعذّر نقل تغيير واحد.} two {تعذّر نقل تغييرين.} few {تعذّر نقل # تغييرات.} many {تعذّر نقل # تغييرًا.} other {تعذّر نقل # تغيير.}}',
+    dropped: 'تعذّر نقل {count, plural, one {تغيير واحد} two {تغييرين} few {# تغييرات} many {# تغييرًا} other {# تغيير}}.',
     changed: 'تغيّر هذا السجل منذ بدأت تعديله. سيسألك الحفظ عن طريقة حلّ ذلك.',
     restored: 'استُعيدت تغييراتك غير المحفوظة.',
     withheld: 'لم تُحفظ القيم السرية. أدخلها مرة أخرى قبل الحفظ.',

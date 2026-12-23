@@ -23,14 +23,16 @@ const pressVerb = '{gender, select, female {اضغطي} other {اضغط}}';
 const useVerb = '{gender, select, female {استخدمي} other {استخدم}}';
 
 /**
- * Counted rows with full Arabic plural categories. `rowsObject` is the
- * direct object of an imperative (accusative: صفا واحدا); `rowsCounted`
- * follows a «تم …» masdar frame (genitive: صف واحد).
+ * Counted rows with the Arabic plural categories. Throughout this file, a
+ * category worded as `other` is left out, since a count of it then takes
+ * `other`, such as `zero` here. `rowsObject` is the direct object of an
+ * imperative (accusative: صفا واحدا); `rowsCounted` follows a «تم …»
+ * masdar frame (genitive: صف واحد).
  */
 const rowsObject =
-  '{count, plural, zero {# صف} one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}}';
+  '{count, plural, one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}}';
 const rowsCounted =
-  '{count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}';
+  '{count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}';
 
 /**
  * The Arabic translations of the library's built-in strings — same shape as
@@ -52,8 +54,8 @@ export const TM_LOCALE_AR_STRINGS = {
     minDate: `${enter} تاريخا لا يسبق {minDate}`,
     maxDate: `${enter} تاريخا لا يتجاوز {maxDate}`,
     parse: `${enter} رقما صالحا، مثل {example}`,
-    numberPrecision: `${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}}`,
-    precision: `${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}} قبل الفاصلة العشرية`,
+    numberPrecision: `${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}}`,
+    precision: `${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}} قبل الفاصلة العشرية`,
     parseDate: `${enter} تاريخا مثل {example}`,
     parseTime: `${enter} وقتا مثل {example}`,
     dateRangeOrder: 'يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده',
@@ -90,16 +92,16 @@ export const TM_LOCALE_AR_STRINGS = {
     noResults: 'لا توجد نتائج',
     searchFailed: 'فشل البحث',
     moreResults:
-      'يتم عرض {count, plural, zero {# نتيجة} one {نتيجة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}}. {gender, select, female {اكتبي} other {اكتب}} للتصفية.',
+      'يتم عرض {count, plural, one {نتيجة} two {نتيجتين} few {# نتائج} other {# نتيجة}}. {gender, select, female {اكتبي} other {اكتب}} للتصفية.',
     maxItems:
-      'يمكنك اختيار {max, plural, zero {# عنصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرا} other {# عنصر}} كحد أقصى',
+      'يمكنك اختيار {max, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرا} other {# عنصر}} كحد أقصى',
     selectedSummary:
-      '{count, plural, zero {# عنصر محدد} one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرا محددا} other {# عنصر محدد}}: {labels}',
+      '{count, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرا محددا} other {# عنصر محدد}}: {labels}',
     announce: {
       results:
-        '{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجة} other {# نتيجة}}',
+        '{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} other {# نتيجة}}',
       resultsMore:
-        'أكثر من {count, plural, zero {# نتيجة} one {نتيجة واحدة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}} — هناك المزيد',
+        'أكثر من {count, plural, one {نتيجة واحدة} two {نتيجتين} few {# نتائج} other {# نتيجة}} — هناك المزيد',
       noResults: 'لا توجد نتائج',
       searchFailed: 'فشل البحث',
       picked: 'تم اختيار {label}',
@@ -150,13 +152,13 @@ export const TM_LOCALE_AR_STRINGS = {
       selection: 'تم تحديد {rows, number} × {cols, number}',
       selectionAll: 'تم تحديد كل الخلايا',
       copied:
-        'تم نسخ {cells, plural, zero {# خلية} one {خلية واحدة} two {خليتين} few {# خلايا} many {# خلية} other {# خلية}}',
+        'تم نسخ {cells, plural, one {خلية واحدة} two {خليتين} few {# خلايا} other {# خلية}}',
       copyRefused: 'يتعذر نسخ تحديد متعدد النطاقات بهذا الشكل',
       copyFailed: `فشل النسخ — {gender, select, female {حددي} other {حدد}} الخلايا و${copyVerb} مرة أخرى`,
       cutCancelled: 'تم إلغاء القص',
       marqueeCleared: 'تم مسح التحديد',
       pasted:
-        '{cells, plural, =0 {لم يتم لصق أي شيء} one {تم لصق خلية واحدة} two {تم لصق خليتين} few {تم لصق # خلايا} many {تم لصق # خلية} other {تم لصق # خلية}}{errors, plural, =0 {} one {، خطأ واحد} two {، خطآن} few {، # أخطاء} many {، # خطأ} other {، # خطأ}}{pending, plural, =0 {} one {، خلية واحدة قيد المطابقة} two {، خليتان قيد المطابقة} few {، # خلايا قيد المطابقة} many {، # خلية قيد المطابقة} other {، # خلية قيد المطابقة}}',
+        '{cells, plural, =0 {لم يتم لصق أي شيء} one {تم لصق خلية واحدة} two {تم لصق خليتين} few {تم لصق # خلايا} other {تم لصق # خلية}}{errors, plural, =0 {} one {، خطأ واحد} two {، خطآن} few {، # أخطاء} other {، # خطأ}}{pending, plural, =0 {} one {، خلية واحدة قيد المطابقة} two {، خليتان قيد المطابقة} few {، # خلايا قيد المطابقة} other {، # خلية قيد المطابقة}}',
       pasteRowsDropped: `تعذرت إضافة ${rowsCounted} — الجدول لا ينشئ صفوفا`,
       undone:
         '{skipped, plural, =0 {تم التراجع عن {action}} one {تم التراجع عن {action} — صف واحد لم يعد موجودا} two {تم التراجع عن {action} — صفان لم يعودا موجودين} few {تم التراجع عن {action} — # صفوف لم تعد موجودة} many {تم التراجع عن {action} — # صفا لم تعد موجودة} other {تم التراجع عن {action} — # صف لم تعد موجودة}}',
@@ -170,7 +172,7 @@ export const TM_LOCALE_AR_STRINGS = {
       moveRejected: 'يتعذر نقل الصف إلى داخل شجرته الفرعية',
       editorCancelled: 'تم إلغاء التحرير — تمت إزالة {removed, select, row {الصف} other {العمود}}',
       resolved:
-        'تمت مطابقة {count, plural, zero {# تسمية} one {تسمية واحدة} two {تسميتين} few {# تسميات} many {# تسمية} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} few {، # لم تتطابق} many {، # لم تتطابق} other {، # لم تتطابق}}',
+        'تمت مطابقة {count, plural, one {تسمية واحدة} two {تسميتين} few {# تسميات} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} other {، # لم تتطابق}}',
       lazyLoadFailed: 'تعذر تحميل الصفوف الفرعية',
       errorJump: 'الخطأ {index, number} من {count, number}',
       checkedCount: 'تم تحديد {selected, number} من {total, number}',
@@ -184,14 +186,14 @@ export const TM_LOCALE_AR_STRINGS = {
     },
     cellErrors: {
       invalidInput: '«{text}» ليست قيمة {column} صالحة.',
-      precision: `«{text}» يحتوي على خانات أكثر من اللازم — ${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}}.`,
+      precision: `«{text}» يحتوي على خانات أكثر من اللازم — ${enter} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}}.`,
       notFound: 'لا يوجد {collection} باسم «{label}»',
       ambiguous: '«{label}» يطابق أكثر من {collection}',
       resolutionFailed: 'تعذر التحقق من «{label}» في {collection} — الصقها مجددا لإعادة المحاولة',
       tally:
-        '{count, plural, zero {# خطأ} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأ} other {# خطأ}}',
+        '{count, plural, one {خطأ واحد} two {خطآن} few {# أخطاء} other {# خطأ}}',
       pending:
-        '{count, plural, zero {# خلية} one {خلية واحدة} two {خليتان} few {# خلايا} many {# خلية} other {# خلية}} قيد المطابقة',
+        '{count, plural, one {خلية واحدة} two {خليتان} few {# خلايا} other {# خلية}} قيد المطابقة',
       next: 'الخطأ التالي',
       previous: 'الخطأ السابق',
     },
@@ -383,13 +385,20 @@ export const TM_LOCALE_AR_STRINGS = {
     select: 'تحديد {label}',
     selected: 'تم تحديد {count, number} من {total, number}',
   },
+  datePopup: { failed: 'تعذر تحميل التقويم. اكتب التاريخ بدلا من ذلك.' },
+  gridRecovery: {
+    failed: 'تعذر تحميل المحرر، فلم تتم مطابقة النص المكتوب بعد.',
+    retry: 'إعادة المحاولة',
+    discard: 'تجاهل',
+    discarded: 'تم تجاهل النص المكتوب',
+  },
   pivot: {
     subtotal: 'إجمالي {label}',
     direct: '(مباشر)',
     notActivatable: 'في هذا التقرير، تفتح الخلايا الأكثر تفصيلا فقط صفوفها.',
     rowExpanded: `تم توسيع {label}، ${rowsCounted}`,
     columnExpanded:
-      'تم توسيع {label}، {count, plural, zero {# عمود} one {عمود واحد} two {عمودين} few {# أعمدة} many {# عمودا} other {# عمود}}',
+      'تم توسيع {label}، {count, plural, one {عمود واحد} two {عمودين} few {# أعمدة} many {# عمودا} other {# عمود}}',
     collapsed: 'تم طي {label}',
   },
   tilesTree: {
@@ -405,7 +414,7 @@ export const TM_LOCALE_AR_STRINGS = {
       doughnut: '{title}، مخطط حلقي',
     },
     description:
-      '{count, plural, zero {# نقطة} one {نقطة واحدة} two {نقطتان} few {# نقاط} many {# نقطة} other {# نقطة}}' +
+      '{count, plural, one {نقطة واحدة} two {نقطتان} few {# نقاط} other {# نقطة}}' +
       `، من {min} إلى {max}. ${useVerb} «عرض كجدول» لقراءة كل القيم.`,
     share: '{share} ({value})',
     point: '{label}: {value}',

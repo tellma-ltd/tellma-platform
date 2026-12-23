@@ -35,6 +35,7 @@ export {
   type TmDetailsCrumb,
   type TmDetailsEditOptions,
   type TmDetailsFieldRef,
+  type TmDetailsHeldCell,
   type TmDetailsMode,
   type TmDetailsRefreshOptions,
   type TmDetailsStatus,
@@ -48,6 +49,7 @@ export { TmDetailsCard, TmDetailsCardSection } from './src/tm-details-card';
 export { TmField, type TmFieldEditContext, TmFieldEdit, TmFieldView, type TmFieldViewContext, ɵtmFieldEditorLoader } from './src/tm-field';
 export { TmFieldGroup } from './src/tm-field-group';
 export { TmChildGrid } from './src/tm-child-grid';
+export { ɵtmGridCells } from './src/tm-details-grid-cells';
 export { TmChildFiles } from './src/tm-child-files';
 export { TmDetailsTab, TmDetailsTabContent, TmDetailsTabs } from './src/tm-details-tabs';
 export { TM_DETAILS_SCOPE as ɵTM_DETAILS_SCOPE, TmDetailsScope as ɵTmDetailsScope, ɵtmElementShown } from './src/tm-details-scope';

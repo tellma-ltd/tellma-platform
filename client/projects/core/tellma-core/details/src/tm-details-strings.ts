@@ -26,6 +26,7 @@ export const TM_DETAILS_STRINGS_EN = {
   saved: 'Saved',
   uploadsFailed: "Nothing was saved: a file didn't upload.",
   refreshFailed: "This record couldn't be refreshed. Your changes are kept.",
+  draftFailed: "Your unsaved changes couldn't be loaded. They are kept: reload the page to try again.",
   retry: 'Try again',
   stepUp: "Saving asks you to confirm it's you.",
   dismiss: 'Dismiss',

@@ -247,7 +247,12 @@ export class TmGridEditState<T = unknown> {
       handle.finalize();
       return null; // the row vanished mid-edit; reconcile already announced
     }
-    const write = this.buildWrite(rowId, session.cell, column.clearedValue, null);
+    // The text is what a redo restores: its lookup is over by then, yet the
+    // text must still hold the cell.
+    const write = this.buildWrite(rowId, session.cell, column.clearedValue, {
+      rawText: text,
+      reason: 'resolutionFailed',
+    });
     if (write !== null) {
       handle.applyWrites([write]);
     }

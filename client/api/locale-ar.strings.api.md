@@ -17,8 +17,8 @@ export const TM_LOCALE_AR_STRINGS: {
         readonly minDate: "{gender, select, female {أدخلي} other {أدخل}} تاريخا لا يسبق {minDate}";
         readonly maxDate: "{gender, select, female {أدخلي} other {أدخل}} تاريخا لا يتجاوز {maxDate}";
         readonly parse: "{gender, select, female {أدخلي} other {أدخل}} رقما صالحا، مثل {example}";
-        readonly numberPrecision: "{gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}}";
-        readonly precision: "{gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}} قبل الفاصلة العشرية";
+        readonly numberPrecision: "{gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}}";
+        readonly precision: "{gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}} قبل الفاصلة العشرية";
         readonly parseDate: "{gender, select, female {أدخلي} other {أدخل}} تاريخا مثل {example}";
         readonly parseTime: "{gender, select, female {أدخلي} other {أدخل}} وقتا مثل {example}";
         readonly dateRangeOrder: "يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده";
@@ -52,12 +52,12 @@ export const TM_LOCALE_AR_STRINGS: {
         readonly magnifier: "بحث متقدم";
         readonly noResults: "لا توجد نتائج";
         readonly searchFailed: "فشل البحث";
-        readonly moreResults: "يتم عرض {count, plural, zero {# نتيجة} one {نتيجة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}}. {gender, select, female {اكتبي} other {اكتب}} للتصفية.";
-        readonly maxItems: "يمكنك اختيار {max, plural, zero {# عنصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرا} other {# عنصر}} كحد أقصى";
-        readonly selectedSummary: "{count, plural, zero {# عنصر محدد} one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرا محددا} other {# عنصر محدد}}: {labels}";
+        readonly moreResults: "يتم عرض {count, plural, one {نتيجة} two {نتيجتين} few {# نتائج} other {# نتيجة}}. {gender, select, female {اكتبي} other {اكتب}} للتصفية.";
+        readonly maxItems: "يمكنك اختيار {max, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرا} other {# عنصر}} كحد أقصى";
+        readonly selectedSummary: "{count, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرا محددا} other {# عنصر محدد}}: {labels}";
         readonly announce: {
-            readonly results: "{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجة} other {# نتيجة}}";
-            readonly resultsMore: "أكثر من {count, plural, zero {# نتيجة} one {نتيجة واحدة} two {نتيجتين} few {# نتائج} many {# نتيجة} other {# نتيجة}} — هناك المزيد";
+            readonly results: "{count, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} other {# نتيجة}}";
+            readonly resultsMore: "أكثر من {count, plural, one {نتيجة واحدة} two {نتيجتين} few {# نتائج} other {# نتيجة}} — هناك المزيد";
             readonly noResults: "لا توجد نتائج";
             readonly searchFailed: "فشل البحث";
             readonly picked: "تم اختيار {label}";
@@ -87,10 +87,10 @@ export const TM_LOCALE_AR_STRINGS: {
             readonly copyWithHeaders: "{gender, select, female {انسخي} other {انسخ}} مع العناوين";
             readonly paste: "{gender, select, female {الصقي} other {الصق}}";
             readonly pasteHint: "{gender, select, female {اضغطي} other {اضغط}} على {shortcut} للصق";
-            readonly insertAbove: "{gender, select, female {أدرجي} other {أدرج}} {count, plural, zero {# صف} one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}} أعلاه";
-            readonly insertBelow: "{gender, select, female {أدرجي} other {أدرج}} {count, plural, zero {# صف} one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}} أدناه";
+            readonly insertAbove: "{gender, select, female {أدرجي} other {أدرج}} {count, plural, one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}} أعلاه";
+            readonly insertBelow: "{gender, select, female {أدرجي} other {أدرج}} {count, plural, one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}} أدناه";
             readonly insertChild: "{gender, select, female {أدرجي} other {أدرج}} صفا فرعيا";
-            readonly deleteRows: "{gender, select, female {احذفي} other {احذف}} {count, plural, zero {# صف} one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
+            readonly deleteRows: "{gender, select, female {احذفي} other {احذف}} {count, plural, one {صفا واحدا} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
         };
         readonly op: {
             readonly cellEdit: "تحرير خلية";
@@ -106,23 +106,23 @@ export const TM_LOCALE_AR_STRINGS: {
         readonly announce: {
             readonly selection: "تم تحديد {rows, number} × {cols, number}";
             readonly selectionAll: "تم تحديد كل الخلايا";
-            readonly copied: "تم نسخ {cells, plural, zero {# خلية} one {خلية واحدة} two {خليتين} few {# خلايا} many {# خلية} other {# خلية}}";
+            readonly copied: "تم نسخ {cells, plural, one {خلية واحدة} two {خليتين} few {# خلايا} other {# خلية}}";
             readonly copyRefused: "يتعذر نسخ تحديد متعدد النطاقات بهذا الشكل";
             readonly copyFailed: "فشل النسخ — {gender, select, female {حددي} other {حدد}} الخلايا و{gender, select, female {انسخي} other {انسخ}} مرة أخرى";
             readonly cutCancelled: "تم إلغاء القص";
             readonly marqueeCleared: "تم مسح التحديد";
-            readonly pasted: "{cells, plural, =0 {لم يتم لصق أي شيء} one {تم لصق خلية واحدة} two {تم لصق خليتين} few {تم لصق # خلايا} many {تم لصق # خلية} other {تم لصق # خلية}}{errors, plural, =0 {} one {، خطأ واحد} two {، خطآن} few {، # أخطاء} many {، # خطأ} other {، # خطأ}}{pending, plural, =0 {} one {، خلية واحدة قيد المطابقة} two {، خليتان قيد المطابقة} few {، # خلايا قيد المطابقة} many {، # خلية قيد المطابقة} other {، # خلية قيد المطابقة}}";
-            readonly pasteRowsDropped: "تعذرت إضافة {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}} — الجدول لا ينشئ صفوفا";
+            readonly pasted: "{cells, plural, =0 {لم يتم لصق أي شيء} one {تم لصق خلية واحدة} two {تم لصق خليتين} few {تم لصق # خلايا} other {تم لصق # خلية}}{errors, plural, =0 {} one {، خطأ واحد} two {، خطآن} few {، # أخطاء} other {، # خطأ}}{pending, plural, =0 {} one {، خلية واحدة قيد المطابقة} two {، خليتان قيد المطابقة} few {، # خلايا قيد المطابقة} other {، # خلية قيد المطابقة}}";
+            readonly pasteRowsDropped: "تعذرت إضافة {count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}} — الجدول لا ينشئ صفوفا";
             readonly undone: "{skipped, plural, =0 {تم التراجع عن {action}} one {تم التراجع عن {action} — صف واحد لم يعد موجودا} two {تم التراجع عن {action} — صفان لم يعودا موجودين} few {تم التراجع عن {action} — # صفوف لم تعد موجودة} many {تم التراجع عن {action} — # صفا لم تعد موجودة} other {تم التراجع عن {action} — # صف لم تعد موجودة}}";
             readonly redone: "{skipped, plural, =0 {تمت إعادة {action}} one {تمت إعادة {action} — صف واحد لم يعد موجودا} two {تمت إعادة {action} — صفان لم يعودا موجودين} few {تمت إعادة {action} — # صفوف لم تعد موجودة} many {تمت إعادة {action} — # صفا لم تعد موجودة} other {تمت إعادة {action} — # صف لم تعد موجودة}}";
             readonly undoSkipped: "تم تخطي التراجع — الصفوف المتأثرة لم تعد موجودة";
             readonly redoSkipped: "تم تخطي الإعادة — الصفوف المتأثرة لم تعد موجودة";
-            readonly rowsInserted: "تم إدراج {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
-            readonly rowsDeleted: "تم حذف {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}";
-            readonly rowsMoved: "تم نقل {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
+            readonly rowsInserted: "تم إدراج {count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
+            readonly rowsDeleted: "تم حذف {count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}{kept, plural, =0 {} one {؛ تعذر حذف صف واحد} two {؛ تعذر حذف صفين} few {؛ تعذر حذف # صفوف} many {؛ تعذر حذف # صفا} other {؛ تعذر حذف # صف}}";
+            readonly rowsMoved: "تم نقل {count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
             readonly moveRejected: "يتعذر نقل الصف إلى داخل شجرته الفرعية";
             readonly editorCancelled: "تم إلغاء التحرير — تمت إزالة {removed, select, row {الصف} other {العمود}}";
-            readonly resolved: "تمت مطابقة {count, plural, zero {# تسمية} one {تسمية واحدة} two {تسميتين} few {# تسميات} many {# تسمية} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} few {، # لم تتطابق} many {، # لم تتطابق} other {، # لم تتطابق}}";
+            readonly resolved: "تمت مطابقة {count, plural, one {تسمية واحدة} two {تسميتين} few {# تسميات} other {# تسمية}}{errors, plural, =0 {} one {، واحدة لم تتطابق} two {، اثنتان لم تتطابقا} other {، # لم تتطابق}}";
             readonly lazyLoadFailed: "تعذر تحميل الصفوف الفرعية";
             readonly errorJump: "الخطأ {index, number} من {count, number}";
             readonly checkedCount: "تم تحديد {selected, number} من {total, number}";
@@ -134,12 +134,12 @@ export const TM_LOCALE_AR_STRINGS: {
         };
         readonly cellErrors: {
             readonly invalidInput: "«{text}» ليست قيمة {column} صالحة.";
-            readonly precision: "«{text}» يحتوي على خانات أكثر من اللازم — {gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} many {# خانة} other {# خانة}}.";
+            readonly precision: "«{text}» يحتوي على خانات أكثر من اللازم — {gender, select, female {أدخلي} other {أدخل}} رقما لا يتجاوز {maxDigits, plural, one {خانة واحدة} two {خانتين} few {# خانات} other {# خانة}}.";
             readonly notFound: "لا يوجد {collection} باسم «{label}»";
             readonly ambiguous: "«{label}» يطابق أكثر من {collection}";
             readonly resolutionFailed: "تعذر التحقق من «{label}» في {collection} — الصقها مجددا لإعادة المحاولة";
-            readonly tally: "{count, plural, zero {# خطأ} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأ} other {# خطأ}}";
-            readonly pending: "{count, plural, zero {# خلية} one {خلية واحدة} two {خليتان} few {# خلايا} many {# خلية} other {# خلية}} قيد المطابقة";
+            readonly tally: "{count, plural, one {خطأ واحد} two {خطآن} few {# أخطاء} other {# خطأ}}";
+            readonly pending: "{count, plural, one {خلية واحدة} two {خليتان} few {# خلايا} other {# خلية}} قيد المطابقة";
             readonly next: "الخطأ التالي";
             readonly previous: "الخطأ السابق";
         };
@@ -327,12 +327,21 @@ export const TM_LOCALE_AR_STRINGS: {
         readonly select: "تحديد {label}";
         readonly selected: "تم تحديد {count, number} من {total, number}";
     };
+    readonly datePopup: {
+        readonly failed: "تعذر تحميل التقويم. اكتب التاريخ بدلا من ذلك.";
+    };
+    readonly gridRecovery: {
+        readonly failed: "تعذر تحميل المحرر، فلم تتم مطابقة النص المكتوب بعد.";
+        readonly retry: "إعادة المحاولة";
+        readonly discard: "تجاهل";
+        readonly discarded: "تم تجاهل النص المكتوب";
+    };
     readonly pivot: {
         readonly subtotal: "إجمالي {label}";
         readonly direct: "(مباشر)";
         readonly notActivatable: "في هذا التقرير، تفتح الخلايا الأكثر تفصيلا فقط صفوفها.";
-        readonly rowExpanded: "تم توسيع {label}، {count, plural, zero {# صف} one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
-        readonly columnExpanded: "تم توسيع {label}، {count, plural, zero {# عمود} one {عمود واحد} two {عمودين} few {# أعمدة} many {# عمودا} other {# عمود}}";
+        readonly rowExpanded: "تم توسيع {label}، {count, plural, one {صف واحد} two {صفين} few {# صفوف} many {# صفا} other {# صف}}";
+        readonly columnExpanded: "تم توسيع {label}، {count, plural, one {عمود واحد} two {عمودين} few {# أعمدة} many {# عمودا} other {# عمود}}";
         readonly collapsed: "تم طي {label}";
     };
     readonly tilesTree: {

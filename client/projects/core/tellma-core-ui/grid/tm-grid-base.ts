@@ -18,6 +18,7 @@ import {
   output,
   signal,
   type Signal,
+  untracked,
 } from '@angular/core';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Directionality } from '@angular/cdk/bidi';
@@ -44,7 +45,7 @@ import {
   TmGridRowEndHeaderDef,
 } from './tm-grid-templates';
 import { TmGridStateStore } from './tm-grid-state-store';
-import type { TmGridRowActivation, TmGridSort } from './tm-grid-types';
+import type { TmGridHeldCell, TmGridRowActivation, TmGridSort } from './tm-grid-types';
 
 /**
  * Angular's development-mode flag. A production build defines it `false`,
@@ -233,6 +234,14 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
    * {@link TmGridBase.errorCount} to be 0.
    */
   readonly pendingCount: Signal<number>;
+  /**
+   * The cells whose model value is not what they show, by row and then by
+   * column: those {@link TmGridBase.pendingCount} counts, and those holding
+   * text the grid rejected. A save must refuse while there is any, since
+   * the model holds their cleared values; each one names its cell for
+   * {@link TmGridBase.scrollToRow}.
+   */
+  readonly heldCells: Signal<readonly TmGridHeldCell[]>;
   /** The scroll container's element id — what a driver's `aria-controls` names. */
   readonly controlsId: Signal<string>;
   /**
@@ -313,6 +322,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     });
     this.errorCount = this.core.errorCount;
     this.pendingCount = this.core.pendingCount;
+    this.heldCells = this.core.heldCells;
     this.controlsId = signal(this.core.scrollerId).asReadonly();
     this.activeDescendantId = this.core.activeDescendantId;
     this.pageStep = this.core.pageSize;
@@ -382,8 +392,9 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
   }
 
   /**
-   * Drops the undo/redo history — the consumer calls it at save/cancel
-   * moments and on wholesale reloads.
+   * Drops the undo/redo history, and with it the rejected text and the
+   * lookups in flight its cells hold in place of a value — the consumer
+   * calls it at save/cancel moments and on wholesale reloads.
    */
   clearHistory(): void {
     this.core.clearHistory();
@@ -413,6 +424,18 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
    */
   editActiveCell(): boolean {
     return this.core.editActiveCell();
+  }
+
+  /**
+   * Commits the open editor, as Enter does, and keeps focus on its cell;
+   * without one, nothing happens. A page that saves by a shortcut calls it
+   * first, since focus never left the editor and its text is not yet in
+   * the model.
+   */
+  commitEdit(): void {
+    if (untracked(() => this.core.engine.edit.session()) !== null) {
+      this.core.commitEditor({ refocus: true });
+    }
   }
 
   /**

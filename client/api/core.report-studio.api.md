@@ -7,14 +7,20 @@
 import { AfterViewInit } from '@angular/core';
 import * as _angular_core from '@angular/core';
 import * as _angular_router from '@angular/router';
+import { ApplicationRef } from '@angular/core';
+import { CdkConnectedOverlay } from '@angular/cdk/overlay';
+import { CdkConnectedOverlayConfig } from '@angular/cdk/overlay';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { DestroyableInjector } from '@angular/core';
 import { DestroyRef } from '@angular/core';
 import { EnvironmentProviders } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
+import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
 import { InputSignalWithTransform } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { LogicFn } from '@angular/forms/signals';
 import * as lucide from 'lucide';
 import { ModelSignal } from '@angular/core';
@@ -28,6 +34,7 @@ import { Signal } from '@angular/core';
 import { TemplateRef } from '@angular/core';
 import { Type } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
+import { ViewContainerRef } from '@angular/core';
 import { WritableSignal } from '@angular/core';
 
 // @public

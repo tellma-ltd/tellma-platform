@@ -202,12 +202,18 @@ const loadRestore = (): Promise<typeof import('./tm-details-restore')> =>
   import('./tm-details-restore').then((chunk) => (restoreModule = chunk));
 
 /**
- * Loads the draft's chunk, which a record loads as it enters edit or create
- * mode, and an open whose key holds a draft.
+ * Loads the draft writer's chunk, which a record loads as it enters edit or
+ * create mode.
  *
  * @returns The chunk's exports.
  */
 const loadDraft = (): Promise<typeof import('./tm-details-draft')> => import('./tm-details-draft');
+
+/** The loader of the chunk that resumes a draft, which a test may replace to fail the load. Internal. */
+export const ɵtmDetailsResumeLoader: {
+  /** Loads the chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-resume')>;
+} = { load: () => import('./tm-details-resume') };
 
 // Spec 0031 §16: the page context's members are built in a chunk of their
 // own, loaded beside the first read; until it lands, the route host's
@@ -1166,6 +1172,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     // The working copy returns to the base, so the page is clean whether it leaves or shows the server copy;
     // an edit's base may carry a resumed draft's older stamp, so view mode shows the server copy itself.
     record.model.set((record.mode() === 'edit' ? record.entity() : undefined) ?? record.base() ?? record.model());
+    // The grids' rejected text goes too, or it would show over the restored values in the next edit and hold its Save.
+    record.collections().forEach((collection) => collection.reset?.());
     record.form().reset();
     if (record.mode() === 'create') {
       await this.#leave(record);
@@ -1357,7 +1365,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         void this.#resume(record, draft, null);
       } else {
         this.#resuming.set(record, draft);
-        void loadDraft().catch(() => undefined);
+        // Beside the read, so the draft is at hand as it lands; #resume says so if it cannot load.
+        void ɵtmDetailsResumeLoader.load().catch(() => undefined);
       }
       return record;
     }
@@ -1492,20 +1501,22 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
-   * Resumes a draft once the draft's chunk has loaded; if it cannot load,
-   * the record opens as if there were none, and the draft stays for a later
-   * open.
+   * Resumes a draft once the chunk that does so has loaded. If it cannot load,
+   * the record opens without it and the notice says so; the draft stays for a
+   * later open, so nothing of this record is kept as a draft.
    *
    * @param record - The record.
    * @param draft - The draft.
    * @param fresh - The fresh read of an edited record; `null` for a create.
    */
   async #resume(record: TmDetailsRecordState<T>, draft: TmDetailsDraft, fresh: TmDetailsRecord<T> | null): Promise<void> {
-    let chunk: typeof import('./tm-details-draft');
+    let chunk: typeof import('./tm-details-resume');
     try {
-      chunk = await loadDraft();
+      chunk = await ɵtmDetailsResumeLoader.load();
     } catch {
       if (!this.#destroyed && this.#record() === record) {
+        record.ɵdraftUnopened = true;
+        this.#draftNotice.set(this.#l10n.ɵtext('tm.details.draftFailed'));
         if (fresh === null) {
           record.start(tmDetailsCreateModel(record.descriptor) as T);
         } else {
@@ -1984,13 +1995,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
-   * Clears the record's draft.
+   * Clears the record's draft, unless it is an earlier one that could not be opened.
    *
    * @param record - The record.
    */
   #clearDraft(record: TmDetailsRecordState<T>): void {
     const key = untracked(record.source.draftKey);
-    if (key !== null) {
+    if (key !== null && !record.ɵdraftUnopened) {
       this.#drafts.clear(key);
     }
     // A restored "write in flight" mark ends with the edit: the next edit's draft starts unmarked.

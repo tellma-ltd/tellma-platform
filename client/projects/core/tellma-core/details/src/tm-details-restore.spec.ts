@@ -21,6 +21,7 @@ import { tmEmitCss, tmTokensDefault } from '@tellma/core-ui-tokens';
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails, type TmDetailsContext } from './tm-details-context';
+import { ɵtmDetailsResumeLoader } from './tm-details-controller';
 import { TmDetailsKit } from './tm-details-kit';
 import { TM_DETAILS_RECORD, type TmDetailsChildTarget, type TmDetailsRecordState } from './tm-details-record';
 
@@ -427,6 +428,101 @@ describe('the details restore', () => {
 
     expect([layout().details.mode(), rig.api.calls().filter((call) => call.route.startsWith('customers/'))]).toEqual(['create', []]);
     expect(await (await page()).getNotice()).toBe('Your unsaved changes were restored.');
+  });
+
+  describe('while the code that opens a draft cannot load', () => {
+    /** The notice. */
+    const KEPT = "Your unsaved changes couldn't be loaded. They are kept: reload the page to try again.";
+    const load = ɵtmDetailsResumeLoader.load;
+
+    afterEach(() => (ɵtmDetailsResumeLoader.load = load));
+
+    /** The stored draft as the tab's session storage holds it. */
+    function onDisk(): TmJson {
+      return JSON.parse(JSON.stringify(stored())) as TmJson;
+    }
+
+    /** Fails that code's load. */
+    function fail(): void {
+      ɵtmDetailsResumeLoader.load = () => Promise.reject(new Error('The file did not arrive.'));
+    }
+
+    it('opens a new record empty and says so; typing, then Cancel, leave the draft as it was', async () => {
+      await start();
+      await router.navigateByUrl('/17/customers/new');
+      await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
+      form()['name1']!().value.set('Draft customer');
+      await tmSettleUntil(() => stored()?.['mode'] === 'create', 'the draft is written');
+      const key = draftKey();
+      const draft = onDisk();
+
+      await reload(key, draft);
+      fail();
+      await router.navigateByUrl('/17/customers/new');
+      await tmSettleUntil(() => document.querySelector('tm-details-notice') !== null, 'the notice shows');
+      await tmSettleUntil(() => layout().record.ɵdraft !== null, "the draft's writer starts");
+      expect([await (await page()).getNotice(), layout().details.model()['name1']]).toEqual([KEPT, null]);
+
+      form()['name1']!().value.set('Another customer');
+      await tmSettle();
+      TestBed.inject(TmDrafts).ɵflush();
+      expect([layout().details.dirty(), stored()]).toEqual([true, draft]);
+
+      // --- Nor does clearing the text, which would end this record's own draft ---
+      form()['name1']!().reset();
+      layout().details.update(() => layout().record.base() as TmJsonObject);
+      await tmSettle();
+      expect([layout().details.dirty(), TestBed.inject(TmDrafts).load(key)]).toEqual([false, draft]);
+
+      const cancelling = layout().details.cancel();
+      await tmSettle();
+      await cancelling;
+      expect(TestBed.inject(TmDrafts).load(key)).toEqual(draft);
+    });
+
+    it('opens the server copy and says so; an edit, its save and its mark leave the draft as it was', async () => {
+      await start();
+      const key = await editCustomer();
+      const draft = onDisk();
+
+      await reload(key, draft);
+      fail();
+      await open('/17/customers/5');
+      await tmSettleUntil(() => document.querySelector('tm-details-notice') !== null, 'the notice shows');
+      expect([await (await page()).getNotice(), layout().details.mode(), layout().details.model()['name1']]).toEqual([KEPT, 'view', 'Customer 5']);
+
+      await (await page()).click('edit');
+      await tmSettleUntil(() => document.querySelector('[data-tm-field="Name"] tm-form-field') !== null, 'the controls load');
+      await tmSettleUntil(() => layout().record.ɵdraft !== null, "the draft's writer starts");
+      form()['name1']!().value.set('Edited');
+      await tmSettle();
+      TestBed.inject(TmDrafts).ɵflush();
+      expect([layout().details.dirty(), TestBed.inject(TmDrafts).load(key)]).toEqual([true, draft]);
+      // The notice stays while they edit, since what they type is kept nowhere either.
+      expect(await (await page()).getNotice()).toBe(KEPT);
+
+      rig.api.respond('customers/save', () => customer(5, 'Edited'));
+      await layout().details.save();
+      await tmSettle();
+      expect([writes().length, layout().details.mode(), TestBed.inject(TmDrafts).load(key)]).toEqual([1, 'view', draft]);
+    });
+
+    it('asks for that code beside the read, so the draft is at hand as it lands', async () => {
+      await start();
+      const key = await editCustomer();
+      const draft = stored();
+      await reload(key, draft as TmJson);
+      const asked = vi.fn(load);
+      ɵtmDetailsResumeLoader.load = asked;
+      let answer: () => void = () => undefined;
+      rig.api.respond('customers/get', () => new Promise((resolve) => (answer = () => resolve(customer(5)))));
+      const opening = router.navigateByUrl('/17/customers/5');
+      await vi.waitFor(() => expect(reads().length).toBe(1));
+      expect(asked).toHaveBeenCalledTimes(1);
+      answer();
+      await opening;
+      await resume();
+    });
   });
 
   it.each([
