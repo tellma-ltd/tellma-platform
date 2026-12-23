@@ -22,6 +22,12 @@ namespace Tellma.Core.Tenancy
     ///         suspension that stays ignored.
     ///     </para>
     ///     <para>
+    ///         One use outlasts that bound, and no member here offers it: for
+    ///         <c>Tellma:Catalog:LeaseRenewalGrace</c> longer, the job worker may renew the lease of a
+    ///         job it is already running from the tenant's last-known entry, so a longer outage never
+    ///         starts a running job twice.
+    ///     </para>
+    ///     <para>
     ///         A row whose server is outside <c>Tellma:Sql:AllowedServers</c>, whose location breaks the
     ///         location grammar, or whose profile is not configured stays out of the snapshot and is
     ///         logged at Error, so its tenant answers not-found and no row can send the application's

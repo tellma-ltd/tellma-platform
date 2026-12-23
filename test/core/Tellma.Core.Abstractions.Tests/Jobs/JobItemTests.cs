@@ -3,7 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Globalization;
 using System.Text.Json;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Notifications;
 
@@ -126,6 +128,49 @@ namespace Tellma.Core.Abstractions.Tests.Jobs
         public void Failing_with_no_error_is_refused()
         {
             _ = Assert.Throws<ArgumentNullException>(static () => JobTestItems.Create().Fail(null!));
+        }
+
+        [Fact]
+        public void A_partial_failure_marks_the_item_failed_with_the_actions_code_unfinished_rows_and_results()
+        {
+            JobItem<Job> item = JobTestItems.Create();
+            Assert.False(JobItemMark.Succeeded.HasCommitted);
+            item.Fail(new JobError("Acme.Closed"));
+            Assert.False(item.Mark!.HasCommitted);
+
+            item.FailPartially(new PartialFailureException("Acme.HalfSent", new[] { new { Id = 5, Sent = true } }, ["6", "7"]));
+
+            Assert.Equal((JobItemMarkKind.Failed, "Acme.HalfSent", true), (item.Mark!.Kind, item.Mark.Error!.Code, item.Mark.HasCommitted));
+            Assert.Equal(/*lang=json,strict*/ """{"count":2,"failed":["6","7"],"results":[{"id":5,"sent":true}]}""", item.Mark.ErrorArgumentsJson);
+            Assert.Equal("failure", Assert.Throws<ArgumentNullException>(() => item.FailPartially(null!)).ParamName);
+        }
+
+        [Fact]
+        public void A_partial_failure_leaves_out_what_the_job_cannot_store_and_never_refuses()
+        {
+            JobItem<Job> item = JobTestItems.Create();
+            string[] manyIds = [.. Enumerable.Range(0, 2_000).Select(static id => id.ToString(CultureInfo.InvariantCulture))];
+
+            // --- The ids go first, then the results; the count always stays ---
+            item.FailPartially(new PartialFailureException("partial-failure", new { Sent = 1 }, manyIds));
+            Assert.Equal(/*lang=json,strict*/ """{"count":2000,"results":{"sent":1}}""", item.Mark!.ErrorArgumentsJson);
+
+            item.FailPartially(new PartialFailureException("partial-failure", new string('r', JobLimits.MaxArgumentsLength), ["6"]));
+            Assert.Equal(/*lang=json,strict*/ """{"count":1,"failed":["6"]}""", item.Mark!.ErrorArgumentsJson);
+
+            item.FailPartially(new PartialFailureException("partial-failure", new string('r', JobLimits.MaxArgumentsLength), manyIds));
+            Assert.Equal(/*lang=json,strict*/ """{"count":2000}""", item.Mark!.ErrorArgumentsJson);
+
+            // --- Results that cannot be written as JSON, whatever their members throw ---
+            item.FailPartially(new PartialFailureException("partial-failure", typeof(int), ["6"]));
+            Assert.Equal(/*lang=json,strict*/ """{"count":1,"failed":["6"]}""", item.Mark!.ErrorArgumentsJson);
+            item.FailPartially(new PartialFailureException("partial-failure", new Unreadable(new TimeoutException()), ["6"]));
+            Assert.Equal(/*lang=json,strict*/ """{"count":1,"failed":["6"]}""", item.Mark!.ErrorArgumentsJson);
+
+            // --- The platform's problem code, and one wider than the column, give way to the job's ---
+            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.HasCommitted));
+            item.FailPartially(new PartialFailureException(new string('E', JobLimits.MaxKeyLength + 1), new { Sent = 1 }, []));
+            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.HasCommitted));
         }
 
         [Fact]
@@ -278,5 +323,13 @@ namespace Tellma.Core.Abstractions.Tests.Jobs
         /// <summary>A handler's checkpoint.</summary>
         /// <param name="LastId">The last id processed.</param>
         public sealed record Checkpoint(int LastId);
+
+        /// <summary>Results whose one member throws when it is read.</summary>
+        /// <param name="failure">What reading it throws.</param>
+        private sealed class Unreadable(Exception failure)
+        {
+            /// <summary>Never readable.</summary>
+            public string Value => throw failure;
+        }
     }
 }

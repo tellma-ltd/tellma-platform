@@ -498,7 +498,7 @@ connection string and no secret: a tenant row names a server, a database and a c
 | Piece | What it does |
 |---|---|
 | `CatalogDbContext`, `CatalogMigrations` | The catalog's EF model, in the platform collation with its own conventions (explicit names, `datetimeoffset(3)`, enum columns as `nvarchar(16)` with `CHECK`s, no identity), its sequence `catalog.sq_Tenants` from 1000, and the membership table type. The migrations live in `Tellma.Core.Migrator`; `CatalogMigrations.Latest` names the last, which the web host's startup compares with the catalog's history. |
-| `ITenantRegistry` | The process's snapshot of the tenants with their composed connection strings, probed every `Tellma:Catalog:RefreshInterval` (15 s) and reloaded only when `catalog.CatalogState.Version` differs (`!=`, so a restored older catalog reloads too). Refreshes are single-flight; a forced refresh never joins one already running, so it reads what was committed before it was asked for. Beyond `Tellma:Catalog:MaxStaleness` (5 min) since the last confirmation, or before the first load, every lookup throws `TenantUnavailableException` (`catalog-unavailable`). A row whose server is malformed or outside `Tellma:Sql:AllowedServers`, whose database is malformed, or whose profile is not configured stays out of the snapshot, logged at Error. Listeners (`ITenantStateListener`) hear of every descriptor a reload changed. A host that loads no snapshot at startup (the migrator) refreshes only after its own first load, so it never reads a catalog it has yet to create. |
+| `ITenantRegistry` | The process's snapshot of the tenants with their composed connection strings, probed every `Tellma:Catalog:RefreshInterval` (15 s) and reloaded only when `catalog.CatalogState.Version` differs (`!=`, so a restored older catalog reloads too). Refreshes are single-flight; a forced refresh never joins one already running, so it reads what was committed before it was asked for. Beyond `Tellma:Catalog:MaxStaleness` (5 min) since the last confirmation, or before the first load, every lookup throws `TenantUnavailableException` (`catalog-unavailable`). One use outlasts the bound, through the internal `ILeaseRenewalTenants` alone: for `Tellma:Catalog:LeaseRenewalGrace` (15 min, at most an hour, zero for never) longer, the job worker renews the lease of a job it is already running from the tenant's last-known entry, as long as that entry is `Active` or `ReadOnly` and still names the location the lease was claimed in. A tenant whose state or location this instance wrote is withheld from the renewals, within the bound too, until a reload that began after the write is published (`ILeaseRenewalHold`, which `ITenantCatalog` tells of each such write), so a suspension stops them even when the refresh after it failed. The ages are measured on the monotonic clock, so setting the wall clock moves neither bound. A row whose server is malformed or outside `Tellma:Sql:AllowedServers`, whose database is malformed, or whose profile is not configured stays out of the snapshot, logged at Error. Listeners (`ITenantStateListener`) hear of every descriptor a reload changed. A host that loads no snapshot at startup (the migrator) refreshes only after its own first load, so it never reads a catalog it has yet to create. |
 | The refresh service | Loads the registry at start within 10 seconds: a catalog behind `CatalogMigrations.Latest` fails startup naming the migrator command, as does a missing catalog database in Development (a login the server cuts off before saying why is settled by asking `master` whether the database exists); an unreachable catalog lets the host start not ready while the loop retries. The migrator turns this verification off. |
 | `ITenantConnectionFactory` | A tenant's connection from the snapshot's string, composed with `SqlConnectionStringBuilder` from the profile's fragment, the row's server and database and the deployment id as `Application Name`, with SqlClient's connect retry off (`Connect Retry Count=0`) because the executor owns retry; and the catalog's. No string is cached twice or logged. |
 | `ITenantConnectionProvider` | The data layer's door inside a tenant scope: the snapshot's tenant and a connection to it, for the tenant the scope's request context is bound to and no other. Scoped; it keeps no string of its own, and a tenantless scope gets `InvalidOperationException`. |
@@ -1319,7 +1319,9 @@ attempts, failure notices to the inbox alone, run in a read-only tenant). It rea
 recipients and their stored preferences in one round trip, negotiates each active recipient's
 localization once from their preferences and the tenant's settings, and hands each delivering
 channel, in registration order, the recipients who receive it; then it persists the enlisted writes
-once. A channel that throws fails the claim, and the job retries.
+once. Its frame admits the channels' senders as participants (`INotificationDeliveryFrame`), and no
+other frame does, so a sender that declares `IEnlists<TTarget>` and is contributed by its class
+writes its own rows with the delivery's completion. A channel that throws fails the claim, and the job retries.
 
 `NotificationRetentionHandler` runs `core.notification-retention`, a built-in schedule (id 2) at
 03:30 every day. It deletes read rows older than `ReadRetention`, then unread rows older than
@@ -1508,9 +1510,10 @@ the outbox: to their contact address, else their sign-in address, rendered in th
 language and calendar but in the tenant's time zone (`Email_TestNotification_Subject` and
 `Email_TestNotification_Text`, given the tenant's name and the time sent). A caller with no address,
 or one the outbox would refuse, answers `NoContactAddress`; a host with no email sender answers
-`NotConfigured`; a sent or sandboxed message answers `Sent`. A transport that throws, rejects the
-message or fails transiently is raised as the `email` dependency unavailable, logged as
-`TestEmailFailed` or `TestEmailNotSent` with the transport's detail (the channel adds no address
+`NotConfigured`; a sent or sandboxed message answers `Sent`, and one the provider refused
+`Rejected`. A transport that throws or fails transiently is raised as the `email` dependency
+unavailable. A send that threw is logged as `TestEmailFailed`, and a refusal or a transient failure
+as `TestEmailNotSent`, with the transport's detail (the channel adds no address
 of its own, but the detail may quote one).
 
 ## Entity stacks
@@ -2078,8 +2081,8 @@ tenant, in a job that runs on one and in a provisioning step, refused in any oth
 - **Enlisting.** A writer that declares `IEnlists<TTarget>` adds a save (`EnlistSaveAsync`) or a
   delete by ids (`EnlistDelete`) of the target's stack to a frame. The frame admits it only for a
   pair the registry holds, from a participant of the frame (the host's service, companions and
-  components, a group's own participants, the class an open frame was opened for, or the email
-  outbox, which every frame admits so that any code with a host can enqueue mail), and only
+  components, a group's own participants, the class an open frame was opened for, a channel's
+  sender in the frame of `core.notification-delivery` alone, or the email outbox, which every frame admits so that any code with a host can enqueue mail), and only
   while a pipeline frame validates or before an open frame's `PersistAsync`. A write to the
   writer's own stack is admitted from the open frame of that stack's API action alone, and a root
   id enlisted twice with one target in one frame is refused at the second. The injected
@@ -2881,7 +2884,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), another modifier's name left out for a caller whose `Read` of `core.User` is not unrestricted or who is below the step-up it asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
-| `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Unavailable`, and `Rejected` for a message a platform channel's transport refused outright, still answered as the dependency unavailable) |
+| `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Rejected` and `Unavailable`) |
 
 `client/sync` (`Client/ClientSyncService`, member-only, idempotent, hidden from agents) is the one
 call a browser tab revalidates a tenant's cached documents with. It takes the tags the tab holds
@@ -3138,7 +3141,16 @@ declared as its one write, so no caller authority refuses it:
   row it does not return, or returns under another token, lost its claim, and the whole lease is
   lost. A returned row whose cancel was requested cancels its item alone. A row whose completion is
   being sent is no longer judged, whichever path completes it, and a lease whose rows are all
-  completing is left out, so the renewal never waits on a completion's locks.
+  completing is left out, so the renewal never waits on a completion's locks. While the tenant
+  registry is stale beyond its bound, no scope opens, and `StaleLeaseRenewal` sends this one
+  statement from the registry's last-known entry, on a connection of its own, for the grace the
+  registry allows (`JobLeasesRenewedOnStaleCatalog`), so a longer catalog outage never starts a
+  running job twice. A known suspension or relocation, or the grace's end, lets the lease lapse. A
+  tenant whose state or location this instance wrote renews nothing, in a scope or without one, until
+  the registry has reloaded: a renewal that falls in the moments between the two fails with
+  `catalog-unavailable` and is sent again. No claim, poll or completion goes the stale way, so a job
+  that ends during the outage records no result, not even that an action it ran committed, and runs
+  again once its lease lapsed and the catalog answers.
 - **The append** writes a fenced checkpoint into a handler's own transaction.
 - **The completion** records each job's outcome under the claim's token.
 
@@ -3163,14 +3175,30 @@ under the token, rolling back whatever their transaction carries.
   sends it: until then, executing `JobBatch.Batch` throws `InvalidOperationException`.
 - **Outcomes.** They follow the handler's marks, a requested cancel, then how the invocation
   ended; a retry at the last allowed attempt fails instead. A lost lease records nothing.
+- **Interruptions.** A run that something other than its handler ended is an interruption: the host
+  stopped after the handler had touched the item, or the completion's guard failed. The job keeps its
+  checkpoint and runs again at once, and the claim's attempt is given back, so deploys and permission
+  changes never use up a job's attempts. `Job.Interruptions` counts them, and the interruption that
+  reaches `JobLimits.MaxInterruptions` (20, one limit for every handler) fails the job with
+  `Jobs.InterruptionsExhausted`. A claim the handler never touched is released instead and counts as
+  neither. A crash still spends the attempt it left `Running`.
 - **An action that committed and lost its result.** A `CommittedResultLostException` that escapes the
   handler fails every item it left unmarked with `Jobs.CommittedResultLost`, the items it never started
   included, whatever cancelled the run: the worker cannot tell whose action committed, and a retry
   could commit it twice. A batch handler therefore catches it around each item's action, marks that
   item failed with the code, and goes on with the rest. The outcome stands through a completion that
   fails (a failed guard, a refused or unsent batch). Only a completion nothing could record, after a
-  lost lease or a crash, leaves the item to run again.
-- **Failures.** A failed guard retries every other item at once in a completion of the outcomes alone.
+  lost lease, a crash or a completion refused for good (as in a long catalog outage), leaves the item,
+  and with it the action, to run again.
+- **An action that committed only part of its work.** A `PartialFailureException` follows the same rule,
+  with the action's own code; the platform's `partial-failure` becomes `Jobs.PartialFailure`. The
+  arguments are `count`, the rows that failed or were not attempted, `failed`, their ids, and `results`,
+  the results of the others; the ids, then the results, are left out when they do not fit the column. A
+  batch handler catches it around each item's action and calls `JobItem.FailPartially`. One that escapes
+  is logged as `JobActionPartiallyFailed`.
+- **Failures.** A failed guard interrupts every other item, in a completion of the outcomes alone,
+  but one whose cancel was requested is cancelled, and one the handler never touched before its
+  invocation was cancelled is released.
   Any other failure discards the handler's work and records the outcomes the failure maps to, a
   constraint an enlisted group breaks failing every item with its translated error. A batch that
   could not be sent after the handler threw maps the items by what it threw (a stop, its own error,
@@ -3253,9 +3281,9 @@ refused target fails the whole call at its position):
 
 | Action | Securable | Precondition | Effect |
 |---|---|---|---|
-| `retry` | `Retry` | `Failed` (`Jobs.NotRetryable`) | Pending, due now, attempts and error cleared. |
+| `retry` | `Retry` | `Failed` (`Jobs.NotRetryable`) | Pending, due now, attempts, interruptions and error cleared. |
 | `cancel` | `Cancel` | not ended (`Jobs.NotCancellable`) | A running job, or a pending one already flagged, is flagged and stops at its next renewal; a job waiting for confirmation, or one with a checkpoint, is queued flagged so its next claim records the stop; any other is cancelled at once. Destructive, and served on a read-only tenant. |
-| `resume` | `Resume` | `Held` (`Jobs.NotHeld`) | Pending, due now, cancel flag and error cleared. |
+| `resume` | `Resume` | `Held` (`Jobs.NotHeld`) | Pending, due now, attempts, interruptions, cancel flag and error cleared. |
 | `confirm` | `Confirm` | `PendingConfirmation` (`Jobs.NotPendingConfirmation`), requested by the caller (`Jobs.NotInitiator`), every recorded key among the one to sixteen keys sent | The recorded keys join the job's confirmed keys; pending, due now, from its first attempt. Hidden from MCP. |
 
 Each action's statement is fixed text that repeats its precondition, so a repeat after a commit
@@ -3268,10 +3296,9 @@ self-scope `RequestedById = me()` on `Read`, `Cancel` and `Confirm`, so a member
 confirms the jobs they requested without a role; a row that owns a job reads the job's related
 projection (`Job.Status`) for any reader of that row.
 
-`JobLabels` renders a job's display text in the reader's language: the job's own label with its
-arguments (an `entity` argument that names an entity renders as its plural label), else the
-handler's `JobHandler_<key>` resource when a shared resource declares it, else the handler key. The
-`jobHandlers` section of the client metadata lists every registered handler, by key, with whether a user
+The server stores and sends a job's label key and its arguments and renders neither: the client does,
+in the reader's language, from the job's own label, else the handler's `JobHandler_<key>` resource,
+else the handler key. For it, the `jobHandlers` section of the client metadata lists every registered handler, by key, with whether a user
 schedule may name it, whether it commits in steps, its label key, the key itself as the fallback
 only when no resource declares the label, and the row a succeeded job leaves.
 

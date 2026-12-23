@@ -14,7 +14,7 @@ using Tellma.Testing.Entities;
 namespace Tellma.Testing.Entities.Migrations
 {
     [DbContext(typeof(TellmaFixtureDbContext))]
-    [Migration("20261222073953_Initial")]
+    [Migration("20261222205646_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -1507,6 +1507,11 @@ namespace Tellma.Testing.Entities.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Interruptions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("LabelArgumentsJson")
                         .HasMaxLength(4000)
@@ -21968,6 +21973,7 @@ namespace Tellma.Testing.Entities.Migrations
                 .Column(name: "Status", storeType: "varchar(19)", maxLength: 19)
                 .Column(name: "DueAt", storeType: "datetimeoffset(3)", precision: 3)
                 .Column(name: "Attempts", storeType: "int")
+                .Column(name: "Interruptions", storeType: "int")
                 .Column(name: "LeaseExpiresAt", storeType: "datetimeoffset(3)", nullable: true, precision: 3)
                 .Column(name: "LeaseOwner", storeType: "nvarchar(128)", nullable: true, maxLength: 128)
                 .Column(name: "StartedAt", storeType: "datetimeoffset(3)", nullable: true, precision: 3)
@@ -22296,6 +22302,7 @@ namespace Tellma.Testing.Entities.Migrations
                 .Column(name: "Id", storeType: "int")
                 .Column(name: "Status", storeType: "varchar(19)", maxLength: 19)
                 .Column(name: "Released", storeType: "bit")
+                .Column(name: "Interrupted", storeType: "bit")
                 .Column(name: "RetryAfterSeconds", storeType: "int", nullable: true)
                 .Column(name: "ErrorCode", storeType: "nvarchar(64)", nullable: true, maxLength: 64)
                 .Column(name: "ErrorArgumentsJson", storeType: "nvarchar(4000)", nullable: true, maxLength: 4000)

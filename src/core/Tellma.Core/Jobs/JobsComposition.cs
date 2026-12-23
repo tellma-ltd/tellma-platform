@@ -44,9 +44,6 @@ namespace Tellma.Core.Jobs
             // --- The queue, per scope: it reads the scope's user and confirmations ---
             _ = services.AddScoped<IJobQueue, JobQueue>();
 
-            // --- A job's label in its reader's language, for the server's readers ---
-            _ = services.AddSingleton<JobLabels>();
-
             // --- The execution machinery, one per process: the instruments, the leases this
             // instance holds, their renewal, the English rendering of keys for the log, the runner of
             // claims, the batch slots, the scheduler's tick, the poll round trip that carries it, the
@@ -54,6 +51,7 @@ namespace Tellma.Core.Jobs
             services.TryAddSingleton(TimeProvider.System);
             _ = services.AddSingleton<JobsMetrics>();
             _ = services.AddSingleton<JobLeases>();
+            _ = services.AddSingleton<StaleLeaseRenewal>();
             _ = services.AddSingleton<JobRenewal>();
             _ = services.AddSingleton<IJobRenewal>(static provider => provider.GetRequiredService<JobRenewal>());
             _ = services.AddSingleton<JobLogText>();

@@ -7,9 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Realtime;
-using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Data.Batches;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Jobs
 {
@@ -43,7 +43,10 @@ namespace Tellma.Core.Jobs
     // renewals there; the worker still renews for a running handler's flush or jump until the
     // handler is abandoned, and such a renewal extends the lease only to the final end: it keeps the
     // end the final renewal wrote, or, when that renewal failed, the end it meant to set, estimated
-    // on this instance's clock.
+    // on this instance's clock. While the registry is stale beyond its bound no scope opens, and a
+    // renewal, the final one included, goes through StaleLeaseRenewal for a further bounded period. A
+    // tenant whose state or location this instance wrote is renewed by neither until the registry has
+    // reloaded since: the snapshot, fresh or stale, may still show it as it was (spec 0011 §3.4).
     /// <summary>Renews the leases a tenant's claims hold on this instance, carrying their buffered progress.</summary>
     internal sealed class JobRenewal : IJobRenewal
     {
@@ -52,6 +55,9 @@ namespace Tellma.Core.Jobs
 
         /// <summary>The leases this instance holds.</summary>
         private readonly JobLeases _leases;
+
+        /// <summary>Renews the leases while the tenant registry is too stale to open a scope.</summary>
+        private readonly StaleLeaseRenewal _stale;
 
         /// <summary>Counts the leases found lost.</summary>
         private readonly JobsMetrics _metrics;
@@ -62,16 +68,19 @@ namespace Tellma.Core.Jobs
         /// <summary>Creates the renewal.</summary>
         /// <param name="scopes">Opens the system scope each renewal runs in.</param>
         /// <param name="leases">The leases this instance holds.</param>
+        /// <param name="stale">Renews the leases while the tenant registry is too stale to open a scope.</param>
         /// <param name="metrics">Counts the leases found lost.</param>
         /// <param name="loggers">Creates the job machinery's logger.</param>
-        public JobRenewal(ITenantScopeFactory scopes, JobLeases leases, JobsMetrics metrics, ILoggerFactory loggers)
+        public JobRenewal(ITenantScopeFactory scopes, JobLeases leases, StaleLeaseRenewal stale, JobsMetrics metrics, ILoggerFactory loggers)
         {
             ArgumentNullException.ThrowIfNull(scopes);
             ArgumentNullException.ThrowIfNull(leases);
+            ArgumentNullException.ThrowIfNull(stale);
             ArgumentNullException.ThrowIfNull(metrics);
             ArgumentNullException.ThrowIfNull(loggers);
             _scopes = scopes;
             _leases = leases;
+            _stale = stale;
             _metrics = metrics;
             _logger = loggers.CreateLogger(JobsLog.Category);
         }
@@ -162,7 +171,7 @@ namespace Tellma.Core.Jobs
         /// <returns>The leases the renewal carried.</returns>
         private async Task<IReadOnlyList<JobLease>> RenewOnceAsync(int tenantId, int? leaseSeconds, CancellationToken cancellationToken)
         {
-            // --- What the renewal carries: the live leases with a row left to judge, and the buffered rows with the version each was taken at ---
+            // --- What the renewal carries: the live leases with a row left to judge ---
             IReadOnlyList<JobLease> leases = Carried(_leases.InFlight(tenantId));
             if (leases.Count == 0)
             {
@@ -180,35 +189,100 @@ namespace Tellma.Core.Jobs
                 }
             }
 
-            // --- Each lease's length, and the leases whose end a final renewal already wrote, which keep it ---
-            List<JobLeaseList> tokens = [.. leases.Select(static lease => new JobLeaseList { Id = lease.Token, LeaseSeconds = lease.RenewalSeconds })];
-            List<GuidList> kept = [.. leases.Where(static lease => lease.KeepsStopEnd).Select(static lease => new GuidList { Id = lease.Token })];
-            List<JobProgressList> rows = [];
-            List<(JobSlot Slot, long Version, byte? Percent)> carried = [];
-            foreach (JobSlot slot in leases.SelectMany(static lease => lease.Slots))
+            // --- What this instance knows of a tenant it wrote itself may predate the write until the
+            // registry reloads: moments after a write, longer only while the catalog is out of reach ---
+            if (_stale.IsWithheld(tenantId))
             {
-                if (slot.Buffered() is (JobProgressList row, long version))
+                throw new TenantUnavailableException(tenantId, state: null, TenantProblemCodes.CatalogUnavailable, retryAfter: null);
+            }
+
+            try
+            {
+                await RenewInScopeAsync(tenantId, leases, sentAt, isFinal: leaseSeconds is not null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TenantUnavailableException unavailable) when (unavailable.Code == TenantProblemCodes.CatalogUnavailable)
+            {
+                // --- The registry is stale beyond its bound, so nothing was sent. The leases its
+                // last-known entry may still renew go without a scope; the renewal fails for the others ---
+                if (_stale.Renewable(tenantId, leases) is not (TenantInfo tenant, IReadOnlyList<JobLease> renewable))
                 {
-                    rows.Add(row);
-                    carried.Add((slot, version, row.ProgressPercent));
+                    throw;
+                }
+
+                await RenewStaleAsync(tenant, renewable, sentAt, isFinal: leaseSeconds is not null, cancellationToken).ConfigureAwait(false);
+                if (renewable.Count < leases.Count)
+                {
+                    throw;
                 }
             }
 
-            // --- The round trip, in the system scope, committing each statement on its own; a lease
-            // extended counts from before it was sent, so the next renewal is never late ---
+            return leases;
+        }
+
+        /// <summary>Sends one renewal in the tenant's system scope, applies its verdicts and tells the requesters of the progress it carried.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="leases">The leases to renew.</param>
+        /// <param name="sentAt">The clock's timestamp the leases count from, taken before the renewal is sent so the next one is never late.</param>
+        /// <param name="isFinal">Whether it is the final renewal before the host stops.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>A task that completes once the requesters were told.</returns>
+        private async Task RenewInScopeAsync(int tenantId, IReadOnlyList<JobLease> leases, long sentAt, bool isFinal, CancellationToken cancellationToken)
+        {
             await using TenantScope scope = await _scopes.CreateScopeAsync(JobScopes.System(tenantId), cancellationToken: cancellationToken).ConfigureAwait(false);
             var batch = (DataBatch)scope.Services.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Maintenance);
-            batch.TransactionMode = TransactionMode.None;
-            BatchResult<IReadOnlyList<RenewedJob>> renewed = JobStatements.Renew(batch, tokens, rows, kept);
-            _ = await batch.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            JobRenewalRows rows = new(leases);
+            IReadOnlyList<RenewedJob> renewed = await rows.SendAsync(batch, cancellationToken).ConfigureAwait(false);
+            Settle(tenantId, leases, rows, renewed, sentAt, isFinal);
 
-            // --- The verdicts; each lease lost is logged with the jobs it held and counted once. A
-            // lease the final renewal returned holds the end it wrote, which later renewals keep ---
-            IReadOnlyList<JobLease> lost = Judge(leases, renewed.Value);
+            IClientEventPublisher publisher = scope.Services.GetRequiredService<IClientEventPublisher>();
+            foreach (JobSlot slot in rows.Carried)
+            {
+                if (slot.RequestedById is int requester)
+                {
+                    await publisher.PublishAsync(JobNotices.Changed(slot.JobId, requester)).ConfigureAwait(false);
+                }
+            }
+        }
+
+        // The requesters are not told of the progress carried: nobody reaches the tenant while its
+        // registry is stale, and the job's next change is announced.
+        /// <summary>Sends one renewal to the last-known entry of a tenant whose registry is stale, and applies its verdicts.</summary>
+        /// <param name="tenant">The entry.</param>
+        /// <param name="leases">The leases the entry may renew.</param>
+        /// <param name="sentAt">The clock's timestamp the leases count from.</param>
+        /// <param name="isFinal">Whether it is the final renewal before the host stops.</param>
+        /// <param name="cancellationToken">Cancels the round trip.</param>
+        /// <returns>A task that completes once the verdicts were applied.</returns>
+        private async Task RenewStaleAsync(TenantInfo tenant, IReadOnlyList<JobLease> leases, long sentAt, bool isFinal, CancellationToken cancellationToken)
+        {
+            JobRenewalRows rows = new(leases);
+            IReadOnlyList<RenewedJob> renewed = await _stale.SendAsync(tenant, rows, cancellationToken).ConfigureAwait(false);
+            using (_logger.BeginScope(new JobLogScope(tenant.Id, userId: null, leases.SelectMany(static lease => lease.Slots).Select(static slot => slot.JobId), originTraceParent: null)))
+            {
+                JobsLog.JobLeasesRenewedOnStaleCatalog(_logger, leases.Count);
+            }
+
+            Settle(tenant.Id, leases, rows, renewed, sentAt, isFinal);
+        }
+
+        /// <summary>
+        ///     Applies a renewal's verdicts: each lease lost is logged with the jobs it held and counted
+        ///     once; a lease the final renewal returned holds the end it wrote, which later renewals keep;
+        ///     and the progress it carried leaves the buffer.
+        /// </summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="leases">The leases the renewal carried.</param>
+        /// <param name="rows">What it carried.</param>
+        /// <param name="renewed">The rows it extended.</param>
+        /// <param name="sentAt">The clock's timestamp when it was sent.</param>
+        /// <param name="isFinal">Whether it was the final renewal before the host stops.</param>
+        private void Settle(int tenantId, IReadOnlyList<JobLease> leases, JobRenewalRows rows, IReadOnlyList<RenewedJob> renewed, long sentAt, bool isFinal)
+        {
+            IReadOnlyList<JobLease> lost = Judge(leases, renewed);
             foreach (JobLease lease in leases.Except(lost))
             {
                 lease.Renewed(sentAt);
-                if (leaseSeconds is not null)
+                if (isFinal)
                 {
                     lease.KeepStopEnd();
                 }
@@ -219,19 +293,7 @@ namespace Tellma.Core.Jobs
                 ReportLoss(_logger, _metrics, tenantId, lease);
             }
 
-            // --- The carried rows leave the buffer, each only as far as the version it was taken at;
-            // their requesters learn of the change ---
-            IClientEventPublisher publisher = scope.Services.GetRequiredService<IClientEventPublisher>();
-            foreach ((JobSlot slot, long version, byte? percent) in carried)
-            {
-                slot.Carried(version, percent, sentAt);
-                if (slot.RequestedById is int requester)
-                {
-                    await publisher.PublishAsync(JobNotices.Changed(slot.JobId, requester)).ConfigureAwait(false);
-                }
-            }
-
-            return leases;
+            rows.Clear(sentAt);
         }
 
         /// <summary>Logs a lost lease with the jobs it held and counts it, once per lease however many paths find it lost.</summary>

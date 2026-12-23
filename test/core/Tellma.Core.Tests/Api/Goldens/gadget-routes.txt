@@ -10,7 +10,7 @@ POST /{tenantId}/api/web/users/invite | invite | core.User | entity | IdsRequest
 POST /{tenantId}/api/web/users/me | me | core.User | api | - | MeResult | member-only | idempotent | 24-jV_DmUcEI
 POST /{tenantId}/api/web/users/me/save | me/save | core.User | api | MeSaveRequest | MeResult | member-only | mutation | zzKLs8bSLwOs
 POST /{tenantId}/api/web/users/me/locale | me/locale | core.User | api | MeLocaleRequest | MeLocaleResult | member-only | mutation, read-only | L02Kb4ZV7bKr
-POST /{tenantId}/api/web/users/me/test-notification | me/test-notification | core.User | api | TestNotificationRequest | TestNotificationResult | member-only | mutation | RlMiPTM0An2o
+POST /{tenantId}/api/web/users/me/test-notification | me/test-notification | core.User | api | TestNotificationRequest | TestNotificationResult | member-only | mutation | W90ZPAfE3NWE
 POST /{tenantId}/api/web/users/notification-preferences/get | notification-preferences/get | core.User | api | UserPreferencesRequest | IReadOnlyList<NotificationPreference> | core.User:Preferences | idempotent | -rX0DQqaFail
 POST /{tenantId}/api/web/users/notification-preferences/save | notification-preferences/save | core.User | entity | IdRequest<NotificationPreferencesArguments> | IReadOnlyList<NotificationPreference> | core.User:Preferences | mutation, read-only | rROigsnlEFzK
 POST /{tenantId}/api/web/users/me/preferences/set | me/preferences/set | core.User | api | UserPreferencesArguments | PreferencesResult | member-only | mutation, read-only | wT8mDrlFjWQL
@@ -68,12 +68,12 @@ POST /{tenantId}/api/web/support-requests/get-by-ids | get-by-ids | core.Support
 POST /{tenantId}/api/web/support-requests/delete | delete | core.SupportRequest | - | IdsRequest | AffectedResult | core.SupportRequest:Delete | mutation | lisU15N3Oj5S
 POST /{tenantId}/api/web/support-requests/submit | submit | core.SupportRequest | api | SupportRequestSubmission | SupportRequestReceipt | member-only | mutation | fOCSw_OIK69c
 POST /{tenantId}/api/web/jobs/query | query | core.Job | - | QueryRequest | RowPage | core.Job:Read | idempotent | 0MwXq38u34TJ
-POST /{tenantId}/api/web/jobs/get | get | core.Job | - | GetRequest | EntitiesResult<Job> | core.Job:Read | idempotent | WIzOdwutoOS_
-POST /{tenantId}/api/web/jobs/get-by-ids | get-by-ids | core.Job | - | GetByIdsRequest | EntitiesResult<Job> | core.Job:Read | idempotent | Qs8exsFQoIe5
-POST /{tenantId}/api/web/jobs/retry | retry | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Retry | mutation | dBQugtSnotRP
-POST /{tenantId}/api/web/jobs/cancel | cancel | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Cancel | mutation, read-only | dBQugtSnotRP
-POST /{tenantId}/api/web/jobs/resume | resume | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Resume | mutation | dBQugtSnotRP
-POST /{tenantId}/api/web/jobs/confirm | confirm | core.Job | entity | EntityActionRequest<ConfirmJobArguments> | EntitiesResult<Job> | core.Job:Confirm | mutation | DwZONhAYmL7o
+POST /{tenantId}/api/web/jobs/get | get | core.Job | - | GetRequest | EntitiesResult<Job> | core.Job:Read | idempotent | 6_QkkAxrcSQh
+POST /{tenantId}/api/web/jobs/get-by-ids | get-by-ids | core.Job | - | GetByIdsRequest | EntitiesResult<Job> | core.Job:Read | idempotent | URIPS7Me2b1J
+POST /{tenantId}/api/web/jobs/retry | retry | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Retry | mutation | TkQnTyb4DJ3b
+POST /{tenantId}/api/web/jobs/cancel | cancel | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Cancel | mutation, read-only | TkQnTyb4DJ3b
+POST /{tenantId}/api/web/jobs/resume | resume | core.Job | entity | EntityActionRequest | EntitiesResult<Job> | core.Job:Resume | mutation | TkQnTyb4DJ3b
+POST /{tenantId}/api/web/jobs/confirm | confirm | core.Job | entity | EntityActionRequest<ConfirmJobArguments> | EntitiesResult<Job> | core.Job:Confirm | mutation | ztAl-5I5UFxw
 POST /{tenantId}/api/web/schedules/query | query | core.Schedule | - | QueryRequest | RowPage | core.Schedule:Read | idempotent | 0MwXq38u34TJ
 POST /{tenantId}/api/web/schedules/get | get | core.Schedule | - | GetRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | CGuaAxP2ngEP
 POST /{tenantId}/api/web/schedules/get-by-ids | get-by-ids | core.Schedule | - | GetByIdsRequest | EntitiesResult<Schedule> | core.Schedule:Read | idempotent | sNvQ5cBhqAl1

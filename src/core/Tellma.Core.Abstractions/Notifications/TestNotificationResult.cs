@@ -16,5 +16,8 @@ namespace Tellma.Core.Abstractions.Notifications
 
         /// <summary>The channel's transport is not configured on this instance; nothing was sent.</summary>
         NotConfigured,
+
+        /// <summary>The channel's provider took the message and refused it or its recipient; the same send would be refused again.</summary>
+        Rejected,
     }
 }

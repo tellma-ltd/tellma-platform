@@ -47,6 +47,12 @@ const WRITE_TIMEOUT_MS = 30_000;
 /** The Notifications section's test result once the message is handed over, by language. */
 const SENT: Readonly<Record<AcmeLanguage, string>> = { en: 'Sent', ar: 'تم الإرسال' };
 
+/** The Notifications section's test result once the provider refused the user's address, by language and form of address. */
+const REFUSED: Readonly<Record<AcmeLanguage, RegExp>> = {
+  en: /^Your email address was refused\. Check it in your profile, or ask your administrator for help\.$/,
+  ar: /^رُفض عنوان بريدك الإلكتروني\. تحققي? منه في ملفك الشخصي، أو اطلبي? المساعدة من المسؤول\.$/,
+};
+
 /** How long the flow waits for the test message to reach the mail drop. */
 const DROP_TIMEOUT_MS = 30_000;
 
@@ -290,6 +296,28 @@ test.describe('my settings', () => {
     await expect
       .poll(async () => (await droppedTo(cast.user, since)).length, { timeout: DROP_TIMEOUT_MS })
       .toBeGreaterThan(0);
+  });
+
+  test('a test email the provider refused says so inline and links to the profile that corrects the address', async ({
+    page,
+    cast,
+    lang,
+  }) => {
+    // --- The provider's refusal, which the mail drop never gives: the server's answer for it. On the
+    // context, whose routes also see what the service worker sends for the page ---
+    await page
+      .context()
+      .route('**/users/me/test-notification', (route) => route.fulfill({ json: 'Rejected' }));
+    await openTenant(page, cast.user);
+    await page.goto('/1/me/notifications');
+    const row = page.locator('li.tm-notification-settings__test[data-channel="email"]');
+    await row.getByRole('button').click();
+    const result = row.locator('.tm-notification-settings__result');
+    await expect(result).toHaveText(REFUSED[lang]);
+
+    // --- The text itself is the way to the correction ---
+    await result.getByRole('link').click();
+    await expect(page).toHaveURL(/\/1\/me\/profile$/);
   });
 
   test("Account opens the identity server's page in a new tab", async ({ page, cast }) => {

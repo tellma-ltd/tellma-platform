@@ -74,6 +74,10 @@ namespace Tellma.Core.Notifications
 
             // --- Resolve and deliver: each slice, each channel with a sender in registration order ---
             var byKey = senders.ToDictionary(static sender => sender.Key, StringComparer.Ordinal);
+
+            // --- A sender that writes rows enlists them with this job's frame, which admits the senders
+            // it is told of here. A host that is no frame of the platform's, as a test's, admits none ---
+            (host as INotificationDeliveryFrame)?.AdmitSenders(byKey.Values.Select(static sender => sender.GetType()));
             for (int index = 0; index < slices.Length; index++)
             {
                 NotificationDeliveryArguments slice = slices[index];

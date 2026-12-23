@@ -46,7 +46,8 @@ namespace Tellma.Core.Abstractions.Jobs
 
         /// <summary>
         ///     The claims after which a job that has not succeeded is failed as exhausted, at least 1; 5
-        ///     by default.
+        ///     by default. A run something other than the handler ended, such as the host's stop, spends
+        ///     none: it counts toward <see cref="JobLimits.MaxInterruptions" /> instead.
         /// </summary>
         public int MaxAttempts { get; set; } = 5;
 

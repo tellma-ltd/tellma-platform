@@ -313,7 +313,7 @@ namespace Tellma.Core.Tests.Jobs
             JobsMetrics metrics = _harness.Services.GetRequiredService<JobsMetrics>();
             JobHandlerRegistration audit = Handler(WorkerTestModel.AuditKey);
             JobLeases leases = new(TimeProvider.System);
-            using JobLease lease = leases.Track(1, audit, Guid.NewGuid(), [new ClaimedJob(new Job { Id = 1, HandlerKey = audit.Key, RunAsUserId = 7, Attempts = 1 }, null, null, Guid.Empty)], TestContext.Current.CancellationToken);
+            using JobLease lease = leases.Track(1, location: null, audit, Guid.NewGuid(), [new ClaimedJob(new Job { Id = 1, HandlerKey = audit.Key, RunAsUserId = 7, Attempts = 1 }, null, null, Guid.Empty)], TestContext.Current.CancellationToken);
 
             // --- The renewal and the completion both find it lost ---
             JobRenewal.ReportLoss(NullLogger.Instance, metrics, 1, lease);

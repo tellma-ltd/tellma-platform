@@ -31,6 +31,12 @@ namespace Tellma.Core.Abstractions.TableTypes
         /// <summary>Whether the job is released untouched, which takes back the claim's attempt, <c>bit</c>.</summary>
         public bool Released { get; set; }
 
+        /// <summary>
+        ///     Whether the outcome is an interruption, which takes back the claim's attempt and counts one
+        ///     interruption instead, <c>bit</c>.
+        /// </summary>
+        public bool Interrupted { get; set; }
+
         /// <summary>How many seconds from now the job is due again, <c>int</c>; null to keep its due time.</summary>
         public int? RetryAfterSeconds { get; set; }
 

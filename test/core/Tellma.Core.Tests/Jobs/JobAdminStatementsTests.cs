@@ -38,7 +38,7 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(
                 """
                 DECLARE @tb0_now datetimeoffset(3) = SYSUTCDATETIME();
-                UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [DueAt] = @tb0_now, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
+                UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [Interruptions] = 0, [DueAt] = @tb0_now, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
                     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
                 FROM [core].[Jobs] AS [j] INNER JOIN @tb0_t0 AS [i] ON [i].[Id] = [j].[Id]
                 WHERE [j].[Status] = 'Failed';
@@ -91,7 +91,7 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(
                 """
                 DECLARE @tb0_now datetimeoffset(3) = SYSUTCDATETIME();
-                UPDATE [j] SET [Status] = 'Pending', [DueAt] = @tb0_now, [CancelRequestedAt] = NULL,
+                UPDATE [j] SET [Status] = 'Pending', [Attempts] = 0, [Interruptions] = 0, [DueAt] = @tb0_now, [CancelRequestedAt] = NULL,
                     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
                 FROM [core].[Jobs] AS [j] INNER JOIN @tb0_t0 AS [i] ON [i].[Id] = [j].[Id]
                 WHERE [j].[Status] = 'Held';

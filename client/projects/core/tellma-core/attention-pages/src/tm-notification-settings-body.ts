@@ -264,7 +264,7 @@ export interface TmNotificationSettingsSave {
                       <!-- The result, inline beside the button; the announcer reads it. -->
                       @if (row.result(); as result) {
                         <span class="tm-notification-settings__result" [class.tm-notification-settings__result--sent]="result === 'Sent'">
-                          @if (result === 'NoContactAddress') {
+                          @if (model.linksToProfile(row, result)) {
                             <a [routerLink]="profileUrl()">{{ model.resultText(row, result) }}</a>
                           } @else {
                             {{ model.resultText(row, result) }}

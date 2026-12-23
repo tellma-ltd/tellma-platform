@@ -494,26 +494,34 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
-        public async Task An_import_interrupted_on_every_attempt_fails_once_its_attempts_are_spent_keeping_what_it_committed()
+        public async Task An_import_the_host_interrupts_every_time_keeps_its_attempts_and_fails_at_the_interruption_limit_keeping_what_it_committed()
         {
             (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
             byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Widget(null, "X-1"), Widget(null, "X-2"), Widget(null, "X-3")]));
 
-            // --- Each attempt's host stops while the second chunk saves ---
+            // --- Each run's host stops while the second chunk saves, more often than the import has attempts ---
             CancellationTokenSource? host = null;
             _ = fixture.Probe.Arm("X-3", new WidgetSaveArm { Validated = _ => host!.CancelAsync() });
             JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest());
-            for (int attempt = 1; attempt <= 3; attempt++)
+            for (int run = 1; run <= 5; run++)
             {
+                if (run == 5)
+                {
+                    // The four before left every attempt unspent; the limit is one interruption away.
+                    JobRow interrupted = await fixture.JobAsync(accepted.JobId);
+                    Assert.Equal((nameof(JobStatus.Pending), 0, 4, null), (interrupted.Status, interrupted.Attempts, interrupted.Interruptions, interrupted.ErrorCode));
+                    await fixture.SetJobAsync(accepted.JobId, "[Interruptions] = 19");
+                }
+
                 using var stopping = CancellationTokenSource.CreateLinkedTokenSource(Token);
                 host = stopping;
                 await fixture.DueNowAsync(accepted.JobId);
                 _ = Assert.Single(await fixture.PollStoppingAsync(stopping.Token));
             }
 
-            // --- The third interruption spent the attempts: failed as exhausted, the first chunk kept ---
+            // --- The interruption that reached the limit failed it, the first chunk kept ---
             JobRow failed = await fixture.JobAsync(accepted.JobId);
-            Assert.Equal((nameof(JobStatus.Failed), 3, JobErrorCodes.AttemptsExhausted), (failed.Status, failed.Attempts, failed.ErrorCode));
+            Assert.Equal((nameof(JobStatus.Failed), 0, 20, JobErrorCodes.InterruptionsExhausted), (failed.Status, failed.Attempts, failed.Interruptions, failed.ErrorCode));
             Assert.Equal(2, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] LIKE 'X-%';"));
             Assert.Null((await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]);
         }

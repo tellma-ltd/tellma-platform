@@ -219,11 +219,11 @@ stack core.Job
   description: -
   operations: Query, Details
   capabilities: -
-  properties: Id:ServerOwned, HandlerKey:ServerOwned, LabelKey:ServerOwned, LabelArgumentsJson:ServerOwned, Status:ServerOwned, DueAt:ServerOwned, Attempts:ServerOwned, LeaseExpiresAt:ServerOwned, LeaseOwner:ServerOwned, StartedAt:ServerOwned, CompletedAt:ServerOwned, CancelRequestedAt:ServerOwned, ArgumentsJson:ServerOwned, ProgressPercent:ServerOwned, ProgressKey:ServerOwned, ProgressArgumentsJson:ServerOwned, ErrorCode:ServerOwned, ErrorArgumentsJson:ServerOwned, ErrorTraceId:ServerOwned, PendingConfirmationsJson:ServerOwned, TraceParent:ServerOwned, RunAsUserId:ServerOwned, RequestedById:ServerOwned, ScheduleId:ServerOwned, ScheduledFor:ServerOwned, CreatedAt:ServerOwned
+  properties: Id:ServerOwned, HandlerKey:ServerOwned, LabelKey:ServerOwned, LabelArgumentsJson:ServerOwned, Status:ServerOwned, DueAt:ServerOwned, Attempts:ServerOwned, Interruptions:ServerOwned, LeaseExpiresAt:ServerOwned, LeaseOwner:ServerOwned, StartedAt:ServerOwned, CompletedAt:ServerOwned, CancelRequestedAt:ServerOwned, ArgumentsJson:ServerOwned, ProgressPercent:ServerOwned, ProgressKey:ServerOwned, ProgressArgumentsJson:ServerOwned, ErrorCode:ServerOwned, ErrorArgumentsJson:ServerOwned, ErrorTraceId:ServerOwned, PendingConfirmationsJson:ServerOwned, TraceParent:ServerOwned, RunAsUserId:ServerOwned, RequestedById:ServerOwned, ScheduleId:ServerOwned, ScheduledFor:ServerOwned, CreatedAt:ServerOwned
   children: -
   searchable: -
   natural-keys: -
-  default-select: Id,HandlerKey,LabelKey,LabelArgumentsJson,Status,DueAt,Attempts,LeaseExpiresAt,StartedAt,CompletedAt,CancelRequestedAt,ProgressPercent,ProgressKey,ProgressArgumentsJson,ErrorCode,ErrorArgumentsJson,ErrorTraceId,RunAsUserId,RequestedById,ScheduleId,ScheduledFor,CreatedAt
+  default-select: Id,HandlerKey,LabelKey,LabelArgumentsJson,Status,DueAt,Attempts,Interruptions,LeaseExpiresAt,StartedAt,CompletedAt,CancelRequestedAt,ProgressPercent,ProgressKey,ProgressArgumentsJson,ErrorCode,ErrorArgumentsJson,ErrorTraceId,RunAsUserId,RequestedById,ScheduleId,ScheduledFor,CreatedAt
   related-select: Id, HandlerKey, Status, ProgressPercent, LabelKey, LabelArgumentsJson, CompletedAt
   details-expand: RunAsUser, RequestedBy, Schedule
   default-order-by: -

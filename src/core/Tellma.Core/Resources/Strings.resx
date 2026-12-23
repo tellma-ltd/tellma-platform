@@ -692,6 +692,9 @@
   <data name="Core_Job_Attempts" xml:space="preserve">
     <value>Attempts</value>
   </data>
+  <data name="Core_Job_Interruptions" xml:space="preserve">
+    <value>Interruptions</value>
+  </data>
   <data name="Core_Job_LeaseExpiresAt" xml:space="preserve">
     <value>Lease expires at</value>
   </data>
@@ -1948,6 +1951,9 @@
   <data name="Jobs_CommittedResultLost" xml:space="preserve">
     <value>An action that ran with this job was saved, but its result was lost. This job may not have done its work. Check the records before you run it again.</value>
   </data>
+  <data name="Jobs_PartialFailure" xml:space="preserve">
+    <value>An action that ran with this job finished for some records but not for {count, plural, one {# record} other {# records}}. What finished was saved. Check the records before you run it again.</value>
+  </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>The job was cancelled.</value>
   </data>
@@ -1956,6 +1962,9 @@
   </data>
   <data name="Jobs_AttemptsExhausted" xml:space="preserve">
     <value>The job failed after using all its attempts.</value>
+  </data>
+  <data name="Jobs_InterruptionsExhausted" xml:space="preserve">
+    <value>The job failed because it was interrupted too many times before it could finish.</value>
   </data>
   <data name="Jobs_UserInactive" xml:space="preserve">
     <value>The user the job runs as is no longer an active member.</value>

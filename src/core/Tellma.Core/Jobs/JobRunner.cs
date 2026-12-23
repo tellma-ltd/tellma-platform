@@ -174,7 +174,7 @@ namespace Tellma.Core.Jobs
             IJobEntityLoad? entities = handler.EntityType is Type leaf
                 ? (IJobEntityLoad)Activator.CreateInstance(typeof(JobEntityLoad<>).MakeGenericType(leaf), batch, claim.ClaimedTable)!
                 : null;
-            return new JobClaim(batch.Connection.TenantId, handler, token, claim.Rows, entities);
+            return new JobClaim(batch.Connection.TenantId, batch.Connection.Location, handler, token, claim.Rows, entities);
         }
 
         /// <summary>
@@ -324,7 +324,7 @@ namespace Tellma.Core.Jobs
             }
 
             // --- §3.5: the rows the handler runs, tracked under the claim's lease and run one partition after another ---
-            using JobLease lease = _leases.Track(tenantId, handler, claim.Token, invoked, hostToken);
+            using JobLease lease = _leases.Track(tenantId, claim.Location, handler, claim.Token, invoked, hostToken);
             foreach (int jobId in preCancelled)
             {
                 lease.Slot(jobId)?.Cancel(JobCancellationReason.CancelRequested);
@@ -540,9 +540,13 @@ namespace Tellma.Core.Jobs
             {
                 JobsLog.JobHandlerFailed(_logger, thrown!, handler.Key);
             }
+            else if (thrown is PartialFailureException)
+            {
+                JobsLog.JobActionPartiallyFailed(_logger, thrown, handler.Key);
+            }
 
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
-                item.Job.Attempts, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
+                item.Job.Attempts, item.Job.Interruptions, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
             IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(facts, ending, partition.Policy, partition.TraceId, Random.Shared);
             if (outcomes is null)
             {
@@ -705,9 +709,9 @@ namespace Tellma.Core.Jobs
         /// <returns>How each job ended.</returns>
         private Task<IReadOnlyList<JobSettled>> GuardFailedAsync(JobPartition partition, IServiceProvider services, JobMainCompletion main)
         {
-            List<JobCompletion> retries = [.. partition.Jobs.Select((job, index) => new JobCompletion(
-                job, JobOutcomeRules.AfterGuardFailure(main.Facts[index], main.Ending, partition.Policy, partition.TraceId)))];
-            return FreshAsync(partition, services, retries);
+            List<JobCompletion> interrupted = [.. partition.Jobs.Select((job, index) => new JobCompletion(
+                job, JobOutcomeRules.AfterGuardFailure(main.Facts[index], main.Ending, partition.TraceId)))];
+            return FreshAsync(partition, services, interrupted);
         }
 
         /// <summary>

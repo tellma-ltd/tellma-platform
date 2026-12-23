@@ -6,6 +6,7 @@
 using System.Collections.Concurrent;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.TableTypes;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Jobs
 {
@@ -36,16 +37,17 @@ namespace Tellma.Core.Jobs
 
         /// <summary>Starts tracking a claim's rows that go to the handler.</summary>
         /// <param name="tenantId">The tenant.</param>
+        /// <param name="location">Where the tenant's database lived when the claim leased the rows; null when unknown.</param>
         /// <param name="handler">The claim's handler.</param>
         /// <param name="token">The claim's fencing token.</param>
         /// <param name="rows">The rows, in claim order.</param>
         /// <param name="hostToken">The host's token: its cancellation stops every item of the claim.</param>
         /// <returns>The lease.</returns>
-        public JobLease Track(int tenantId, JobHandlerRegistration handler, Guid token, IReadOnlyList<ClaimedJob> rows, CancellationToken hostToken)
+        public JobLease Track(int tenantId, TenantLocation? location, JobHandlerRegistration handler, Guid token, IReadOnlyList<ClaimedJob> rows, CancellationToken hostToken)
         {
             ArgumentNullException.ThrowIfNull(handler);
             ArgumentNullException.ThrowIfNull(rows);
-            JobLease lease = new(this, tenantId, handler, token, rows, Time.GetTimestamp());
+            JobLease lease = new(this, tenantId, location, handler, token, rows, Time.GetTimestamp());
             lock (_gate)
             {
                 if (!_tenants.TryGetValue(tenantId, out List<JobLease>? leases))
@@ -173,14 +175,16 @@ namespace Tellma.Core.Jobs
         /// <summary>Creates the lease.</summary>
         /// <param name="owner">The registry that tracks it.</param>
         /// <param name="tenantId">The tenant.</param>
+        /// <param name="location">Where the tenant's database lived when the claim leased the rows; null when unknown.</param>
         /// <param name="handler">The claim's handler.</param>
         /// <param name="token">The claim's fencing token.</param>
         /// <param name="rows">The rows, in claim order.</param>
         /// <param name="claimedAt">The clock's timestamp when the claim took the lease.</param>
-        internal JobLease(JobLeases owner, int tenantId, JobHandlerRegistration handler, Guid token, IReadOnlyList<ClaimedJob> rows, long claimedAt)
+        internal JobLease(JobLeases owner, int tenantId, TenantLocation? location, JobHandlerRegistration handler, Guid token, IReadOnlyList<ClaimedJob> rows, long claimedAt)
         {
             _owner = owner;
             TenantId = tenantId;
+            Location = location;
             Handler = handler;
             Token = token;
             _renewedAt = claimedAt;
@@ -189,6 +193,13 @@ namespace Tellma.Core.Jobs
 
         /// <summary>The tenant.</summary>
         public int TenantId { get; }
+
+        /// <summary>
+        ///     Where the tenant's database lived when the claim leased the rows, the one location the
+        ///     lease is renewed in while the tenant registry is stale; null when unknown, which renews
+        ///     it nowhere then.
+        /// </summary>
+        public TenantLocation? Location { get; }
 
         /// <summary>The claim's handler.</summary>
         public JobHandlerRegistration Handler { get; }

@@ -29,6 +29,9 @@ namespace Tellma.Core.Tenancy
         /// <summary>The longest staleness bound accepted.</summary>
         public static readonly TimeSpan MaxMaxStaleness = TimeSpan.FromDays(1);
 
+        /// <summary>The longest lease-renewal grace accepted.</summary>
+        public static readonly TimeSpan MaxLeaseRenewalGrace = TimeSpan.FromHours(1);
+
         /// <summary>
         ///     The catalog's SqlClient connection string. It names the catalog database and the
         ///     credential the host reaches it with, and its own pool size: <c>Max Pool Size=10</c> is
@@ -46,6 +49,16 @@ namespace Tellma.Core.Tenancy
         ///     ignored because the catalog is unreachable.
         /// </summary>
         public TimeSpan MaxStaleness { get; set; } = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        ///     How long past <see cref="MaxStaleness" /> a tenant's last-known entry may still renew the
+        ///     lease of a job this instance is already running; 15 minutes by default, and zero for
+        ///     never. It keeps a longer catalog outage from starting a running job a second time on
+        ///     another instance. It serves nothing else, and a suspension or a relocation the snapshot
+        ///     already shows, or this instance wrote itself, stops the renewals at once; one another
+        ///     instance made during the outage goes unseen by them for at most this long.
+        /// </summary>
+        public TimeSpan LeaseRenewalGrace { get; set; } = TimeSpan.FromMinutes(15);
 
         /// <inheritdoc />
         public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -70,6 +83,13 @@ namespace Tellma.Core.Tenancy
                 yield return new ValidationResult(
                     $"{SectionPath}:{nameof(MaxStaleness)} is {MaxStaleness}; it must be at least {nameof(RefreshInterval)} ({RefreshInterval}) and at most {MaxMaxStaleness}.",
                     [nameof(MaxStaleness)]);
+            }
+
+            if (LeaseRenewalGrace < TimeSpan.Zero || LeaseRenewalGrace > MaxLeaseRenewalGrace)
+            {
+                yield return new ValidationResult(
+                    $"{SectionPath}:{nameof(LeaseRenewalGrace)} is {LeaseRenewalGrace}; it must lie between {TimeSpan.Zero} and {MaxLeaseRenewalGrace}.",
+                    [nameof(LeaseRenewalGrace)]);
             }
         }
 

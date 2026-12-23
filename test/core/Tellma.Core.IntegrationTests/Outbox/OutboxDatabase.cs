@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Caching;
+using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Email;
@@ -34,7 +35,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
     /// <summary>
     ///     One fixture database for the outbox's tests, created once with its users and reset before
     ///     each test. Its host stores blobs in memory, sends notification email through the platform's
-    ///     email channel and sms through a sender a test can make throw, sends the sending jobs'
+    ///     email channel and sms through a sender a test can make write rows or throw, sends the sending jobs'
     ///     emails through the platform's email pipeline onto a capturing transport a test scripts,
     ///     under a sandbox switch a test can turn on, answers through a sender a test can make answer
     ///     short, reaches an administrator directory a test can make fail, runs the scripted job
@@ -80,6 +81,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
             DELETE FROM [core].[Blobs];
             DELETE FROM [core].[Notifications];
             DELETE FROM [core].[NotificationPreferences];
+            DELETE FROM [fixture].[Shipments];
             DELETE FROM [core].[Jobs];
             UPDATE [core].[JobWorkerState] SET [LastTickAt] = NULL, [LastTickOwner] = NULL;
             """;
@@ -122,7 +124,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
         /// <summary>What the scripted handlers do, set by each test.</summary>
         public JobRunScript Script { get; } = new();
 
-        /// <summary>Whether the sms sender throws, which fails the delivery job after email delivered.</summary>
+        /// <summary>What the sms sender writes, and whether it throws, which fails the delivery job after email delivered.</summary>
         public SmsSwitch Sms { get; } = new();
 
         /// <summary>How the email sender's answers and the administrator lookup misbehave, set by each test.</summary>
@@ -142,10 +144,9 @@ namespace Tellma.Core.IntegrationTests.Outbox
                 _sql.NewDatabaseName("fx_outbox"),
                 services =>
                 {
-                    // --- In-memory blobs and the switchable sms sender; the email channel's sender is the platform's own ---
+                    // --- In-memory blobs and the sms sender's switch; the senders are contributed, the email channel's by the platform ---
                     Blobs = services.AddInMemoryBlobs();
                     _ = services.AddSingleton(Sms);
-                    _ = services.AddScoped<INotificationChannel, SwitchableSms>();
 
                     // --- The email pipeline over the capturing transport, outside Development so
                     // only the configured transport sends, under the sandbox switch ---
@@ -183,7 +184,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
                         ?? throw new InvalidOperationException("The fixture composes its tenant connection provider from a factory.");
                     _ = services.Replace(ServiceDescriptor.Scoped<ITenantConnectionProvider>(scope => new RacingConnectionProvider((ITenantConnectionProvider)open(scope), Race)));
                 },
-                compose: static tellma => tellma.AddFeature(new JobRunFeature()),
+                compose: static tellma => tellma.AddFeature(new JobRunFeature()).AddFeature(new SmsFeature()),
                 cancellationToken: Token);
 
             // --- The tenant's settings and version tags, then the users with their stamps, then the
@@ -212,6 +213,7 @@ namespace Tellma.Core.IntegrationTests.Outbox
             await SqlServerFixture.ExecuteAsync(ConnectionString, ResetText);
             Script.Reset();
             Sms.Fails = false;
+            Sms.Payload = null;
             Sandbox.IsSandbox = false;
             Faults.Answer = null;
             Faults.AdministratorsFail = false;
@@ -437,26 +439,59 @@ namespace Tellma.Core.IntegrationTests.Outbox
                 return await inner.OpenAsync(cancellationToken);
             }
         }
+    }
 
-        /// <summary>The sms sender: delivers nothing, or throws while its switch says it fails.</summary>
-        /// <param name="sms">The switch.</param>
-        private sealed class SwitchableSms(SmsSwitch sms) : INotificationChannel
+    /// <summary>Contributes the sms channel's sender, as the feature that ships a transport does.</summary>
+    internal sealed class SmsFeature : ITellmaFeature
+    {
+        /// <inheritdoc />
+        public string Name => "sms";
+
+        /// <inheritdoc />
+        public void Declare(FeatureDeclaration declaration)
         {
-            /// <inheritdoc />
-            public string Key => FixtureNotifications.SmsChannel;
+            ArgumentNullException.ThrowIfNull(declaration);
+            _ = declaration.Requires(FixtureFeature.FeatureName);
+        }
 
-            /// <inheritdoc />
-            public Task DeliverAsync(IOpenWriteHost host, NotificationRequest request, IReadOnlyList<NotificationRecipient> recipients, CancellationToken cancellationToken = default)
+        /// <inheritdoc />
+        public void Contribute(FeatureContribution contribution)
+        {
+            ArgumentNullException.ThrowIfNull(contribution);
+            _ = contribution.Scoped<INotificationChannel, SwitchableSms>();
+        }
+    }
+
+    /// <summary>
+    ///     The sms sender: writes one shipment per recipient, standing for an outbox row of its own,
+    ///     while its switch names their payload, then throws while its switch says it fails.
+    /// </summary>
+    /// <param name="sms">The switch.</param>
+    public sealed class SwitchableSms(SmsSwitch sms) : INotificationChannel, IEnlists<Shipment>
+    {
+        /// <inheritdoc />
+        public string Key => FixtureNotifications.SmsChannel;
+
+        /// <inheritdoc />
+        public async Task DeliverAsync(IOpenWriteHost host, NotificationRequest request, IReadOnlyList<NotificationRecipient> recipients, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(host);
+            ArgumentNullException.ThrowIfNull(recipients);
+            if (sms.Payload is string payload)
             {
-                ArgumentNullException.ThrowIfNull(host);
-                return sms.Fails ? throw new InvalidOperationException("The sms transport is down.") : Task.CompletedTask;
+                _ = await this.EnlistSaveAsync(host, [.. recipients.Select(recipient => new Shipment { Payload = $"{payload} {recipient.Name}" })]);
             }
 
-            /// <inheritdoc />
-            public Task<TestNotificationResult> SendTestAsync(CancellationToken cancellationToken = default)
+            if (sms.Fails)
             {
-                throw new NotSupportedException();
+                throw new InvalidOperationException("The sms transport is down.");
             }
+        }
+
+        /// <inheritdoc />
+        public Task<TestNotificationResult> SendTestAsync(CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException();
         }
     }
 
@@ -539,10 +574,13 @@ namespace Tellma.Core.IntegrationTests.Outbox
         }
     }
 
-    /// <summary>Whether the outbox database's sms sender throws.</summary>
+    /// <summary>What the outbox database's sms sender writes, and whether it throws.</summary>
     public sealed class SmsSwitch
     {
-        /// <summary>Whether the sender throws.</summary>
+        /// <summary>The start of the payload of the row the sender writes per recipient; null when it writes none.</summary>
+        public string? Payload { get; set; }
+
+        /// <summary>Whether the sender throws, once it wrote what it writes.</summary>
         public bool Fails { get; set; }
     }
 }

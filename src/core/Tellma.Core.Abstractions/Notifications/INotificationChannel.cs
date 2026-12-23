@@ -36,7 +36,10 @@ namespace Tellma.Core.Abstractions.Notifications
         /// </summary>
         /// <remarks>
         ///     A channel that writes rows enlists them with <paramref name="host" />, so they commit with
-        ///     the delivery job's completion and a re-run of the job finds nothing written. A channel that
+        ///     the delivery job's completion and a re-run of the job finds nothing written. The sender's
+        ///     class declares <c>IEnlists&lt;TTarget&gt;</c> for each stack it writes, a feature contributes
+        ///     it by its class, and the target accepts enlisted writes; the delivery job's frame admits
+        ///     it as a participant, and no other frame does. A channel that
         ///     calls an external API sends from here, so a crash between the send and the completion
         ///     re-runs the job and can send twice; a channel that needs fail-closed delivery writes its
         ///     own outbox row instead. An exception fails the job's attempt and never reaches the
@@ -65,10 +68,11 @@ namespace Tellma.Core.Abstractions.Notifications
         /// <returns>
         ///     <see cref="TestNotificationResult.Sent" /> after one send,
         ///     <see cref="TestNotificationResult.NoContactAddress" /> when the profile holds no address
-        ///     for the channel, and <see cref="TestNotificationResult.NotConfigured" /> when the
-        ///     transport is not configured on this instance.
+        ///     for the channel, <see cref="TestNotificationResult.NotConfigured" /> when the transport is
+        ///     not configured on this instance, and <see cref="TestNotificationResult.Rejected" /> when
+        ///     the provider completed the attempt and refused the message or its recipient.
         /// </returns>
-        /// <exception cref="Errors.DependencyUnavailableException">The transport failed.</exception>
+        /// <exception cref="Errors.DependencyUnavailableException">The transport failed or could not be reached.</exception>
         Task<TestNotificationResult> SendTestAsync(CancellationToken cancellationToken = default);
     }
 }

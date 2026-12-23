@@ -261,7 +261,7 @@ namespace Tellma.Core.Tests.Jobs
         private JobLease Track(int tenantId, int[] jobs)
         {
             ClaimedJob[] rows = [.. jobs.Select(static jobId => new ClaimedJob(new Job { Id = jobId, HandlerKey = WorkerTestModel.AuditKey, RunAsUserId = 7, Attempts = 1 }, null, null, Guid.Empty))];
-            return _leases.Track(tenantId, Audit, Guid.NewGuid(), rows, TestContext.Current.CancellationToken);
+            return _leases.Track(tenantId, location: null, Audit, Guid.NewGuid(), rows, TestContext.Current.CancellationToken);
         }
 
         /// <summary>A logger provider whose loggers throw on one event, as a faulty logging provider would.</summary>

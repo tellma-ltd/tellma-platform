@@ -11,6 +11,7 @@ namespace Tellma.Core.Jobs
 {
     /// <summary>What the outcome rules read of one item once its invocation ended.</summary>
     /// <param name="Attempts">The row's attempts, the claim's included.</param>
+    /// <param name="Interruptions">The interruptions the row counted before this run.</param>
     /// <param name="ConfirmedKeys">The confirmation keys the row carries; null when none.</param>
     /// <param name="Reason">Why the item's token was cancelled; none when it was not.</param>
     /// <param name="Mark">The handler's explicit outcome; null when it left the item unmarked.</param>
@@ -18,6 +19,7 @@ namespace Tellma.Core.Jobs
     /// <param name="StateJson">The item's last checkpoint, which the completion binds.</param>
     internal sealed record JobItemFacts(
         int Attempts,
+        int Interruptions,
         string? ConfirmedKeys,
         JobCancellationReason Reason,
         JobItemMark? Mark,
@@ -43,8 +45,9 @@ namespace Tellma.Core.Jobs
     // Spec 0020 §3.4, in its order: a lost lease discards every outcome; a marked item keeps its
     // own; an unmarked item whose cancel was requested is cancelled; every other follows how the
     // invocation ended. Then a retry at the last allowed attempt fails, with its error or with
-    // Jobs.AttemptsExhausted. Every outcome that records a code records the trace id of the
-    // activity the invocation ran in.
+    // Jobs.AttemptsExhausted. A run something other than its handler ended is an interruption, which
+    // spends no attempt and has a larger limit of its own. Every outcome that records a code records
+    // the trace id of the activity the invocation ran in.
     /// <summary>Maps each item of an ended invocation to the outcome its completion records.</summary>
     internal static class JobOutcomeRules
     {
@@ -88,7 +91,7 @@ namespace Tellma.Core.Jobs
             // --- Rules 2 to 4, then the last allowed attempt; a cancel does not hide that an action committed ---
             JobOutcome outcome = item.Mark is JobItemMark mark
                 ? Marked(item, mark, policy, traceId, random)
-                : item.Reason == JobCancellationReason.CancelRequested && !ending.IsCommittedResultLost
+                : item.Reason == JobCancellationReason.CancelRequested && !ending.HasCommitted
                     ? JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson)
                     : Unmarked(item, ending, policy, traceId, random);
             return Exhausted(outcome, item, policy, traceId);
@@ -98,7 +101,9 @@ namespace Tellma.Core.Jobs
         ///     The outcome of one item of a completion whose handler statements failed: the writes were
         ///     discarded, so the item's mark no longer stands; a requested cancel still stops it, and
         ///     every other item follows the failure as an exception from the invocation. An item whose
-        ///     action committed and lost its result fails with that instead, and never runs again.
+        ///     action committed, in part or with its result lost, fails with that instead, and does not
+        ///     run again once a completion has recorded it. When the completion that carries it is refused
+        ///     as well, its lease lapses and the next claim runs the item, and the action, once more.
         /// </summary>
         /// <param name="item">The item.</param>
         /// <param name="failure">How the completion failed: a validation or an unexpected failure.</param>
@@ -111,9 +116,9 @@ namespace Tellma.Core.Jobs
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(failure);
             ArgumentNullException.ThrowIfNull(policy);
-            if (Lost(item, failure, traceId) is JobOutcome lost)
+            if (Committed(item, failure, traceId) is JobOutcome committed)
             {
-                return lost;
+                return committed;
             }
 
             JobOutcome outcome = item.Reason == JobCancellationReason.CancelRequested
@@ -123,45 +128,49 @@ namespace Tellma.Core.Jobs
         }
 
         /// <summary>
-        ///     The outcome of one item of a completion whose guard failed: the work runs again at once
-        ///     under the fresh permissions, unless that was its last allowed attempt, or an action it ran
-        ///     committed and lost its result, which running again would repeat.
+        ///     The outcome of one item of a completion whose guard failed: an interruption, so the work
+        ///     runs again at once under the fresh permissions with no attempt spent. An item whose action
+        ///     committed, in part or with its result lost, fails with that instead, since running again
+        ///     would repeat it; a requested cancel still stops the item; and an item the handler never
+        ///     touched before its invocation was cancelled is released, since no run of it was interrupted.
         /// </summary>
         /// <param name="item">The item.</param>
         /// <param name="ending">How the invocation ended.</param>
-        /// <param name="policy">The handler's retry policy.</param>
         /// <param name="traceId">The trace id of the invocation's activity.</param>
         /// <returns>The outcome.</returns>
-        public static JobOutcome AfterGuardFailure(JobItemFacts item, JobEnding ending, JobRetryPolicy policy, string? traceId)
+        public static JobOutcome AfterGuardFailure(JobItemFacts item, JobEnding ending, string? traceId)
         {
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(ending);
-            ArgumentNullException.ThrowIfNull(policy);
-            if (Lost(item, ending, traceId) is JobOutcome lost)
+            if (Committed(item, ending, traceId) is JobOutcome committed)
             {
-                return lost;
+                return committed;
             }
 
-            // Spec 0020 §3.4 fails every retry at the last allowed attempt, this one included: a guard
-            // that fails on that attempt (any permissions change, a role save among them) fails the
-            // job with Jobs.AttemptsExhausted, as a stop after progress on it does. Read literally
-            // until the spec says otherwise.
-            return Exhausted(JobOutcome.Retry(0, null, item.StateJson), item, policy, traceId);
+            if (item.Reason == JobCancellationReason.CancelRequested)
+            {
+                return JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson);
+            }
+
+            // Only a cancelled invocation leaves an item untouched: one that returned or threw answers
+            // for every item of its partition.
+            bool untouched = ending.Kind is JobEndingKind.HostStopped or JobEndingKind.Cancelled && item.Mark is null && !item.Observed;
+            return untouched ? JobOutcome.Released() : JobOutcome.Interrupted(item.Interruptions, item.StateJson, traceId);
         }
 
         // The completion's failure discards what the handler composed onto the batch, never what an
-        // action it ran committed on its own: the invocation that ended with a lost result, and the
-        // item its handler marked with one, keep it.
-        /// <summary>The outcome of an item whose action committed and lost its result, however the completion then failed.</summary>
+        // action it ran committed on its own: the item its handler marked with a lost result or a
+        // partial failure keeps that, and so does every other item of an invocation that ended with one.
+        /// <summary>The outcome of an item whose action committed, in part or with its result lost, however the completion then failed.</summary>
         /// <param name="item">The item.</param>
         /// <param name="ending">How the invocation ended.</param>
         /// <param name="traceId">The trace id of the invocation's activity.</param>
         /// <returns>The failure; null for any other item.</returns>
-        private static JobOutcome? Lost(JobItemFacts item, JobEnding ending, string? traceId)
+        private static JobOutcome? Committed(JobItemFacts item, JobEnding ending, string? traceId)
         {
-            return ending.IsCommittedResultLost || item.Mark is { Kind: JobItemMarkKind.Failed, Error.Code: JobErrorCodes.CommittedResultLost }
-                ? JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, traceId), item.StateJson)
-                : null;
+            return item.Mark is { HasCommitted: true, Error: JobError error } mark
+                ? JobOutcome.Failed(new JobOutcomeError(error.Code, mark.ErrorArgumentsJson, traceId), item.StateJson)
+                : ending.HasCommitted ? JobOutcome.Failed(Traced(ending.Error!, traceId), item.StateJson) : null;
         }
 
         /// <summary>The outcome a handler's explicit mark records.</summary>
@@ -200,6 +209,7 @@ namespace Tellma.Core.Jobs
                 JobEndingKind.Returned => JobOutcome.Succeeded(item.StateJson),
                 JobEndingKind.Failed or JobEndingKind.Invalid => JobOutcome.Failed(Traced(ending.Error!, traceId), item.StateJson),
                 JobEndingKind.ConfirmationRequired => Pending(item, ending, traceId),
+                JobEndingKind.HostStopped => item.Observed ? JobOutcome.Interrupted(item.Interruptions, item.StateJson, traceId) : JobOutcome.Released(),
                 JobEndingKind.Cancelled => item.Observed ? JobOutcome.Retry(0, null, item.StateJson) : JobOutcome.Released(),
                 JobEndingKind.Threw => JobOutcome.Retry(Backoff(item, policy, random), new JobOutcomeError(JobErrorCodes.Internal, null, traceId), item.StateJson),
                 _ => throw new InvalidOperationException($"The ending kind {ending.Kind} is not defined."),

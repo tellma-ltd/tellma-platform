@@ -47,8 +47,8 @@ export interface TmNotificationPreference {
   readonly enabled: boolean;
 }
 
-/** How a test message went: sent, no address to send it to, or a channel the server has not set up. */
-export type TmTestNotificationResult = 'Sent' | 'NoContactAddress' | 'NotConfigured';
+/** How a test message went: sent, no address to send it to, a channel the server has not set up, or a message its provider refused. */
+export type TmTestNotificationResult = 'Sent' | 'NoContactAddress' | 'NotConfigured' | 'Rejected';
 
 /** What a grid cell holds: a switch, the locked inbox of a type the user cannot mute, or nothing for a channel-only type's inbox. */
 export type TmNotificationCellKind = 'switch' | 'locked' | 'none';
@@ -467,9 +467,24 @@ export class TmNotificationSettingsModel {
         return this.#l10n.ɵtext('tm.attentionPages.test.sent')();
       case 'NoContactAddress':
         return this.#l10n.ɵtext(row.channel.key === 'email' ? 'tm.attentionPages.test.noEmail' : 'tm.attentionPages.test.noContact')();
+      case 'Rejected':
+        return this.#l10n.ɵtext(row.channel.key === 'email' ? 'tm.attentionPages.test.emailRejected' : 'tm.attentionPages.test.rejected', { channel: row.channel.label() })();
       default:
         return this.#l10n.ɵtext('tm.attentionPages.test.notConfigured', { channel: row.channel.label() })();
     }
+  }
+
+  /**
+   * Whether a test's result is corrected in the user's profile, so its text
+   * links there: a missing address on any channel, or an email address the
+   * provider refused.
+   *
+   * @param row - The row.
+   * @param result - The result.
+   * @returns Whether the text links to the profile.
+   */
+  linksToProfile(row: TmTestRow, result: TmTestNotificationResult): boolean {
+    return result === 'NoContactAddress' || (result === 'Rejected' && row.channel.key === 'email');
   }
 
   /**

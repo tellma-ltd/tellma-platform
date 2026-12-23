@@ -81,7 +81,7 @@ namespace Tellma.Core.Abstractions.Tests.TableTypes
 
         [Theory]
         [InlineData(typeof(JobRequestList), new[] { "Ordinal" }, new[] { "Ordinal", "HandlerKey", "LabelKey", "LabelArgumentsJson", "DueAt", "ArgumentsJson", "TraceParent", "ConfirmedKeys", "RunAsUserId", "RequestedById", "OwnerId" })]
-        [InlineData(typeof(JobOutcomeList), new[] { "Id" }, new[] { "Id", "Status", "Released", "RetryAfterSeconds", "ErrorCode", "ErrorArgumentsJson", "ErrorTraceId", "StateJson", "PendingConfirmationsJson" })]
+        [InlineData(typeof(JobOutcomeList), new[] { "Id" }, new[] { "Id", "Status", "Released", "Interrupted", "RetryAfterSeconds", "ErrorCode", "ErrorArgumentsJson", "ErrorTraceId", "StateJson", "PendingConfirmationsJson" })]
         [InlineData(typeof(JobProgressList), new[] { "Id" }, new[] { "Id", "ProgressPercent", "ProgressKey", "ProgressArgumentsJson", "StateJson" })]
         [InlineData(typeof(JobLeaseList), new[] { "Id" }, new[] { "Id", "LeaseSeconds" })]
         [InlineData(typeof(ScheduleNextList), new[] { "ScheduleId" }, new[] { "ScheduleId", "NextDueAt", "LastScheduledFor" })]

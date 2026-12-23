@@ -24,7 +24,10 @@ namespace Tellma.Core.Jobs
         /// <summary>The work raised warnings the job carries no consent for.</summary>
         ConfirmationRequired,
 
-        /// <summary>The handler stopped because the worker cancelled it.</summary>
+        /// <summary>The host was stopping when the handler stopped: the run was interrupted.</summary>
+        HostStopped,
+
+        /// <summary>The handler stopped because the worker cancelled it for a cancel requested of one of its items.</summary>
         Cancelled,
 
         /// <summary>The handler threw anything else.</summary>
@@ -48,11 +51,14 @@ namespace Tellma.Core.Jobs
         /// <summary>The ending of a handler that returned.</summary>
         public static JobEnding Returned { get; } = new(JobEndingKind.Returned, null, null, null);
 
+        // A handler's own JobFailedException with the lost result's code counts as one too, as a mark
+        // with that code does.
         /// <summary>
-        ///     Whether an action the invocation ran is known to have committed and lost its result: no
-        ///     failure of the completion that follows may run its items again.
+        ///     Whether an action the invocation ran is known to have committed, in part or with its result
+        ///     lost: no failure of the completion that follows may run its items again.
         /// </summary>
-        public bool IsCommittedResultLost => Kind == JobEndingKind.Failed && string.Equals(Error?.Code, JobErrorCodes.CommittedResultLost, StringComparison.Ordinal);
+        public bool HasCommitted => Kind == JobEndingKind.Failed
+            && (Exception is PartialFailureException || string.Equals(Error?.Code, JobErrorCodes.CommittedResultLost, StringComparison.Ordinal));
 
         // Spec 0020 §3.4's table, read with two refinements. An OperationCanceledException is the
         // worker's stop only when one of the tokens it handed out was cancelled: a library's own
@@ -60,8 +66,9 @@ namespace Tellma.Core.Jobs
         // with its attempt uncounted, for ever. And once the host is stopping, anything the handler
         // throws is the stop's echo (a lost connection, an ambiguous commit), so it ends the same way.
         // A handler's own verdict stands even then, and so does an action's proven commit whose result
-        // was lost, to a cancellation too: the items fail rather than run again what committed. That
-        // covers every item the handler left unmarked, since nothing says whose action committed.
+        // was lost, to a cancellation too, or which did only part of its work: the items fail rather
+        // than run again what committed. That covers every item the handler left unmarked, since
+        // nothing says whose action committed.
         /// <summary>Classifies what an invocation threw.</summary>
         /// <param name="exception">What the handler threw; null when it returned.</param>
         /// <param name="cancelled">Whether a token the worker handed the invocation was cancelled: an item's, the batch's or the scope's.</param>
@@ -74,12 +81,22 @@ namespace Tellma.Core.Jobs
                 null => Returned,
                 JobFailedException failed => new(JobEndingKind.Failed, new JobOutcomeError(failed.Error.Code, failed.ArgumentsJson, null), null, failed),
                 CommittedResultLostException => new(JobEndingKind.Failed, new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, null), null, exception),
+                PartialFailureException partial => InPart(partial),
                 ValidationException invalid => Invalid(invalid),
                 ConfirmationRequiredException required => new(JobEndingKind.ConfirmationRequired, null, required.Requests, required),
-                OperationCanceledException when cancelled || hostStopping => new(JobEndingKind.Cancelled, null, null, exception),
-                _ when hostStopping => new(JobEndingKind.Cancelled, null, null, exception),
+                _ when hostStopping => new(JobEndingKind.HostStopped, null, null, exception),
+                OperationCanceledException when cancelled => new(JobEndingKind.Cancelled, null, null, exception),
                 _ => new(JobEndingKind.Threw, null, null, exception),
             };
+        }
+
+        /// <summary>The ending of an action that committed only part of its work: the items fail with its own code, results and unfinished rows.</summary>
+        /// <param name="partial">The partial failure.</param>
+        /// <returns>The ending.</returns>
+        private static JobEnding InPart(PartialFailureException partial)
+        {
+            (JobError error, string? argumentsJson) = JobPartialFailures.Of(partial);
+            return new(JobEndingKind.Failed, new JobOutcomeError(error.Code, argumentsJson, null), null, partial);
         }
 
         /// <summary>
@@ -125,7 +142,7 @@ namespace Tellma.Core.Jobs
 
         /// <summary>
         ///     The ending a completion batch the database refused stands for: its failure's, except that
-        ///     an invocation whose action committed and lost its result keeps that ending.
+        ///     an invocation whose action committed, in part or with its result lost, keeps that ending.
         /// </summary>
         /// <param name="invocation">How the invocation ended.</param>
         /// <param name="failure">The failure, translated where a constraint or invariant translation covers it.</param>
@@ -134,7 +151,7 @@ namespace Tellma.Core.Jobs
         {
             ArgumentNullException.ThrowIfNull(invocation);
             ArgumentNullException.ThrowIfNull(failure);
-            return invocation.IsCommittedResultLost ? invocation : OfFailure(failure);
+            return invocation.HasCommitted ? invocation : OfFailure(failure);
         }
 
         /// <summary>The ending of a failure that is neither a validation nor a cancellation: the items retry with the internal error.</summary>

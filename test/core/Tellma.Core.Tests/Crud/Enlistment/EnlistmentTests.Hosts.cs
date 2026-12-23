@@ -19,6 +19,7 @@ using Tellma.Core.Crud;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
+using Tellma.Core.Notifications;
 using Tellma.Core.Provisioning;
 using Tellma.Core.Tests.Crud.Save;
 using Tellma.Core.Tests.Crud.Scripted;
@@ -36,7 +37,8 @@ namespace Tellma.Core.Tests.Crud.Enlistment
     ///     of two groups on a target that raised it; and the work's own statements, collected once and
     ///     replayed on a re-entry after the groups and before the guards, sent alone, refused from a
     ///     nested frame, a callback or after the persist or when never persisted, and appended to a
-    ///     job's completion batch.
+    ///     job's completion batch; and a notification channel's sender, admitted by the delivery job's
+    ///     frame and by no other.
     /// </summary>
     public sealed partial class EnlistmentTests
     {
@@ -713,7 +715,94 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             frame.EndCompletion(failure: null);
         }
 
+        // --- A notification channel's sender that writes rows ---
+
+        [Fact]
+        public async Task A_channel_sender_the_delivery_job_admitted_enlists_its_rows_on_the_jobs_completion_batch()
+        {
+            ScriptedBatch completion = _rig.Script.NewBatch(BatchPurpose.Persist);
+
+            await InJobFrameAsync(NotificationStatements.DeliveryHandlerKey, typeof(NotificationDeliveryHandler), completion, async host =>
+            {
+                ((INotificationDeliveryFrame)host).AdmitSenders([typeof(EnPager)]);
+                await new EnPager().DeliverAsync(host, null!, [], Token);
+                _ = await host.PersistAsync(Token);
+            });
+
+            Assert.Equal(["note paged"], completion.Of(ScriptedKind.Save).Select(static statement => Describe(statement)));
+        }
+
+        [Fact]
+        public async Task A_channel_sender_the_delivery_job_did_not_admit_or_whose_pair_the_composition_does_not_hold_is_refused()
+        {
+            ScriptedBatch completion = _rig.Script.NewBatch(BatchPurpose.Persist);
+
+            await InJobFrameAsync(NotificationStatements.DeliveryHandlerKey, typeof(NotificationDeliveryHandler), completion, async host =>
+            {
+                // --- Not admitted yet ---
+                InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new EnPager().DeliverAsync(host, null!, [], Token));
+                Assert.Contains("takes no part in that frame", refused.Message, StringComparison.Ordinal);
+
+                // --- Admission replaces no other check: the pair is still the composition's to hold ---
+                ((INotificationDeliveryFrame)host).AdmitSenders([typeof(EnOutsider), typeof(EnPager)]);
+                refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new EnOutsider().EnlistSaveAsync(host, [Note("n")]));
+                Assert.Contains("holds no such pair", refused.Message, StringComparison.Ordinal);
+
+                // --- Nor is a sender admitted once the frame persisted ---
+                _ = await host.PersistAsync(Token);
+                refused = Assert.Throws<InvalidOperationException>(() => ((INotificationDeliveryFrame)host).AdmitSenders([typeof(EnPager)]));
+                Assert.Contains("after it persisted", refused.Message, StringComparison.Ordinal);
+            });
+
+            Assert.Empty(completion.Of(ScriptedKind.Save));
+        }
+
+        [Fact]
+        public async Task A_channel_sender_takes_no_part_in_another_jobs_frame_nor_in_an_api_actions()
+        {
+            // --- What each other frame answers a sender, and a caller that asks it to admit one ---
+            List<string> refusals = [];
+            async Task RefusedAsync(IOpenWriteHost host)
+            {
+                refusals.Add((await Assert.ThrowsAsync<InvalidOperationException>(() => new EnPager().DeliverAsync(host, null!, [], Token))).Message);
+                refusals.Add(Assert.Throws<InvalidOperationException>(() => ((INotificationDeliveryFrame)host).AdmitSenders([typeof(EnPager)])).Message);
+            }
+
+            ScriptedBatch completion = _rig.Script.NewBatch(BatchPurpose.Persist);
+            await InJobFrameAsync(EnlistmentModel.SweepKey, typeof(EnSweepJob), completion, RefusedAsync);
+            _hooks.Stamp = async (_, host, body, _) =>
+            {
+                await RefusedAsync(host);
+                return body.Name!;
+            };
+            _ = await InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" });
+
+            Assert.Equal(4, refusals.Count);
+            Assert.All([refusals[0], refusals[2]], static message => Assert.Contains("takes no part in that frame", message, StringComparison.Ordinal));
+            Assert.All([refusals[1], refusals[3]], static message => Assert.Contains("admits no notification channel's sender", message, StringComparison.Ordinal));
+            Assert.Empty(completion.Of(ScriptedKind.Save));
+            Assert.Equal(0, _rig.Script.RoundTrips);
+        }
+
         // --- Helpers ---
+
+        /// <summary>Runs work in a job's frame, handed the injected write host, as the worker runs a handler, and lets the frame go.</summary>
+        /// <param name="key">The job's key.</param>
+        /// <param name="handler">The class the frame is opened for.</param>
+        /// <param name="completion">The job's completion batch.</param>
+        /// <param name="work">The work.</param>
+        /// <returns>A task that completes when the work did.</returns>
+        private async Task InJobFrameAsync(string key, Type handler, ScriptedBatch completion, Func<IOpenWriteHost, Task> work)
+        {
+            await using AsyncServiceScope scope = _rig.Scope();
+            var frame = OpenWriteFrame.ForJob(scope.ServiceProvider.GetRequiredService<SaveOperation>(), key, handler, runsWhenReadOnly: false, completion, Token);
+            _ = await frame.RunAsync(async () =>
+            {
+                await work(scope.ServiceProvider.GetRequiredService<IOpenWriteHost>());
+                return true;
+            });
+            frame.EndCompletion(failure: null);
+        }
 
         /// <summary>A new individual user, who has an email.</summary>
         /// <param name="name">The name.</param>

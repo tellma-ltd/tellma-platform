@@ -11,7 +11,7 @@ namespace Tellma.Core.Abstractions.Jobs
     /// </summary>
     /// <remarks>
     ///     Every tag takes a bounded set of values: <see cref="HandlerTag" /> a registered handler key,
-    ///     <see cref="OutcomeTag" /> one of <c>succeeded</c>, <c>retry</c>, <c>failed</c>,
+    ///     <see cref="OutcomeTag" /> one of <c>succeeded</c>, <c>retry</c>, <c>interrupted</c>, <c>failed</c>,
     ///     <c>released</c>, <c>cancelled</c> and <c>pending_confirmation</c>, and
     ///     <see cref="PolicyTag" /> one of <c>coalesce</c>, <c>replay_all</c> and <c>skip</c>. The
     ///     tenant, the job and the user are never tags; they go to the log scope.

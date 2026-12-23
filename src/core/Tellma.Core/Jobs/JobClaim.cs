@@ -7,16 +7,18 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Queryex;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Jobs
 {
     /// <summary>A claim appended to a poll's batch: its tenant, its handler, its token, and once the batch executed, its rows and their entities.</summary>
     /// <param name="TenantId">The tenant whose database the batch leased the rows from, whose scopes run them.</param>
+    /// <param name="Location">Where that database lives, which the leases are renewed in; null when the batch's connection could not tell.</param>
     /// <param name="Handler">The claim's handler.</param>
     /// <param name="Token">The claim's fencing token.</param>
     /// <param name="Rows">The rows leased under the token, in due order, once the batch executed.</param>
     /// <param name="Entities">The entity rows of an entity-backed handler's jobs, once the batch executed; null for a handler of the jobs themselves.</param>
-    internal sealed record JobClaim(int TenantId, JobHandlerRegistration Handler, Guid Token, BatchResult<IReadOnlyList<ClaimedJob>> Rows, IJobEntityLoad? Entities);
+    internal sealed record JobClaim(int TenantId, TenantLocation? Location, JobHandlerRegistration Handler, Guid Token, BatchResult<IReadOnlyList<ClaimedJob>> Rows, IJobEntityLoad? Entities);
 
     /// <summary>The entity rows of an entity-backed handler's claimed jobs.</summary>
     internal interface IJobEntityLoad

@@ -53,7 +53,7 @@ namespace Tellma.Core.Users
         /// <returns>Whether the message went out, or why not.</returns>
         /// <exception cref="BadRequestException">The request has no body.</exception>
         /// <exception cref="ValidationException">The channel is the inbox, or no channel has the key.</exception>
-        /// <exception cref="DependencyUnavailableException">The channel's transport failed or refused the message.</exception>
+        /// <exception cref="DependencyUnavailableException">The channel's transport failed or could not be reached.</exception>
         [ApiAction(MeTestNotificationAction, MemberOnly = true)]
         [RatePolicy(TellmaRatePolicies.TestNotifications)]
         public async Task<TestNotificationResult> SendTestNotificationAsync(TestNotificationRequest request, CancellationToken cancellationToken = default)
@@ -101,13 +101,9 @@ namespace Tellma.Core.Users
             {
                 result = await sender.SendTestAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (DependencyUnavailableException unavailable)
+            catch (DependencyUnavailableException)
             {
-                // A platform channel marks a message its transport refused outright, so that a bad
-                // address is not counted as an outage; the caller's answer is the same.
-                _dependencies.Metrics.RecordTestNotification(
-                    key,
-                    unavailable.InnerException is TestMessageRejectedException ? UsersTelemetryNames.TestNotificationRejected : UsersTelemetryNames.TestNotificationUnavailable);
+                _dependencies.Metrics.RecordTestNotification(key, UsersTelemetryNames.TestNotificationUnavailable);
                 throw;
             }
 
@@ -116,6 +112,7 @@ namespace Tellma.Core.Users
                 TestNotificationResult.Sent => UsersTelemetryNames.TestNotificationSent,
                 TestNotificationResult.NoContactAddress => UsersTelemetryNames.TestNotificationNoContactAddress,
                 TestNotificationResult.NotConfigured => UsersTelemetryNames.TestNotificationNotConfigured,
+                TestNotificationResult.Rejected => UsersTelemetryNames.TestNotificationRejected,
                 _ => throw new InvalidOperationException($"The channel '{key}' answered an unknown test result {result}."),
             });
             return result;

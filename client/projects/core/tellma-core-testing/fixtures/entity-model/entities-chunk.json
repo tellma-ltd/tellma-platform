@@ -5873,6 +5873,16 @@
           "ownership": "server-owned"
         },
         {
+          "name": "Interruptions",
+          "json": "interruptions",
+          "type": "integer",
+          "queryable": true,
+          "nullable": false,
+          "labelKey": "Core_Job_Interruptions",
+          "excel": true,
+          "ownership": "server-owned"
+        },
+        {
           "name": "LeaseExpiresAt",
           "json": "leaseExpiresAt",
           "type": "instant",

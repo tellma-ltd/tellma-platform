@@ -47,6 +47,8 @@ export const TM_ATTENTION_PAGES_STRINGS_EN = {
     noEmail: 'Add an email address in your profile first.',
     noContact: 'Add a contact address in your profile first.',
     notConfigured: "{channel} isn't set up for this server.",
+    emailRejected: 'Your email address was refused. Check it in your profile, or ask your administrator for help.',
+    rejected: 'The {channel} message was refused. Ask your administrator for help.',
   },
   /** The section's page actions. */
   actions: {

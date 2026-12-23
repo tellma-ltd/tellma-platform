@@ -85,6 +85,21 @@ namespace Tellma.Core.Jobs
         public static partial void JobHandlerFailed(ILogger logger, Exception exception, string handlerKey);
 
         /// <summary>
+        ///     An action a handler ran committed only part of its work and the handler let that escape: its
+        ///     unmarked jobs fail with the action's code and do not run again. That holds once their
+        ///     completion has recorded it: when no completion can, their lease lapses and the next claim
+        ///     runs them once more. The recorded trace id is this event's.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">The partial failure, which names the rows not finished.</param>
+        /// <param name="handlerKey">The handler key.</param>
+        [LoggerMessage(
+            EventName = "JobActionPartiallyFailed",
+            Level = LogLevel.Error,
+            Message = "An action the handler of {HandlerKey} ran committed only part of its work; its unmarked jobs fail and do not run again.")]
+        public static partial void JobActionPartiallyFailed(ILogger logger, Exception exception, string handlerKey);
+
+        /// <summary>
         ///     A completion failed: its handler statements and enlisted writes are discarded and a
         ///     completion carrying the outcomes alone follows, or its lease is left to lapse.
         /// </summary>
@@ -183,6 +198,15 @@ namespace Tellma.Core.Jobs
             Level = LogLevel.Warning,
             Message = "Renewing the tenant's job leases failed; they wait for the next renewal.")]
         public static partial void JobRenewalFailed(ILogger logger, Exception exception);
+
+        /// <summary>The tenant's job leases were renewed from the registry's last-known entry, the catalog being out of reach for longer than its staleness bound.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="leases">How many leases the renewal carried.</param>
+        [LoggerMessage(
+            EventName = "JobLeasesRenewedOnStaleCatalog",
+            Level = LogLevel.Warning,
+            Message = "The tenant catalog is unavailable; {Leases} job lease(s) this instance holds were renewed from the tenant's last-known entry, and no other work reaches the tenant.")]
+        public static partial void JobLeasesRenewedOnStaleCatalog(ILogger logger, int leases);
 
         /// <summary>A poll stamped the tenant's heartbeat, at most once a minute; the log-based staleness alert reads it.</summary>
         /// <param name="logger">The logger.</param>

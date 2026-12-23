@@ -22,6 +22,9 @@ namespace Tellma.Core.Jobs
         /// <summary>The outcome value of a job queued again with a backoff.</summary>
         public const string Retry = "retry";
 
+        /// <summary>The outcome value of a job queued again at once after an interruption, its attempt not counted.</summary>
+        public const string Interrupted = "interrupted";
+
         /// <summary>The outcome value of a job that failed.</summary>
         public const string Failed = "failed";
 
@@ -127,6 +130,7 @@ namespace Tellma.Core.Jobs
             {
                 JobOutcomeKind.Succeeded => Succeeded,
                 JobOutcomeKind.Retry => Retry,
+                JobOutcomeKind.Interrupted => Interrupted,
                 JobOutcomeKind.Failed => Failed,
                 JobOutcomeKind.Released => Released,
                 JobOutcomeKind.Cancelled => Cancelled,

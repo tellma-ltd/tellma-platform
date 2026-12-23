@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Composition;
@@ -21,7 +22,8 @@ namespace Tellma.Core.Tests.Crud.Enlistment
     // and an entity action a read-only tenant admits, and whose validator component enlists notes
     // too; a note whose service enlists tags, a tag, and an other stack whose service also enlists
     // notes, so a writer can declare the pair yet take no part in an order's frame. A job handler
-    // enlists notes from its own frame, and a provisioning step from its. Every hook and method runs
+    // enlists notes from its own frame, a provisioning step from its, and a notification channel's
+    // sender from the delivery job's. Every hook and method runs
     // what one shared body sets.
 
     /// <summary>Composes the enlistment suite's model.</summary>
@@ -54,6 +56,9 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         /// <summary>The job handler's key.</summary>
         public const string SweepKey = "en.sweep";
 
+        /// <summary>The key of the notification channel whose sender writes rows.</summary>
+        public const string PagerChannel = "pager";
+
         /// <summary>The provisioning step's name.</summary>
         public const string SeedStep = "en.seed";
 
@@ -69,6 +74,8 @@ namespace Tellma.Core.Tests.Crud.Enlistment
                 .Entity<EnShade>()
                 .Entity<EnOther, EnOtherService>()
                 .JobHandler<EnSweepJob>()
+                .NotificationChannel(new NotificationChannelDescriptor(PagerChannel, DefaultEnabled: true))
+                .Scoped<INotificationChannel, EnPager>()
                 .ProvisioningStep<EnSeedStep>()));
         }
     }
@@ -338,6 +345,25 @@ namespace Tellma.Core.Tests.Crud.Enlistment
         public Task ExecuteAsync(JobBatch<Job> batch)
         {
             return hooks.Sweep?.Invoke(this, host) ?? Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A notification channel's sender that writes a note per delivery.</summary>
+    public sealed class EnPager : INotificationChannel, IEnlists<EnNote>
+    {
+        /// <inheritdoc />
+        public string Key => EnlistmentModel.PagerChannel;
+
+        /// <inheritdoc />
+        public async Task DeliverAsync(IOpenWriteHost host, NotificationRequest request, IReadOnlyList<NotificationRecipient> recipients, CancellationToken cancellationToken = default)
+        {
+            _ = await this.EnlistSaveAsync(host, [new EnNote { Text = "paged" }]);
+        }
+
+        /// <inheritdoc />
+        public Task<TestNotificationResult> SendTestAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(TestNotificationResult.NotConfigured);
         }
     }
 

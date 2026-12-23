@@ -102,7 +102,4 @@
   <data name="JobHandler_acme_recompute-balances" xml:space="preserve">
     <value>Recompute the balances</value>
   </data>
-  <data name="Acme_Job_Exporting" xml:space="preserve">
-    <value>Exporting {entity} for {customer}</value>
-  </data>
 </root>

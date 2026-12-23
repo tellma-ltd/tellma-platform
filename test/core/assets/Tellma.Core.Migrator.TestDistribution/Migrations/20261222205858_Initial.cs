@@ -1,6 +1,5 @@
 using System;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.SqlServer.Types;
 using Tellma.Core.EntityFrameworkCore.TableTypes;
 using Tellma.Core.EntityFrameworkCore.TableTypes.Operations;
 
@@ -8,7 +7,7 @@ using Tellma.Core.EntityFrameworkCore.TableTypes.Operations;
 
 #pragma warning disable CA1814 // Prefer jagged arrays over multidimensional
 
-namespace Tellma.Testing.Entities.Migrations
+namespace Tellma.Core.Migrator.TestDistribution.Migrations
 {
     /// <inheritdoc />
     public partial class Initial : Migration
@@ -23,10 +22,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "core");
 
             migrationBuilder.EnsureSchema(
-                name: "fixture");
-
-            migrationBuilder.EnsureSchema(
-                name: "gl");
+                name: "probe");
 
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Assignments",
@@ -34,28 +30,8 @@ namespace Tellma.Testing.Entities.Migrations
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
-                name: "sq_BlobFolders",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_BlobOwnerFiles",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_BlobOwners",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
                 name: "sq_Blobs",
                 schema: "core",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Centers",
-                schema: "gl",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -79,6 +55,11 @@ namespace Tellma.Testing.Entities.Migrations
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
+                name: "sq_Gadgets",
+                schema: "probe",
+                startValue: 1000L);
+
+            migrationBuilder.CreateSequence<int>(
                 name: "sq_Imports",
                 schema: "core",
                 startValue: 1000L);
@@ -86,21 +67,6 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Jobs",
                 schema: "core",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Links",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Lookups",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Nodes",
-                schema: "fixture",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -116,11 +82,6 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_OutgoingEmails",
                 schema: "core",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Parcels",
-                schema: "fixture",
                 startValue: 1000L);
 
             migrationBuilder.CreateSequence<int>(
@@ -163,11 +124,6 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core",
                 startValue: 1000L);
 
-            migrationBuilder.CreateSequence(
-                name: "sq_Shipments",
-                schema: "fixture",
-                startValue: 1000L);
-
             migrationBuilder.CreateSequence<int>(
                 name: "sq_SupportRequests",
                 schema: "core",
@@ -176,21 +132,6 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.CreateSequence<int>(
                 name: "sq_Users",
                 schema: "core",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_WidgetPartNotes",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_WidgetParts",
-                schema: "fixture",
-                startValue: 1000L);
-
-            migrationBuilder.CreateSequence<int>(
-                name: "sq_Widgets",
-                schema: "fixture",
                 startValue: 1000L);
 
             migrationBuilder.CreateTable(
@@ -293,70 +234,6 @@ namespace Tellma.Testing.Entities.Migrations
                     table.PrimaryKey("PK_Assignments", x => x.Id);
                     table.CheckConstraint("CK_Assignments_Closed", "([State] = 'Open' AND [ClosedAt] IS NULL) OR ([State] <> 'Open' AND [ClosedAt] IS NOT NULL)");
                     table.CheckConstraint("CK_Assignments_Id", "[Id] > 0");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "BlobFolders",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    IconId = table.Column<int>(type: "int", nullable: true),
-                    Node = table.Column<SqlHierarchyId>(type: "hierarchyid", nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false),
-                    ParentId = table.Column<int>(type: "int", nullable: true),
-                    SubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
-                        .Annotation("Relational:DefaultConstraintName", "DF_BlobFolders_SubtreeCount")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_BlobFolders", x => x.Id);
-                    table.CheckConstraint("CK_BlobFolders_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_BlobFolders_ParentId",
-                        column: x => x.ParentId,
-                        principalSchema: "fixture",
-                        principalTable: "BlobFolders",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "BlobOwnerFiles",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    BlobOwnerId = table.Column<int>(type: "int", nullable: false),
-                    FileId = table.Column<int>(type: "int", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_BlobOwnerFiles", x => x.Id);
-                    table.CheckConstraint("CK_BlobOwnerFiles_Id", "[Id] > 0");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "BlobOwners",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    FileId = table.Column<int>(type: "int", nullable: true),
-                    PhotoId = table.Column<int>(type: "int", nullable: true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_BlobOwners", x => x.Id);
-                    table.CheckConstraint("CK_BlobOwners_Id", "[Id] > 0");
                 });
 
             migrationBuilder.CreateTable(
@@ -466,54 +343,6 @@ namespace Tellma.Testing.Entities.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
-                name: "Centers",
-                schema: "gl",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    CenterType = table.Column<string>(type: "varchar(12)", unicode: false, maxLength: 12, nullable: false),
-                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Code = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
-                    Node = table.Column<SqlHierarchyId>(type: "hierarchyid", nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false),
-                    ParentId = table.Column<int>(type: "int", nullable: true),
-                    SubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_SubtreeCount"),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_IsActive"),
-                    ActiveSubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Centers_ActiveSubtreeCount")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Centers", x => x.Id);
-                    table.CheckConstraint("CK_Centers_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Centers_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Centers_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Centers_ParentId",
-                        column: x => x.ParentId,
-                        principalSchema: "gl",
-                        principalTable: "Centers",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
                 name: "Dashboards",
                 schema: "core",
                 columns: table => new
@@ -569,15 +398,12 @@ namespace Tellma.Testing.Entities.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
-                name: "Lookups",
-                schema: "fixture",
+                name: "Gadgets",
+                schema: "probe",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false),
-                    Code = table.Column<string>(type: "varchar(50)", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Lookups_IsActive"),
                     CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
                     CreatedById = table.Column<int>(type: "int", nullable: false),
                     ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
@@ -585,64 +411,19 @@ namespace Tellma.Testing.Entities.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_Lookups", x => x.Id);
-                    table.CheckConstraint("CK_Lookups_Id", "[Id] > 0");
+                    table.PrimaryKey("PK_Gadgets", x => x.Id);
+                    table.CheckConstraint("CK_Gadgets_Id", "[Id] > 0");
                     table.ForeignKey(
-                        name: "FK_Lookups_CreatedById",
+                        name: "FK_Gadgets_CreatedById",
                         column: x => x.CreatedById,
                         principalSchema: "core",
                         principalTable: "Users",
                         principalColumn: "Id");
                     table.ForeignKey(
-                        name: "FK_Lookups_ModifiedById",
+                        name: "FK_Gadgets_ModifiedById",
                         column: x => x.ModifiedById,
                         principalSchema: "core",
                         principalTable: "Users",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "Nodes",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Code = table.Column<string>(type: "varchar(50)", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    Node = table.Column<SqlHierarchyId>(type: "hierarchyid", nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false),
-                    ParentId = table.Column<int>(type: "int", nullable: true),
-                    SubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Nodes_SubtreeCount"),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Nodes_IsActive"),
-                    ActiveSubtreeCount = table.Column<int>(type: "int", nullable: false, defaultValue: 1)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Nodes_ActiveSubtreeCount")
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Nodes", x => x.Id);
-                    table.CheckConstraint("CK_Nodes_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Nodes_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Nodes_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Nodes_ParentId",
-                        column: x => x.ParentId,
-                        principalSchema: "fixture",
-                        principalTable: "Nodes",
                         principalColumn: "Id");
                 });
 
@@ -1062,90 +843,6 @@ namespace Tellma.Testing.Entities.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "Widgets",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Code = table.Column<string>(type: "varchar(50)", nullable: true),
-                    Kind = table.Column<string>(type: "varchar(8)", unicode: false, maxLength: 8, nullable: false),
-                    Name1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
-                    Name2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Name3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    Subject = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
-                    Price = table.Column<decimal>(type: "decimal(19,4)", nullable: true),
-                    OptionalKind = table.Column<string>(type: "varchar(8)", unicode: false, maxLength: 8, nullable: true),
-                    DueOn = table.Column<DateOnly>(type: "date", nullable: true),
-                    Settings = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    ImageId = table.Column<int>(type: "int", nullable: true),
-                    IsActive = table.Column<bool>(type: "bit", nullable: false, defaultValue: true)
-                        .Annotation("Relational:DefaultConstraintName", "DF_Widgets_IsActive"),
-                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
-                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Widgets", x => x.Id);
-                    table.CheckConstraint("CK_Widgets_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Widgets_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Widgets_ImageId",
-                        column: x => x.ImageId,
-                        principalSchema: "core",
-                        principalTable: "Blobs",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Widgets_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                })
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetsHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
-
-            migrationBuilder.CreateTable(
-                name: "Links",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    NodeId = table.Column<int>(type: "int", nullable: false),
-                    OtherNodeId = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Links", x => x.Id);
-                    table.CheckConstraint("CK_Links_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Links_NodeId",
-                        column: x => x.NodeId,
-                        principalSchema: "fixture",
-                        principalTable: "Nodes",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Links_OtherNodeId",
-                        column: x => x.OtherNodeId,
-                        principalSchema: "fixture",
-                        principalTable: "Nodes",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
                 name: "DashboardWidgets",
                 schema: "core",
                 columns: table => new
@@ -1397,6 +1094,8 @@ namespace Tellma.Testing.Entities.Migrations
                     DueAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: false),
                     Attempts = table.Column<int>(type: "int", nullable: false, defaultValue: 0)
                         .Annotation("Relational:DefaultConstraintName", "DF_Jobs_Attempts"),
+                    Interruptions = table.Column<int>(type: "int", nullable: false, defaultValue: 0)
+                        .Annotation("Relational:DefaultConstraintName", "DF_Jobs_Interruptions"),
                     LeaseExpiresAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: true),
                     LeaseOwner = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
                     StartedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(3)", precision: 3, nullable: true),
@@ -1448,66 +1147,6 @@ namespace Tellma.Testing.Entities.Migrations
                         onDelete: ReferentialAction.SetNull);
                 })
                 .Annotation("Tellma:LockEscalation", "DISABLE");
-
-            migrationBuilder.CreateTable(
-                name: "WidgetExtras",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Note = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_WidgetExtras", x => x.Id);
-                    table.CheckConstraint("CK_WidgetExtras_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_WidgetExtras_Id",
-                        column: x => x.Id,
-                        principalSchema: "fixture",
-                        principalTable: "Widgets",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "WidgetParts",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    WidgetId = table.Column<int>(type: "int", nullable: false),
-                    Ordinal = table.Column<int>(type: "int", nullable: false),
-                    Notes = table.Column<string>(type: "nvarchar(1024)", maxLength: 1024, nullable: true),
-                    Settings = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    DrawingId = table.Column<int>(type: "int", nullable: true),
-                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
-                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_WidgetParts", x => x.Id);
-                    table.CheckConstraint("CK_WidgetParts_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_WidgetParts_DrawingId",
-                        column: x => x.DrawingId,
-                        principalSchema: "core",
-                        principalTable: "Blobs",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_WidgetParts_WidgetId",
-                        column: x => x.WidgetId,
-                        principalSchema: "fixture",
-                        principalTable: "Widgets",
-                        principalColumn: "Id");
-                })
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetPartsHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
                 name: "Exports",
@@ -1681,44 +1320,6 @@ namespace Tellma.Testing.Entities.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "Parcels",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
-                    JobId = table.Column<int>(type: "int", nullable: true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Parcels", x => x.Id);
-                    table.CheckConstraint("CK_Parcels_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Parcels_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Parcels_JobId",
-                        column: x => x.JobId,
-                        principalSchema: "core",
-                        principalTable: "Jobs",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_Parcels_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
                 name: "ScheduleStates",
                 schema: "core",
                 columns: table => new
@@ -1750,75 +1351,6 @@ namespace Tellma.Testing.Entities.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
-
-            migrationBuilder.CreateTable(
-                name: "Shipments",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<long>(type: "bigint", nullable: false),
-                    State = table.Column<string>(type: "varchar(8)", unicode: false, maxLength: 8, nullable: false),
-                    Payload = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    JobId = table.Column<int>(type: "int", nullable: true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    CreatedById = table.Column<int>(type: "int", nullable: false),
-                    ModifiedAt = table.Column<DateTimeOffset>(type: "datetimeoffset(7)", precision: 7, nullable: false),
-                    ModifiedById = table.Column<int>(type: "int", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_Shipments", x => x.Id);
-                    table.CheckConstraint("CK_Shipments_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_Shipments_CreatedById",
-                        column: x => x.CreatedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Shipments_JobId",
-                        column: x => x.JobId,
-                        principalSchema: "core",
-                        principalTable: "Jobs",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_Shipments_ModifiedById",
-                        column: x => x.ModifiedById,
-                        principalSchema: "core",
-                        principalTable: "Users",
-                        principalColumn: "Id");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "WidgetPartNotes",
-                schema: "fixture",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "int", nullable: false),
-                    WidgetPartId = table.Column<int>(type: "int", nullable: false),
-                    Text = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    ValidFrom = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
-                    ValidTo = table.Column<DateTime>(type: "datetime2", nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodEndColumn", true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_WidgetPartNotes", x => x.Id);
-                    table.CheckConstraint("CK_WidgetPartNotes_Id", "[Id] > 0");
-                    table.ForeignKey(
-                        name: "FK_WidgetPartNotes_WidgetPartId",
-                        column: x => x.WidgetPartId,
-                        principalSchema: "fixture",
-                        principalTable: "WidgetParts",
-                        principalColumn: "Id");
-                })
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetPartNotesHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.CreateTable(
                 name: "OutgoingEmailAttachments",
@@ -4083,8 +3615,7 @@ namespace Tellma.Testing.Entities.Migrations
                     { 4, null, 1440, "core.blob-sweep", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "*/15 * * * *", "core.blob-sweep", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.blob-sweep", null, null, null, 1, null },
                     { 5, null, 1440, "core.blob-reconcile", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "0 2 * * 6", "core.blob-reconcile", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.blob-reconcile", null, null, null, 1, null },
                     { 6, null, 1440, "core.tree-verify", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "0 1 * * 6", "core.tree-verify", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.tree-verify", null, null, null, 1, null },
-                    { 7, null, 1440, "core.outgoing-email-retention", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "45 3 * * *", "core.outgoing-email-retention", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.outgoing-email-retention", null, null, null, 1, null },
-                    { 500, null, 1440, "fixture.probe", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "0 1 * * *", "fixture.probe", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "fixture.probe", null, null, null, 1, null }
+                    { 7, null, 1440, "core.outgoing-email-retention", new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "45 3 * * *", "core.outgoing-email-retention", true, new DateTimeOffset(new DateTime(2000, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)), 1, "core.outgoing-email-retention", null, null, null, 1, null }
                 });
 
             migrationBuilder.InsertData(
@@ -4123,8 +3654,7 @@ namespace Tellma.Testing.Entities.Migrations
                     { 4, null, null, null, null, null, null, null },
                     { 5, null, null, null, null, null, null, null },
                     { 6, null, null, null, null, null, null, null },
-                    { 7, null, null, null, null, null, null, null },
-                    { 500, null, null, null, null, null, null, null }
+                    { 7, null, null, null, null, null, null, null }
                 });
 
             migrationBuilder.CreateIndex(
@@ -4178,58 +3708,6 @@ namespace Tellma.Testing.Entities.Migrations
                 filter: "[State] = 'Open'");
 
             migrationBuilder.CreateIndex(
-                name: "IX_BlobFolders_ParentId",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "ParentId");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_BlobFolders_IconId",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "IconId",
-                unique: true,
-                filter: "[IconId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_BlobFolders_Node",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "Node",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_BlobOwnerFiles_BlobOwnerId",
-                schema: "fixture",
-                table: "BlobOwnerFiles",
-                column: "BlobOwnerId")
-                .Annotation("SqlServer:Include", new[] { "Id" });
-
-            migrationBuilder.CreateIndex(
-                name: "UX_BlobOwnerFiles_FileId",
-                schema: "fixture",
-                table: "BlobOwnerFiles",
-                column: "FileId",
-                unique: true,
-                filter: "[FileId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_BlobOwners_FileId",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "FileId",
-                unique: true,
-                filter: "[FileId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_BlobOwners_PhotoId",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "PhotoId",
-                unique: true,
-                filter: "[PhotoId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Blobs_Expiry",
                 schema: "core",
                 table: "Blobs",
@@ -4257,32 +3735,6 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core",
                 table: "CalendarMonths",
                 columns: new[] { "Calendar", "StartDate" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Centers_IsActive_Name1",
-                schema: "gl",
-                table: "Centers",
-                columns: new[] { "IsActive", "Name1" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Centers_ParentId",
-                schema: "gl",
-                table: "Centers",
-                column: "ParentId");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Centers_Code",
-                schema: "gl",
-                table: "Centers",
-                column: "Code",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Centers_Node",
-                schema: "gl",
-                table: "Centers",
-                column: "Node",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -4484,46 +3936,6 @@ namespace Tellma.Testing.Entities.Migrations
                 filter: "[Status] IN ('Pending', 'Running', 'Held', 'PendingConfirmation') AND [ScheduleId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Links_NodeId",
-                schema: "fixture",
-                table: "Links",
-                column: "NodeId")
-                .Annotation("SqlServer:Include", new[] { "Id" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Links_OtherNodeId",
-                schema: "fixture",
-                table: "Links",
-                column: "OtherNodeId");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Lookups_Code",
-                schema: "fixture",
-                table: "Lookups",
-                column: "Code",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Nodes_ParentId",
-                schema: "fixture",
-                table: "Nodes",
-                column: "ParentId");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Nodes_Code",
-                schema: "fixture",
-                table: "Nodes",
-                column: "Code",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Nodes_Node",
-                schema: "fixture",
-                table: "Nodes",
-                column: "Node",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
                 name: "IX_Notifications_Dedup",
                 schema: "core",
                 table: "Notifications",
@@ -4592,14 +4004,6 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "UX_OutgoingEmails_JobId",
                 schema: "core",
                 table: "OutgoingEmails",
-                column: "JobId",
-                unique: true,
-                filter: "[JobId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Parcels_JobId",
-                schema: "fixture",
-                table: "Parcels",
                 column: "JobId",
                 unique: true,
                 filter: "[JobId] IS NOT NULL");
@@ -4768,14 +4172,6 @@ namespace Tellma.Testing.Entities.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "UX_Shipments_JobId",
-                schema: "fixture",
-                table: "Shipments",
-                column: "JobId",
-                unique: true,
-                filter: "[JobId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
                 name: "IX_SupportRequests_CreatedAt",
                 schema: "core",
                 table: "SupportRequests",
@@ -4842,58 +4238,6 @@ namespace Tellma.Testing.Entities.Migrations
                 filter: "[Subject] IS NOT NULL")
                 .Annotation("SqlServer:Include", new[] { "Kind", "IsActive", "State" });
 
-            migrationBuilder.CreateIndex(
-                name: "IX_WidgetPartNotes_WidgetPartId",
-                schema: "fixture",
-                table: "WidgetPartNotes",
-                column: "WidgetPartId")
-                .Annotation("SqlServer:Include", new[] { "Id" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_WidgetParts_WidgetId",
-                schema: "fixture",
-                table: "WidgetParts",
-                column: "WidgetId")
-                .Annotation("SqlServer:Include", new[] { "Id" });
-
-            migrationBuilder.CreateIndex(
-                name: "UX_WidgetParts_DrawingId",
-                schema: "fixture",
-                table: "WidgetParts",
-                column: "DrawingId",
-                unique: true,
-                filter: "[DrawingId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_WidgetParts_WidgetId_Ordinal",
-                schema: "fixture",
-                table: "WidgetParts",
-                columns: new[] { "WidgetId", "Ordinal" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Widgets_Code",
-                schema: "fixture",
-                table: "Widgets",
-                column: "Code",
-                unique: true,
-                filter: "[Code] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Widgets_ImageId",
-                schema: "fixture",
-                table: "Widgets",
-                column: "ImageId",
-                unique: true,
-                filter: "[ImageId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "UX_Widgets_Subject",
-                schema: "fixture",
-                table: "Widgets",
-                column: "Subject",
-                unique: true);
-
             migrationBuilder.AddForeignKey(
                 name: "FK_Assignments_AssignedById",
                 schema: "core",
@@ -4922,87 +4266,6 @@ namespace Tellma.Testing.Entities.Migrations
                 principalColumn: "Id");
 
             migrationBuilder.AddForeignKey(
-                name: "FK_BlobFolders_CreatedById",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "CreatedById",
-                principalSchema: "core",
-                principalTable: "Users",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobFolders_ModifiedById",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "ModifiedById",
-                principalSchema: "core",
-                principalTable: "Users",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobFolders_IconId",
-                schema: "fixture",
-                table: "BlobFolders",
-                column: "IconId",
-                principalSchema: "core",
-                principalTable: "Blobs",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwnerFiles_BlobOwnerId",
-                schema: "fixture",
-                table: "BlobOwnerFiles",
-                column: "BlobOwnerId",
-                principalSchema: "fixture",
-                principalTable: "BlobOwners",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwnerFiles_FileId",
-                schema: "fixture",
-                table: "BlobOwnerFiles",
-                column: "FileId",
-                principalSchema: "core",
-                principalTable: "Blobs",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwners_CreatedById",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "CreatedById",
-                principalSchema: "core",
-                principalTable: "Users",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwners_ModifiedById",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "ModifiedById",
-                principalSchema: "core",
-                principalTable: "Users",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwners_FileId",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "FileId",
-                principalSchema: "core",
-                principalTable: "Blobs",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
-                name: "FK_BlobOwners_PhotoId",
-                schema: "fixture",
-                table: "BlobOwners",
-                column: "PhotoId",
-                principalSchema: "core",
-                principalTable: "Blobs",
-                principalColumn: "Id");
-
-            migrationBuilder.AddForeignKey(
                 name: "FK_Blobs_CreatedById",
                 schema: "core",
                 table: "Blobs",
@@ -5015,7 +4278,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "AssignmentsList",
                 physicalName: "AssignmentsList_6194a486",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "6194a486ca633bafdd4050d84fd642a523aff3ae101cedf188a8b84d43101277",
                 columns: new[]
                 {
@@ -5039,7 +4302,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "DashboardSharesList",
                 physicalName: "DashboardSharesList_b6944ebc",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "b6944ebc434ac3504dec36be5d654913e7af49b2385a916bb45281b5922f66c9",
                 columns: new[]
                 {
@@ -5058,7 +4321,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "DashboardWidgetsList",
                 physicalName: "DashboardWidgetsList_e7b998df",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "e7b998df3555fe00e70822d4e82a8bd9cf019a574679052e4c617bf2ea808852",
                 columns: new[]
                 {
@@ -5087,7 +4350,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "DashboardsList",
                 physicalName: "DashboardsList_d0198e7d",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "d0198e7daceafde45be14feff262e93103595c1c4ee757f990861687fb44b4ba",
                 columns: new[]
                 {
@@ -5113,7 +4376,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ExportsList",
                 physicalName: "ExportsList_c26beccc",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "c26beccc0478e7fc20a71ef27bcf5dcb28bf547e9fcaeb675ee187096073c292",
                 columns: new[]
                 {
@@ -5138,7 +4401,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ImportsList",
                 physicalName: "ImportsList_a76843f4",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "a76843f4bc59da0f53fc76698628dd14bd7bc70b7541b73f2feacc2a97a2cc4e",
                 columns: new[]
                 {
@@ -5162,10 +4425,10 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "JobsList",
-                physicalName: "JobsList_a90a5696",
+                physicalName: "JobsList_bf85c846",
                 schema: "core",
-                scope: "tellma.fixture",
-                definitionHash: "a90a56966c12112f395c7722e739ba73fb11e69bf366db689c10ec5675dc3b19",
+                scope: "tellma.tenant",
+                definitionHash: "bf85c846a75380768ea0f4c4c5b2d37f2a86945effd2d35f4bd62e50b701dd79",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
@@ -5175,6 +4438,7 @@ namespace Tellma.Testing.Entities.Migrations
                     new TableTypeColumnDefinition { Name = "Status", StoreType = "varchar(19)", MaxLength = 19 },
                     new TableTypeColumnDefinition { Name = "DueAt", StoreType = "datetimeoffset(3)", Precision = 3 },
                     new TableTypeColumnDefinition { Name = "Attempts", StoreType = "int" },
+                    new TableTypeColumnDefinition { Name = "Interruptions", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "LeaseExpiresAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
                     new TableTypeColumnDefinition { Name = "LeaseOwner", StoreType = "nvarchar(128)", IsNullable = true, MaxLength = 128 },
                     new TableTypeColumnDefinition { Name = "StartedAt", StoreType = "datetimeoffset(3)", IsNullable = true, Precision = 3 },
@@ -5202,7 +4466,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "NotificationsList",
                 physicalName: "NotificationsList_45bbd83e",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "45bbd83e1111f0cd04ee2c2dbf07eb231f4e76281f56259e03d55ea4365b4eac",
                 columns: new[]
                 {
@@ -5225,7 +4489,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "OutgoingEmailAttachmentsList",
                 physicalName: "OutgoingEmailAttachmentsList_69b8bfd2",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "69b8bfd284769b77e2226a8db4bcd0ed7b6554462935506849c8e05cfb9c1321",
                 columns: new[]
                 {
@@ -5242,7 +4506,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "OutgoingEmailsList",
                 physicalName: "OutgoingEmailsList_c103cd34",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "c103cd34ac7247bb22f8b7e84c17f82ab34b8382c04f4ed6258adb5a65c27bd9",
                 columns: new[]
                 {
@@ -5285,7 +4549,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "PermissionsList",
                 physicalName: "PermissionsList_c3b8a544",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "c3b8a5448c3ebe9abda39f7863ab8f1c51bf4febcf750494fe59e24a322ff5fa",
                 columns: new[]
                 {
@@ -5304,7 +4568,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ReportSharesList",
                 physicalName: "ReportSharesList_5677d1f4",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "5677d1f4fec31c030804673c5a8408d2e70d49dec6fdd9ca053d368b6387fefc",
                 columns: new[]
                 {
@@ -5323,7 +4587,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ReportsList",
                 physicalName: "ReportsList_e6b7b69d",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "e6b7b69dfd842c44b2f13de8d87e23d1b1a4a96ea1d161806368415f5af2c512",
                 columns: new[]
                 {
@@ -5354,7 +4618,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "RoleMembershipsList",
                 physicalName: "RoleMembershipsList_fd20e92d",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "fd20e92d0e313d9d665c56bf58a525b09d4ad285c6a3dcbe0caf187e11768638",
                 columns: new[]
                 {
@@ -5372,7 +4636,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "RolesList",
                 physicalName: "RolesList_1c112254",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "1c1122548effef5995aa19073504189436f8fdb01ff7eda0f5ca38ee295cfdf4",
                 columns: new[]
                 {
@@ -5395,7 +4659,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "SchedulesList",
                 physicalName: "SchedulesList_d3b566e0",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "d3b566e0ca20d1e80953d340866e3f559cb980ddd73e1c7979863194c3af4876",
                 columns: new[]
                 {
@@ -5426,7 +4690,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "SettingEntriesList",
                 physicalName: "SettingEntriesList_609d1ba0",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "609d1ba08b6e8600b0ccb9c32d6a985caa7cf7b9185a899391a2a2df2b7eaa3c",
                 columns: new[]
                 {
@@ -5445,7 +4709,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "SettingsList",
                 physicalName: "SettingsList_546e3508",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "546e3508ba6fd3921bd8501332df010358088755f97dd65eb699317e798d10eb",
                 columns: new[]
                 {
@@ -5474,7 +4738,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "SupportRequestsList",
                 physicalName: "SupportRequestsList_6f034c58",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "6f034c585cda930f57b170625e7eae32b0eff2938f051860ce80d7dd868d496d",
                 columns: new[]
                 {
@@ -5502,7 +4766,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "UsersList",
                 physicalName: "UsersList_cd4bd58d",
                 schema: "core",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "cd4bd58d0b76113210548d7c8389a5044341196f8996dd502f1745cbc4fb1d57",
                 columns: new[]
                 {
@@ -5540,7 +4804,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "AssignmentRequestList",
                 physicalName: "AssignmentRequestList_5bd62995",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "5bd629952f0e288c92d30191ba03804c8112aa17f2b6c85d1150de0f7bbbdad2",
                 columns: new[]
                 {
@@ -5559,7 +4823,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "BigIdList",
                 physicalName: "BigIdList_7629c0a3",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "7629c0a3a446421ff892d55dadf08542aa91e81c0cc44094c98c8b1f8f855fc0",
                 columns: new[]
                 {
@@ -5572,7 +4836,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "DateList",
                 physicalName: "DateList_566fd984",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "566fd984369b0e179c71109162547c6116f323bba59c3b751b23bd82c1e97289",
                 columns: new[]
                 {
@@ -5585,7 +4849,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "EmailDeliveryEventList",
                 physicalName: "EmailDeliveryEventList_f9c9c1c7",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "f9c9c1c74520309e0eaf5aa123425d31c3a2e6e4fb6ecbb99969d406ebe05fa8",
                 columns: new[]
                 {
@@ -5605,7 +4869,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "GuidList",
                 physicalName: "GuidList_922aa933",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "922aa9332204e9ae67927ae2859ebd2257c9d8fc661d2a7d466ee23b65a556fd",
                 columns: new[]
                 {
@@ -5618,7 +4882,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "IdList",
                 physicalName: "IdList_9b0dfe3c",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "9b0dfe3cc224df2fa3d3bd564e819ff2393ca1b74dbf4b3ad4cb72d30bbc3cd1",
                 columns: new[]
                 {
@@ -5631,7 +4895,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "IdStampList",
                 physicalName: "IdStampList_36427f71",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "36427f71498d797e4fa760e904a4e497235bf4a13838e4474980e12901da7d4c",
                 columns: new[]
                 {
@@ -5645,7 +4909,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "JobLeaseList",
                 physicalName: "JobLeaseList_17bf60e1",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "17bf60e129631be2c38adeac1c63fd53690297ad84e850a2884ab7858e2ccab7",
                 columns: new[]
                 {
@@ -5657,15 +4921,16 @@ namespace Tellma.Testing.Entities.Migrations
 
             migrationBuilder.CreateTableType(
                 name: "JobOutcomeList",
-                physicalName: "JobOutcomeList_6165fff7",
+                physicalName: "JobOutcomeList_f612bd5c",
                 schema: "dbo",
-                scope: "tellma.fixture",
-                definitionHash: "6165fff75c5c86dcee7220244f42cab91e268be2d8d619cd3717c8a7457e56f5",
+                scope: "tellma.tenant",
+                definitionHash: "f612bd5c71ab7addd47fec8c3fc4514fd6214942f31e76c0559fca613a901c1e",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Status", StoreType = "varchar(19)", MaxLength = 19 },
                     new TableTypeColumnDefinition { Name = "Released", StoreType = "bit" },
+                    new TableTypeColumnDefinition { Name = "Interrupted", StoreType = "bit" },
                     new TableTypeColumnDefinition { Name = "RetryAfterSeconds", StoreType = "int", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "ErrorCode", StoreType = "nvarchar(64)", IsNullable = true, MaxLength = 64 },
                     new TableTypeColumnDefinition { Name = "ErrorArgumentsJson", StoreType = "nvarchar(4000)", IsNullable = true, MaxLength = 4000 },
@@ -5680,7 +4945,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "JobProgressList",
                 physicalName: "JobProgressList_33eeb232",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "33eeb2322555eb68974c47da00b6e501a2aaf5441df793a58494c873a782c1ef",
                 columns: new[]
                 {
@@ -5697,7 +4962,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "JobRequestList",
                 physicalName: "JobRequestList_f3ef6d1d",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "f3ef6d1da68ff3f15b61465e85a46302ed85053ae10f6bda728e92075f5768bc",
                 columns: new[]
                 {
@@ -5720,7 +4985,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "NotificationPreferenceList",
                 physicalName: "NotificationPreferenceList_61bf7917",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "61bf79173291955493c1496b972fdea59abb45b742a0177d947351f1430660aa",
                 columns: new[]
                 {
@@ -5735,7 +5000,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "NotificationRequestList",
                 physicalName: "NotificationRequestList_ce85c577",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "ce85c5773f3e6d99a5f4daa5f40b28e4f50a8bc8e259c92d65908e74c47f779a",
                 columns: new[]
                 {
@@ -5754,7 +5019,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "NotificationRowList",
                 physicalName: "NotificationRowList_09a87408",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "09a874083471e14cc9305c8007eafe93ee4d14b46fc72cb5287b521d755f0082",
                 columns: new[]
                 {
@@ -5769,7 +5034,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "NotificationSliceList",
                 physicalName: "NotificationSliceList_29aa6852",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "29aa6852aae5ba536b3aa31a3a88fd10a00e27cb6e30776904f7980ec7e91ae5",
                 columns: new[]
                 {
@@ -5785,7 +5050,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "OutgoingEmailOutcomeList",
                 physicalName: "OutgoingEmailOutcomeList_9ab65983",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "9ab659839b497cfef12f0ea21f7974125c02e60a5737ca13503acdcbb89731eb",
                 columns: new[]
                 {
@@ -5803,7 +5068,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ScheduleNextList",
                 physicalName: "ScheduleNextList_e422990c",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "e422990c3bcda60df131b6e0b9b4d36adb90bb6f61e1f6dd0a2c48c599c25c4d",
                 columns: new[]
                 {
@@ -5818,7 +5083,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "ShareGrantList",
                 physicalName: "ShareGrantList_ac865ac1",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "ac865ac1f3605dfa51ee83736fd9fdbcf8850e9eb572a89a226bc7d1f6d002a4",
                 columns: new[]
                 {
@@ -5835,7 +5100,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "StringList",
                 physicalName: "StringList_bb8903a2",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "bb8903a29566afaa31e26e0a6d2da5c1c4b678e9e3696420b40579d9859653fb",
                 columns: new[]
                 {
@@ -5848,7 +5113,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "UserInvitationOutcomeList",
                 physicalName: "UserInvitationOutcomeList_42e4ff20",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "42e4ff20982e570124e756ad0ad32e5820034997c3a19d499a4aa6c2c6fb5120",
                 columns: new[]
                 {
@@ -5864,7 +5129,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "UserPreferenceList",
                 physicalName: "UserPreferenceList_8b1ed724",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "8b1ed7248545f0a9000f554af4c438d31317249cc56cd8978434aef1ae02a913",
                 columns: new[]
                 {
@@ -5878,7 +5143,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "VersionTagList",
                 physicalName: "VersionTagList_e552f6b8",
                 schema: "dbo",
-                scope: "tellma.fixture",
+                scope: "tellma.tenant",
                 definitionHash: "e552f6b802344fc80645c75f7e6b7b6c72af4148dac74e8172c6836a1480ae13",
                 columns: new[]
                 {
@@ -5890,53 +5155,15 @@ namespace Tellma.Testing.Entities.Migrations
                 grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
-                name: "BlobFoldersList",
-                physicalName: "BlobFoldersList_5f21ddcb",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "5f21ddcb8b5247c0cdde47d96c406aaba8547990a24311294092bc2041d086b9",
+                name: "GadgetsList",
+                physicalName: "GadgetsList_d6f3f00e",
+                schema: "probe",
+                scope: "tellma.tenant",
+                definitionHash: "d6f3f00ec247077f105e1b5a730546399a9b7d5c2e7f96907f0e6dbae6e4a011",
                 columns: new[]
                 {
                     new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "IconId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ParentId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "SubtreeCount", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "BlobOwnerFilesList",
-                physicalName: "BlobOwnerFilesList_202e1a4a",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "202e1a4aa0dd42260dd6cf6ff942cefcb5076bc5359fd41cd88be601e68e0dba",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "BlobOwnerId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "FileId", StoreType = "int", IsNullable = true },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "BlobOwnersList",
-                physicalName: "BlobOwnersList_225e542b",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "225e542ba8186fafe9732eabdccd893f77cdf634fdb4067bcffae3f2c3cda29d",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "FileId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "PhotoId", StoreType = "int", IsNullable = true },
                     new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
                     new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
                     new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
@@ -5945,192 +5172,7 @@ namespace Tellma.Testing.Entities.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CreateTableType(
-                name: "LinksList",
-                physicalName: "LinksList_da254281",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "da2542810a5568b5b1c705c0587adfd0654874877b3254e2ee704ceffd92ca3d",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "NodeId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "OtherNodeId", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "LookupsList",
-                physicalName: "LookupsList_20dd89f0",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "20dd89f04552e1bc57851ace8dd637570ca3b44691ad20315b9c27a3d456f22f",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Code", StoreType = "varchar(50)" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "NodesList",
-                physicalName: "NodesList_133dd19b",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "133dd19ba1f09c77f18ad739896c5bf041eb495d62412bd0e9855ab842ddb284",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Code", StoreType = "varchar(50)" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ParentId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "SubtreeCount", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
-                    new TableTypeColumnDefinition { Name = "ActiveSubtreeCount", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "ParcelsList",
-                physicalName: "ParcelsList_6731c010",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "6731c0107283a2a4a082e7f232c5a28ed6be91c2a1a9f2d5250dc35bd57772f6",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Name", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "JobId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "ShipmentsList",
-                physicalName: "ShipmentsList_19cd4949",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "19cd49496e07ce230fe28a48b4fd75101b157a504a8cc49cfcb4a0e4988d3efe",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "bigint" },
-                    new TableTypeColumnDefinition { Name = "State", StoreType = "varchar(8)", MaxLength = 8 },
-                    new TableTypeColumnDefinition { Name = "Payload", StoreType = "nvarchar(max)", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "JobId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "WidgetPartNotesList",
-                physicalName: "WidgetPartNotesList_ff09ea87",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "ff09ea87ca0e0276a412127e89607542c1d8b5a575f1cd965f275cad1f26d8cf",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "WidgetPartId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Text", StoreType = "nvarchar(max)" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "WidgetPartsList",
-                physicalName: "WidgetPartsList_60abe0b4",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "60abe0b474d13f37277791e1843c43d775db0096e40cb1b149f057dea581f46a",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "WidgetId", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Ordinal", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Notes", StoreType = "nvarchar(1024)", IsNullable = true, MaxLength = 1024 },
-                    new TableTypeColumnDefinition { Name = "Settings", StoreType = "nvarchar(max)", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "DrawingId", StoreType = "int", IsNullable = true },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "WidgetsList",
-                physicalName: "WidgetsList_75abbf97",
-                schema: "fixture",
-                scope: "tellma.fixture",
-                definitionHash: "75abbf97fd13201515905fbb2c0de0ec8856588d19d6bb5a61bf5941acd1f704",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "Code", StoreType = "varchar(50)", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "Kind", StoreType = "varchar(8)", MaxLength = 8 },
-                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Subject", StoreType = "nvarchar(64)", MaxLength = 64 },
-                    new TableTypeColumnDefinition { Name = "Price", StoreType = "decimal(19,4)", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "OptionalKind", StoreType = "varchar(8)", IsNullable = true, MaxLength = 8 },
-                    new TableTypeColumnDefinition { Name = "DueOn", StoreType = "date", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "Settings", StoreType = "nvarchar(max)", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "ImageId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CreateTableType(
-                name: "CentersList",
-                physicalName: "CentersList_b45943bc",
-                schema: "gl",
-                scope: "tellma.fixture",
-                definitionHash: "b45943bcf9b5e19e689dfbacbe050137c7aa93d74aab82e47ce175e0e7f88856",
-                columns: new[]
-                {
-                    new TableTypeColumnDefinition { Name = "Id", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "CenterType", StoreType = "varchar(12)", MaxLength = 12 },
-                    new TableTypeColumnDefinition { Name = "Name1", StoreType = "nvarchar(255)", MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Name2", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Name3", StoreType = "nvarchar(255)", IsNullable = true, MaxLength = 255 },
-                    new TableTypeColumnDefinition { Name = "Code", StoreType = "nvarchar(50)", MaxLength = 50 },
-                    new TableTypeColumnDefinition { Name = "CreatedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "CreatedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)", Precision = 7 },
-                    new TableTypeColumnDefinition { Name = "ModifiedById", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "ParentId", StoreType = "int", IsNullable = true },
-                    new TableTypeColumnDefinition { Name = "SubtreeCount", StoreType = "int" },
-                    new TableTypeColumnDefinition { Name = "IsActive", StoreType = "bit" },
-                    new TableTypeColumnDefinition { Name = "ActiveSubtreeCount", StoreType = "int" },
-                },
-                primaryKey: new[] { "Id" },
-                grants: new[] { "tellma_app" });
-
-            migrationBuilder.CleanupTableTypes(scope: "tellma.fixture", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_a90a5696", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_6165fff7", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "BlobFoldersList_5f21ddcb", "BlobOwnerFilesList_202e1a4a", "BlobOwnersList_225e542b", "LinksList_da254281", "LookupsList_20dd89f0", "NodesList_133dd19b", "ParcelsList_6731c010", "ShipmentsList_19cd4949", "WidgetPartNotesList_ff09ea87", "WidgetPartsList_60abe0b4", "WidgetsList_75abbf97", "CentersList_b45943bc" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_bf85c846", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_f612bd5c", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
         }
 
         /// <inheritdoc />
@@ -6154,20 +5196,8 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropTable(
-                name: "BlobFolders",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
-                name: "BlobOwnerFiles",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
                 name: "CalendarMonths",
                 schema: "core");
-
-            migrationBuilder.DropTable(
-                name: "Centers",
-                schema: "gl");
 
             migrationBuilder.DropTable(
                 name: "DashboardShares",
@@ -6192,20 +5222,16 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropTable(
+                name: "Gadgets",
+                schema: "probe");
+
+            migrationBuilder.DropTable(
                 name: "Imports",
                 schema: "core");
 
             migrationBuilder.DropTable(
                 name: "JobWorkerState",
                 schema: "core");
-
-            migrationBuilder.DropTable(
-                name: "Links",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
-                name: "Lookups",
-                schema: "fixture");
 
             migrationBuilder.DropTable(
                 name: "NotificationPreferences",
@@ -6219,10 +5245,6 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.DropTable(
                 name: "OutgoingEmailAttachments",
                 schema: "core");
-
-            migrationBuilder.DropTable(
-                name: "Parcels",
-                schema: "fixture");
 
             migrationBuilder.DropTable(
                 name: "Permissions",
@@ -6274,10 +5296,6 @@ namespace Tellma.Testing.Entities.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.DropTable(
-                name: "Shipments",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
                 name: "SupportRequests",
                 schema: "core");
 
@@ -6294,23 +5312,6 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropTable(
-                name: "WidgetExtras",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
-                name: "WidgetPartNotes",
-                schema: "fixture")
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetPartNotesHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
-
-            migrationBuilder.DropTable(
-                name: "BlobOwners",
-                schema: "fixture");
-
-            migrationBuilder.DropTable(
                 name: "Dashboards",
                 schema: "core")
                 .Annotation("SqlServer:IsTemporal", true)
@@ -6318,10 +5319,6 @@ namespace Tellma.Testing.Entities.Migrations
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "core")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
-
-            migrationBuilder.DropTable(
-                name: "Nodes",
-                schema: "fixture");
 
             migrationBuilder.DropTable(
                 name: "OutgoingEmails",
@@ -6346,27 +5343,9 @@ namespace Tellma.Testing.Entities.Migrations
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.DropTable(
-                name: "WidgetParts",
-                schema: "fixture")
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetPartsHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
-
-            migrationBuilder.DropTable(
                 name: "Jobs",
                 schema: "core")
                 .Annotation("Tellma:LockEscalation", "DISABLE");
-
-            migrationBuilder.DropTable(
-                name: "Widgets",
-                schema: "fixture")
-                .Annotation("SqlServer:IsTemporal", true)
-                .Annotation("SqlServer:TemporalHistoryTableName", "WidgetsHistory")
-                .Annotation("SqlServer:TemporalHistoryTableSchema", "fixture")
-                .Annotation("SqlServer:TemporalPeriodEndColumnName", "ValidTo")
-                .Annotation("SqlServer:TemporalPeriodStartColumnName", "ValidFrom");
 
             migrationBuilder.DropTable(
                 name: "Schedules",
@@ -6395,24 +5374,8 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropSequence(
-                name: "sq_BlobFolders",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_BlobOwnerFiles",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_BlobOwners",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
                 name: "sq_Blobs",
                 schema: "core");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Centers",
-                schema: "gl");
 
             migrationBuilder.DropSequence(
                 name: "sq_Dashboards",
@@ -6431,24 +5394,16 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropSequence(
+                name: "sq_Gadgets",
+                schema: "probe");
+
+            migrationBuilder.DropSequence(
                 name: "sq_Imports",
                 schema: "core");
 
             migrationBuilder.DropSequence(
                 name: "sq_Jobs",
                 schema: "core");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Links",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Lookups",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Nodes",
-                schema: "fixture");
 
             migrationBuilder.DropSequence(
                 name: "sq_Notifications",
@@ -6461,10 +5416,6 @@ namespace Tellma.Testing.Entities.Migrations
             migrationBuilder.DropSequence(
                 name: "sq_OutgoingEmails",
                 schema: "core");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Parcels",
-                schema: "fixture");
 
             migrationBuilder.DropSequence(
                 name: "sq_Permissions",
@@ -6499,10 +5450,6 @@ namespace Tellma.Testing.Entities.Migrations
                 schema: "core");
 
             migrationBuilder.DropSequence(
-                name: "sq_Shipments",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
                 name: "sq_SupportRequests",
                 schema: "core");
 
@@ -6510,19 +5457,7 @@ namespace Tellma.Testing.Entities.Migrations
                 name: "sq_Users",
                 schema: "core");
 
-            migrationBuilder.DropSequence(
-                name: "sq_WidgetPartNotes",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_WidgetParts",
-                schema: "fixture");
-
-            migrationBuilder.DropSequence(
-                name: "sq_Widgets",
-                schema: "fixture");
-
-            migrationBuilder.CleanupTableTypes(scope: "tellma.fixture", keepList: new string[0]);
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new string[0]);
         }
     }
 }

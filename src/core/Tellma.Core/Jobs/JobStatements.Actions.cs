@@ -19,7 +19,7 @@ namespace Tellma.Core.Jobs
     // again): each is idempotent.
     internal static partial class JobStatements
     {
-        /// <summary>Appends the retry: each failed job back to pending, due now, with no attempt counted and its error cleared.</summary>
+        /// <summary>Appends the retry: each failed job back to pending, due now, with no attempt or interruption counted and its error cleared.</summary>
         /// <param name="batch">The action's persist batch.</param>
         /// <param name="jobIds">The target jobs.</param>
         public static void Retry(DataBatch batch, IReadOnlyList<int> jobIds)
@@ -28,7 +28,7 @@ namespace Tellma.Core.Jobs
                 CultureInfo.InvariantCulture,
                 $"""
                 DECLARE {now} datetimeoffset(3) = SYSUTCDATETIME();
-                UPDATE [j] SET [Status] = '{JobStatus.Pending}', [Attempts] = 0, [DueAt] = {now}, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
+                UPDATE [j] SET [Status] = '{JobStatus.Pending}', [Attempts] = 0, [Interruptions] = 0, [DueAt] = {now}, [CompletedAt] = NULL, [CancelRequestedAt] = NULL,
                     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
                 FROM {Jobs.Delimited} AS [j] INNER JOIN {ids} AS [i] ON [i].[Id] = [j].[Id]
                 WHERE [j].[Status] = '{JobStatus.Failed}';
@@ -64,7 +64,7 @@ namespace Tellma.Core.Jobs
                 """));
         }
 
-        /// <summary>Appends the resume: each held job back to pending, due now, with its cancel flag and error cleared.</summary>
+        /// <summary>Appends the resume: each held job back to pending, due now, with no attempt or interruption counted and its cancel flag and error cleared.</summary>
         /// <param name="batch">The action's persist batch.</param>
         /// <param name="jobIds">The target jobs.</param>
         public static void Resume(DataBatch batch, IReadOnlyList<int> jobIds)
@@ -73,7 +73,7 @@ namespace Tellma.Core.Jobs
                 CultureInfo.InvariantCulture,
                 $"""
                 DECLARE {now} datetimeoffset(3) = SYSUTCDATETIME();
-                UPDATE [j] SET [Status] = '{JobStatus.Pending}', [DueAt] = {now}, [CancelRequestedAt] = NULL,
+                UPDATE [j] SET [Status] = '{JobStatus.Pending}', [Attempts] = 0, [Interruptions] = 0, [DueAt] = {now}, [CancelRequestedAt] = NULL,
                     [ErrorCode] = NULL, [ErrorArgumentsJson] = NULL, [ErrorTraceId] = NULL
                 FROM {Jobs.Delimited} AS [j] INNER JOIN {ids} AS [i] ON [i].[Id] = [j].[Id]
                 WHERE [j].[Status] = '{JobStatus.Held}';
