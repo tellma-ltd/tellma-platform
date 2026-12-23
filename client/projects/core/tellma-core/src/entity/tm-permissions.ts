@@ -270,11 +270,14 @@ export class TmPermissions {
       const model = this.#entities.ɵmodel();
       const name = this.#entities.summary(root)?.name;
       const grants = this.#grants();
+      // `can` alone decides whether the user reads an entity; the summary only says how. The system
+      // user reads every one without a filter, whatever the summary lists.
       return (
         !!model &&
         name !== undefined &&
-        !!grants &&
-        model.reachable(name, key, this.#entities.ɵshape(), (entity) => grants.isSystem || grants.held.get(`${entity}\nRead`))
+        model.reachable(name, key, this.#entities.ɵshape(), (entity) =>
+          this.can(entity, 'Read')() ? grants?.isSystem || (grants?.held.get(`${entity}\nRead`) ?? true) : undefined,
+        )
       );
     });
   }

@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { tmTestEntities } from '@tellma/core-testing';
 
@@ -312,6 +313,22 @@ describe('TmPermissions', () => {
       expect(permissions.reachable('acme.Customer', 'Image.FileName')()).toBe(true);
       expect(permissions.reachable('acme.Customer', 'Image.State')()).toBe(false);
       expect(permissions.reachable('acme.Customer', 'Currency.DecimalPlaces')()).toBe(true);
+    });
+
+    it('asks `can` alone whether the user reads an entity, and the summary only how', async () => {
+      // --- `can` answers yes for entities the summary does not list, as a test that stubs it does ---
+      const unlisted = await rig([]);
+      expect(unlisted.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(false);
+      vi.spyOn(unlisted.permissions, 'can').mockReturnValue(signal(true));
+      expect(unlisted.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(true);
+      expect(unlisted.permissions.reachable('acme.Customer', 'Currency.DecimalPlaces')()).toBe(true);
+      expect(unlisted.permissions.reachable('acme.CustomerContact', 'Email')()).toBe(true);
+      TestBed.resetTestingModule();
+
+      // --- `can` answers no for an entity the summary lists ---
+      const listed = await rig([grant('acme.Customer', 'Read')]);
+      vi.spyOn(listed.permissions, 'can').mockReturnValue(signal(false));
+      expect(listed.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(false);
     });
 
     describe('from a child root', () => {
