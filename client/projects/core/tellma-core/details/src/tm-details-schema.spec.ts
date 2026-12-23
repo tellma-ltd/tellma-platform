@@ -265,6 +265,14 @@ describe("the details page's platform schema", () => {
       expect(kinds(tree.at('contacts', 0, 'customerId'))).toEqual([]);
       expect(kinds(tree.at('contacts', 0, 'email'))).toEqual([]);
     });
+
+    it("refuses a role's permission whose action a changed resource had cleared", () => {
+      const permissions = [{ id: 51, resource: 'acme.Customer', action: null }];
+      const { tree } = customerForm({ permissions }, {}, rig.entities.get('core.Role'));
+
+      expect(kinds(tree.at('permissions', 0, 'action'))).toEqual(['required']);
+      expect(kinds(tree.at('permissions', 0, 'resource'))).toEqual([]);
+    });
   });
 
   describe("the distribution's schema", () => {

@@ -19,7 +19,7 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     The Excel row source against a real tenant database, through the real connect prologue,
     ///     runner and evaluator: one round trip per page of the take ceiling with every collection
     ///     riding it, one more for a collection beyond the ceiling, the first page's capped count, the
-    ///     query's clauses and its default ordering by id, rows tying on the ordering read once each
+    ///     query's clauses and its default ordering, the newest first, rows tying on the ordering read once each
     ///     across the cuts, several lookups in one round trip with an
     ///     unreadable target yielding nothing, a grant revoked between pages refusing the next, and a
     ///     child surface exporting the rows its query reads.
@@ -64,10 +64,10 @@ namespace Tellma.Core.IntegrationTests.Crud
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
             (List<ExcelPage> pages, int roundTrips) = await MeasureAsync(scope, () => PagesAsync(WidgetService(scope).ExcelRowSource(source), query));
 
-            // The named rows in id order, the repeated id once, each part and note under them.
+            // The named rows newest first, the repeated id once, each part and note under them in id order.
             Assert.Equal(1, roundTrips);
             ExcelPage page = Assert.Single(pages);
-            Assert.Equal([3, 6, 9], Column<int>(page, 0));
+            Assert.Equal([9, 6, 3], Column<int>(page, 0));
             ExcelPage parts = Assert.Single(page.Dependents);
             Assert.Equal([3, 6, 9], Column<int>(parts, 0));
             Assert.Equal([ExcelRowSourceDatabase.PartOf(3), ExcelRowSourceDatabase.PartOf(6), ExcelRowSourceDatabase.PartOf(9)], Column<int>(parts, 1));
@@ -94,7 +94,7 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal([50, 50, 7], pages.Select(static page => page.Rows.Count));
             Assert.Equal([ActiveAboveFirst, null, null], pages.Select(static page => page.Count));
             List<int> ids = [.. pages.SelectMany(static page => Column<int>(page, 0))];
-            Assert.Equal([.. Enumerable.Range(2, ExcelRowSourceDatabase.WidgetCount - 1).Where(static id => !ExcelRowSourceDatabase.IsInactive(id))], ids);
+            Assert.Equal([.. Enumerable.Range(2, ExcelRowSourceDatabase.WidgetCount - 1).Where(static id => !ExcelRowSourceDatabase.IsInactive(id)).Reverse()], ids);
         }
 
         [Fact]
@@ -125,7 +125,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         // --- The clauses ---
 
         [Fact]
-        public async Task An_empty_query_reads_the_active_rows_in_id_order_and_the_count_includes_inactive_rows_on_request()
+        public async Task An_empty_query_reads_the_active_rows_newest_first_and_the_count_includes_inactive_rows_on_request()
         {
             (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
             ExcelQuery query = new(Widgets, ["Id"], null, null, null, Take: 15, CountCap: 1_000, null);
@@ -134,10 +134,10 @@ namespace Tellma.Core.IntegrationTests.Crud
             ExcelPage active = Assert.Single(await PagesAsync(WidgetService(scope).ExcelRowSource(new ExportSource.ByQuery(null, null, null, null, null, false)), query));
             ExcelPage all = Assert.Single(await PagesAsync(WidgetService(scope).ExcelRowSource(new ExportSource.ByQuery(["Id > 1"], null, null, null, null, true)), query));
 
-            Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16], Column<int>(active, 0));
+            Assert.Equal([.. Enumerable.Range(1, ExcelRowSourceDatabase.WidgetCount).Reverse().Where(static id => !ExcelRowSourceDatabase.IsInactive(id)).Take(15)], Column<int>(active, 0));
             Assert.Equal(ExcelRowSourceDatabase.WidgetCount - (ExcelRowSourceDatabase.WidgetCount / 10), active.Count);
             Assert.Equal(ExcelRowSourceDatabase.WidgetCount - 1, all.Count);
-            Assert.Equal(10, Column<int>(all, 0)[8]);
+            Assert.Equal([.. Enumerable.Range(1, ExcelRowSourceDatabase.WidgetCount).Reverse().Take(15)], Column<int>(all, 0));
         }
 
         [Fact]
@@ -223,11 +223,12 @@ namespace Tellma.Core.IntegrationTests.Crud
 
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
             IChildQueryService children = scope.ServiceProvider.GetRequiredService<IChildQueryService>();
-            RowPage queried = await children.QueryAsync(Parts, new QueryRequest { Select = "Id, Widget.Subject", Filters = ["Ordinal = 1"], OrderBy = "Id", Take = 50 }, Token);
+            RowPage queried = await children.QueryAsync(Parts, new QueryRequest { Select = "Id, Widget.Subject", Filters = ["Ordinal = 1"], Take = 50 }, Token);
             ExcelPage exported = Assert.Single(await PagesAsync(children.ExcelRowSource(Parts, source), new ExcelQuery(Parts, ["Id", "Widget.Subject"], null, null, null, null, null, null)));
 
-            // The parts of the widgets priced above 60, inactive widgets' included: a child surface has no activatable conjunct.
-            int[] expected = [.. Enumerable.Range(61, 60).Where(ExcelRowSourceDatabase.HasPart).Select(ExcelRowSourceDatabase.PartOf)];
+            // The parts of the widgets priced above 60, inactive widgets' included: a child surface has no
+            // activatable conjunct. Neither names an ordering, and both are newest first.
+            int[] expected = [.. Enumerable.Range(61, 60).Where(ExcelRowSourceDatabase.HasPart).Reverse().Select(ExcelRowSourceDatabase.PartOf)];
             Assert.Equal(expected, (int[])queried.Rows.GetBuffer(0));
             Assert.Equal(expected, Column<int>(exported, 0));
             Assert.Equal((string?[])queried.Rows.GetBuffer(1), Column<string>(exported, 1));

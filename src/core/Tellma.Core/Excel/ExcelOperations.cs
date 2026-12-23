@@ -108,6 +108,7 @@ namespace Tellma.Core.Excel
         /// <param name="cancellationToken">Cancels the enqueue.</param>
         /// <returns>The job; no export row exists until the job has a file for it.</returns>
         /// <exception cref="BadRequestException">The request names its rows both ways or by no id, its columns are out of bounds, or it is too large for a job.</exception>
+        /// <exception cref="ValidationException">The export reads a sensitive entity, so it runs only while the caller waits.</exception>
         [ApiAction("export/start", Action = AccessActions.Read, Mutation = true, AllowWhenReadOnly = true, Idempotent = false)]
         public Task<JobAccepted> StartExportAsync(ExportRequest request, CancellationToken cancellationToken = default)
         {
@@ -116,11 +117,11 @@ namespace Tellma.Core.Excel
             // A request the job could never run is refused here, before it is enqueued: its source,
             // its ceilings, its named filters and its plan, whose columns compile under the
             // request's context. Its filters, ordering and search compile only in the run.
-            _exports.CheckDisplay(_target, request);
+            ExportRead read = _exports.CheckDisplay(_target, request);
             ExportSources.CheckLimits(request, _limits);
             QueryShape.CheckNamedFilters(request.NamedFilters, _service.Descriptor.NamedFilters);
             ExcelJobStarts starts = _starts();
-            return starts.ExportAsync(new DisplayExportJobArguments(_service.Descriptor.Resource, starts.Culture, request), cancellationToken);
+            return starts.ExportAsync(new DisplayExportJobArguments(_service.Descriptor.Resource, starts.Culture, request), read, cancellationToken);
         }
 
         /// <summary>
@@ -151,6 +152,7 @@ namespace Tellma.Core.Excel
         /// <param name="cancellationToken">Cancels the enqueue.</param>
         /// <returns>The job; no export row exists until the job has a file for it.</returns>
         /// <exception cref="BadRequestException">The request names its rows both ways, or it is too large for a job.</exception>
+        /// <exception cref="ValidationException">The export reads a sensitive entity, so it runs only while the caller waits.</exception>
         [ApiAction("export-for-import/start", Action = AccessActions.Read, Mutation = true, AllowWhenReadOnly = true, Idempotent = false)]
         public Task<JobAccepted> StartExportForImportAsync(ExportForImportRequest request, CancellationToken cancellationToken = default)
         {
@@ -159,11 +161,11 @@ namespace Tellma.Core.Excel
             // A request the job could never run is refused here, before it is enqueued: its source,
             // its ceilings, its named filters and its plan, whose columns, keys and collections the
             // entity has. Its filters, ordering and search compile only in the run.
-            _exports.CheckEditable(_target, request);
+            ExportRead read = _exports.CheckEditable(_target, request);
             ExportSources.CheckLimits(request, _limits);
             QueryShape.CheckNamedFilters(request.NamedFilters, _service.Descriptor.NamedFilters);
             ExcelJobStarts starts = _starts();
-            return starts.ExportAsync(new ForImportExportJobArguments(_service.Descriptor.Resource, starts.Culture, request), cancellationToken);
+            return starts.ExportAsync(new ForImportExportJobArguments(_service.Descriptor.Resource, starts.Culture, request), read, cancellationToken);
         }
 
         /// <summary>
@@ -222,7 +224,10 @@ namespace Tellma.Core.Excel
         /// <param name="cancellationToken">Cancels the persist.</param>
         /// <returns>The job and the import row.</returns>
         /// <exception cref="BadRequestException">The request is malformed, names a collection the entity lacks, or is too large for a job.</exception>
-        /// <exception cref="ValidationException">The file is not the caller's own staged upload of an import file.</exception>
+        /// <exception cref="ValidationException">
+        ///     The file is not the caller's own staged upload of an import file, or the stack's save, or
+        ///     a read the import makes, is sensitive, so it runs only while the caller waits.
+        /// </exception>
         [ApiAction("import/start", Action = AccessActions.Save, Mutation = true, Idempotent = false)]
         public Task<JobAccepted> StartImportAsync(StartImportRequest request, CancellationToken cancellationToken = default)
         {
@@ -230,7 +235,7 @@ namespace Tellma.Core.Excel
 
             // A request the job could never run is refused here, before the row is written.
             ImportRequests.Check(_target.Entity, request);
-            return _starts().ImportAsync(this, _service.Descriptor.Resource, request, cancellationToken);
+            return _starts().ImportAsync(this, _service.Descriptor.Resource, _target.Entity, request, cancellationToken);
         }
 
         /// <inheritdoc />

@@ -14,24 +14,23 @@ import {
   type TmJson,
   type TmJsonObject,
   TmLocalization,
-  type TmPropertyDescriptor,
   type TmStringTree,
-  TmTelemetry,
 } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 
-import { tmDetailsCreateModel } from './tm-details-model';
+import type { TmDetailsCollectionRef } from './tm-details-context';
+import { ɵtmDetailsDialogsLoader } from './tm-details-dialogs';
 import type { TmDetailsRecordState } from './tm-details-record';
-import type { TmDetailsRecord } from './tm-details-source';
 
-// A record's draft (spec 0031 §11.1, §11.2), in a chunk of its own that
-// loads as a record enters edit or create mode, and on an open whose key
-// holds a draft: the writer, which keeps the working copy in the tab's
-// session storage while it is dirty, under the write contract's fingerprint;
-// the restore, which resumes a draft over the fresh read (an edit) or the
-// create defaults, reconciling it when the contract changed; and the notice
-// that says what came back. The reconcile and the notice's choice are pure
-// functions, so the unit tests read them without a page.
+// A record's draft (spec 0031 §11.1), in a chunk of its own that loads as a
+// record enters edit or create mode: the writer, which keeps the working copy
+// in the tab's session storage while it is dirty, under the write contract's
+// fingerprint. What resumes a draft is in ./tm-details-resume, a chunk only an
+// open whose key holds one loads. A cell whose grid still holds its text,
+// rejected or being looked up, has only its cleared value in the working copy,
+// so neither a draft nor a grid that goes away leaves that value behind as if
+// the user had entered it: a stored row's cell takes its base value back, and
+// the notice counts it.
 
 /** The draft's English strings, merged under `tm.detailsDraft` on first use; a language pack carries the same tree. */
 export const TM_DETAILS_DRAFT_STRINGS_EN = {
@@ -42,9 +41,6 @@ export const TM_DETAILS_DRAFT_STRINGS_EN = {
   restored: 'Your unsaved changes were restored.',
   withheld: "Secret values weren't kept. Enter them again before saving.",
 } as const satisfies TmStringTree;
-
-/** The ownerships the client writes, whose values a draft carries over; the server's come from the fresh read. */
-const CLIENT_WRITTEN: ReadonlySet<string> = new Set(['editable', 'write-once']);
 
 /** What the draft's writer and restore read from the details host and ask of it. Internal: the details host builds it. */
 export interface TmDetailsDraftHost {
@@ -58,170 +54,39 @@ export interface TmDetailsDraftHost {
   notice(text: Signal<string>): void;
 }
 
-/** A draft's working copy reconciled with the running build's descriptor. */
-export interface TmDetailsReconciled {
-  /** The working copy that carries over. */
-  readonly model: TmJsonObject;
-  /** How many of the draft's changes could not carry over: members and rows dropped. */
-  readonly dropped: number;
-}
-
-/** One sentence of a restored draft's notice: its key under `tm.detailsDraft`, and its arguments. */
-export interface TmDetailsDraftSentence {
-  /** The key. */
-  readonly key: keyof typeof TM_DETAILS_DRAFT_STRINGS_EN;
-  /** The arguments beside the distribution's `displayName`. */
-  readonly args?: Readonly<Record<string, number>>;
+/** A cell of a child collection whose text is not in the working copy, as its grid held it. */
+export interface TmDetailsUnkeptCell {
+  /** The collection's json name, such as `lines`. */
+  readonly json: string;
+  /** The row's id. */
+  readonly rowId: TmId;
+  /** The row's member the cell edits, by its json name. */
+  readonly column: string;
 }
 
 /**
- * The notice a restored draft shows, the first version that applies: a
- * write the reload cut short, then a reconcile over a changed contract
- * (with what did not carry over), then a record the server changed since
- * the draft's stamp, else the plain restore; then, after any of them, that
- * the secrets the edit changed must be entered again.
+ * A working copy with some cells back at the values they had before the
+ * edit, in place of the cleared ones a grid left while it held their text. A
+ * cell of a new row has no earlier value and stays as it is.
  *
- * @param facts - Whether a write was in flight, whether the draft was reconciled and how many changes it dropped, whether the server's stamp differs from the draft's, and whether the edit changed a secret the draft did not keep.
- * @returns The notice's sentences, in order.
+ * @param model - The working copy.
+ * @param base - The server copy when the edit began; `null` for none.
+ * @param cells - The cells.
+ * @returns The copy with them; the working copy itself when every cell has its earlier value already.
  */
-export function tmDetailsDraftNotice(facts: {
-  readonly saving: boolean;
-  readonly reconciled: boolean;
-  readonly dropped: number;
-  readonly changed: boolean;
-  readonly withheld?: boolean;
-}): readonly TmDetailsDraftSentence[] {
-  const secrets: readonly TmDetailsDraftSentence[] = facts.withheld === true ? [{ key: 'withheld' }] : [];
-  if (facts.saving) {
-    return [{ key: 'saving' }, ...secrets];
-  }
-  if (facts.reconciled) {
-    return facts.dropped > 0 ? [{ key: 'updated' }, { key: 'dropped', args: { count: facts.dropped } }, ...secrets] : [{ key: 'updated' }, ...secrets];
-  }
-  return [{ key: facts.changed ? 'changed' : 'restored' }, ...secrets];
-}
-
-/**
- * Walks a draft's working copy against the running build's descriptor: a
- * member the client writes carries over while its json name exists and its
- * value fits the member's kind, nullability and enum; child rows match by
- * id, recursively, a stored row the fresh read no longer holds dropping and
- * a new row carrying over; every member the draft lacks, and every member
- * the server writes, comes from the fill. A member, collection or row that
- * does not carry over counts as dropped, unless it held nothing the fill
- * lacks.
- *
- * @param draft - The draft's working copy.
- * @param fill - The fresh read (an edit) or the create defaults: what fills what the draft lacks.
- * @param descriptor - The entity's descriptor in the running build.
- * @param child - The descriptor of a child collection's entity, by name.
- * @param enumValues - A named enum's values, by its name; `undefined` for one the metadata lacks.
- * @returns The working copy that carries over, and how much did not.
- */
-export function tmDetailsReconcile(
-  draft: TmJsonObject,
-  fill: TmJsonObject,
-  descriptor: TmEntityDescriptor,
-  child: (entity: string) => TmEntityDescriptor | undefined,
-  enumValues: (name: string) => readonly string[] | undefined,
-): TmDetailsReconciled {
-  const model: Record<string, TmJson> = {};
-  const known = new Set<string>();
-  let dropped = 0;
-
-  // --- The properties: the client's carry over while they fit; the server's, and what does not fit, come from the fill ---
-  for (const property of descriptor.properties) {
-    const { json } = property;
-    known.add(json);
-    const value = draft[json];
-    const fresh = fill[json];
-    if (CLIENT_WRITTEN.has(property.ownership) && value !== undefined && fits(value, property, enumValues)) {
-      model[json] = value;
-      continue;
-    }
-    if (fresh !== undefined) {
-      model[json] = fresh;
-    }
-    // A value the fill holds too, or an empty one the fill leaves empty, lost nothing.
-    if (CLIENT_WRITTEN.has(property.ownership) && value !== undefined && !(value === null && (fresh ?? null) === null) && !same(value, fresh)) {
-      dropped++;
+export function tmDetailsKept(model: TmJsonObject, base: TmJsonObject | null, cells: readonly TmDetailsUnkeptCell[]): TmJsonObject {
+  let kept = model;
+  const rows = (copy: TmJsonObject | null, json: string): readonly TmJsonObject[] => (copy?.[json] ?? []) as readonly TmJsonObject[];
+  for (const { json, rowId, column } of cells) {
+    const at = (copy: TmJsonObject | null): TmJsonObject | undefined => rows(copy, json).find((row) => row['id'] === rowId);
+    const stored = at(base);
+    const value = stored?.[column] ?? null;
+    // An unchanged record has to stay the same object, since that is what says it is unchanged.
+    if (stored !== undefined && (at(kept)?.[column] ?? null) !== value) {
+      kept = { ...kept, [json]: rows(kept, json).map((row) => (row['id'] === rowId ? { ...row, [column]: value } : row)) };
     }
   }
-
-  // --- The child collections: rows match by id, each reconciled by its own entity ---
-  for (const collection of descriptor.children) {
-    const { json } = collection;
-    known.add(json);
-    const rows = draft[json];
-    const freshRows = fill[json];
-    const entity = child(collection.entity);
-    if (!Array.isArray(rows) || entity === undefined) {
-      if (freshRows !== undefined) {
-        model[json] = freshRows;
-      } else if (Array.isArray(rows)) {
-        model[json] = rows;
-      }
-      continue;
-    }
-    const key = entity.property(entity.key.property)?.json ?? 'id';
-    const stored = new Map<string, TmJsonObject>();
-    for (const row of Array.isArray(freshRows) ? freshRows : []) {
-      if (isObject(row)) {
-        stored.set(String(row[key]), row);
-      }
-    }
-    const carried: TmJson[] = [];
-    for (const row of rows) {
-      if (!isObject(row)) {
-        dropped++;
-        continue;
-      }
-      // A stored row has a positive id; a new one, a negative id the server inserts.
-      const id = row[key];
-      const isStored = (typeof id === 'number' && id > 0) || (typeof id === 'string' && /^[1-9]\d*$/.test(id));
-      const freshRow = isStored ? stored.get(String(id)) : {};
-      if (freshRow === undefined) {
-        // The server deleted the row since the draft began.
-        dropped++;
-        continue;
-      }
-      const reconciled = tmDetailsReconcile(row, freshRow, entity, child, enumValues);
-      // A new row keeps its id, which no property of the fill carries.
-      carried.push(isStored || reconciled.model[key] !== undefined ? reconciled.model : { ...reconciled.model, [key]: id ?? null });
-      dropped += reconciled.dropped;
-    }
-    model[json] = carried;
-  }
-
-  // --- What the descriptor no longer has: a renamed or removed member or collection ---
-  for (const [json, value] of Object.entries(draft)) {
-    if (!known.has(json) && value !== null && value !== undefined) {
-      dropped += Array.isArray(value) ? value.length : 1;
-    }
-  }
-  return { model, dropped };
-}
-
-/**
- * A reconciled working copy with the members outside the entity, such as
- * a settings page's `entries`, taken from the fill: no descriptor says
- * which of the draft's values still fit, so they count as dropped, unless
- * the source's `resume` lays them over the fresh read.
- *
- * @param reconciled - The reconcile's copy.
- * @param fill - The fresh server copy.
- * @param loose - The record's members outside the entity.
- * @returns The copy with them.
- */
-function withLoose(reconciled: TmDetailsReconciled, fill: TmJsonObject, loose: readonly string[]): TmDetailsReconciled {
-  const model: Record<string, TmJson> = { ...reconciled.model };
-  for (const member of loose) {
-    const fresh = fill[member];
-    if (fresh !== undefined) {
-      model[member] = fresh;
-    }
-  }
-  return { model, dropped: reconciled.dropped };
+  return kept;
 }
 
 /**
@@ -253,7 +118,7 @@ export function tmDetailsWithout(model: TmJson, paths: Iterable<string>): TmJson
  * @returns The value there; `undefined` when the path holds none.
  */
 export function tmDetailsAt(model: TmJson, path: string): TmJson | undefined {
-  if (!isObject(model) || path === '') {
+  if (!tmDetailsIsObject(model) || path === '') {
     return undefined;
   }
   if (Object.hasOwn(model, path)) {
@@ -271,7 +136,7 @@ export function tmDetailsAt(model: TmJson, path: string): TmJson | undefined {
  * @returns The value without it; the same value when it does not hold it.
  */
 function without(value: TmJson, path: string): TmJson {
-  if (!isObject(value) || path === '') {
+  if (!tmDetailsIsObject(value) || path === '') {
     return value;
   }
   // A member named by the whole remaining path goes; otherwise the first segment leads deeper.
@@ -318,7 +183,7 @@ export function tmDetailsBlobPaths(
       continue;
     }
     (rows as readonly TmJson[]).forEach((row, index) => {
-      if (isObject(row)) {
+      if (tmDetailsIsObject(row)) {
         found.push(...tmDetailsBlobPaths(row, entity, child, `${prefix}${collection.json}.${index}.`));
       }
     });
@@ -332,20 +197,54 @@ export function tmDetailsBlobPaths(
  * every change of the working copy, its tabs or its staged uploads while
  * it is dirty saves the draft (debounced, flushed when the page hides).
  * The save flow marks the draft just before each write and clears the mark
- * once the write answers. Internal: the details host calls it.
+ * once the write answers. Every record's grids are watched too, one without
+ * a draft included: a grid that goes away takes the text its cells held with
+ * it, so those cells take their base values back and the notice says how
+ * many. Internal: the details host calls it.
  *
  * @typeParam T - The record's type.
  * @param host - The details host.
  * @param record - The record.
  */
 export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDetailsRecordState<T>): void {
-  const key = untracked(record.source.draftKey);
-  if (record.ɵdraft !== null || key === null) {
+  if (record.ɵdraft !== null) {
     return;
   }
   const { injector } = host;
+  const l10n = tmDetailsDraftL10n(injector);
+  // The edit's questions, Cancel's first, are at hand before they are asked, so a network that drops
+  // meanwhile takes none away; one that asks after a failed load loads again and says so.
+  void ɵtmDetailsDialogsLoader.load().catch(() => undefined);
+
+  // --- The cells the grids hold: a grid that went away, or was replaced by another, no longer does ---
+  const held = computed(() =>
+    [...record.collections()].flatMap(([name, collection]) =>
+      collection.held().map(({ rowId, column }) => ({ name, collection, json: record.descriptor.child(name)?.json ?? name, rowId, column })),
+    ),
+  );
+  let last: readonly (TmDetailsUnkeptCell & { readonly name: string; readonly collection: TmDetailsCollectionRef })[] = [];
+  effect(
+    () => {
+      const collections = record.collections();
+      const gone = last.filter(({ name, collection }) => collections.get(name) !== collection);
+      last = held();
+      untracked(() => {
+        if (gone.length > 0 && record.mode() !== 'view') {
+          record.model.update((model) => tmDetailsKept(model as TmJsonObject, record.base() as TmJsonObject | null, gone) as T);
+          host.notice(l10n.ɵtext('tm.detailsDraft.dropped', { count: gone.length }));
+        }
+      });
+    },
+    { injector: record.injector },
+  );
+
+  const key = untracked(record.source.draftKey);
+  if (key === null) {
+    record.ɵdraft = { mark: () => undefined, reset: () => undefined };
+    return;
+  }
   const drafts = injector.get(TmDrafts);
-  const child = childDescriptors(injector);
+  const child = tmDetailsChildren(injector);
   // Spec 0031 §11.1: the contract is awaited before any write; '' when the server describes no such route.
   const contract = signal<string | null>(null);
   void injector
@@ -376,13 +275,15 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
   const write = (staged: readonly TmBlobDescriptor[]): void => {
     const fingerprint = untracked(contract);
     const mode = untracked(record.mode);
-    if (fingerprint === null || mode === 'view') {
+    // A draft that could not be opened is still there for a later open: nothing replaces it.
+    if (fingerprint === null || mode === 'view' || record.ɵdraftUnopened) {
       return;
     }
     const base = untracked(record.base) as TmJsonObject | null;
     const stamp = base?.['modifiedAt'];
+    const unkept = untracked(held);
     // An edit's source may keep less than the whole copy, such as only the entries a settings page changed.
-    const model = untracked(record.model);
+    const model = tmDetailsKept(untracked(record.model) as TmJsonObject, base, unkept) as T;
     const kept = mode === 'edit' && base !== null && record.source.draftOf !== undefined ? record.source.draftOf(model, base as T) : model;
     // A secret a field edits never reaches the tab's storage; a restored draft leaves it untouched, and says so when the
     // edit had changed it, so the user enters it again rather than saving without it.
@@ -399,6 +300,7 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
       ...(mode === 'create' && host.clonedFrom !== null && { clonedFrom: host.clonedFrom }),
       ...(savingAt !== null && { savingAt }),
       ...(withheld && { withheld: true }),
+      ...(unkept.length > 0 && { unkept: unkept.length }),
       ...(staged.length > 0 && { uploads: staged }),
       tabs: untracked(record.view.tabs),
     };
@@ -423,15 +325,22 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
     },
   };
 
-  // --- Every change while dirty saves the draft; nothing is saved before the contract is known ---
+  // --- Every change while dirty saves the draft; nothing is saved before the contract is known. An edit that held only
+  // a cell's text has nothing left once that text goes, so its draft goes too ---
+  let written = false;
   effect(
     () => {
       const ready = contract() !== null;
       const model = record.model() as TmJsonObject;
       record.view.tabs();
+      held();
       const staged = uploads(model);
       if (ready && record.dirty()) {
+        written = true;
         untracked(() => write(staged));
+      } else if (written && !record.ɵdraftUnopened) {
+        written = false;
+        drafts.clear(key);
       }
     },
     { injector: record.injector },
@@ -439,161 +348,15 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
 }
 
 /**
- * Resumes a draft on a record that has not landed: over the fresh read
- * for an edit, which lands first, or over the create defaults. A draft of
- * another contract is reconciled; a draft of the same one carries over as
- * it is. A source with its own `resume` lays the members its draft kept
- * over the fresh read, and alone says whether the server moved under its
- * changes; otherwise the base keeps the draft's stamp, so a record the
- * server changed since meets the concurrency dialog on Save. The uploads the working copy
- * still references are staged again, the notice says what came back, and
- * the restore is recorded. Internal: the details host calls it.
+ * The app's localization, with the draft's strings registered.
  *
- * @typeParam T - The record's type.
- * @param host - The details host.
- * @param record - The record.
- * @param draft - The draft.
- * @param fresh - The fresh read of an edited record; `null` for a create.
+ * @param injector - The app's injector.
+ * @returns The localization.
  */
-export async function ɵtmDetailsRestoreDraft<T>(
-  host: TmDetailsDraftHost,
-  record: TmDetailsRecordState<T>,
-  draft: TmDetailsDraft,
-  fresh: TmDetailsRecord<T> | null,
-): Promise<void> {
-  const { injector } = host;
+export function tmDetailsDraftL10n(injector: Injector): TmLocalization {
   const l10n = injector.get(TmLocalization);
   l10n.ɵregisterStrings('detailsDraft', TM_DETAILS_DRAFT_STRINGS_EN);
-  // A fingerprint that cannot be had changes nothing: the draft resumes as it is.
-  const contract = await injector
-    .get(TmApi)
-    .fingerprint(record.source.writeRoute)
-    .then(
-      (fingerprint) => fingerprint ?? '',
-      () => draft.contract,
-    );
-  if (host.current() !== record) {
-    return;
-  }
-
-  // --- The fill: the fresh read, landed in view mode first, or the create defaults ---
-  const { descriptor } = record;
-  const entities = injector.get(TmEntities);
-  const child = childDescriptors(injector);
-  if (fresh !== null) {
-    record.land(fresh);
-    // A record the user may no longer edit stays in view mode; its draft is kept for when they may.
-    if (!untracked(record.can.edit)) {
-      return;
-    }
-  }
-  const fill = fresh === null ? tmDetailsCreateModel(descriptor) : (untracked(record.entity) as TmJsonObject);
-
-  // --- The working copy: as it is under the same contract, reconciled under another ---
-  // The members the descriptor does not describe come from the fresh read
-  // under another contract, unless the source lays the draft's own over it.
-  const reconciled = draft.contract !== contract;
-  const loose = record.source.looseMembers ?? [];
-  const resume = fresh !== null && draft.mode === 'edit' ? record.source.resume?.bind(record.source) : undefined;
-  const values = (name: string): readonly string[] | undefined => entities.enum(name)?.values.map((value) => value.value);
-  // Loose members the source lays over the fresh read itself are not the reconcile's to drop.
-  const reconcilable = (resume === undefined ? draft.model : tmDetailsWithout(draft.model, loose)) as TmJsonObject;
-  const typed = reconciled
-    ? withLoose(tmDetailsReconcile(reconcilable, fill, descriptor, child, values), fill, loose)
-    : { model: draft.model as TmJsonObject, dropped: 0 };
-  // A source's resume sees only the members its draft kept, as they carried over, and the draft's own stamp.
-  const drafted = draft.model as TmJsonObject;
-  const own = (member: string): boolean => loose.includes(member) || member === 'modifiedAt';
-  const kept = Object.fromEntries(
-    Object.keys(drafted)
-      .filter((member) => own(member) || typed.model[member] !== undefined)
-      .map((member) => [member, own(member) ? drafted[member]! : typed.model[member]!]),
-  );
-  const resumed = resume?.(kept as T, fill as T) ?? null;
-  const model = (resumed?.model as TmJsonObject | undefined) ?? typed.model;
-  const { dropped } = typed;
-
-  // --- The base: the server copy with the draft's stamp, which the save sends (spec 0031 §9.1) ---
-  // A source that resumes its own draft says alone what moved, and its working copy's stamp is the one the save sends.
-  const stamp = resumed === null ? draft.baseModifiedAt : ((model['modifiedAt'] ?? null) as string | null);
-  const moved = draft.mode === 'edit' && typeof fill['modifiedAt'] === 'string' && fill['modifiedAt'] !== stamp;
-  const changed = resumed === null ? moved : resumed.changed;
-  const base = moved && stamp !== null ? { ...fill, modifiedAt: stamp } : fill;
-  record.ɵrestore(draft.mode, model as T, base as T);
-
-  // --- The uploads the working copy still references, staged again for their previews ---
-  const held = new Map((draft.uploads ?? []).map((blob) => [String(blob.id), blob]));
-  for (const { path, id } of tmDetailsBlobPaths(untracked(record.model) as TmJsonObject, descriptor, child)) {
-    const blob = held.get(id);
-    if (blob !== undefined) {
-      record.uploads.stage(path, blob);
-    }
-  }
-
-  // --- The notice, and the restore's record ---
-  const saving = draft.savingAt !== undefined;
-  const sentences = tmDetailsDraftNotice({ saving, reconciled, dropped, changed, withheld: draft.withheld === true });
-  host.notice(
-    computed(() =>
-      sentences.map(({ key, args }) => l10n.ɵtext(`tm.detailsDraft.${key}`, { ...args, displayName: l10n.displayName() })()).join(' '),
-    ),
-  );
-  injector.get(TmTelemetry).event('tm.details.draft-restored', { mode: draft.mode, stale: changed, saving, reconciled });
-}
-
-/**
- * Whether a value fits a property in the running build: its kind, its
- * nullability and, for an enum, one of its values.
- *
- * @param value - The draft's value.
- * @param property - The property.
- * @param enumValues - A named enum's values, by its name.
- * @returns Whether it fits.
- */
-function fits(value: TmJson, property: TmPropertyDescriptor, enumValues: (name: string) => readonly string[] | undefined): boolean {
-  if (value === null) {
-    return property.nullable;
-  }
-  if (property.enum !== undefined) {
-    const values = enumValues(property.enum);
-    if (values !== undefined && !values.includes(String(value))) {
-      return false;
-    }
-  }
-  switch (property.type) {
-    case 'string':
-    case 'guid':
-    case 'date':
-    case 'datetime':
-    case 'instant':
-    case 'time':
-    case 'binary':
-    case 'enum':
-      return typeof value === 'string';
-    case 'integer':
-      // A C# long travels as decimal text.
-      return Number.isSafeInteger(value) || (property.long === true && typeof value === 'string' && /^-?\d+$/.test(value));
-    case 'decimal':
-      // A decimal travels as its exact text.
-      return typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value);
-    case 'float':
-      return typeof value === 'number';
-    case 'bool':
-      return typeof value === 'boolean';
-    default:
-      return true;
-  }
-}
-
-/**
- * Whether two JSON values are the same: a primitive by value, anything else by its JSON.
- *
- * @param a - One value.
- * @param b - The other.
- * @returns Whether they are.
- */
-function same(a: TmJson | undefined, b: TmJson | undefined): boolean {
-  return a === b || (typeof a === 'object' && a !== null && JSON.stringify(a) === JSON.stringify(b));
+  return l10n;
 }
 
 /**
@@ -602,7 +365,7 @@ function same(a: TmJson | undefined, b: TmJson | undefined): boolean {
  * @param value - The value.
  * @returns Whether it is.
  */
-function isObject(value: TmJson | undefined): value is TmJsonObject {
+export function tmDetailsIsObject(value: TmJson | undefined): value is TmJsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
@@ -612,7 +375,7 @@ function isObject(value: TmJson | undefined): value is TmJsonObject {
  * @param injector - An injector reaching the entity registry.
  * @returns The lookup.
  */
-function childDescriptors(injector: Injector): (entity: string) => TmEntityDescriptor | undefined {
+export function tmDetailsChildren(injector: Injector): (entity: string) => TmEntityDescriptor | undefined {
   const entities = injector.get(TmEntities);
   return (entity) => {
     try {

@@ -73,6 +73,9 @@ namespace Tellma.Core.Access
             services.TryAddScoped<AccessEvaluator>();
             services.TryAddScoped<IAccessEvaluator>(static provider => provider.GetRequiredService<AccessEvaluator>());
 
+            // --- The refusal of user-run background work under a sensitive securable, before it is queued (§4.3) ---
+            services.TryAddScoped<UnattendedWork>();
+
             // --- "Who holds this", closed over the distribution's user and role leaves, and the administrators (§10) ---
             services.TryAddSingleton<HoldersComposer>();
             services.TryAddScoped(

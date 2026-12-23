@@ -138,25 +138,29 @@ namespace Tellma.Identity.Handlers
     /// <summary>
     ///     Carries a device authorization request's validated resources into the device and user
     ///     codes. OpenIddict's default device principal keeps only the scopes, so without this a
-    ///     device grant could never name the audience it was approved for.
+    ///     device grant could never name the audience it was approved for. The codes also record
+    ///     which origins were already retired, so one approved after an origin's retirement is not
+    ///     mistaken for one requested after it.
     /// </summary>
-    public sealed class AttachDeviceAuthorizationResourcesHandler : IOpenIddictServerHandler<HandleDeviceAuthorizationRequestContext>
+    /// <param name="scopeManager">Reads the retired origins.</param>
+    public sealed class AttachDeviceAuthorizationResourcesHandler(IOpenIddictScopeManager scopeManager)
+        : IOpenIddictServerHandler<HandleDeviceAuthorizationRequestContext>
     {
         /// <summary>The handler registration: the endpoint's only handling step.</summary>
         public static OpenIddictServerHandlerDescriptor Descriptor { get; }
             = OpenIddictServerHandlerDescriptor.CreateBuilder<HandleDeviceAuthorizationRequestContext>()
-                .UseSingletonHandler<AttachDeviceAuthorizationResourcesHandler>()
+                .UseScopedHandler<AttachDeviceAuthorizationResourcesHandler>()
                 .SetOrder(int.MinValue + 100_000)
                 .Build();
 
         /// <inheritdoc />
-        public ValueTask HandleAsync(HandleDeviceAuthorizationRequestContext context)
+        public async ValueTask HandleAsync(HandleDeviceAuthorizationRequestContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
 
             if (context.Principal is not null)
             {
-                return ValueTask.CompletedTask;
+                return;
             }
 
             // The principal OpenIddict would build — an unauthenticated identity holding the
@@ -164,16 +168,17 @@ namespace Tellma.Identity.Handlers
             ClaimsPrincipal principal = new(new ClaimsIdentity());
             principal.SetScopes(context.Request.GetScopes());
             principal.SetResources(context.Request.GetResources());
+            (await OriginRetirements.ReadAsync(scopeManager, context.CancellationToken)).Stamp(principal);
             context.SignIn(principal);
-
-            return ValueTask.CompletedTask;
         }
     }
 
     /// <summary>
     ///     Checks the <c>resource</c> parameters of a token request. A request that presents a
     ///     stored grant — an authorization code, device code or refresh token — is evaluated
-    ///     against that grant's own resources, so it may narrow the audience but never widen it.
+    ///     against that grant's own resources, so it may narrow the audience but never widen it. A
+    ///     grant that carries a retired origin is refused first with <c>invalid_grant</c>, whether
+    ///     or not the request names a resource, so its client starts a new authorization.
     ///     Client credentials and token exchange are evaluated against the client's grants.
     /// </summary>
     /// <param name="validator">The resource grant validator.</param>
@@ -195,12 +200,21 @@ namespace Tellma.Identity.Handlers
                 .Build();
 
         /// <inheritdoc />
-        public ValueTask HandleAsync(ValidateTokenRequestContext context)
+        public async ValueTask HandleAsync(ValidateTokenRequestContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
 
             OpenIddictRequest request = context.Request;
             StoredGrantPrincipal stored = StoredGrant(context);
+
+            // --- A grant for an origin retired since it was made is spent, whatever it is asked for ---
+            if (stored.Principal is { } presented
+                && await validator.FindRetiredAsync(
+                    context.ClientId ?? string.Empty, request.GrantType, presented, context.CancellationToken) is not null)
+            {
+                context.Reject(error: Errors.InvalidGrant, description: ResourceGrantValidator.RetiredDescription);
+                return;
+            }
 
             // A grant that should carry a stored principal but does not has nothing to narrow
             // from: everything it names is refused rather than checked against the client.
@@ -210,7 +224,7 @@ namespace Tellma.Identity.Handlers
                 storedResources = stored.Principal is { } principal ? [.. principal.GetResources()] : [];
             }
 
-            return ResourceGrantCheck.ApplyAsync(
+            await ResourceGrantCheck.ApplyAsync(
                 context,
                 validator,
                 new ResourceGrantRequest(

@@ -88,7 +88,7 @@ function coded(exported: 'Custom' | 'None'): TmEntityRigOptions {
 /**
  * The server's refusal of a download over its row limit.
  *
- * @param remedy - The route the server names as the remedy; `null` for none.
+ * @param remedy - The operation the server names as the remedy; `null` for none.
  * @returns The refusal.
  */
 function rowLimit(remedy: string | null): TmApiError {
@@ -207,7 +207,7 @@ describe('a report export', () => {
   it('starts a download over the row limit in the background, once, when the server names the remedy', async () => {
     const mounted = await mount(result('Summary'));
     mounted.rig.api.respond('reports/export', () => {
-      throw rowLimit('reports/export/start');
+      throw rowLimit('export/start');
     });
     mounted.rig.api.respond('reports/export/start', { jobId: 11 });
     await mounted.test.host().export();
@@ -217,6 +217,17 @@ describe('a report export', () => {
     ]);
     expect(mounted.jobs).toEqual([11]);
     expect(exports(mounted.rig)).toEqual([{ kind: 'summary', mode: 'background', outcome: 'ok' }]);
+  });
+
+  it.each(['export-for-import/start', 'export/split'])('presents a refusal whose remedy is %s, which is not its own, and starts nothing', async (remedy) => {
+    const mounted = await mount(result('List'));
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    mounted.rig.api.respond('reports/export', () => {
+      throw rowLimit(remedy);
+    });
+    await mounted.test.host().export();
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });
+    expect(calls(mounted.rig).map((call) => call.route)).toEqual(['reports/export']);
   });
 
   it('presents a refusal without a remedy, and says nothing of a cancelled download', async () => {
@@ -253,7 +264,7 @@ describe('a report export', () => {
 
     // The row limit's remedy is the platform's background export, which a report's own export has not.
     mounted.rig.api.respond('reports/export', () => {
-      throw rowLimit('reports/export/start');
+      throw rowLimit('export/start');
     });
     await mounted.test.host().export();
     expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });

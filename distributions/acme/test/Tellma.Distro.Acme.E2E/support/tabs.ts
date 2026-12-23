@@ -218,6 +218,47 @@ export function hubLock(page: Page, tenantId = 1): Promise<HubLock> {
   }, `:${tenantId}:hub`);
 }
 
+// --- What a tab sends, in order ---
+
+/** One request a tab's script sent. */
+export interface SentRequest {
+  /** Its path. */
+  readonly path: string;
+  /** Its body, when it is text. */
+  readonly body: string | null;
+}
+
+/**
+ * Records the requests a tab's document sends from now on, in the order its
+ * script sends them. Playwright's own request events do not tell that order:
+ * while a flow holds any route, each waits for the browser's answer to its
+ * interception, and two requests sent a millisecond apart can come swapped.
+ *
+ * @param page - The tab, on a document of the app.
+ * @returns The requests, filled in as they are sent; they outlive the document.
+ */
+export async function recordSends(page: Page): Promise<readonly SentRequest[]> {
+  const sent: SentRequest[] = [];
+  await page.exposeBinding('__acmeSent', (_, path: string, body: string | null) => {
+    sent.push({ path, body });
+  });
+  await page.evaluate(() => {
+    const { __acmeSent: report } = window as unknown as {
+      __acmeSent: (path: string, body: string | null) => Promise<void>;
+    };
+    const send = window.fetch;
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      void report(
+        new URL(url, location.href).pathname,
+        typeof init?.body === 'string' ? init.body : null,
+      );
+      return send.call(window, input, init);
+    };
+  });
+  return sent;
+}
+
 // --- Syncs and settling ---
 
 /**

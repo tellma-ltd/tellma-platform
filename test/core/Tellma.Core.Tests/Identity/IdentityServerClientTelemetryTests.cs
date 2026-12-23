@@ -77,8 +77,8 @@ namespace Tellma.Core.Tests.Identity
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : FakeIdentityServer.Echo(request));
 
-            _ = await _harness.Client.CreateServiceAccountAsync("Nightly import", Cancellation);
-            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.DeleteServiceAccountAsync("acme-sa-1", Cancellation));
+            _ = await _harness.Client.CreateServiceAccountAsync(17, "Nightly import", Cancellation);
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.DeleteServiceAccountAsync(17, "acme-sa-1", Cancellation));
             _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.GetInvitationDeliveryAsync(["s-1"], Cancellation));
 
             Assert.Equal(
@@ -137,7 +137,7 @@ namespace Tellma.Core.Tests.Identity
 
             _ = await _harness.Client.InviteAsync(IdentityClientHarness.Invitations(1), Cancellation);
             raised.Add(await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.InviteAsync(IdentityClientHarness.Invitations(1), Cancellation)));
-            _ = await _harness.Client.CreateServiceAccountAsync("Nightly import", Cancellation);
+            _ = await _harness.Client.CreateServiceAccountAsync(17, "Nightly import", Cancellation);
             _harness.Time.Advance(TimeSpan.FromHours(2));
             _harness.Server.Token = static (_, _, _) => Task.FromResult(FakeIdentityServer.JsonAnswer(
                 HttpStatusCode.BadRequest,
@@ -170,7 +170,7 @@ namespace Tellma.Core.Tests.Identity
             IIdentityServerClient client = provider.GetRequiredService<IIdentityServerClient>();
 
             _ = await client.InviteAsync(IdentityClientHarness.Invitations(1), Cancellation);
-            _ = await client.CreateServiceAccountAsync("Nightly import", Cancellation);
+            _ = await client.CreateServiceAccountAsync(17, "Nightly import", Cancellation);
 
             // The factory's own request logging, whose structured header values would carry the bearer
             // token verbatim, writes nothing for the client; the client's call log is all there is.

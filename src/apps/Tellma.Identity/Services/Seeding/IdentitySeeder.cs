@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
+using System.Collections.Immutable;
 using System.Text.Json;
 using Tellma.Identity.Data;
 using Tellma.Identity.Options;
@@ -30,7 +31,10 @@ namespace Tellma.Identity.Services.Seeding
     ///     clients and scopes all converge through, safe against instances starting together.
     /// </param>
     /// <param name="userManager">The Identity user manager.</param>
-    /// <param name="applicationManager">Reads the store's clients, to name disabled entries that still have one.</param>
+    /// <param name="applicationManager">
+    ///     Reads the store's clients, to name disabled entries that still have one and service
+    ///     accounts that record no tenant.
+    /// </param>
     /// <param name="options">The engine options.</param>
     /// <param name="environment">The host environment (gates the dev admin).</param>
     /// <param name="auditLogger">Audit emission.</param>
@@ -85,6 +89,7 @@ namespace Tellma.Identity.Services.Seeding
             }
 
             await WarnOfDisabledClientsStillRegisteredAsync(engineOptions.Seed, cancellationToken);
+            await WarnOfServiceAccountsWithoutTenantAsync(cancellationToken);
 
             await EnsureDevAdminAsync(engineOptions, cancellationToken);
             await EnsureDevUsersAsync(engineOptions, cancellationToken);
@@ -116,6 +121,29 @@ namespace Tellma.Identity.Services.Seeding
                     {
                         IdentitySeederLog.DisabledClientStillRegistered(logger, path, clientId);
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Warns of every service account that records no tenant. It was created before the
+        ///     tenant was recorded, so no distribution can read or delete it any more, yet it still
+        ///     authenticates; the operator finds it here, and deletes it through the control plane.
+        /// </summary>
+        private async Task WarnOfServiceAccountsWithoutTenantAsync(CancellationToken cancellationToken)
+        {
+            // Reading an application's own fields issues no query, so the store may stream the list.
+            await foreach (object application in applicationManager.ListAsync(cancellationToken: cancellationToken))
+            {
+                ImmutableDictionary<string, JsonElement> properties =
+                    await applicationManager.GetPropertiesAsync(application, cancellationToken);
+                if (TellmaClientProperties.IsSet(properties, TellmaClientProperties.ServiceAccount)
+                    && TellmaClientProperties.GetTenantId(properties) is null)
+                {
+                    IdentitySeederLog.ServiceAccountWithoutTenant(
+                        logger,
+                        await applicationManager.GetClientIdAsync(application, cancellationToken),
+                        TellmaClientProperties.Get(properties, TellmaClientProperties.Origin));
                 }
             }
         }
@@ -381,6 +409,15 @@ namespace Tellma.Identity.Services.Seeding
             Level = LogLevel.Warning,
             Message = "Seed entry {Path} is disabled, but client {ClientId} is still registered: it still signs in and still receives every new distribution's origin. Delete the application from the identity store to retire it.")]
         public static partial void DisabledClientStillRegistered(ILogger logger, string path, string clientId);
+
+        /// <summary>A service account records no tenant, so only the control plane can manage it.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="clientId">The service account's client id.</param>
+        /// <param name="origin">The origin of the distribution that created it, when recorded.</param>
+        [LoggerMessage(
+            Level = LogLevel.Warning,
+            Message = "Service account {ClientId} of {Origin} records no tenant: it still authenticates, but no distribution can read or delete it. Delete it with the control plane's token, and issue the tenant's credentials again if it is in use.")]
+        public static partial void ServiceAccountWithoutTenant(ILogger logger, string? clientId, string? origin);
 
         /// <summary>A distribution entry was already converged.</summary>
         /// <param name="logger">The logger.</param>

@@ -17,4 +17,5 @@
 // LICENSE file in the root directory of this source tree.
 
 // The import result view.
+export { ɵtmImportColumn, ɵtmImportItems, ɵtmImportMessages } from './src/tm-import-errors';
 export { TmImportResultView } from './src/tm-import-result-view';

@@ -760,6 +760,9 @@ export const tmTokensDefault: TmTokens = {
       errorBorder: '{status.error.border}',
       readonlyBg: '{field.bgFilled}',
       zebraBg: '{surface.subtle}',
+      // An emphasized row (a totals row): the tint a pivot's totals wear,
+      // which reads as neither the page nor the stripe in either scheme.
+      emphasisBg: '{surface.sunken}',
       // The active row of a list that opens rows: the selected-surface tint
       // under a 2px accent bar, distinct from the zebra stripe it replaces.
       activeRowBg: '{surface.selected}',

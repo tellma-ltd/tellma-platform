@@ -48,10 +48,20 @@ namespace Tellma.Core.Crud
         public AccessDecision Decide(ConnectedUser user, string resource, string action)
         {
             ArgumentNullException.ThrowIfNull(user);
+            return Decide(user.Access, resource, action);
+        }
+
+        /// <summary>The decision a permission set gives on a securable.</summary>
+        /// <param name="access">The set.</param>
+        /// <param name="resource">The resource.</param>
+        /// <param name="action">The action.</param>
+        /// <returns>The decision; a denial when the securable is not registered.</returns>
+        private AccessDecision Decide(UserAccess access, string resource, string action)
+        {
             ArgumentNullException.ThrowIfNull(resource);
             ArgumentNullException.ThrowIfNull(action);
             return securables.Find(resource, action) is SecurableDescriptor securable
-                ? evaluator.DecideFrom(user.Access, securable, time.GetUtcNow())
+                ? evaluator.DecideFrom(access, securable, time.GetUtcNow())
                 : evaluator.Unknown(resource, action);
         }
 
@@ -69,12 +79,24 @@ namespace Tellma.Core.Crud
         public TargetRead Of(ConnectedUser user, EntityMetadata target, bool open)
         {
             ArgumentNullException.ThrowIfNull(user);
+            return Of(user.Access, target, open);
+        }
+
+        /// <summary>The read of an entity under a permission set, as <see cref="Of(ConnectedUser, EntityMetadata, bool)" /> judges it for a connected user.</summary>
+        /// <param name="access">The set.</param>
+        /// <param name="target">The entity.</param>
+        /// <param name="open">Whether the use is declared an open lookup.</param>
+        /// <returns>The read.</returns>
+        /// <exception cref="InvalidOperationException">A child entity on the way declares no navigation through its parent key.</exception>
+        public TargetRead Of(UserAccess access, EntityMetadata target, bool open)
+        {
+            ArgumentNullException.ThrowIfNull(access);
             ArgumentNullException.ThrowIfNull(target);
 
             // --- A securable of its own: a stack's, or a child query surface's, whose owner the evaluator composes ---
             if (securables.ForResource(target.Name).Count > 0)
             {
-                return new TargetRead(Decide(user, target.Name, AccessActions.Read), securables.Find(target.Name, AccessActions.Read));
+                return new TargetRead(Decide(access, target.Name, AccessActions.Read), securables.Find(target.Name, AccessActions.Read));
             }
 
             // --- A child without one: its owner's read, the owner's filter rebased onto the child's navigation ---
@@ -82,7 +104,7 @@ namespace Tellma.Core.Crud
             {
                 string navigation = owner.Navigation ?? throw new InvalidOperationException(
                     $"The child entity {target.Name} has no navigation through its parent key {owner.ParentKey.Name}, so a read of it cannot be judged under the read of {owner.Entity.Name}.");
-                TargetRead above = Of(user, owner.Entity, open);
+                TargetRead above = Of(access, owner.Entity, open);
                 AccessDecision decision = above.Decision;
                 FilterTree? filter = decision.Filter is FilterTree held ? FilterTree.Via(navigation, held) : null;
                 return above with { Decision = new AccessDecision(target.Name, AccessActions.Read, decision.Outcome, filter, decision.Grants, decision.Problems) };

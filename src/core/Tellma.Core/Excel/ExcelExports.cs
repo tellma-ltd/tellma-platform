@@ -170,15 +170,17 @@ namespace Tellma.Core.Excel
         /// </summary>
         /// <param name="target">What is exported.</param>
         /// <param name="request">The request.</param>
+        /// <returns>The rows the job would read.</returns>
         /// <exception cref="BadRequestException">The request maps to no source, or its columns are out of bounds.</exception>
         /// <exception cref="InvalidQueryException">A column's expression does not compile.</exception>
-        public void CheckDisplay(ExportTarget target, ExportRequest request)
+        public ExportRead CheckDisplay(ExportTarget target, ExportRequest request)
         {
             ArgumentNullException.ThrowIfNull(target);
             ArgumentNullException.ThrowIfNull(request);
             ExportSources.CheckColumns(request);
             ExportSource source = ExportSources.Of(request, template: false, target.Child);
-            _ = PlanDisplay(target.Entity, request, source, _contexts.Create(), Math.Min(_options.MaxExportRows, ExcelOptions.MaxWorksheetDataRows));
+            (_, ExcelWorkbookPlan plan) = PlanDisplay(target.Entity, request, source, _contexts.Create(), Math.Min(_options.MaxExportRows, ExcelOptions.MaxWorksheetDataRows));
+            return new ExportRead(source, plan.Sheets[0].Query);
         }
 
         /// <summary>
@@ -187,13 +189,15 @@ namespace Tellma.Core.Excel
         /// </summary>
         /// <param name="target">What is exported: a stack.</param>
         /// <param name="request">The request.</param>
+        /// <returns>The rows the job would read.</returns>
         /// <exception cref="BadRequestException">The request maps to no source, or names a column, key or collection the entity lacks.</exception>
-        public void CheckEditable(ExportTarget target, ExportForImportRequest request)
+        public ExportRead CheckEditable(ExportTarget target, ExportForImportRequest request)
         {
             ArgumentNullException.ThrowIfNull(target);
             ArgumentNullException.ThrowIfNull(request);
-            _ = ExportSources.Of(request, template: true, child: false);
-            _ = _exporter.PlanEditable(target.Entity, request, Math.Min(_options.MaxExportRows, ExcelOptions.MaxWorksheetDataRows), _contexts.Create());
+            ExportSource source = ExportSources.Of(request, template: true, child: false);
+            ExcelWorkbookPlan plan = _exporter.PlanEditable(target.Entity, request, Math.Min(_options.MaxExportRows, ExcelOptions.MaxWorksheetDataRows), _contexts.Create());
+            return new ExportRead(source, plan.Sheets[0].Query);
         }
 
         /// <summary>The display plan: the columns expanded into the select terms they read, and the workbook's sheet.</summary>
@@ -299,6 +303,11 @@ namespace Tellma.Core.Excel
     /// <param name="Context">The context built from the job's culture.</param>
     /// <param name="Progress">Receives the rows written so far and the total, null when none is known.</param>
     internal sealed record ExportRun(ExcelContext Context, Action<int, int?> Progress);
+
+    /// <summary>The rows a planned export would read: its source, and the parent sheet's query, whose dependents are the child sheets'.</summary>
+    /// <param name="Source">The source.</param>
+    /// <param name="Query">The query.</param>
+    internal sealed record ExportRead(ExportSource Source, ExcelQuery Query);
 
     /// <summary>What an export reads: the entity, the row source of a source, and whether it is a child query surface.</summary>
     /// <param name="Entity">The exported entity: the stack's, or the child surface's.</param>

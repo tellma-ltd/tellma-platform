@@ -3,10 +3,11 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { TmEntityDescriptor, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
+import type { TmEntityDescriptor, TmId, TmJsonObject, TmPropertyDescriptor } from '@tellma/core';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmDetailsAt, tmDetailsBlobPaths, tmDetailsDraftNotice, tmDetailsReconcile, tmDetailsWithout } from './tm-details-draft';
+import { tmDetailsAt, tmDetailsBlobPaths, tmDetailsKept, type TmDetailsUnkeptCell, tmDetailsWithout } from './tm-details-draft';
+import { tmDetailsDraftNotice, tmDetailsReconcile } from './tm-details-resume';
 
 // A restored draft's pure rules over the recorded entity model: the
 // reconcile that carries a draft over a changed write contract, the notice
@@ -173,6 +174,33 @@ describe('the draft rules', () => {
         { key: 'withheld' },
       ]);
       expect(tmDetailsDraftNotice({ saving: false, reconciled: false, dropped: 0, changed: true, withheld: false })).toEqual([{ key: 'changed' }]);
+    });
+  });
+
+  it('says after any version how many cells held text the draft did not keep, counted with what a reconcile dropped', () => {
+    const facts = { saving: false, reconciled: false, dropped: 0, changed: false };
+    expect(tmDetailsDraftNotice({ ...facts, unkept: 1 })).toEqual([{ key: 'restored' }, { key: 'dropped', args: { count: 1 } }]);
+    expect(tmDetailsDraftNotice({ ...facts, saving: true, unkept: 2, withheld: true })).toEqual([{ key: 'saving' }, { key: 'dropped', args: { count: 2 } }, { key: 'withheld' }]);
+    expect(tmDetailsDraftNotice({ ...facts, reconciled: true, dropped: 2, unkept: 1 })).toEqual([{ key: 'updated' }, { key: 'dropped', args: { count: 3 } }]);
+  });
+
+  describe('the cells whose text is not kept', () => {
+    const base: TmJsonObject = { id: 5, contacts: [{ id: 105, amount: '12.50' }, { id: 106 }] };
+    const cell = (rowId: number | string): TmDetailsUnkeptCell => ({ json: 'contacts', rowId: rowId as TmId, column: 'amount' });
+
+    it("take their base values back in a stored row; a new row's stay as they are, and every other value too", () => {
+      const model: TmJsonObject = { id: 5, name1: 'Renamed', contacts: [{ id: 'new-1', amount: null }, { id: 105, amount: null, name: 'Huda' }, { id: 106, amount: null }] };
+      expect(tmDetailsKept(model, base, ['new-1', 105, 106].map(cell))).toEqual({
+        id: 5,
+        name1: 'Renamed',
+        contacts: [{ id: 'new-1', amount: null }, { id: 105, amount: '12.50', name: 'Huda' }, { id: 106, amount: null }],
+      });
+    });
+
+    it('stay as they are where nothing is stored: a new record, or a row that was removed since', () => {
+      const model: TmJsonObject = { contacts: [{ id: 'new-1', amount: null }] };
+      expect(tmDetailsKept(model, null, [cell('new-1')])).toEqual(model);
+      expect(tmDetailsKept(model, base, [cell(105)])).toEqual(model);
     });
   });
 

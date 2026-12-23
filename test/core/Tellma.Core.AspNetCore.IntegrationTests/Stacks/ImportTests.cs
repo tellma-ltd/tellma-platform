@@ -15,8 +15,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
     ///     uploaded as the caller's import file, its inspection answers the plan that maps it back,
     ///     same-source, every column mapped, and its import updates the row it came from, keeping a
     ///     user's membership of a role that has no code. An inspection or an import of an upload the
-    ///     caller does not hold is not found. Each background import start inserts the import's row
-    ///     and answers it with the job that runs it, and refuses an upload the caller does not hold.
+    ///     caller does not hold is not found. A background import start inserts the import's row and
+    ///     answers it with the job that runs it, and refuses an upload the caller does not hold; one
+    ///     of users or roles, whose save needs a recent sign-in, is refused and stores no row.
     /// </summary>
     /// <param name="deployment">The suite's deployment.</param>
     [Trait("Category", "Integration")]
@@ -121,7 +122,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
         }
 
         [Fact]
-        public async Task Every_center_user_and_role_import_start_inserts_its_import_row_and_hands_it_to_a_job()
+        public async Task A_center_import_start_inserts_its_import_row_and_hands_it_to_a_job_and_a_user_or_role_one_is_refused()
         {
             using SpaClient admin = await deployment.SteppedUpAsync(deployment.Administrator);
 
@@ -132,7 +133,19 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                 Assert.True(exported.Status == HttpStatusCode.OK, exported.ToString());
                 int fileId = (await admin.UploadAsync(Tenant, ImportFile, exported.Body, Xlsx, $"{stack}-start.xlsx")).Expect(HttpStatusCode.Created)["id"]!.GetValue<int>();
 
-                JsonNode accepted = (await admin.PostAsync(Tenant, $"{stack}/import/start", new JsonObject { ["fileId"] = fileId })).Expect(HttpStatusCode.Accepted);
+                ApiResponse started = await admin.PostAsync(Tenant, $"{stack}/import/start", new JsonObject { ["fileId"] = fileId });
+
+                // --- Saving a role or a user needs a recent sign-in, which no job has: refused, though the
+                // caller has one, and the upload stays the caller's, since no import owns it ---
+                if (stack != "centers")
+                {
+                    JsonNode refused = Assert.Single(started.ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation")["errors"]!.AsArray())!;
+                    Assert.Equal(("Jobs.InteractiveRequired", "Save"), (refused["code"]!.GetValue<string>(), refused["arguments"]!["action"]!.GetValue<string>()));
+                    _ = (await admin.PostAsync(Tenant, $"{stack}/inspect-import", new JsonObject { ["fileId"] = fileId })).Expect(HttpStatusCode.OK);
+                    continue;
+                }
+
+                JsonNode accepted = started.Expect(HttpStatusCode.Accepted);
 
                 // --- The import's row, which names the job and owns the upload ---
                 int importId = accepted["resourceId"]!.GetValue<int>();

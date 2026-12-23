@@ -460,3 +460,26 @@ Checks, all clean: client `build`, `size:check`, `typecheck`, `typecheck:emitted
 `lint:test`, 624 passed; the 30 unit spec files of the folders touched, 523 passed; the Acme Release build. Browser, one
 project at a time with no retries: `chunk-retry`, `recovery-reload`, `session`, `session-sign-out` and `store-boot`, 25 passed
 in each language, and `rtl-boot`, 3 passed, which runs in the English project only.
+
+## CI fixes (run 51261478494, by the orchestrator)
+
+Three e2e failures, none from this batch's product changes.
+
+- **PC-F352, product.** `session.spec.ts:218`, chromium-ar: one tab sat on "Acme couldn't start". The browser had lost the
+  chunk of a language's client tables. Transloco answers any failed load with a `TranslationLoadError`, whose message is empty
+  in production, so the startup saw no lost module and did not reload once. `TmLocalization` now loads the active language's and
+  English's tables beside Transloco's load, which shares them: they fail first, with the browser's own error. Two cases in
+  `provide-tellma.spec.ts` fail without the change. A failed language switch gives its callers the same error.
+- **PC-F353, tests.** `session-sign-out.spec.ts:525` reloaded the first tab before the second had asked for the hub lock, and the
+  first took the lead back; the flow now waits for the queued request. `:629` read the order of two requests from Playwright's
+  request events, which can come swapped while a route is held: the browser's own times had both telemetry batches 1 to 2 ms
+  before the logout. It and `session.spec.ts:241` now record the sends in the page (`recordSends`).
+- **PC-F358, product, found by repeating the fixed tests here.** `session.spec.ts:219` failed 3 of 16 repeats on a loaded machine:
+  a preference write was still running at the click, so the sign-out waited for it, as it should, and the overlay then kept "Waiting
+  for a save to finish…" while the server ended the session. The wait now takes its text back when it ends. The unit test of that
+  wait fails without the change.
+- **The same two tests, their last wait.** With PC-F358 fixed, 2 of 48 repeats still failed, and 16 of 48 on a machine loaded further
+  (10 of those ran out of time before the sign-out). In the six that stopped at the signed-out page no tab was stuck: the traces have
+  each tab load `/signed-out` and the page watch has it drawn seconds later, one after the recovery reload of a script Chromium lost
+  (D-549). Three whole documents load at once there, so the wait is now the 30 s session-sign-out.spec.ts gives the same step. The
+  overlay's checks are unchanged.

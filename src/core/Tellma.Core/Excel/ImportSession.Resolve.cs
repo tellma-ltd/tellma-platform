@@ -113,6 +113,29 @@ namespace Tellma.Core.Excel
             }
         }
 
+        /// <summary>The reference cells of a chunk that name, by its negative sheet identity, a new row of the workbook outside the chunk: one an earlier chunk committed.</summary>
+        /// <param name="fromRow">The chunk's first position.</param>
+        /// <param name="toRow">The chunk's last position.</param>
+        /// <returns>Each cell's column.</returns>
+        private IEnumerable<ImportColumn> CommittedReferences(int fromRow, int toRow)
+        {
+            for (int position = fromRow; position <= toRow; position++)
+            {
+                foreach (ImportRow row in Family(Order[position]))
+                {
+                    foreach (ImportColumn column in row.Sheet.Columns.Where(static column => column.ToStackEntity && IsTargetKey(column)))
+                    {
+                        if (ImportKeys.Normalize(row[column]) is long and < 0
+                            && row.InSheetTargets?.ContainsKey(column.Slot) == true
+                            && InChunk(row, column, fromRow, toRow) is null)
+                        {
+                            yield return column;
+                        }
+                    }
+                }
+            }
+        }
+
         /// <summary>
         ///     The value a reference cell is looked up by: its normal value, unless it is blank, names a
         ///     row of the chunk, or is an identity that names no stored row (zero, negative, or beyond

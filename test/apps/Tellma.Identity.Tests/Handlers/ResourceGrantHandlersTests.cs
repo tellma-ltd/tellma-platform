@@ -14,6 +14,7 @@ using Tellma.Identity.Handlers;
 using Tellma.Identity.Options;
 using Tellma.Identity.Services;
 using Tellma.Identity.Services.Audit;
+using Tellma.Identity.Services.AuthenticationPolicy;
 using Tellma.Identity.Services.Provisioning;
 using Tellma.Identity.Tests.Provisioning;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -212,12 +213,71 @@ namespace Tellma.Identity.Tests.Handlers
                 OpenIddictServerEndpointType.DeviceAuthorization,
                 new OpenIddictRequest { ClientId = ClientId, Scope = "openid tellma_api", Resources = AsParameter(Origin + "/17/mcp") }));
 
-            await new AttachDeviceAuthorizationResourcesHandler().HandleAsync(context);
+            await RetireAsync([Origin], "https://globex.example.com");
+            using (IServiceScope scope = _services.CreateScope())
+            {
+                await new AttachDeviceAuthorizationResourcesHandler(
+                    scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>()).HandleAsync(context);
+            }
 
             Assert.NotNull(context.Principal);
             Assert.False(context.Principal.Identity!.IsAuthenticated);
             Assert.Equal([Scopes.OpenId, TellmaIdentityConstants.ApiScope], context.Principal.GetScopes());
             Assert.Equal([Origin + "/17/mcp"], context.Principal.GetResources());
+            Assert.Equal(1, OriginRetirements.SequenceOf(context.Principal));
+        }
+
+        [Theory]
+        [InlineData(GrantTypes.AuthorizationCode)]
+        [InlineData(GrantTypes.DeviceCode)]
+        [InlineData(GrantTypes.RefreshToken)]
+        public async Task A_grant_older_than_its_origin_s_retirement_is_spent_whatever_the_request_names(string grantType)
+        {
+            const string NewOrigin = "https://acme.tellma.example";
+            await RetireAsync([NewOrigin], Origin);
+
+            foreach (string held in (string[])[Origin, Origin + "/17/mcp"])
+            {
+                foreach (string[] named in (string[][])[[], [Origin], [Origin + "/17/mcp"], [NewOrigin], [NewOrigin + "/17/mcp"]])
+                {
+                    ValidateTokenRequestContext context = TokenRequest(grantType, named);
+                    SetStoredPrincipal(context, grantType, GrantPrincipal(held));
+
+                    await HandleAsync(context);
+
+                    // Not invalid_target, which would tell the client to ask for something else:
+                    // there is nothing left to ask of this grant.
+                    Assert.True(context.IsRejected);
+                    Assert.Equal(Errors.InvalidGrant, context.Error);
+                    Assert.Equal(ResourceGrantValidator.RetiredDescription, context.ErrorDescription);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData(GrantTypes.AuthorizationCode)]
+        [InlineData(GrantTypes.DeviceCode)]
+        [InlineData(GrantTypes.RefreshToken)]
+        public async Task A_grant_made_after_the_last_retirement_or_for_another_place_still_redeems(string grantType)
+        {
+            // The origin was retired once and is used again.
+            await RetireAsync([Origin], Origin);
+
+            ClaimsPrincipal after = GrantPrincipal(Origin);
+            after.SetClaim(TellmaClaims.OriginSequence, "1");
+            foreach (ClaimsPrincipal grant in (ClaimsPrincipal[])[after, GrantPrincipal("https://globex.example.com"), GrantPrincipal("urn:tellma:identity"), GrantPrincipal()])
+            {
+                ValidateTokenRequestContext context = TokenRequest(grantType);
+                SetStoredPrincipal(context, grantType, grant);
+                await HandleAsync(context);
+                Assert.False(context.IsRejected, context.ErrorDescription);
+            }
+
+            // One made before is not revived with it.
+            ValidateTokenRequestContext before = TokenRequest(grantType);
+            SetStoredPrincipal(before, grantType, GrantPrincipal(Origin));
+            await HandleAsync(before);
+            Assert.Equal(Errors.InvalidGrant, before.Error);
         }
 
         /// <inheritdoc />
@@ -254,6 +314,17 @@ namespace Tellma.Identity.Tests.Handlers
             services.AddSingleton<IResourceGrantEvaluator, ResourceGrantEvaluator>();
             services.AddScoped<ResourceGrantValidator>();
             return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        }
+
+        /// <summary>Stores the distribution API scope with its active origins and one retired origin.</summary>
+        private async Task RetireAsync(string[] active, string retired)
+        {
+            OpenIddictScopeDescriptor descriptor = new() { Name = TellmaIdentityConstants.ApiScope };
+            descriptor.Resources.UnionWith(active);
+            OriginRetirements.Record(descriptor.Properties, retired);
+            using IServiceScope scope = _services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>()
+                .CreateAsync(descriptor, TestContext.Current.CancellationToken);
         }
 
         /// <summary>A transaction at an endpoint, carrying a request.</summary>

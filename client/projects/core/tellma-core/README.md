@@ -1863,7 +1863,9 @@ export default class CustomerDetails {
   keeps the server copy as the base, makes it the working copy and focuses the first registered
   field. A write through the form or `update(recipe)` copies the objects on its path, so the
   record is dirty exactly when the working copy is another object than the base. Cancel asks
-  "Discard changes?" when dirty, then puts the base back and sends nothing.
+  "Discard changes?" when dirty, from the dialogs' chunk, which loads as the edit starts, then
+  puts the base back and sends nothing; if that chunk cannot load, the edit stays and
+  `TmErrorPresenter` says why.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page
@@ -1900,7 +1902,9 @@ export default class CustomerDetails {
   reason shown with the drop zone's refusals. When the edit side fails to load, the grid and the
   list say so in edit mode, with Try again. Both load through `when` triggers rather than
   `on viewport` and `on idle`, whose code would ride every app's first frame in `@angular/core`.
-- **Save.** Save checks the form on the client, then sends one write (the base's `modifiedAt`
+- **Save.** Save refuses while a registered collection holds a cell that is still being looked up or
+  whose text its grid rejected, since the copy has that cell's cleared value: the summary lists each
+  such cell and goes to it. Save checks the form on the client, then sends one write (the base's `modifiedAt`
   as its stamp, `Check` concurrency; a create sends no key and no stamp) through the confirmation
   loop under the busy overlay, which blocks the page in the click's frame and shows its scrim
   after 200 ms. The saved read-back becomes the server copy in view mode, the page says "Saved"

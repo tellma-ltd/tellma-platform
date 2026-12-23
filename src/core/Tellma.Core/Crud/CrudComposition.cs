@@ -112,6 +112,7 @@ namespace Tellma.Core.Crud
             services.TryAddSingleton<QueryDiscoveries>();
             services.TryAddSingleton<QueryPlanner>();
             services.TryAddScoped<QueryTraversalRule>();
+            services.TryAddScoped<UnattendedReads>();
             services.TryAddScoped<IQueryTraversalRule>(static provider => provider.GetRequiredService<QueryTraversalRule>());
             services.TryAddScoped<QueryOperation>();
             services.TryAddScoped<ExcelRowsOperation>();

@@ -16,7 +16,7 @@ namespace Tellma.Core.Abstractions.Excel
     ///         Non-null <see cref="Ids" /> selects by id, with <see cref="OrderBy" /> beside it; the
     ///         ids name the rows, so no activatable conjunct applies. Otherwise the clauses select,
     ///         each optional: with none, the caller's read filter and the activatable conjunct alone
-    ///         apply, in id order. <see cref="Ids" /> together with a filter, a named filter, a search,
+    ///         apply. <see cref="Ids" /> together with a filter, a named filter, a search,
     ///         arguments or <see cref="IncludeInactive" /> is a bad request.
     ///     </para>
     ///     <para>
@@ -36,7 +36,7 @@ namespace Tellma.Core.Abstractions.Excel
         /// <summary>The stack's named filters to apply, by name, conjoined; null or empty for none.</summary>
         public IReadOnlyList<string>? NamedFilters { get; set; }
 
-        /// <summary>The ordering, as query ordering text; null orders by id.</summary>
+        /// <summary>The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none.</summary>
         public string? OrderBy { get; set; }
 
         /// <summary>The search text, carried unchanged; null for none.</summary>

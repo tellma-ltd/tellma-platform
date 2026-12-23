@@ -245,6 +245,16 @@ describe('tmEmitCss', () => {
     }
   });
 
+  it('tints an emphasized grid row as a pivot total, apart from the zebra stripe', () => {
+    expect(css).toContain('--grid-emphasis-bg: var(--surface-sunken);');
+    expect(css).toContain('--grid-zebra-bg: var(--surface-subtle);');
+    // Both roles are stated by both schemes, and differ in each.
+    const values = (name: string): string[] =>
+      [...css.matchAll(new RegExp(`--surface-${name}: ([^;]+);`, 'g'))].map((match) => match[1]!);
+    expect(values('sunken').length).toBeGreaterThan(1);
+    values('sunken').forEach((sunken, index) => expect(sunken).not.toBe(values('subtle')[index]));
+  });
+
   it('emits the pivot’s ladder, geometry and five looks', () => {
     // The names tm-pivot reads: the grid's 30px default row, a 16px indent
     // per depth under a 13px twisty, the 2px grand-total rule, and each

@@ -755,7 +755,7 @@ namespace Tellma.Core.IntegrationTests.Users
             UserRow rotated = await RowAsync(robot);
             Assert.Equal(second.ClientId, rotated.Subject);
             Assert.Equal(issued.JoinedAt, rotated.JoinedAt);
-            Assert.Equal([first.ClientId], _identity.Deleted);
+            Assert.Equal([(ConnectDatabase.TenantA, first.ClientId)], _identity.Deleted);
             Assert.NotEqual(first.ClientSecret, second.ClientSecret);
 
             await using (AsyncServiceScope scope = await fixture.SteppedUpScopeAsync(admin, Instance))
@@ -763,7 +763,7 @@ namespace Tellma.Core.IntegrationTests.Users
                 _ = await scope.Users().ExecuteActionAsync("deactivate", [robot], null, new ActionOptions(), Token);
             }
 
-            Assert.Equal([first.ClientId, second.ClientId], _identity.Deleted);
+            Assert.Equal([(ConnectDatabase.TenantA, first.ClientId), (ConnectDatabase.TenantA, second.ClientId)], _identity.Deleted);
             Assert.Equal((ConnectDatabase.TenantA, second.ClientId, false), _memberships.Records()[^1]);
         }
 
@@ -828,7 +828,7 @@ namespace Tellma.Core.IntegrationTests.Users
 
             Assert.Equal(2, _identity.Created.Count);
             Assert.Equal(second.ClientId, (await RowAsync(robot)).Subject);
-            Assert.Equal([first.ClientId], _identity.Deleted);
+            Assert.Equal([(ConnectDatabase.TenantA, first.ClientId)], _identity.Deleted);
             Assert.Equal([(ConnectDatabase.TenantA, first.ClientId, true), (ConnectDatabase.TenantA, second.ClientId, true)], _memberships.Records());
         }
 
@@ -846,8 +846,8 @@ namespace Tellma.Core.IntegrationTests.Users
 
             Assert.Equal([AccessCodes.CredentialsConcurrent], refused.Codes());
             Assert.Equal("svc-concurrent", (await RowAsync(robot)).Subject);
-            Assert.Equal([_identity.Created.Last().Account.ClientId], _identity.Deleted);
-            Assert.DoesNotContain(_identity.Deleted, deleted => deleted == first.ClientId);
+            Assert.Equal([(ConnectDatabase.TenantA, _identity.Created.Last().Account.ClientId)], _identity.Deleted);
+            Assert.DoesNotContain(_identity.Deleted, deleted => deleted.ClientId == first.ClientId);
         }
 
         [Fact]
@@ -863,7 +863,7 @@ namespace Tellma.Core.IntegrationTests.Users
             UserRow row = await RowAsync(robot);
             Assert.Null(row.Subject);
             Assert.Null(row.JoinedAt);
-            Assert.Equal([Assert.Single(_identity.Created).Account.ClientId], _identity.Deleted);
+            Assert.Equal([(ConnectDatabase.TenantA, Assert.Single(_identity.Created).Account.ClientId)], _identity.Deleted);
             Assert.Empty(_memberships.Records());
         }
 
@@ -893,14 +893,14 @@ namespace Tellma.Core.IntegrationTests.Users
             // --- The client the deactivation never loaded is deleted and hinted inactive, last ---
             CredentialsResult issued = Assert.IsType<CredentialsResult>(overtaken);
             Assert.Equal(issued.ClientId, (await RowAsync(robot)).Subject);
-            Assert.Equal(_identity.Created.Select(static created => created.Account.ClientId), _identity.Deleted);
+            Assert.Equal(_identity.Created.Select(static created => (ConnectDatabase.TenantA, created.Account.ClientId)), _identity.Deleted);
             Assert.Equal((ConnectDatabase.TenantA, issued.ClientId, false), _memberships.Records()[^1]);
 
             // --- Reactivating brings no client back; only a new issue does ---
             Assert.Equal(2, await ActionRoundTripsAsync(admin, "activate", robot));
             Assert.Equal(_identity.Created.Count, _identity.Deleted.Count);
             CredentialsResult renewed = await IssueAsync(admin, robot);
-            Assert.DoesNotContain(renewed.ClientId, _identity.Deleted);
+            Assert.DoesNotContain((ConnectDatabase.TenantA, renewed.ClientId), _identity.Deleted);
             Assert.Equal(renewed.ClientId, (await RowAsync(robot)).Subject);
         }
 

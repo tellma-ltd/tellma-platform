@@ -685,6 +685,7 @@ describe('the settings page', () => {
     // Cancel returns to view mode, which reads the moved settings once.
     rig.api.respond('settings/details', () => details({ values: { 'acme.invoicing.prefix': 'XY-' }, setKeys: ['acme.invoicing.prefix'] }));
     await (await harness.getDetailsPage())!.click('cancel');
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     await choose('Discard changes');
     await tmSettleUntil(() => reads().length === 2, 'the settings are read again');
     await tmSettle();
@@ -715,6 +716,7 @@ describe('the settings page', () => {
     await rig.router.navigateByUrl('/17/settings/invoicing');
     await tmSettleUntil(() => context()?.details.mode() === 'edit' && context()?.details.model().entries['acme.invoicing.prefix'] === 'SI-', 'the draft resumes');
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('restored') === true, 'the draft resumes');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('Your unsaved changes were restored.');
     expect(context()!.details.model().entries['acme.invoicing.padding']).toBe(9);
 
@@ -746,6 +748,7 @@ describe('the settings page', () => {
     await tmSettle();
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
 
+    await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('changed since') === true, 'the draft resumes');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
     expect(context()!.details.model().entries['acme.invoicing.padding']).toBe(8);
     expect(context()!.details.model().entryStamps['acme.invoicing.padding']).toBe(ROW_STAMP);
@@ -796,6 +799,7 @@ describe('the settings page', () => {
     const resumed = await resumeOverRename(granted, stored);
     expect(context()!.details.model()['name1']).toBe('Acme Holdings');
     expect(form()['name1']!().value()).toBe('Acme Holdings');
+    await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('restored') === true, 'the draft resumes');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('Your unsaved changes were restored.');
     expect(context()!.details.source.saveSecurable!()).toBeNull();
 
@@ -840,6 +844,7 @@ describe('the settings page', () => {
     await tmSettleUntil(() => context()?.details.mode() === 'edit', 'the draft resumes');
     await tmSettle();
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('changed since') === true, 'the draft resumes');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe('This record changed since you started editing. Saving will ask how to resolve it.');
     expect([context()!.details.model()['name1'], context()!.details.model()['region']]).toEqual(['Acme Trading Co', 'GB']);
 
@@ -977,6 +982,7 @@ describe('the settings page', () => {
     await tmSettleUntil(() => context()?.details.mode() === 'edit', 'the draft resumes');
     await tmSettle();
     const resumed = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSettingsPageHarness);
+    await tmSettleUntil(() => document.querySelector('tm-details-notice')?.textContent?.includes('restored') === true, 'the draft resumes');
     expect(await (await resumed.getDetailsPage())!.getNotice()).toBe("Your unsaved changes were restored. Secret values weren't kept. Enter them again before saving.");
     expect(context()!.details.model().entries[secret]).toBeUndefined();
   });

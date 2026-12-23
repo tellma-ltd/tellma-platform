@@ -1993,6 +1993,9 @@
   <data name="Jobs_NotInitiator" xml:space="preserve">
     <value>لا يؤكد تحذيرات المهمة إلا المستخدم الذي بدأها.</value>
   </data>
+  <data name="Jobs_InteractiveRequired" xml:space="preserve">
+    <value>يتطلب هذا تسجيل دخول حديثًا أثناء تنفيذه، لذا لا يمكن تنفيذه في الخلفية. قسّم الملف أو ضيّق الصفوف، ثم نفّذه أثناء انتظارك.</value>
+  </data>
   <data name="Jobs_OwnerUnavailable" xml:space="preserve">
     <value>لهذا العنصر مهمة قيد التنفيذ بالفعل. انتظر حتى تنتهي، ثم حاول مرة أخرى.</value>
   </data>
@@ -2429,6 +2432,9 @@
   <data name="Excel_Import_UnknownSheet" xml:space="preserve">
     <value>لا توجد في المصنف ورقة بهذا الاسم.</value>
   </data>
+  <data name="Excel_Import_HeaderNotFound" xml:space="preserve">
+    <value>يجب أن يكون صف العناوين ضمن أول {maxRows, number} صفًا من هذه الورقة، وهي كلها فارغة. احذف الصفوف الفارغة التي تسبق العناوين، ثم أعد المحاولة. لا تُحتسب الصفوف التي لم تُستخدم قط.</value>
+  </data>
   <data name="Excel_Import_DuplicateSheet" xml:space="preserve">
     <value>تحتوي ورقة أخرى في المصنف على السجلات نفسها. أبقِ إحداهما، أو اختر أيهما تتجاهل.</value>
   </data>
@@ -2454,7 +2460,7 @@
     <value>{reason, select, InsertMode {تُضاف سجلات جديدة، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.} NoManifest {لم يُصدَّر هذا الملف للاستيراد، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.} other {صُدِّر هذا الملف من منشأة أخرى، لذا لا يُستخدم العمود {path} للعثور على السجلات الموجودة.}}</value>
   </data>
   <data name="Excel_Import_TooLargeForSynchronous" xml:space="preserve">
-    <value>هذا الملف أكبر من أن يُستورد أثناء انتظارك: {rows, number} صفًا و{bytes, number} بايت، والحد الأقصى {maxRows, number} صفًا و{maxBytes, number} بايت. استورده في الخلفية بدلًا من ذلك.</value>
+    <value>هذا الملف أكبر من أن يُستورد أثناء انتظارك: {rows, number} صفًا و{bytes, number} بايت، والحد الأقصى {maxRows, number} صفًا و{maxBytes, number} بايت. يمكن استيراده في الخلفية، إلا إذا كان الاستيراد يتطلب تسجيل دخول حديثًا، فعندها قسّم الملف.</value>
   </data>
   <data name="Excel_Import_OwnerSheetAbsent" xml:space="preserve">
     <value>تتبع صفوف هذه الورقة صفوفَ ورقة أخرى مفقودة من المصنف أو ليس فيها عمود المعرّف.</value>

@@ -47,11 +47,11 @@ namespace Tellma.Testing.Support.Identity
         /// <summary>Every delivery call's subjects, in call order.</summary>
         public ConcurrentQueue<IReadOnlyList<string>> Deliveries { get; } = new();
 
-        /// <summary>Every service account created, by display name, in call order.</summary>
-        public ConcurrentQueue<(string DisplayName, IdentityServiceAccount Account)> Created { get; } = new();
+        /// <summary>Every service account created, by tenant and display name, in call order.</summary>
+        public ConcurrentQueue<(int TenantId, string DisplayName, IdentityServiceAccount Account)> Created { get; } = new();
 
-        /// <summary>Every client id asked to be deleted, in call order.</summary>
-        public ConcurrentQueue<string> Deleted { get; } = new();
+        /// <summary>Every client id asked to be deleted, with the tenant it was deleted for, in call order.</summary>
+        public ConcurrentQueue<(int TenantId, string ClientId)> Deleted { get; } = new();
 
         /// <summary>The subject the default script answers for an address: <c>sub-</c> and the address, lower-cased.</summary>
         /// <param name="email">The address.</param>
@@ -86,8 +86,9 @@ namespace Tellma.Testing.Support.Identity
         }
 
         /// <inheritdoc />
-        public async Task<IdentityServiceAccount> CreateServiceAccountAsync(string displayName, CancellationToken cancellationToken = default)
+        public async Task<IdentityServiceAccount> CreateServiceAccountAsync(int tenantId, string displayName, CancellationToken cancellationToken = default)
         {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenantId);
             ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
             if (BeforeCreate is { } before)
             {
@@ -98,15 +99,16 @@ namespace Tellma.Testing.Support.Identity
             IdentityServiceAccount account = new(
                 string.Create(CultureInfo.InvariantCulture, $"{_prefix}{number}"),
                 string.Create(CultureInfo.InvariantCulture, $"secret-{number}-{Guid.NewGuid():N}"));
-            Created.Enqueue((displayName, account));
+            Created.Enqueue((tenantId, displayName, account));
             return account;
         }
 
         /// <inheritdoc />
-        public Task DeleteServiceAccountAsync(string clientId, CancellationToken cancellationToken = default)
+        public Task DeleteServiceAccountAsync(int tenantId, string clientId, CancellationToken cancellationToken = default)
         {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenantId);
             ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
-            Deleted.Enqueue(clientId);
+            Deleted.Enqueue((tenantId, clientId));
             return DeleteFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
         }
     }

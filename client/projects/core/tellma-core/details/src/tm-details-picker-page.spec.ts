@@ -506,6 +506,7 @@ describe('the details picker page', () => {
     expect(form.propose('Code', 'C-779')).toBe(true);
     // The edit holds changes, so Cancel asks first.
     const cancelled = routed().details.cancel();
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     await (await root().getHarness(TmConfirmHarness)).choose('Discard changes');
     expect(await cancelled).toBe(true);
     await tmSettle();

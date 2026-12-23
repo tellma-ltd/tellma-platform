@@ -15,6 +15,11 @@ import { Signal } from '@angular/core';
 import { ValidationError } from '@angular/forms/signals';
 
 // @public
+export const TM_DATE_POPUP_STRINGS_EN: {
+    failed: string;
+};
+
+// @public
 export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | null> {
     constructor();
     protected readonly activeCalendar: Signal<TmCalendar>;
@@ -29,10 +34,12 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     readonly dateStyle: _angular_core.InputSignal<TmDateStyle>;
     protected readonly describedByAttr: Signal<string | null>;
     readonly describedByIds: Signal<readonly string[]>;
+    protected readonly dialogLabel: Signal<string>;
     readonly dirty: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly disabled: _angular_core.InputSignalWithTransform<boolean, unknown>;
     protected readonly effectivePlaceholder: Signal<string>;
     readonly errors: _angular_core.InputSignal<readonly ValidationError.WithOptionalFieldTree[]>;
+    protected readonly failedText: Signal<string>;
     focus(options?: FocusOptions): void;
     protected readonly formField: TmFormField | null;
     protected readonly glyphs: {
@@ -48,10 +55,12 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     protected onBlur(): void;
     onContainerClick(): void;
     protected onFocus(): void;
+    protected onFocusOut(event: FocusEvent): void;
     protected onInput(): void;
     protected onInputKeydown(event: KeyboardEvent): void;
+    protected onKeydown(event: KeyboardEvent): void;
     protected onPopupSelect(iso: string | null): void;
-    protected onToggleClick(): void;
+    protected onToggleClick(event: Event): void;
     openPopup(): void;
     readonly ownsChrome = false;
     readonly ownsErrorIcon = true;

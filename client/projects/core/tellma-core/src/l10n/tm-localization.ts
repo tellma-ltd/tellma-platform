@@ -665,7 +665,9 @@ export class TmLocalization {
       return Promise.resolve();
     }
     return this.#once(`language:${code}`, async () => {
-      await firstValueFrom(this.#transloco.load(code));
+      // Transloco answers any failure with an error of its own, which hides that a chunk was lost. The tables'
+      // own load, shared with Transloco's, fails first and with the browser's error, which the callers go by.
+      await Promise.all([this.#definition(code)?.strings(), this.#definition('en')?.strings(), firstValueFrom(this.#transloco.load(code))]);
       // Loading a language other than English loads English beside it, as its fallback.
       this.#loadedLanguages.update((loaded) => new Set(loaded).add(code).add('en'));
     });

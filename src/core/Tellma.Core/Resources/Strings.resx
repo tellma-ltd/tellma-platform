@@ -1993,6 +1993,9 @@
   <data name="Jobs_NotInitiator" xml:space="preserve">
     <value>Only the user who started the job can confirm its warnings.</value>
   </data>
+  <data name="Jobs_InteractiveRequired" xml:space="preserve">
+    <value>This needs a recent sign-in while it runs, so it can’t run in the background. Split the file or narrow the rows, then run it while you wait.</value>
+  </data>
   <data name="Jobs_OwnerUnavailable" xml:space="preserve">
     <value>This item already has a job in progress. Wait for it to finish, then try again.</value>
   </data>
@@ -2429,6 +2432,9 @@
   <data name="Excel_Import_UnknownSheet" xml:space="preserve">
     <value>The workbook has no sheet with this name.</value>
   </data>
+  <data name="Excel_Import_HeaderNotFound" xml:space="preserve">
+    <value>The header row must be within the first {maxRows, number} rows of this sheet, and those are all blank. Delete the blank rows above the headers, then try again. Rows that were never used don’t count.</value>
+  </data>
   <data name="Excel_Import_DuplicateSheet" xml:space="preserve">
     <value>Another sheet of the workbook holds the same records. Keep one of them, or choose which one to ignore.</value>
   </data>
@@ -2454,7 +2460,7 @@
     <value>{reason, select, InsertMode {New records are being added, so the {path} column isn’t used to find existing records.} NoManifest {This file wasn’t exported for import, so the {path} column isn’t used to find existing records.} other {This file was exported from another tenant, so the {path} column isn’t used to find existing records.}}</value>
   </data>
   <data name="Excel_Import_TooLargeForSynchronous" xml:space="preserve">
-    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. Import it in the background instead.</value>
+    <value>This file is too large to import while you wait: {rows, number} rows and {bytes, number} bytes, where the most allowed is {maxRows, number} rows and {maxBytes, number} bytes. An import in the background can take it, unless the import needs a recent sign-in; then split the file.</value>
   </data>
   <data name="Excel_Import_OwnerSheetAbsent" xml:space="preserve">
     <value>The rows of this sheet belong to rows of another sheet, which the workbook is missing or which has no Id column.</value>

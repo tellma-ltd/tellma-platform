@@ -39,6 +39,7 @@ import { TmSpinner } from '@tellma/core-ui/spinner';
 import { ɵTmGridFindBar } from './find-bar';
 import type { ɵTmGridViewCore } from './grid-core';
 import { ɵTmGridEndCell } from './grid-end-cell';
+import { ɵtmReloading } from './grid-reload';
 
 /** The ascending sort indicator: a vertical arrow, which never mirrors. */
 const SORT_ASC_GLYPH: TmIconSource = ArrowUp;
@@ -51,19 +52,32 @@ export interface ɵTmGridDeferredParts {
   readonly contextMenu: Type<unknown>;
   /** The coarse-pointer selection handles. */
   readonly touchHandles: Type<unknown>;
+  /** An editable grid's status band until its editing code arrives, which loads that code again after a failure. */
+  readonly recovery: Type<unknown>;
+  /** Loads the band's English strings, which the locale packs' key check reads: they ship in the band's chunk. */
+  recoveryStrings(): Promise<Readonly<Record<string, string>>>;
 }
 
 /** Loads the grid's deferred parts. */
 export type ɵTmGridDeferredLoader = () => Promise<ɵTmGridDeferredParts>;
 
 /**
+ * The wait, in ms, before the view loads the editing code again for waiting
+ * entity text, when that code's recovery failed to load too.
+ */
+const EDITING_RETRY = 4000;
+
+/**
  * The grid's deferred-parts loader: by default the lazy import of their
- * own chunk. Internal; a test replaces it to hold or fail the load.
+ * own chunk, shared by every grid. Internal; a test replaces it to hold or
+ * fail the load.
  */
 export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('TmGridDeferred', {
   providedIn: 'root',
-  factory: () => () =>
-    import('./grid-deferred').then((module) => ({ contextMenu: module.ɵTmGridContextMenu, touchHandles: module.ɵTmGridTouchHandles })),
+  factory: () => {
+    const load = ɵtmReloading(() => import('./grid-deferred'), 'ɵtmGridDeferredParts');
+    return () => load().then((chunk) => chunk.ɵtmGridDeferredParts(ɵtmReloading));
+  },
 });
 
 /**
@@ -108,7 +122,6 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
       [attr.aria-rowcount]="core().ariaRowCount()"
       [attr.aria-colcount]="core().ariaColCount()"
       [attr.aria-busy]="core().loading() ? 'true' : null"
-      [attr.aria-describedby]="core().rowMode() ? core().rowHintId : null"
       [tabindex]="core().containerTabindex()"
       (keydown)="core().onKeydown($event)"
       (pointerdown)="core().onPointerDown($event)"
@@ -389,12 +402,6 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
       </div>
     </div>
 
-    @if (core().rowMode()) {
-      <!-- The scroller's row-activation hint. -->
-      <span class="tm-visually-hidden" [id]="core().rowHintId">{{
-        core().rowActivationHint()
-      }}</span>
-    }
     <!-- The navigable headers' hidden hints. -->
     @for (hint of core().headerHints(); track hint.id) {
       <span class="tm-visually-hidden" [id]="hint.id">{{ hint.text }}</span>
@@ -442,9 +449,15 @@ export const ɵTM_GRID_DEFERRED = new InjectionToken<ɵTmGridDeferredLoader>('Tm
 
     @if (core().editable()) {
       <!-- The status bar's fixed band; the bar itself arrives with the
-           editing code, which an editable grid loads on demand. -->
+           editing code, which an editable grid loads on demand. Until then
+           the band is the recovery's, empty unless that load failed. -->
       <div class="tm-grid__status">
-        <ng-container *ngComponentOutlet="core().statusBar(); inputs: { core: core() }" />
+        <ng-container
+          *ngComponentOutlet="
+            core().statusBar() ?? deferred()?.recovery ?? null;
+            inputs: { core: core() }
+          "
+        />
       </div>
     } @else {
       <!-- Readonly grids have no status bar; the transient clipboard-failure
@@ -687,7 +700,8 @@ export class ɵTmGridView {
   /**
    * Loads the deferred chunk once. A failed load drops the menu open the
    * core holds for it, and the next request (the next right-click or
-   * long-press) loads again.
+   * long-press) loads again. The recovery of the editing code is in this
+   * chunk, so while entity text waits the view loads that code again itself.
    */
   private requestDeferred(): void {
     if (this.deferredRequested || this.destroyed) {
@@ -706,7 +720,13 @@ export class ɵTmGridView {
         () => {
           this.deferredRequested = false;
           if (!this.destroyed) {
-            untracked(this.core).menuLoadFailed();
+            const core = untracked(this.core);
+            core.menuLoadFailed();
+            if (untracked(core.pendingCount) > 0) {
+              // A failure asks for this chunk again (see the effect below); a load that runs, or the
+              // code in place, makes this nothing.
+              setTimeout(() => core.loadEditing(), EDITING_RETRY);
+            }
           }
         },
       );
@@ -749,11 +769,13 @@ export class ɵTmGridView {
       untracked(() => core.attachEditorOutlet(outlet ?? null));
     });
     // The deferred chunk: at once when the menu is asked for (a right-click, a long-press or the
-    // Menu key before it arrived) or the pointer is coarse (the handles show with a selection),
-    // else once the browser is idle after the first render.
+    // Menu key before it arrived), the pointer is coarse (the handles show with a selection) or the
+    // editing code failed to load (its recovery is there), else once the browser is idle after the first render.
+    // Text that starts to wait for that code asks again too.
     effect(() => {
       const core = this.core();
-      if (core.menuWanted() || core.coarsePointer()) {
+      core.pendingCount();
+      if (core.menuWanted() || core.coarsePointer() || core.editingFailure() !== null) {
         untracked(() => this.requestDeferred());
       }
     });

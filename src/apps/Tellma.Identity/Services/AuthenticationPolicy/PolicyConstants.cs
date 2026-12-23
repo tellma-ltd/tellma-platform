@@ -90,6 +90,13 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
         public const string AllowedMethods = "tellma_allowed_methods";
 
         /// <summary>
+        ///     The number of distribution origins retired before a grant was made; private
+        ///     server-side state (never serialized into tokens) that tells, when the grant is
+        ///     redeemed or refreshed, whether an origin it carries was retired since.
+        /// </summary>
+        public const string OriginSequence = "tellma_origin_sequence";
+
+        /// <summary>
         ///     When the evidence carrying <c>acr</c> was demonstrated (unix seconds). Standard
         ///     <c>auth_time</c> answers "when did the user last authenticate", which any factor
         ///     refreshes; a relying party deciding whether a sensitive operation needs a step-up is

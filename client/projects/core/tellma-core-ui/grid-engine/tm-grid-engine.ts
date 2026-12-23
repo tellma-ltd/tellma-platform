@@ -597,6 +597,17 @@ export class TmGridEngine<T = unknown> {
     this.syncOrder();
   }
 
+  /**
+   * Ends an edit that was saved or cancelled: the undo history goes, and with
+   * it what the cells hold in place of a value, rejected text and lookups in
+   * flight, so the next edit starts from the rows as they are.
+   */
+  clearHistory(): void {
+    this.clipboard.abortResolutions();
+    this.annotations.clearInvalid();
+    this.history.clear();
+  }
+
   /** Releases engine-held async work (outstanding resolutions). */
   dispose(): void {
     this.clipboard.abortResolutions();

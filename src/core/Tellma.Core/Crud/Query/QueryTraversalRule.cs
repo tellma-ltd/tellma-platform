@@ -7,6 +7,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Queryex;
@@ -62,7 +63,7 @@ namespace Tellma.Core.Crud.Query
         /// <returns>One refusal per path the decisions do not admit, in discovery order.</returns>
         /// <exception cref="ArgumentException">The schema has no entity named <paramref name="root" />.</exception>
         /// <exception cref="StepUpRequiredException">No path is refused, and one reads a sensitive entity beyond its projection below the step-up bar.</exception>
-        /// <exception cref="Abstractions.Errors.IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
+        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
         internal IReadOnlyList<TraversalRefusal> Check(QueryexSchema schema, string root, DiscoveryResult discovery, Func<string, AccessDecision> decisions)
         {
             ArgumentNullException.ThrowIfNull(discovery);
@@ -87,7 +88,7 @@ namespace Tellma.Core.Crud.Query
         /// <returns>One refusal per path the decisions do not admit, in order.</returns>
         /// <exception cref="ArgumentException">The schema has no entity named <paramref name="entity" />.</exception>
         /// <exception cref="StepUpRequiredException">No path is refused, and one reads a sensitive entity beyond its projection below the step-up bar.</exception>
-        /// <exception cref="Abstractions.Errors.IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
+        /// <exception cref="IndividualRequiredException">The same, for a service account, which cannot step up.</exception>
         internal IReadOnlyList<TraversalRefusal> CheckReached(QueryexSchema schema, string entity, IReadOnlyList<PathUse> paths, Func<string, AccessDecision> decisions)
         {
             return Check(schema, entity, paths, decisions, reached: true);
@@ -135,6 +136,34 @@ namespace Tellma.Core.Crud.Query
         {
             ArgumentNullException.ThrowIfNull(discovery);
             return Walk(schema, root, discovery.Paths, decisions, reached: false).Refusals;
+        }
+
+        /// <summary>
+        ///     The paths the decisions do not admit, and the entities the others read beyond their
+        ///     related projection, past the entity the paths start from: those whose sensitive read a
+        ///     run asks a step-up for once nothing is refused. Asks for no step-up itself.
+        /// </summary>
+        /// <param name="schema">The schema the paths resolve in.</param>
+        /// <param name="root">The entity the paths read from.</param>
+        /// <param name="paths">The paths.</param>
+        /// <param name="decisions">The caller's read decision per entity name.</param>
+        /// <param name="reached">Whether the entity is reached by a navigation rather than being the query's root, so its own columns count too.</param>
+        /// <returns>One refusal per path the decisions do not admit, in order, and the entities' names, each once.</returns>
+        /// <exception cref="ArgumentException">The schema has no entity named <paramref name="root" />.</exception>
+        internal (IReadOnlyList<TraversalRefusal> Refusals, IReadOnlyCollection<string> FullReads) Reads(
+            QueryexSchema schema, string root, IReadOnlyList<PathUse> paths, Func<string, AccessDecision> decisions, bool reached)
+        {
+            return Walk(schema, root, paths, decisions, reached);
+        }
+
+        /// <summary>The refusal of a path: the entity that refuses it, and the path as the caller wrote it.</summary>
+        /// <param name="refusal">The refused path.</param>
+        /// <param name="under">The path that reached the entity the refused one reads from; null when it reads from the query's root.</param>
+        /// <returns>The exception.</returns>
+        internal static ForbiddenException Refused(TraversalRefusal refusal, IReadOnlyList<string>? under = null)
+        {
+            ArgumentNullException.ThrowIfNull(refusal);
+            return new ForbiddenException("forbidden", refusal.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', [.. under ?? [], .. refusal.Path.Segments]));
         }
 
         /// <summary>Walks every path a query's text traverses.</summary>
