@@ -361,6 +361,10 @@ describe('the budget figures', () => {
      * @returns The figures by name.
      */
     function measure(pieces: Readonly<Record<string, Piece>>): Map<string, TmBudgetFigure> {
+      // A test measures several builds, so the folder of an earlier one goes first.
+      if (dir !== undefined) {
+        rmSync(dir, { recursive: true, force: true });
+      }
       const folder = mkdtempSync(join(tmpdir(), 'tm-budgets-'));
       dir = folder;
       writeFileSync(join(folder, 'tm-boot.js'), '');
