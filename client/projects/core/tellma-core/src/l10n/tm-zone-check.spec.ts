@@ -672,7 +672,8 @@ describe('TmZoneCheck', () => {
         await comeBack();
         await tmSettleUntil(() => idleWaits === 1, 'the wait starts');
         const page: TmModalRef = TestBed.inject(TmModal).open(TmSpecDialog, { title: 'A page dialog' });
-        await tmSettleUntil(() => idleWaits === 2, 'the two seconds pass');
+        // A timer may fire a little early by the clock the wait reads, which then takes one more round.
+        await tmSettleUntil(() => idleWaits >= 2, 'the two seconds pass');
         await tmSettle();
         expect(prompt()).toBeNull();
         page.close();
