@@ -184,16 +184,16 @@ function bucket(rows: number): string {
 }
 
 /**
- * Whether an `import` was refused only because the file is too large to
- * run in the tab: the parse counted more rows than the plan, whose count
- * the sheets' declared ranges gave.
+ * The arguments of an `import`'s refusal when it was refused only because
+ * the file is too large to run in the tab: the parse counted more rows than
+ * the plan, whose count the sheets' declared ranges gave.
  *
  * @param error - The failure.
- * @returns Whether it was.
+ * @returns The arguments; `undefined` for any other failure.
  */
-function tooLargeForSynchronous(error: unknown): boolean {
-  const errors = ɵtmImportItems(error instanceof TmApiError ? error.problem?.['errors'] : undefined);
-  return errors.length === 1 && errors[0]?.['code'] === TOO_LARGE_FOR_SYNCHRONOUS;
+function tooLargeForSynchronous(error: unknown): TmJsonObject | undefined {
+  const [first, second] = ɵtmImportItems(error instanceof TmApiError ? error.problem?.['errors'] : undefined);
+  return !second && first?.['code'] === TOO_LARGE_FOR_SYNCHRONOUS ? (first['arguments'] as TmJsonObject) : undefined;
 }
 
 /**
@@ -209,7 +209,7 @@ function tooLargeForSynchronous(error: unknown): boolean {
 function confirmableOf(problem: TmJsonObject): readonly string[] {
   const errors = ɵtmImportItems(problem['errors']);
   const codes = errors.map((error) => ((error['arguments'] as TmJsonObject | null | undefined)?.['confirmable'] === true ? ɵtmImportText(error['code']) : null));
-  return codes.length > 0 && codes.every((code) => code !== null && code !== '') ? (codes as string[]) : [];
+  return codes.every((code) => code) ? (codes as string[]) : [];
 }
 
 /**
@@ -571,12 +571,11 @@ export class ɵTmImportDialog {
       ignoreSheetStamps: false,
     };
     const segment = this.data.segment;
-    const atomicAllowed = answer['atomicAllowed'] === true;
     this.data.busy.set(true);
     try {
       if (answer['requiresBackground'] === true) {
         // --- In the background: the job's toast tracks it, and the dialog closes ---
-        const start = { ...body, atomic: atomicAllowed && untracked(this.#atomic) };
+        const start = { ...body, atomic: answer['atomicAllowed'] === true && untracked(this.#atomic) };
         const accepted = await this.#api.write<{ readonly jobId: number }>(`${segment}/import/start`, start, { confirmations });
         this.data.injector.get(TmOutcomeToasts).jobStarted(accepted.jobId);
         this.#report('started');
@@ -592,12 +591,15 @@ export class ɵTmImportDialog {
       try {
         outcome = await this.#api.write<TmJsonObject>(`${segment}/import`, body, { confirmations });
       } catch (error) {
-        if (!tooLargeForSynchronous(error)) {
+        const refused = tooLargeForSynchronous(error);
+        if (!refused) {
           throw error;
         }
         // --- A plan that undercounted the rows: the check now shows the file as the large one it is,
-        // to import all or nothing, as this import was, where the server allows it ---
-        this.answer.set({ ...answer, requiresBackground: true });
+        // to import all or nothing, as this import was, where the server allows it. The refusal says so
+        // of the rows it counted, which the plan's answer may not hold for ---
+        const atomicAllowed = (refused['atomicAllowed'] ?? answer['atomicAllowed']) === true;
+        this.answer.set({ ...answer, requiresBackground: true, atomicAllowed });
         this.#atomic.set(atomicAllowed);
         this.back();
         if (atomicAllowed && !untracked(this.#split)) {

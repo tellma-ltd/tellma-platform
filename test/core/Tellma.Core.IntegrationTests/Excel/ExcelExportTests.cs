@@ -20,6 +20,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Blobs;
+using Tellma.Core.Crud;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Testing.Entities;
@@ -204,6 +205,32 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal(listed, Sheet(shown.Workbook, 0).Skip(1).Select(static row => row["A"]));
             Assert.Equal(listed, Sheet(editable.Workbook, 0).Skip(1).Select(static row => row["A"]));
             Assert.Equal(listedParts, Sheet(parts.Workbook, 0).Skip(1).Select(static row => row["A"]));
+        }
+
+        [Fact]
+        public async Task An_export_of_a_stack_that_declares_an_ordering_writes_its_ties_in_the_order_its_query_reads_them_across_the_pages()
+        {
+            // The active widgets first, then the inactive ones: each a run of equal rows, the first longer than a page.
+            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
+            await using ServiceProvider instance = fixture.Connect.CreateInstance(configure: static services =>
+                _ = services.Replace(ServiceDescriptor.Singleton<IStackRegistry>(static provider => new DeclaredOrder(provider.GetRequiredService<StackRegistry>(), "IsActive desc"))));
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject, services: instance);
+            EntityService<Widget, int> widgets = scope.ServiceProvider.GetRequiredService<EntityService<Widget, int>>();
+            string[] listed = await QueriedAsync(request =>
+            {
+                request.IncludeInactive = true;
+                return widgets.QueryAsync(request, Token);
+            });
+
+            await using ExportOutcome shown = await ExportAsync(scope, new ExportRequest { Columns = [new("Id", null)], IncludeInactive = true });
+            await using ExportOutcome editable = await ExportForImportAsync(scope, new ExportForImportRequest { Children = [], IncludeInactive = true });
+
+            int active = Enumerable.Range(1, ExcelRowSourceDatabase.WidgetCount).Count(static id => !ExcelRowSourceDatabase.IsInactive(id));
+            Assert.True(active > 50);
+            Assert.Equal(ExcelRowSourceDatabase.WidgetCount, listed.Length);
+            Assert.All(listed.Skip(active), static id => Assert.True(ExcelRowSourceDatabase.IsInactive(int.Parse(id, CultureInfo.InvariantCulture))));
+            Assert.Equal(listed, Sheet(shown.Workbook, 0).Skip(1).Select(static row => row["A"]));
+            Assert.Equal(listed, Sheet(editable.Workbook, 0).Skip(1).Select(static row => row["A"]));
         }
 
         // --- A child query surface ---
@@ -475,6 +502,42 @@ namespace Tellma.Core.IntegrationTests.Excel
                     static cell => cell.InlineString?.InnerText ?? cell.CellValue?.Text ?? string.Empty,
                     StringComparer.Ordinal)),
             ];
+        }
+
+        /// <summary>The composed stacks, the widgets declaring a default ordering.</summary>
+        /// <param name="inner">The composed registry.</param>
+        /// <param name="orderBy">The widgets' ordering.</param>
+        private sealed class DeclaredOrder(IStackRegistry inner, string orderBy) : IStackRegistry
+        {
+            /// <inheritdoc />
+            public IReadOnlyList<StackDescriptor> Stacks { get; } = [.. inner.Stacks.Select(stack => stack.Resource == Widgets ? stack with { DefaultOrderBy = orderBy } : stack)];
+
+            /// <inheritdoc />
+            public IReadOnlyList<ChildQueryDescriptor> ChildQueries => inner.ChildQueries;
+
+            /// <inheritdoc />
+            public IReadOnlyList<ApiServiceDescriptor> Services => inner.Services;
+
+            /// <inheritdoc />
+            public IReadOnlyList<EnlistmentDescriptor> Enlistments => inner.Enlistments;
+
+            /// <inheritdoc />
+            public StackDescriptor? Find(string resource)
+            {
+                return Stacks.FirstOrDefault(stack => stack.Resource == resource);
+            }
+
+            /// <inheritdoc />
+            public ChildQueryDescriptor? FindChildQuery(string resource)
+            {
+                return inner.FindChildQuery(resource);
+            }
+
+            /// <inheritdoc />
+            public StackDescriptor? OwnerOf(TableName table)
+            {
+                return inner.OwnerOf(table);
+            }
         }
     }
 }

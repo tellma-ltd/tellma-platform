@@ -170,7 +170,7 @@ namespace Tellma.Core.Crud.ExcelRows
             {
                 TraversalRefusal first = refusals[0];
                 refusedBy(first.Entity);
-                throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', first.Path.Segments));
+                throw QueryTraversalRule.Refused(first);
             }
 
             // --- The select-item types ---

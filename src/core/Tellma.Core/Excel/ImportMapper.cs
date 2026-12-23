@@ -679,7 +679,7 @@ namespace Tellma.Core.Excel
                 || !fitsOneSave
                 || workbook.CompressedBytes > _options.MaxSynchronousImportFileBytes
                 || workbook.UncompressedBytes > _options.MaxSynchronousImportUncompressedBytes;
-            bool atomicAllowed = totalRows <= _options.MaxAtomicImportRows && fitsOneSave;
+            bool atomicAllowed = AtomicImportCeiling.Crossed(totalRows, parentRows, _limits, _options.MaxAtomicImportRows) is null;
 
             return new ImportPlan(
                 manifest?.Entity,

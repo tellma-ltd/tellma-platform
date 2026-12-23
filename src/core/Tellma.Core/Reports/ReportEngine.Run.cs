@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
@@ -146,22 +147,23 @@ namespace Tellma.Core.Reports
             ///     code; and the entities whose read its run asks for: its root, and each one a clause or
             ///     a tree's attribute reads beyond its related projection.
             /// </returns>
+            /// <exception cref="ForbiddenException">The caller may not read the root, or a path of the report.</exception>
+            /// <exception cref="ValidationException">An argument does not bind.</exception>
             public async Task<(ReportKind Kind, string? Title, IReadOnlyList<string> Reads)> DescribeAsync(CancellationToken cancellationToken)
             {
                 await LoadAsync(cancellationToken).ConfigureAwait(false);
-                _ = await engine._evaluator.RequireAsync(_root, AccessActions.Read, cancellationToken).ConfigureAwait(false);
+                await engine._unattended.RequireGrantAsync(new SecurableRef(_root, AccessActions.Read), cancellationToken).ConfigureAwait(false);
 
                 // The arguments refuse as a run's would, at their keys; their defaults wait for the job.
                 _ = ReportArguments.Sort(Document.Parameters, arguments);
 
-                // --- What the run reads, from the paths its traversal checks walk ---
-                QueryexSchema schema = engine._database.Schema;
-                string[] reads =
+                // --- What the run reads, from the paths its traversal checks walk, in their order ---
+                UnattendedText[] texts =
                 [
-                    _root,
-                    .. engine._traversal.FullReads(schema, Plan.Root.Name, Plan.Discovery.Paths, reached: false),
-                    .. Plan.Members.SelectMany(member => engine._traversal.FullReads(schema, member.Root.Name, member.Reads, reached: true)),
+                    new UnattendedText(Plan.Root.Name, Plan.Discovery.Paths),
+                    .. Plan.Members.Select(static member => new UnattendedText(member.Root.Name, member.Reads, member.Under)),
                 ];
+                IReadOnlyList<string> reads = await engine._reads.OfAsync(_root, texts, cancellationToken).ConfigureAwait(false);
                 return (Kind!.Value, _title, reads);
             }
 

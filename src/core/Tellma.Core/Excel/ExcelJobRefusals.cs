@@ -52,6 +52,9 @@ namespace Tellma.Core.Excel
                 ForbiddenException forbidden => (ExcelErrorCodes.ImportForbidden, Securable(forbidden, texts)),
                 StepUpRequiredException => (ExcelErrorCodes.ImportStepUpRequired, None),
                 IndividualRequiredException => (ExcelErrorCodes.ImportIndividualRequired, None),
+
+                // The start's own refusal, raised here for a read that only the file could tell of.
+                ValidationException { Errors: [{ Code: JobStartCodes.InteractiveRequired } interactive] } => (interactive.Code, interactive.Arguments),
                 BadRequestException bad => (ExcelErrorCodes.ImportRefused, bad.Arguments),
                 _ => null,
             };

@@ -71,6 +71,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// </summary>
         public const int NamedId = 341;
 
+        /// <summary>A member who reads widgets and users, so an export may show who created a widget.</summary>
+        public const int DirectoryId = 351;
+
         /// <summary>The parent rows a chunk holds unless a test changes it.</summary>
         public const int ChunkRows = 2;
 
@@ -176,12 +179,14 @@ namespace Tellma.Core.IntegrationTests.Excel
                 UserInsert(FilteredId),
                 UserInsert(RevokedId),
                 UserInsert(NamedId),
+                UserInsert(DirectoryId),
                 RoleInsert("Name readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name = 'Widget 9001'"),
                 RoleInsert("Slot readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name1 = 'Widget 9002'"),
                 RoleInsert("Widget importers", [ImporterId], "fixture.Widget", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Node importers", [ImporterId], "fixture.Node", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Role importers", [ImporterId], CoreResources.Role, [AccessActions.Read, AccessActions.Save], filter: null),
-                RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId], "fixture.Widget", [AccessActions.Read], filter: null),
+                RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId, DirectoryId], "fixture.Widget", [AccessActions.Read], filter: null),
+                RoleInsert("Directory readers", [DirectoryId], CoreResources.User, [AccessActions.Read], filter: null),
                 RoleInsert("Filtered savers", [FilteredId], "fixture.Widget", [AccessActions.Save], filter: "Code = 'OK-1'"),
                 RoleInsert("Exported report runners", [ImporterId], ExportedReports.Resource, [AccessActions.Read], filter: null));
         }

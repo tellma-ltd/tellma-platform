@@ -3513,7 +3513,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   past 255 characters is kept cut and maps only by an override.
 - **The import.** `import` (under the stack's `Save`) runs a file of at most
   `MaxSynchronousImportRows` rows in the request; a larger one is refused whole as
-  `Import.TooLargeForSynchronous`. `ImportParser` reads every mapped sheet once, through
+  `Import.TooLargeForSynchronous`, which says, once the rows are counted, whether a background import
+  may save them in one transaction (`atomicAllowed`, by the rule the plan and the job share,
+  `AtomicImportCeiling`). `ImportParser` reads every mapped sheet once, through
   `ImportDecoders` and the cell codec, into an `ImportSession`: each row's assigned members, its row
   key, its parent link and the references it names, with every cell error collected and the whole
   file refused before anything is read from the database. Duplicate row keys, orphan child rows, the
@@ -3540,11 +3542,17 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   `UnattendedWork` refuses one that includes a sensitive one before anything is written or queued
   (`Jobs.InteractiveRequired`, or `IndividualRequiredException` for a service account), however recent
   the caller's own sign-in: an import by the stack's `Save`, with its `Read` when a mode updates
-  stored rows or the workbook can carry a reference to look up; an export by the root's `Read` and
-  that of every entity its columns, clauses and child sheets read beyond the related projection
-  (`ExcelRowsOperation.ReadsOf`); a stored or inline report by its document's reads the same way, and
-  a coded one by its own securable. What only the run finds, such as the target of a reference in the
-  file or a pair that became sensitive meanwhile, is refused there. An
+  stored rows; an export by the root's `Read` and that of every entity its columns, clauses and
+  child sheets read beyond the related projection (`ExcelRowsOperation.ReadsOfAsync`, the root's alone
+  for an empty list of ids, whose run reads nothing else); a stored or inline report by its document's
+  reads the same way, and a coded one by its own securable. A path the caller may not read is refused
+  first, in the words the run would use (`UnattendedReads`), and a report's caller without the
+  permission itself gets the ordinary denial, so neither learns that the pair is sensitive. What the
+  file asks for is known only to the job, which parses the whole of it first: before it saves a chunk
+  it refuses the run, with the start's own code, when a value of any chunk still to come needs a lookup under a sensitive
+  `Read`, the stack's own or a reference's target's (`ImportSession.ReadsFrom`,
+  `ExcelRowsOperation.RequireLookupsAsync`), so that refusal never leaves a part of the file saved.
+  A pair that becomes sensitive after that is refused by the chunk that meets it. An
   export's start enqueues `core.export` and answers its job alone; an import's start inserts its
   `core.Imports` row, which owns the upload, and the row's persist enqueues `core.import`, so the
   answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook

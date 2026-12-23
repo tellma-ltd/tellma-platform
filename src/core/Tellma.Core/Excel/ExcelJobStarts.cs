@@ -59,12 +59,17 @@ namespace Tellma.Core.Excel
         /// <exception cref="BadRequestException">The arguments take more bytes than a job carries.</exception>
         /// <exception cref="ValidationException">The export reads a sensitive entity, which only an export that runs while the caller waits may.</exception>
         /// <exception cref="IndividualRequiredException">The same, for a service account.</exception>
-        public Task<JobAccepted> ExportAsync(ExportJobArguments arguments, ExportRead read, CancellationToken cancellationToken)
+        /// <exception cref="ForbiddenException">The caller may not read a path of the export.</exception>
+        public async Task<JobAccepted> ExportAsync(ExportJobArguments arguments, ExportRead read, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(arguments);
             ArgumentNullException.ThrowIfNull(read);
-            IEnumerable<SecurableRef> reads = rows.ReadsOf(arguments.Resource, read.Source, read.Query).Select(static entity => new SecurableRef(entity, AccessActions.Read));
-            return ExportAsync(arguments, reads, ExcelJobs.Label(ExcelJobs.ExportLabel, arguments.Resource), cancellationToken);
+            IReadOnlyList<string> reads = await rows.ReadsOfAsync(arguments.Resource, read.Source, read.Query, cancellationToken).ConfigureAwait(false);
+            return await ExportAsync(
+                arguments,
+                reads.Select(static entity => new SecurableRef(entity, AccessActions.Read)),
+                ExcelJobs.Label(ExcelJobs.ExportLabel, arguments.Resource),
+                cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>Enqueues a background export under a label of its own, under the caller's localization.</summary>
@@ -120,10 +125,10 @@ namespace Tellma.Core.Excel
             ArgumentNullException.ThrowIfNull(entity);
             ArgumentNullException.ThrowIfNull(request);
 
-            // --- What the run saves and reads: the stack's rows before it updates them, and the stack's
-            // read again before it looks any reference up, whatever the mode ---
+            // --- What the run saves and, when it updates rows, reads; whether an insert names a stored
+            // row is in the file, which the job reads whole before it saves anything ---
             List<SecurableRef> pairs = [new(resource, AccessActions.Save)];
-            if (request.Mode != ImportMode.Insert || LooksUp(entity, collection: null))
+            if (request.Mode != ImportMode.Insert)
             {
                 pairs.Add(new SecurableRef(resource, AccessActions.Read));
             }
@@ -149,20 +154,6 @@ namespace Tellma.Core.Excel
             Import inserted = saved.Rows[0];
             int jobId = inserted.JobId ?? throw new InvalidOperationException($"The import {inserted.Id} committed without its job.");
             return new JobAccepted(jobId, inserted.Id);
-        }
-
-        /// <summary>
-        ///     Whether a workbook of an entity can carry a reference, which the import looks up through
-        ///     the stack's row source: a reference to another row the sheet writes, at any depth. A
-        ///     child's link to its owner is matched within the workbook, so it is none.
-        /// </summary>
-        /// <param name="entity">The entity.</param>
-        /// <param name="collection">The collection that holds the entity; null for the parent.</param>
-        /// <returns>True when it can.</returns>
-        private static bool LooksUp(EntityMetadata entity, ChildCollectionMetadata? collection)
-        {
-            return entity.References.Any(reference => ExportPlanner.IsEditable(entity, reference.ForeignKey, collection))
-                || entity.Children.Any(static child => LooksUp(child.Child, child));
         }
 
         /// <summary>Refuses arguments a job cannot carry, before anything is written.</summary>

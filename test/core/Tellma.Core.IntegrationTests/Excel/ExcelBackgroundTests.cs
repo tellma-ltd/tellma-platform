@@ -605,11 +605,10 @@ namespace Tellma.Core.IntegrationTests.Excel
         [InlineData(Widgets, ImportMode.Insert, false, true, AccessActions.Save)]
         [InlineData(Widgets, ImportMode.Update, true, false, AccessActions.Read)]
         [InlineData(Widgets, ImportMode.Upsert, true, false, AccessActions.Read)]
-        [InlineData(Nodes, ImportMode.Insert, true, false, AccessActions.Read)]
         public async Task An_import_start_that_saves_or_reads_under_a_sensitive_securable_is_refused_before_an_import_or_a_job_is_stored(
             string resource, ImportMode mode, bool sensitiveRead, bool sensitiveSave, string action)
         {
-            // --- The caller's sign-in is fresh; the job would have none, and a node's rows may name others to look up ---
+            // --- The caller's sign-in is fresh; the job would have none ---
             (byte[] template, _) = await TemplateAsync(resource);
             if (sensitiveRead)
             {
@@ -635,6 +634,50 @@ namespace Tellma.Core.IntegrationTests.Excel
 
             Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
             Assert.Equal(1, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'NEW-1';"));
+        }
+
+        [Fact]
+        public async Task A_background_insert_with_blank_references_runs_for_a_stack_whose_read_is_sensitive()
+        {
+            // --- A node's sheet has the columns to name another node, and no row names one ---
+            fixture.Options.ImportChunkRows = 1;
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Node(null, "BR-1", null), Node(null, "BR-2", null)]));
+            _ = fixture.SensitiveReads.Add(Nodes);
+
+            _ = await StartImportAsync(workbook, new StartImportRequest(), Nodes);
+
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(2, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes] WHERE [Code] IN ('BR-1', 'BR-2');"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_background_insert_whose_last_chunk_names_a_row_of_a_stack_whose_read_is_sensitive_is_refused_before_any_chunk_commits(bool byIdentity)
+        {
+            // --- Three chunks; only the last names another node, by its code or by the first row's identity ---
+            fixture.Options.ImportChunkRows = 1;
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Node(-1, "SR-1", null), Node(-2, "SR-2", null), Node(-3, "SR-3", byIdentity ? -1L : "SR-1")]));
+            StartImportRequest request = new();
+            if (byIdentity)
+            {
+                string parent = plan.Sheets[0].Columns.Single(static column => column.Path == "Parent.Code").Column;
+                request.ColumnMappings = [new ImportColumnMapping(plan.Sheets[0].Sheet, parent, "Parent.Id")];
+            }
+
+            _ = fixture.SensitiveReads.Add(Nodes);
+            JobAccepted accepted = await StartImportAsync(workbook, request, Nodes);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
+
+            // --- One attempt, the refusal on the row, and nothing committed ---
+            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            Assert.Empty(Committed());
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes] WHERE [Code] LIKE 'SR-%';"));
+            using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
+            Assert.Equal(JobStartCodes.InteractiveRequired, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
+            Assert.Empty(result.RootElement.GetProperty("committedRowRanges").EnumerateArray());
         }
 
         [Fact]
@@ -667,12 +710,23 @@ namespace Tellma.Core.IntegrationTests.Excel
             _ = fixture.SensitiveReads.Add(CoreResources.User);
             ExportColumn[] email = [new ExportColumn("CreatedBy.Email", Header: null)];
             using var reaching = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "CreatedBy.Email" } ], "orderBy": [ { "term": 0 } ] } }""");
-            await RefusedAsync((CoreResources.User, AccessActions.Read), () => InvokeAsync(ImporterId, Widgets, "export/start", new ExportRequest { Columns = email }));
-            await RefusedAsync((CoreResources.User, AccessActions.Read), () => InvokeAsync(ImporterId, Widgets, "export/start", new ExportRequest { Columns = codes.Columns, Filters = ["CreatedBy.Email != ''"] }));
-            await RefusedAsync((CoreResources.User, AccessActions.Read), () => InvokeAsync(ImporterId, Parts, "export/start", new ExportRequest { Columns = [new ExportColumn("Widget.CreatedBy.Email", Header: null)] }));
-            await RefusedAsync(
-                (CoreResources.User, AccessActions.Read),
-                () => InvokeAsync(ImporterId, CoreResources.Report, "export/start", new ReportExportRequest(null, new ReportInline(Widgets, ReportKind.List, reaching.RootElement.Clone(), Name: null, Title: "Creators"), null, null)));
+            (string Resource, object Body)[] starts =
+            [
+                (Widgets, new ExportRequest { Columns = email }),
+                (Widgets, new ExportRequest { Columns = codes.Columns, Filters = ["CreatedBy.Email != ''"] }),
+                (Parts, new ExportRequest { Columns = [new ExportColumn("Widget.CreatedBy.Email", Header: null)] }),
+                (CoreResources.Report, new ReportExportRequest(null, new ReportInline(Widgets, ReportKind.List, reaching.RootElement.Clone(), Name: null, Title: "Creators"), null, null)),
+            ];
+            foreach ((string resource, object body) in starts)
+            {
+                await RefusedAsync((CoreResources.User, AccessActions.Read), () => InvokeAsync(DirectoryId, resource, "export/start", body));
+
+                // --- One who may not read users is refused the path, as the export that runs while they wait refuses it ---
+                ForbiddenException queued = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync(ImporterId, resource, "export/start", body));
+                ForbiddenException waited = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync(ImporterId, resource, "export", body));
+                Assert.Equal((CoreResources.User, AccessActions.Read, ForbiddenReason.RestrictedPath), (queued.Resource, queued.Action, queued.Reason));
+                Assert.Equal((waited.Resource, waited.Action, waited.Reason, waited.Path), (queued.Resource, queued.Action, queued.Reason, queued.Path));
+            }
         }
 
         [Fact]

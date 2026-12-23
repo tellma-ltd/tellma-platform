@@ -79,16 +79,23 @@ namespace Tellma.Core.Excel
         /// <param name="maxRows">The row limit: the one crossed, else the synchronous import's.</param>
         /// <param name="bytes">The workbook's bytes against the byte limit: its uncompressed parts' when that limit was crossed, else the file's.</param>
         /// <param name="maxBytes">The byte limit: the one crossed, else the file's.</param>
+        /// <param name="atomicAllowed">Whether an atomic background import of the rows counted is allowed; null when the rows were not counted, and then the refusal does not say.</param>
         /// <returns>The exception.</returns>
-        public static ImportException TooLargeForSynchronous(long rows, long maxRows, long bytes, long maxBytes)
+        public static ImportException TooLargeForSynchronous(long rows, long maxRows, long bytes, long maxBytes, bool? atomicAllowed)
         {
-            return One(ExcelErrorCodes.ImportTooLargeForSynchronous, sheet: null, new Dictionary<string, object?>(StringComparer.Ordinal)
+            Dictionary<string, object?> arguments = new(StringComparer.Ordinal)
             {
                 ["rows"] = rows,
                 ["maxRows"] = maxRows,
                 ["bytes"] = bytes,
                 ["maxBytes"] = maxBytes,
-            });
+            };
+            if (atomicAllowed is bool allowed)
+            {
+                arguments["atomicAllowed"] = allowed;
+            }
+
+            return One(ExcelErrorCodes.ImportTooLargeForSynchronous, sheet: null, arguments);
         }
 
         /// <summary>An atomic background import above a ceiling of its one transaction.</summary>

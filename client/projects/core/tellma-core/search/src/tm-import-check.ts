@@ -263,7 +263,6 @@ function planOf(body: TmJsonObject): TmImportPlan {
     td {
       padding: var(--space-1) var(--space-2);
       text-align: start;
-      vertical-align: middle;
       border-block-end: var(--border-width) solid var(--divider);
     }
 
@@ -280,18 +279,19 @@ function planOf(body: TmJsonObject): TmImportPlan {
   template: `
     @if (plan(); as plan) {
       <!-- How many rows, then the sheets with their parts and rows. -->
-      <p class="tm-import-check__lead" tabindex="-1" data-tm-import-lead>{{ text('rows', { n: plan.totalRows }) }}</p>
+      <!-- The lead takes focus as the step shows, and is described by what the step says of a large file. -->
+      <p class="tm-import-check__lead" tabindex="-1" data-tm-import-lead [attr.aria-describedby]="large() && 'tm-import-large'">{{ text('rows', { n: plan.totalRows }) }}</p>
       <ul class="tm-import-check__sheets" data-tm-import-sheets>
         @for (sheet of plan.sheets; track sheet.sheet) {
           <li>
-            <span>{{ sheet.sheet }}</span>
+            {{ sheet.sheet }}
             <span class="tm-import-check__muted"> · {{ sheetLabel(sheet) }}</span>
           </li>
         }
       </ul>
 
       <!-- The columns of the sheets that import, each with what it imports into or its choice. -->
-      @if (columns().length > 0) {
+      @if (columns().length) {
         <!-- A region of its own that takes focus, so a keyboard scrolls a long file where the browser does not. -->
         <div class="tm-import-check__columns" tabindex="0" role="region" [attr.aria-label]="text('columns')">
           <table data-tm-import-columns>
@@ -339,10 +339,10 @@ function planOf(body: TmJsonObject): TmImportPlan {
         }
         <tm-radio-group data-tm-import-mode [ariaLabel]="text('mode')" [value]="model().mode()" (valueChange)="model().mode.set($event ?? 'Insert')">
           @for (option of modes; track option) {
-            <tm-radio [value]="option" [label]="text(option.toLowerCase())" [disabled]="option !== 'Insert' && plan.rowKeyCandidates.length === 0" />
+            <tm-radio [value]="option" [label]="text(option.toLowerCase())" [disabled]="option !== 'Insert' && !plan.rowKeyCandidates.length" />
           }
         </tm-radio-group>
-        @if (model().mode() !== 'Insert' && plan.rowKeyCandidates.length > 0) {
+        @if (model().mode() !== 'Insert' && plan.rowKeyCandidates.length) {
           <tm-select
             data-tm-import-row-key
             [aria-label]="text('rowKey')"
@@ -356,7 +356,7 @@ function planOf(body: TmJsonObject): TmImportPlan {
           </tm-select>
         }
         @if (large(); as key) {
-          <p [attr.data-tm-import-large]="key">{{ text(key) }}</p>
+          <p id="tm-import-large" [attr.data-tm-import-large]="key">{{ text(key) }}</p>
         }
         @if (large() === 'background') {
           <tm-checkbox data-tm-import-atomic [checked]="model().atomic()" (checkedChange)="model().atomic.set($event)">
@@ -367,7 +367,7 @@ function planOf(body: TmJsonObject): TmImportPlan {
       </div>
 
       <!-- What the file's mapping warns of, each at its sheet and row. -->
-      @if (warnings().length > 0) {
+      @if (warnings().length) {
         <tm-alert kind="warning" data-tm-import-warnings [heading]="text('warnings')">
           <ul>
             @for (warning of warnings(); track $index) {
@@ -429,7 +429,7 @@ export class ɵTmImportCheck {
           const label = named(column.column, column.header);
           // A column that came unmapped keeps its choice through every inspection after it.
           const choice =
-            status === 'Unmapped' || chosen !== undefined
+            status === 'Unmapped' || chosen
               ? { value: chosen && (chosen.path ?? IGNORE), options: chosen?.suggestions ?? column.suggestions }
               : null;
           const into = column.path && named(column.path, column.language);
@@ -439,7 +439,7 @@ export class ɵTmImportCheck {
   });
 
   /** Whether a column still maps to nothing and has no choice. */
-  protected readonly unmapped = computed(() => this.columns().some((line) => line.choice !== null && line.choice.value === undefined));
+  protected readonly unmapped = computed(() => this.columns().some((line) => line.choice && line.choice.value === undefined));
 
   /**
    * What the step says of a large file, as its string's key: `split` for one
@@ -449,7 +449,7 @@ export class ɵTmImportCheck {
    */
   protected readonly large = computed(() => {
     const plan = this.plan();
-    return !plan?.requiresBackground ? null : this.model().split() ? 'split' : plan.atomicAllowed ? 'background' : 'parts';
+    return plan?.requiresBackground ? (this.model().split() ? 'split' : plan.atomicAllowed ? 'background' : 'parts') : null;
   });
 
   /**
@@ -466,7 +466,7 @@ export class ɵTmImportCheck {
       const message = this.#message(warning);
       const sheet = ɵtmImportText(warning['sheet']);
       const row = warning['row'];
-      return sheet !== null && typeof row === 'number' ? this.text('at', { sheet, row: String(row), message }) : message;
+      return sheet && typeof row === 'number' ? this.text('at', { sheet, row: String(row), message }) : message;
     }),
   );
 
@@ -507,7 +507,7 @@ export class ɵTmImportCheck {
    */
   protected choose(line: TmImportColumnLine, value: string | undefined): void {
     const choice = line.choice;
-    if (value === undefined || choice === null) {
+    if (value === undefined || !choice) {
       return;
     }
     const model = this.model();

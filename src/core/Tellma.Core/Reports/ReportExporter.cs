@@ -17,6 +17,7 @@ using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Access;
 using Tellma.Core.Crud.Query;
 using Tellma.Core.Excel;
 using Tellma.Core.Localization;
@@ -37,7 +38,7 @@ namespace Tellma.Core.Reports
     /// <param name="engine">The report engine, which pages stored and inline reports.</param>
     /// <param name="registry">The coded reports, by key, with their report and export actions.</param>
     /// <param name="invoker">Invokes a coded report's action under its securable.</param>
-    /// <param name="access">Checks the caller's read of a coded report before its job is queued.</param>
+    /// <param name="unattended">Checks the caller's read of a coded report before its job is queued.</param>
     /// <param name="workbooks">Writes the pages as a workbook.</param>
     /// <param name="contexts">Builds a workbook's context from the request's.</param>
     /// <param name="starts">Queues the background export.</param>
@@ -48,7 +49,7 @@ namespace Tellma.Core.Reports
         ReportEngine engine,
         CodedReportRegistry registry,
         IApiActionInvoker invoker,
-        IAccessEvaluator access,
+        UnattendedWork unattended,
         ReportWorkbooks workbooks,
         ExcelContextFactory contexts,
         ExcelJobStarts starts,
@@ -77,8 +78,8 @@ namespace Tellma.Core.Reports
         /// <summary>The action invoker.</summary>
         private readonly IApiActionInvoker _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
 
-        /// <summary>The access evaluator.</summary>
-        private readonly IAccessEvaluator _access = access ?? throw new ArgumentNullException(nameof(access));
+        /// <summary>Checks the grant of work a job runs as the caller.</summary>
+        private readonly UnattendedWork _unattended = unattended ?? throw new ArgumentNullException(nameof(unattended));
 
         /// <summary>The workbook writer.</summary>
         private readonly ReportWorkbooks _workbooks = workbooks ?? throw new ArgumentNullException(nameof(workbooks));
@@ -166,10 +167,11 @@ namespace Tellma.Core.Reports
                 }
 
                 ApiActionDescriptor action = ActionOf(coded);
-                _ = await _access.RequireAsync(coded.Securable.Resource, coded.Securable.Action, cancellationToken).ConfigureAwait(false);
+                SecurableRef securable = new(coded.Securable.Resource, coded.Securable.Action);
+                await _unattended.RequireGrantAsync(securable, cancellationToken).ConfigureAwait(false);
                 _ = Bind(coded, action, request.Arguments);
                 RequestContext context = _accessor.Current;
-                pairs = [new SecurableRef(coded.Securable.Resource, coded.Securable.Action)];
+                pairs = [securable];
                 title = _titles.Keyed(coded.TitleKey, context.TenantSettings, ContentSlots.Of(context) - 1);
             }
             else

@@ -121,12 +121,12 @@ namespace Tellma.Core.Excel
         {
             if (workbook.CompressedBytes > _options.MaxSynchronousImportFileBytes)
             {
-                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes);
+                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes, atomicAllowed: null);
             }
 
             if (workbook.UncompressedBytes > _options.MaxSynchronousImportUncompressedBytes)
             {
-                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.UncompressedBytes, _options.MaxSynchronousImportUncompressedBytes);
+                throw ImportFaults.TooLargeForSynchronous(declaredRows, _options.MaxSynchronousImportRows, workbook.UncompressedBytes, _options.MaxSynchronousImportUncompressedBytes, atomicAllowed: null);
             }
         }
 
@@ -475,11 +475,13 @@ namespace Tellma.Core.Excel
                 return;
             }
 
-            // --- The row limit crossed, by the true counts ---
+            // --- The row limit crossed, by the true counts; a sheet that declared fewer rows than it
+            // holds was planned by the declared ones, so the refusal tells the true answer ---
             (long rows, long maxRows) = total > _options.MaxSynchronousImportRows ? (total, _options.MaxSynchronousImportRows)
                 : parents > ceiling ? (parents, ceiling)
                 : (total, (long)_limits.MaxRowsPerSave);
-            throw ImportFaults.TooLargeForSynchronous(rows, maxRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes);
+            bool atomicAllowed = AtomicImportCeiling.Crossed(total, parents, _limits, _options.MaxAtomicImportRows) is null;
+            throw ImportFaults.TooLargeForSynchronous(rows, maxRows, workbook.CompressedBytes, _options.MaxSynchronousImportFileBytes, atomicAllowed);
         }
 
         /// <summary>Decodes one data row's mapped cells, raising each cell that does not decode.</summary>

@@ -165,7 +165,8 @@ stack, a row of another entity that references it, the rows of a stack that save
 naming the member to override. What no descriptor says is the closing class's to state: what the
 stack's validators load and in how many dependent rounds, the arguments of its entity actions and
 the bodies of its own API actions (the platform's workbook export and import routes, the
-background ones among them, have theirs by default), and which references to the stack the in-use
+background ones among them, have theirs by default; a background start may also be refused as needing
+an interactive sign-in, when the pair it names is a sensitive one that its run needs), and which references to the stack the in-use
 case exercises.
 
 **[CrudInstrumentCollector](Crud/CrudInstrumentCollector.cs)** collects every measurement of the

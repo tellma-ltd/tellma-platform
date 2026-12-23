@@ -12,7 +12,6 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
-using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Validation;
 using Xunit;
 
@@ -64,10 +63,10 @@ namespace Tellma.Core.Testing.Crud
             // An import inspection and an import name an upload that does not exist, so each answers
             // the upload as not found. A background import keeps the request as an import row that
             // owns the upload, so the row's save refuses the upload as one it cannot attach. A
-            // background export answers its queued job. Either start may be refused before that when
-            // the stack has a sensitive securable, which no background run can exercise.
-            bool sensitive = Harness.Services.GetRequiredService<ISecurableRegistry>().ForResource(Stack.Resource).Any(static securable => securable.IsSensitive);
-            HashSet<string> starts = new(StringComparer.Ordinal);
+            // background export answers its queued job. Either start may be refused before that, for
+            // a sensitive securable its run would exercise.
+            ISecurableRegistry securables = Harness.Services.GetRequiredService<ISecurableRegistry>();
+            Dictionary<string, ApiActionDescriptor> apis = new(StringComparer.Ordinal);
             foreach (ApiActionDescriptor action in Stack.Actions.OfType<ApiActionDescriptor>())
             {
                 Reach reach = action.RequestType == typeof(StartImportRequest)
@@ -75,12 +74,9 @@ namespace Tellma.Core.Testing.Crud
                     : action.RequestType == typeof(InspectImportRequest) || action.RequestType == typeof(ImportRequest)
                     ? Reach.UploadNotFound
                     : Reach.Answers;
-                if (sensitive && action.Name.EndsWith("/start", StringComparison.Ordinal))
-                {
-                    _ = starts.Add($"the API action {action.Name}");
-                }
-
-                operations.Add(($"the API action {action.Name}", true, reach, (scope, _) => InvokeAsync(scope, action)));
+                string called = $"the API action {action.Name}";
+                apis[called] = action;
+                operations.Add((called, true, reach, (scope, _) => InvokeAsync(scope, action)));
             }
 
             operations.Add(("an undeclared action", false, Reach.Answers, (scope, id) => ActAsync(scope, "conformance-undeclared", id, null)));
@@ -98,7 +94,7 @@ namespace Tellma.Core.Testing.Crud
                     continue;
                 }
 
-                if (starts.Contains(name) && failure is ValidationException { Errors: [{ Code: JobStartCodes.InteractiveRequired }] })
+                if (apis.TryGetValue(name, out ApiActionDescriptor? api) && BackgroundStartRefusals.IsRightful(securables, Stack.Resource, api, ApiActionArguments(api), failure))
                 {
                     continue;
                 }
