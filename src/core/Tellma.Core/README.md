@@ -3505,8 +3505,9 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   binds sheets (override, manifest, sheet names, then the first visible sheet when there is no
   manifest) and columns (override, manifest, header index) to `ImportPaths`, gates the identity
   columns of a file from another tenant or deployment, and answers the `ImportPlan`: each sheet's and
-  column's status, the row keys, the totals and whether the import must run in the background. A
-  header past 255 characters is kept cut and maps only by an override.
+  column's status, the row keys, the totals and whether the import must run in the background. The
+  header row is the first row with a filled cell among the first 64 the sheet stores; a sheet that
+  goes on without one is refused (`Import.HeaderNotFound`) rather than read to its end. A header past 255 characters is kept cut and maps only by an override.
 - **The import.** `import` (under the stack's `Save`) runs a file of at most
   `MaxSynchronousImportRows` rows in the request; a larger one is refused whole as
   `Import.TooLargeForSynchronous`. `ImportParser` reads every mapped sheet once, through

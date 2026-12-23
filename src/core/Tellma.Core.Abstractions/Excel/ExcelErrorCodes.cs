@@ -91,6 +91,12 @@ namespace Tellma.Core.Abstractions.Excel
         /// <summary>A sheet or column mapping names a sheet the workbook lacks. At the sheet.</summary>
         public const string ImportUnknownSheet = "Excel.Import.UnknownSheet";
 
+        /// <summary>
+        ///     The first rows a sheet stores are all blank and more follow, so its header row was not
+        ///     found. At the sheet. Argument: <c>maxRows</c>, the rows searched, blank stored ones counted.
+        /// </summary>
+        public const string ImportHeaderNotFound = "Excel.Import.HeaderNotFound";
+
         /// <summary>Two sheets are bound to one target; raised at both. At the sheet. Argument: <c>collection</c>.</summary>
         public const string ImportDuplicateSheet = "Excel.Import.DuplicateSheet";
 

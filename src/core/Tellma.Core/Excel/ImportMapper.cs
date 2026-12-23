@@ -41,8 +41,8 @@ namespace Tellma.Core.Excel
         /// </summary>
         public const int MaxHeaderLength = 255;
 
-        /// <summary>How many rows the mapping reads between two checks of its cancellation.</summary>
-        private const int CancellationStride = 1024;
+        /// <summary>The most rows a sheet stores, blank ones counted, that the search for its header row reads.</summary>
+        public const int MaxHeaderSearchRows = 64;
 
         /// <summary>The stack's entity.</summary>
         private readonly EntityMetadata _entity = entity ?? throw new ArgumentNullException(nameof(entity));
@@ -74,7 +74,7 @@ namespace Tellma.Core.Excel
         /// <param name="columnMappings">The column overrides, already checked for form.</param>
         /// <param name="cancellationToken">Stops the mapping between sheets and between rows.</param>
         /// <returns>The mapping.</returns>
-        /// <exception cref="ImportException">The manifest names another entity, an override names a sheet, column or path the workbook or entity lacks, or a part read is malformed.</exception>
+        /// <exception cref="ImportException">The manifest names another entity, an override names a sheet, column or path the workbook or entity lacks, a sheet has no header row among the first rows it stores, or a part read is malformed.</exception>
         /// <exception cref="OperationCanceledException">The mapping was cancelled.</exception>
         public ImportMapping Map(
             WorkbookReader workbook,
@@ -341,7 +341,9 @@ namespace Tellma.Core.Excel
             WorkbookSheet sheet = binding.Sheet;
             ChildCollectionMetadata? collection = binding.Collection?.Collection;
 
-            // --- The header row: the first row holding a cell that is not blank, each header kept within its bound ---
+            // --- The header row (spec 0019 §7.4): the first row holding a cell that is not blank among the
+            // first rows the sheet stores, each header kept within its bound; a sheet that ends without
+            // one is empty, and one that goes on is refused, so a long blank run is never read to its end ---
             List<(int Column, string Header, bool Overlong)> headers = [];
             int headerRow = 0;
             long rows = 0;
@@ -351,16 +353,18 @@ namespace Tellma.Core.Excel
                 int read = 0;
                 while (reader.Read(cells, out int row))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (++read > MaxHeaderSearchRows)
+                    {
+                        _errors.Add(Error(sheet.Name, row: null, column: null, header: null, ExcelErrorCodes.ImportHeaderNotFound, new(StringComparer.Ordinal) { ["maxRows"] = MaxHeaderSearchRows }));
+                        return new ImportMappedSheet(sheet, binding.Status, binding.Collection, sheetEntity, HeaderRow: 0, Rows: 0, []);
+                    }
+
                     if (cells.Any(static cell => !IsBlank(cell)))
                     {
                         headerRow = row;
                         headers.AddRange(cells.Where(static cell => !IsBlank(cell)).Select(static cell => Header(cell.Column, CellCodec.AsText(cell.Value))));
                         break;
-                    }
-
-                    if (++read % CancellationStride == 0)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
                     }
                 }
 
@@ -375,14 +379,10 @@ namespace Tellma.Core.Excel
                     }
                     else
                     {
-                        int skimmed = 0;
                         while (reader.Skim(out _, out bool filled))
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             rows += filled ? 1 : 0;
-                            if (++skimmed % CancellationStride == 0)
-                            {
-                                cancellationToken.ThrowIfCancellationRequested();
-                            }
                         }
                     }
                 }
