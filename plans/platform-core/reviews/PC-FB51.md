@@ -379,3 +379,14 @@ By the orchestrator, on the tree that joins PC-FB50 to PC-FB55. A later batch's 
   only online.
 - **Browser run here:** 145 passed, 2 failed, on a machine four other builds shared. In both failures the page's files
   were still loading while the service worker installed, and nothing on the page was wrong.
+- **CI on the first push (run 51331440246) found two things.**
+  - The web API's snapshot (`web.json`) was not regenerated after PC-FB55 reworded the export's ordering. Only two
+    descriptions changed.
+  - `warm-launch.spec.ts`, the studio's title row: the Chromium bug lost a script behind the studio's deferred
+    Definition panel. The recovery reload covered routes, pages and the views with an error block, but not a `@defer`
+    block without one: Angular reports it (`NG0750`) to the error handler, and its place in the page stays empty. The
+    app's error handler now asks for the recovery with the same guards (once, online, nothing unsaved). Every deferred
+    block without an error view gains it: about twenty files, the studio, reports, sharing and tiles among them.
+    `tmIsChunkError` accepts the code. Offline, or when the guards refuse, the panel stays empty as before.
+- **The two local browser failures above** did not come from this branch. With two workers it passed 16 of 16, and the
+  tree before it 15 of 16, under the same load.
