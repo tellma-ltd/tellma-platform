@@ -6,7 +6,7 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Component, Injectable, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { TmAppVersion, type TmDistributionInfo, TmLocalization, TmTelemetry } from '@tellma/core';
+import { TmAppVersion, type TmDistributionInfo, TmLocalization, TmTelemetry, ɵTmChunkRecovery } from '@tellma/core';
 import { TmFakeTelemetry } from '@tellma/core-testing';
 import { TmTheme } from '@tellma/core-ui';
 import { TmAlertHarness, TmCopyButtonHarness, TmTabGroupHarness } from '@tellma/core-ui-testing';
@@ -236,9 +236,12 @@ describe('the About dialog', () => {
   it("shows the Diagnostics tab's offline line when the panel cannot load, and tries the panel again on the next selection", async () => {
     const element = await open();
     support.online = false;
+    // A recovery that declines, recording what it was asked.
+    const reload = vi.spyOn(TestBed.inject(ɵTmChunkRecovery), 'reload');
     const group = await tabs();
     await group.selectTab('Diagnostics');
     await tmSettleUntil(() => element.querySelector('.tm-test-offline') !== null, 'the offline line renders');
+    expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError), 'lazy');
     expect(element.querySelector('.tm-test-offline')?.textContent).toBe('diagnostics');
     const telemetry = TestBed.inject(TmTelemetry) as TmFakeTelemetry;
     expect(telemetry.recent()).toContainEqual(expect.objectContaining({ name: 'tm.error.captured', props: expect.objectContaining({ where: 'tm.about.diagnostics' }) }));

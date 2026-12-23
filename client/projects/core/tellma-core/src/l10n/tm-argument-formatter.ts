@@ -48,14 +48,8 @@ const TIME_STYLES: Readonly<Record<string, TmTimeStyle>> = {
   full: 'medium',
 };
 
-/** A calendar date: `YYYY-MM-DD`. */
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A wall-clock date and time, with no zone: `YYYY-MM-DDThh:mm[:ss[.fff]]`. */
-const WALL_CLOCK = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
-
-/** A time of day: `hh:mm[:ss[.fff]]`. */
-const TIME_ONLY = /^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+/** A date, a time or both with no zone: `YYYY-MM-DD`, `hh:mm[:ss[.fff]]`, or the two joined by `T`. */
+const ZONELESS = /^(?:(\d{4}-\d{2}-\d{2})(?:T(?=\d)|$))?(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/;
 
 /**
  * The message argument formatter of a Tellma app: dates and times in the
@@ -73,29 +67,19 @@ const TIME_ONLY = /^\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 export function tmArgumentFormatter(inputs: TmArgumentFormatterInputs): TmUiArgumentFormatter {
   return (type, value, style, locale) => {
     const text = value instanceof Date ? (Number.isNaN(value.getTime()) ? null : value.toISOString()) : typeof value === 'string' ? value : null;
-    if (type === 'number' || text === null) {
-      return tmDefaultUiArgumentFormatter(type, value, style, locale);
-    }
-    if (type === 'date') {
-      const dateStyle = DATE_STYLES[style];
-      if (dateStyle === undefined) {
-        return tmDefaultUiArgumentFormatter(type, value, style, locale);
-      }
-      // A calendar date and a wall-clock time keep their own date; an instant takes its zone's.
-      const wallClock = WALL_CLOCK.exec(text);
-      const date = DATE_ONLY.test(text) ? text : wallClock?.[1];
-      return date !== undefined
-        ? tmFormatDate(date, locale, { calendar: inputs.calendar(), dateStyle })
-        : tmFormatDateTime(text, locale, { calendar: inputs.calendar(), timeZone: inputs.timeZone(), dateStyle, timeStyle: 'none' });
-    }
+    const dateStyle = DATE_STYLES[style];
     const timeStyle = TIME_STYLES[style];
-    if (timeStyle === undefined) {
-      return tmDefaultUiArgumentFormatter(type, value, style, locale);
+    if (type !== 'number' && text !== null && dateStyle !== undefined && timeStyle !== undefined) {
+      // A calendar date and a wall-clock time keep their own date, and a time of day its own time, formatted as that
+      // time in UTC, read in UTC; an instant takes its zone's.
+      const [, date, time] = ZONELESS.exec(text) ?? [];
+      const calendar = inputs.calendar();
+      const timeZone = inputs.timeZone();
+      if (type === 'date') {
+        return date ? tmFormatDate(date, locale, { calendar, dateStyle }) : tmFormatDateTime(text, locale, { calendar, timeZone, dateStyle, timeStyle: 'none' });
+      }
+      return time ? tmFormatTime(`1970-01-01T${time}Z`, locale, { timeZone: 'UTC', timeStyle }) : tmFormatTime(text, locale, { timeZone, timeStyle });
     }
-    // A time of day and a wall-clock time format as they are: as that time in UTC, read in UTC.
-    const wallClock = WALL_CLOCK.exec(text)?.[2] ?? (TIME_ONLY.test(text) ? text : undefined);
-    return wallClock !== undefined
-      ? tmFormatTime(`1970-01-01T${wallClock}Z`, locale, { timeZone: 'UTC', timeStyle })
-      : tmFormatTime(text, locale, { timeZone: inputs.timeZone(), timeStyle });
+    return tmDefaultUiArgumentFormatter(type, value, style, locale);
   };
 }

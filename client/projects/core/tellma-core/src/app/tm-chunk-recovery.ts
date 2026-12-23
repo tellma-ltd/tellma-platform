@@ -4,15 +4,17 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, Injectable, Injector } from '@angular/core';
+import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TmApiOnline } from '../api/tm-api-online';
 import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { tmReadRecoveryMark, tmRecoveryAllowed, TM_RECOVERY_KEY, type TmLostScript, type TmRecoveryMark } from '../boot/tm-script-recovery';
+import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
-import type { TmRouteErrorKind } from '../routes/tm-route-error';
+import { TM_ROUTE_ERROR_VIEWS, type TmRouteErrorKind } from '../routes/tm-route-error';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { tmWriteItem } from '../state/tm-storage-json';
-import { tmIsChunkError, tmReloadSafety } from './tm-chunk-error';
+import { tmIsChunkError, tmReloadSafety, tmRetryInPlace } from './tm-chunk-error';
 
 // The app's side of the recovery reload, a temporary workaround for a
 // Chromium bug: what it is, its guards and when to remove it are explained
@@ -21,7 +23,9 @@ import { tmIsChunkError, tmReloadSafety } from './tm-chunk-error';
 // found no newer version (or the bug lost the check's own code while a
 // probe past the worker still reaches the server), and only while nothing a
 // reload would lose is at stake; and the next document
-// reports the reload once it shows its page, or loses a chunk first.
+// reports the reload once it shows its page, or loses a chunk first. A
+// panel, menu or dialog that a press opens has no place on the page to show
+// a view in while its code is missing, so a toast says what happened there.
 
 /** How soon after a recovery reload's mark a document must have started to be that reload's own. */
 const RELOADED_MS = 5_000;
@@ -151,4 +155,33 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   // whose cause is the update service's own lost chunk is no verdict on the server: a probe past the worker decides.
   const eligible = update === 'none' || (update === 'unreachable' && (await tmUpdatesLostInReach(injector)));
   return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? NEVER : 'offline';
+}
+
+/**
+ * What a press gets when the code it needed did not load, where nothing on
+ * the page can show an error view: a panel, a menu or a dialog that is not
+ * there. The document loads again once under `tmChunkFailure`'s rule, and
+ * the user presses again. Otherwise a toast that stays says why: the browser
+ * is offline, the app was updated, or a reload could lose unsaved work. Its
+ * action is the error views' Try again: it loads the document again when
+ * that loses nothing, and the toast comes back while it may not. Call it for
+ * a press only: a preload's failure stays quiet. Any other failure than a
+ * module's does nothing here, since the next press loads again in place.
+ *
+ * @param injector - An injector of the app.
+ * @param error - What the load rejected with.
+ */
+export async function tmPressFailure(injector: Injector, error: unknown): Promise<void> {
+  if (!tmIsChunkError(error)) {
+    return;
+  }
+  const view = TM_ROUTE_ERROR_VIEWS[await tmChunkFailure(injector, error)];
+  const l10n = injector.get(TmLocalization);
+  const text = (key: string): string => l10n.ɵtext(key, { displayName: l10n.displayName() })();
+  // The retry runs once the toast has closed: showing the same key from its action would close the new one with it.
+  const run = (): void => queueMicrotask(() => tmRetryInPlace(injector, error, (reason) => show(reason())));
+  const show = (title: string, detail?: string): unknown =>
+    injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action: { label: text(view.action![1]), run } });
+  const blocked = navigator.onLine && tmReloadSafety(injector) !== 'safe';
+  show(text(blocked ? 'tm.errors.reloadBlocked' : view.title), blocked ? undefined : text(view.message));
 }

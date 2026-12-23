@@ -258,13 +258,9 @@ export class ɵTmStudioState {
   /** The tenant's content slots. */
   readonly slots: Signal<readonly ɵTmStudioSlot[]> = computed(() => {
     const languages = this.#launch.docs.settings()?.languages ?? [];
-    const shape = Math.min(3, Math.max(1, languages.length)) as 1 | 2 | 3;
     return ([1, 2, 3] as const)
-      .filter((slot) => slot <= shape)
-      .map((slot) => ({
-        slot,
-        symbol: shape === 1 ? '' : (languages[slot - 1]?.symbol ?? String(slot)),
-      }));
+      .filter((slot) => slot === 1 || slot <= languages.length)
+      .map((slot) => ({ slot, symbol: languages.length > 1 ? languages[slot - 1]!.symbol : '' }));
   });
 
   /** The default title, which an empty Title field shows and Save may leave: "Sales invoice lines – chart". */
@@ -410,15 +406,12 @@ export class ɵTmStudioState {
    * @returns The label.
    */
   labelOf(term: TmReportTerm): string {
-    const slot = this.#l10n.contentSlot();
-    const own = (slot === 2 ? term.label2 : slot === 3 ? term.label3 : term.label1) || term.label1;
-    if (own !== undefined && own !== '') {
-      return own;
-    }
-    if (term.path !== undefined) {
-      return this.#entities.resolve(this.root(), term.path)?.label() ?? term.path;
-    }
-    return term.expr ?? '';
+    const { path } = term;
+    return (
+      term[ɵtmSlotName('label', this.#l10n.contentSlot())] ||
+      term.label1 ||
+      (path === undefined ? (term.expr ?? '') : (this.#entities.resolve(this.root(), path)?.label() ?? path))
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -654,6 +647,18 @@ export class ɵTmStudioState {
     });
   }
 
+  /**
+   * A target's name: its section's, or for a target that wraps the field in
+   * an aggregation, one that says which.
+   *
+   * @param target - The target.
+   * @param suffix - `Count` for a field that is counted, not summed.
+   * @returns The name.
+   */
+  targetLabel(target: ɵTmStudioTarget, suffix: 'Count' | '' = ''): string {
+    return this.text(['sum', 'measures', 'measure'].includes(target) ? `addTo.${target}${suffix}` : `section.${target}`);
+  }
+
   // Spec 0034 §12.5: drops and "Add to".
   /**
    * Adds a field to a target: a term at the index, or at the list's end;
@@ -671,19 +676,17 @@ export class ɵTmStudioState {
     if (!untracked(this.editable)) {
       return false;
     }
-    const name = this.text(`addTo.${target}`);
+    const name = this.targetLabel(target);
     let inserted = false;
     if (target === 'filter' || target === 'having') {
       inserted = this.inserters.get(target)?.(text) ?? false;
       if (!inserted) {
         // The definition column is collapsed: the text goes at the expression's end.
         const block = ɵTM_STUDIO_BLOCKS[untracked(this.kind)];
+        const joined = (held = ''): string => (held.trim() === '' ? text : `${held} ${text}`);
         this.edit((document) => {
-          if (target === 'filter') {
-            return { ...document, filter: [document.filter ?? '', text].filter((part) => part.trim() !== '').join(' ') };
-          }
           const current = document[block] as { readonly having?: string } | undefined;
-          return { ...document, [block]: { ...current, having: [current?.having ?? '', text].filter((part) => part.trim() !== '').join(' ') } };
+          return target === 'filter' ? { ...document, filter: joined(document.filter) } : { ...document, [block]: { ...current, having: joined(current?.having) } };
         });
       }
     } else {
@@ -709,16 +712,12 @@ export class ɵTmStudioState {
   /** Whether the document holds anything a root change clears: a term, an expression, an order or a drill-through column. */
   readonly hasTerms: Signal<boolean> = computed(() => {
     const document = this.document();
-    const blank = (text: string | undefined): boolean => text === undefined || text.trim() === '';
-    const blocks = [document.list, document.summary, document.pivot, document.chart] as readonly (Record<string, unknown> | undefined)[];
-    return (
-      !blank(document.filter) ||
-      (document.drillColumns?.length ?? 0) > 0 ||
-      blocks.some(
-        (block) =>
-          block !== undefined &&
-          Object.entries(block).some(([name, value]) => (Array.isArray(value) ? value.length > 0 : name === 'having' ? !blank(value as string) : name === 'measure' && value !== undefined)),
-      )
+    const { filter, drillColumns } = document;
+    // The document's own two members read as a block's do: a list that holds something, a text that is not blank.
+    return [{ filter, drillColumns }, ...Object.values(ɵTM_STUDIO_BLOCKS).map((block) => document[block])].some((block) =>
+      Object.entries(block ?? {}).some(([name, value]: [string, unknown]) =>
+        Array.isArray(value) ? value.length > 0 : name === 'having' || name === 'filter' ? textOf(value).trim() !== '' : name === 'measure' && value !== undefined,
+      ),
     );
   });
 
@@ -761,23 +760,6 @@ export class ɵTmStudioState {
   }
 
   /**
-   * Each type's blocks the session holds, for the handoff.
-   *
-   * @returns The blocks, as one document per type.
-   */
-  kindTerms(): Partial<Record<TmReportKind, TmReportDocument>> {
-    const document = untracked(this.document);
-    const terms: Partial<Record<TmReportKind, TmReportDocument>> = {};
-    for (const kind of ɵTM_STUDIO_KINDS) {
-      const block = document[ɵTM_STUDIO_BLOCKS[kind]];
-      if (block !== undefined) {
-        terms[kind] = { formatVersion: 2, [ɵTM_STUDIO_BLOCKS[kind]]: block } as TmReportDocument;
-      }
-    }
-    return terms;
-  }
-
-  /**
    * The open item as its list and its position, for the handoff.
    *
    * @returns The item, or `null` when no editor is open.
@@ -802,21 +784,13 @@ export class ɵTmStudioState {
   }
 
   /**
-   * Takes back the types' blocks a create studio held, beside the saved one.
+   * Takes back the other types' blocks a create studio held, beside the
+   * saved type's, which is the record's.
    *
-   * @param terms - The blocks, as one document per type.
+   * @param held - The create studio's document.
    */
-  adoptKindTerms(terms: Readonly<Partial<Record<TmReportKind, TmReportDocument>>>): void {
-    const active = ɵTM_STUDIO_BLOCKS[untracked(this.kind)];
-    let document = untracked(this.document);
-    for (const kind of ɵTM_STUDIO_KINDS) {
-      const block = ɵTM_STUDIO_BLOCKS[kind];
-      const held = terms[kind]?.[block];
-      if (block !== active && held !== undefined) {
-        document = { ...document, [block]: held };
-      }
-    }
+  adoptBlocks({ list, summary, pivot, chart }: TmReportDocument): void {
     // The session's blocks are not the record's: the working copy is unchanged.
-    this.#document.set(document);
+    this.#document.update((document) => ({ list, summary, pivot, chart, ...document }) as TmReportDocument);
   }
 }

@@ -995,7 +995,7 @@ export class TmAppBar {
   /** Starts loading a slot's panel, with the overlays' chunk. */
   protected preloadSlot(slot: TmShellSlot): void {
     this.overlays.preload();
-    this.overlays.run((panels) => panels.preloadSlot(slot));
+    this.overlays.run((panels) => panels.preloadSlot(slot), true);
   }
 
   /** Opens or closes a slot's panel. */

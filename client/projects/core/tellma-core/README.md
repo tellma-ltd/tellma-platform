@@ -799,6 +799,15 @@ context's `form`; one that says neither counts as holding nothing, so a custom p
 its own must publish it, beside its `tmLeaveGuard`. Unless
 it is safe the view stays and a toast says why; the entity picker's modal says it in place, beside
 its Close.
+
+A panel, menu or dialog that a press opens, and that has no place on the page to show a view in,
+follows the same rule through `ɵtmPressFailure`: the bell's and the tray's panels and their verbs,
+the session menu, the marker's and a slot's popover, the pins' overlays, the launcher and its Menu
+sheet, and the support tools. The document loads again once when that loses nothing, and the user
+presses again. Otherwise a sticky toast says why: offline, client-outdated, or a reload that could
+lose unsaved work. Its action, Reload or Try again, does what the views' does. A preload that fails
+stays quiet, whatever it was for: only a press asks. A drawer, a dialog of the shell, the report
+studio's definition, preview and checks, and a dashboard's tile show the views in their own place.
 Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings section change keeps the page and runs none. On every page route, the host registers a

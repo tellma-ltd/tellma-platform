@@ -493,7 +493,7 @@ export { tmScrollReach as ɵtmScrollReach } from './src/app/tm-scroll-reach';
 // What a lazy load that failed shows: the update check, then the one-time
 // recovery reload of a lost script, else the offline view; and the recovery
 // itself, which a test replaces; not for app code.
-export { tmChunkFailure as ɵtmChunkFailure, TmChunkRecovery as ɵTmChunkRecovery } from './src/app/tm-chunk-recovery';
+export { tmChunkFailure as ɵtmChunkFailure, TmChunkRecovery as ɵTmChunkRecovery, tmPressFailure as ɵtmPressFailure } from './src/app/tm-chunk-recovery';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,

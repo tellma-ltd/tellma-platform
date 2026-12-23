@@ -163,23 +163,11 @@ const CALL_DISPLAYS: Readonly<Record<string, TmReportDisplay>> = {
   week: 'integer',
 };
 
-/** The Queryex type a wrapping call returns, by the call's lower-cased name, where the call alone says. */
-const CALL_TYPES: Readonly<Record<string, TmReportValueType>> = {
-  startofyear: 'Date',
-  startofquarter: 'Date',
-  startofmonth: 'Date',
-  startofweek: 'Date',
-  startofday: 'Date',
-  year: 'Numeric',
-  quarter: 'Numeric',
-  month: 'Numeric',
-  week: 'Numeric',
-  day: 'Numeric',
-  weekday: 'Numeric',
-  count: 'Numeric',
-  sum: 'Numeric',
-  avg: 'Numeric',
-};
+/** The calls that return a date, and those that return a number, by lower-cased name, where the call alone says. */
+const CALL_TYPES: readonly (readonly [RegExp, TmReportValueType])[] = [
+  [/^startof(year|quarter|month|week|day)$/, 'Date'],
+  [/^(year|quarter|month|week|day|weekday|count|sum|avg)$/, 'Numeric'],
+];
 
 /**
  * The name of the call that wraps a whole expression, such as `month` for
@@ -214,7 +202,8 @@ function outerCall(expr: string): string | null {
  * @returns The type, or `null` when the call does not say.
  */
 export function ɵtmStudioExprType(expr: string): TmReportValueType | null {
-  return CALL_TYPES[outerCall(expr) ?? ''] ?? null;
+  const call = outerCall(expr) ?? '';
+  return CALL_TYPES.find(([calls]) => calls.test(call))?.[1] ?? null;
 }
 
 // Spec 0033 §3.2: the display follows the outermost call of the expression.
@@ -246,21 +235,24 @@ export function ɵtmStudioDefaultDisplay(term: TmReportTerm, type: TmReportValue
  * @returns The block.
  */
 export function ɵtmStudioEmptyBlock(kind: TmReportKind): NonNullable<TmReportDocument[ɵTmStudioBlock]> {
-  switch (kind) {
-    case 'List':
-      return { columns: [] };
-    case 'Summary':
-      return { columns: [] };
-    case 'Pivot':
-      return { rows: [], columns: [], measures: [] };
-    case 'Chart':
-      // The measure slot starts empty: the save's validation names it until a field fills it.
-      return { type: 'column', dimensions: [] } as unknown as NonNullable<TmReportDocument['chart']>;
+  if (kind === 'Pivot') {
+    return { rows: [], columns: [], measures: [] };
   }
+  // A chart's measure slot starts empty: the save's validation names it until a field fills it.
+  return kind === 'Chart' ? ({ type: 'column', dimensions: [] } as unknown as NonNullable<TmReportDocument['chart']>) : { columns: [] };
 }
 
 // Spec 0034 §12.2: a root change clears paths and expressions. What names
-// neither stays: Top, a pivot's totals, a chart's type, order and options.
+// neither stays: Top, a pivot's totals, a chart's type, order and options. A
+// summary's totals need a column that aggregates, which goes with the terms.
+/** Each block's members that a root change keeps. */
+const ROOTLESS: Readonly<Record<ɵTmStudioBlock, readonly string[]>> = {
+  list: ['top'],
+  summary: ['top'],
+  pivot: ['rowTotals', 'columnTotals'],
+  chart: ['type', 'top', 'orderBy', 'order', 'options'],
+};
+
 /**
  * The document for a new root: every type's block keeps the members that
  * name no path or expression, and loses its terms, orders and condition; the
@@ -271,36 +263,16 @@ export function ɵtmStudioEmptyBlock(kind: TmReportKind): NonNullable<TmReportDo
  * @returns The document.
  */
 export function ɵtmStudioRerooted(document: TmReportDocument, kind: TmReportKind): TmReportDocument {
-  const { list, summary, pivot, chart } = document;
-  const top = (block: { readonly top?: number } | undefined): { readonly top?: number } => (block?.top === undefined ? {} : { top: block.top });
-  const next: Record<string, unknown> = {
-    formatVersion: document.formatVersion,
-    ...(document.parameters !== undefined && { parameters: document.parameters }),
-    ...(list !== undefined && { list: { columns: [], ...top(list) } }),
-    // A summary's totals need a column that aggregates, which goes with the terms.
-    ...(summary !== undefined && { summary: { columns: [], ...top(summary) } }),
-    ...(pivot !== undefined && {
-      pivot: {
-        rows: [],
-        columns: [],
-        measures: [],
-        ...(pivot.rowTotals !== undefined && { rowTotals: pivot.rowTotals }),
-        ...(pivot.columnTotals !== undefined && { columnTotals: pivot.columnTotals }),
-      },
-    }),
-    ...(chart !== undefined && {
-      chart: {
-        type: chart.type,
-        dimensions: [],
-        ...top(chart),
-        ...(chart.orderBy !== undefined && { orderBy: chart.orderBy }),
-        ...(chart.order !== undefined && { order: chart.order }),
-        ...(chart.options !== undefined && { options: chart.options }),
-      },
-    }),
-  };
-  const block = ɵTM_STUDIO_BLOCKS[kind];
-  next[block] ??= ɵtmStudioEmptyBlock(kind);
+  const { formatVersion, parameters } = document;
+  const next: Record<string, unknown> = { formatVersion, ...(parameters !== undefined && { parameters }) };
+  for (const each of ɵTM_STUDIO_KINDS) {
+    const block = ɵTM_STUDIO_BLOCKS[each];
+    const held = document[block];
+    if (held !== undefined || each === kind) {
+      // The kind's empty block, with what the held one keeps laid over it.
+      next[block] = { ...ɵtmStudioEmptyBlock(each), ...Object.fromEntries(Object.entries(held ?? {}).filter(([name, value]) => ROOTLESS[block].includes(name) && value !== undefined)) };
+    }
+  }
   return next as unknown as TmReportDocument;
 }
 
@@ -358,19 +330,15 @@ export function ɵtmStudioWritten(document: TmReportDocument, kind: TmReportKind
  * @returns The block to write.
  */
 function prune(block: unknown): unknown {
-  const kept: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries((block ?? {}) as Record<string, unknown>)) {
-    const blank =
-      value === undefined ||
-      value === null ||
-      (name === 'having' && typeof value === 'string' && value.trim() === '') ||
-      (name === 'orderBy' && Array.isArray(value) && value.length === 0) ||
-      (name === 'options' && typeof value === 'object' && Object.keys(value as object).length === 0);
-    if (!blank) {
-      kept[name] = value;
-    }
-  }
-  return kept;
+  return Object.fromEntries(
+    Object.entries((block ?? {}) as Record<string, unknown>).filter(
+      ([name, value]) =>
+        value !== undefined &&
+        value !== null &&
+        !(name === 'having' && typeof value === 'string' && value.trim() === '') &&
+        !((name === 'orderBy' || name === 'options') && Object.keys(value).length === 0),
+    ),
+  );
 }
 
 /**
@@ -382,24 +350,18 @@ function prune(block: unknown): unknown {
  * @returns The terms; none for a list the kind does not have.
  */
 export function ɵtmStudioTerms(document: TmReportDocument, kind: TmReportKind, list: ɵTmStudioList): readonly TmReportDimension[] {
-  switch (list) {
-    case 'columns':
-      return (kind === 'List' ? document.list?.columns : kind === 'Summary' ? document.summary?.columns : undefined) ?? [];
-    case 'rows':
-      return document.pivot?.rows ?? [];
-    case 'pivotColumns':
-      return document.pivot?.columns ?? [];
-    case 'measures':
-      return document.pivot?.measures ?? [];
-    case 'attributes':
-      return document.pivot?.rows[0]?.attributes ?? [];
-    case 'dimensions':
-      return document.chart?.dimensions ?? [];
-    case 'measure': {
-      const measure = document.chart?.measure as TmReportTerm | undefined;
-      return measure === undefined ? [] : [measure];
-    }
-  }
+  const { pivot, chart } = document;
+  const measure = chart?.measure as TmReportTerm | undefined;
+  const lists: Readonly<Record<ɵTmStudioList, readonly TmReportDimension[] | undefined>> = {
+    columns: kind === 'List' ? document.list?.columns : kind === 'Summary' ? document.summary?.columns : undefined,
+    rows: pivot?.rows,
+    pivotColumns: pivot?.columns,
+    measures: pivot?.measures,
+    attributes: pivot?.rows[0]?.attributes,
+    dimensions: chart?.dimensions,
+    measure: measure && [measure],
+  };
+  return lists[list] ?? [];
 }
 
 /**
@@ -419,55 +381,25 @@ export function ɵtmStudioWithTerms(
   list: ɵTmStudioList,
   terms: readonly TmReportDimension[],
 ): TmReportDocument {
-  switch (list) {
-    case 'columns': {
-      const block = kind === 'List' ? document.list : document.summary;
-      const before = block?.columns ?? [];
-      const orderBy = renumber(block?.orderBy, before, terms);
-      const next = { ...block, columns: terms, ...(orderBy !== undefined && { orderBy }) };
-      if (kind === 'List') {
-        return { ...document, list: next };
-      }
-      // Spec 0033 §3.4 rule 6: totals need a measure, so a summary that loses its last one stops showing them.
-      const measured = terms.some((term) => ɵtmStudioAggregates(term.expr));
-      return { ...document, summary: measured ? next : ɵtmStudioWithout(next as NonNullable<TmReportDocument['summary']>, 'totals') };
-    }
-    case 'rows': {
-      const pivot = document.pivot ?? { rows: [], columns: [], measures: [] };
-      // Attributes belong under a single row dimension (spec 0033 §3.4 rule 6): a second row drops them.
-      const rows = terms.length > 1 ? terms.map((row) => (row.attributes === undefined ? row : withoutAttributes(row))) : terms;
-      return { ...document, pivot: { ...pivot, rows } };
-    }
-    case 'pivotColumns':
-      return { ...document, pivot: { ...(document.pivot ?? { rows: [], measures: [] }), columns: terms } };
-    case 'measures':
-      return { ...document, pivot: { ...(document.pivot ?? { rows: [], columns: [] }), measures: terms } };
-    case 'attributes': {
-      const pivot = document.pivot;
-      const row = pivot?.rows[0];
-      if (pivot === undefined || row === undefined) {
-        return document;
-      }
-      const next = terms.length === 0 ? withoutAttributes(row) : { ...row, attributes: terms };
-      return { ...document, pivot: { ...pivot, rows: [next, ...pivot.rows.slice(1)] } };
-    }
-    case 'dimensions':
-      return { ...document, chart: { ...(document.chart ?? (ɵtmStudioEmptyBlock('Chart') as NonNullable<TmReportDocument['chart']>)), dimensions: terms } };
-    case 'measure': {
-      const chart = ɵtmStudioWithout((document.chart ?? ɵtmStudioEmptyBlock('Chart')) as NonNullable<TmReportDocument['chart']>, 'measure');
-      return { ...document, chart: (terms[0] === undefined ? chart : { ...chart, measure: terms[0] }) as NonNullable<TmReportDocument['chart']> };
-    }
+  // A member left `undefined` is written as absent, as the definition's JSON has it.
+  if (list === 'columns') {
+    const name = kind === 'List' ? 'list' : 'summary';
+    const block = document[name];
+    // Spec 0033 §3.4 rule 6: totals need a measure, so a summary that loses its last one stops showing them.
+    const untotalled = kind !== 'List' && !terms.some((term) => ɵtmStudioAggregates(term.expr)) && { totals: undefined };
+    return { ...document, [name]: { ...block, columns: terms, orderBy: renumber(block?.orderBy, block?.columns ?? [], terms), ...untotalled } } as TmReportDocument;
   }
-}
-
-/**
- * A row dimension without its attributes.
- *
- * @param row - The row.
- * @returns The row without them.
- */
-function withoutAttributes(row: TmReportDimension): TmReportDimension {
-  return ɵtmStudioWithout(row, 'attributes');
+  if (list === 'dimensions' || list === 'measure') {
+    return { ...document, chart: { ...(document.chart ?? ɵtmStudioEmptyBlock('Chart')), [list]: list === 'measure' ? terms[0] : terms } } as TmReportDocument;
+  }
+  const pivot = document.pivot ?? (ɵtmStudioEmptyBlock('Pivot') as NonNullable<TmReportDocument['pivot']>);
+  if (list === 'attributes') {
+    const [row, ...rest] = pivot.rows;
+    return row === undefined ? document : ({ ...document, pivot: { ...pivot, rows: [{ ...row, attributes: terms.length === 0 ? undefined : terms }, ...rest] } } as TmReportDocument);
+  }
+  // Attributes belong under a single row dimension (spec 0033 §3.4 rule 6): a second row drops them.
+  const held = list === 'rows' && terms.length > 1 ? terms.map((row) => (row.attributes === undefined ? row : { ...row, attributes: undefined })) : terms;
+  return { ...document, pivot: { ...pivot, [list === 'pivotColumns' ? 'columns' : list]: held } } as TmReportDocument;
 }
 
 /**
@@ -496,23 +428,14 @@ export function ɵtmStudioWithout<T extends object, K extends keyof T>(value: T,
  * @returns The renumbered items, or `undefined` when there were none.
  */
 function renumber(orderBy: readonly TmReportOrder[] | undefined, before: readonly TmReportTerm[], after: readonly TmReportTerm[]): readonly TmReportOrder[] | undefined {
-  if (orderBy === undefined) {
-    return undefined;
-  }
-  const kept: TmReportOrder[] = [];
-  for (const order of orderBy) {
+  return orderBy?.flatMap((order) => {
     if (order.term === undefined) {
-      kept.push(order);
-      continue;
+      return [order];
     }
     const moved = after.indexOf(before[order.term] as TmReportTerm);
     // The same number of columns with the old one gone is an edit in place: the item keeps its index.
-    const index = moved !== -1 ? moved : before.length === after.length ? order.term : -1;
-    if (index !== -1) {
-      kept.push(index === order.term ? order : { ...order, term: index });
-    }
-  }
-  return kept;
+    return moved === order.term || (moved === -1 && before.length === after.length) ? [order] : moved === -1 ? [] : [{ ...order, term: moved }];
+  });
 }
 
 // Spec 0034 §12.5: the drops each list takes.
@@ -635,12 +558,7 @@ export function ɵtmStudioFit<T extends TmReportTerm>(term: T, displays: readonl
     choices: () => labelled,
     enum: (value) => labelled && value === named,
   };
-  const kept: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(format)) {
-    if (rules[name]?.(value) ?? true) {
-      kept[name] = value;
-    }
-  }
+  const kept = Object.fromEntries(Object.entries(format).filter(([name, value]) => rules[name]?.(value) ?? true));
   if (Object.keys(kept).length === Object.keys(format).length) {
     return fitted as T;
   }
@@ -670,31 +588,12 @@ export function ɵtmStudioColumn(
   if (result === undefined || term === undefined) {
     return undefined;
   }
-  const columns = result.columns;
-  // The role's columns in the order the definition lists them.
-  let candidates: readonly TmReportColumn[];
-  switch (list) {
-    case 'columns':
-      candidates = columns;
-      break;
-    case 'rows':
-    case 'pivotColumns': {
-      const axis = list === 'rows' ? 0 : 1;
-      candidates = columns
-        .filter((column) => column.role === 'Dimension' && column.axis === axis)
-        .sort((a, b) => (a.dimension ?? 0) - (b.dimension ?? 0));
-      break;
-    }
-    case 'attributes':
-      candidates = columns.filter((column) => column.role === 'Attribute');
-      break;
-    case 'measures':
-    case 'measure':
-      candidates = columns.filter((column) => column.role === 'Measure');
-      break;
-    case 'dimensions':
-      candidates = columns.filter((column) => column.role !== 'Measure');
-      break;
+  // The role's columns in the order the definition lists them: a list's or a summary's are all of them.
+  const role = list === 'columns' ? null : list === 'attributes' ? 'Attribute' : list === 'measures' || list === 'measure' ? 'Measure' : 'Dimension';
+  let candidates = result.columns.filter((column) => role === null || (list === 'dimensions' ? column.role !== 'Measure' : column.role === role));
+  if (list === 'rows' || list === 'pivotColumns') {
+    const axis = list === 'rows' ? 0 : 1;
+    candidates = candidates.filter((column) => column.axis === axis).sort((a, b) => (a.dimension ?? 0) - (b.dimension ?? 0));
   }
   // A column is the term's only while it names the same path or expression:
   // the preview runs on Refresh, so a reorder, a removal or an edit since
@@ -717,36 +616,30 @@ export function ɵtmStudioValues(result: TmReportResult | undefined, column: TmR
   if (result === undefined || column === undefined) {
     return [];
   }
-  const values: (string | number | boolean)[] = [];
-  const seen = new Set<string>();
-  const add = (value: TmJson | undefined): void => {
-    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
-      return;
-    }
-    // Text matches ignoring case, as SQL groups it (spec 0033 §3.2).
-    const folded = typeof value === 'string' ? `s:${value.toLowerCase()}` : `${typeof value}:${String(value)}`;
-    if (!seen.has(folded)) {
-      seen.add(folded);
-      values.push(value);
-    }
-  };
-  const ordinal = result.columns.indexOf(column);
-  if (result.table !== undefined && ordinal !== -1) {
-    const cell = result.table.columnOrdinals[ordinal]?.[0];
-    if (cell !== undefined) {
-      for (const row of result.table.rows.rows) {
-        add(row[cell]);
-      }
-    }
-  } else if (result.cube !== undefined && column.role === 'Dimension') {
-    const members = column.axis === 1 ? result.cube.columnMembers : result.cube.rowMembers;
-    for (const member of members) {
-      if (member.kind === 'Member' && member.dimension === column.dimension) {
-        add(member.key);
-      }
+  // --- What the column holds: a table's cells, else the keys of the members of its dimension ---
+  const { table, cube } = result;
+  const cell = table?.columnOrdinals[result.columns.indexOf(column)]?.[0];
+  let held: readonly (TmJson | undefined)[] = [];
+  if (table !== undefined && cell !== undefined) {
+    held = table.rows.rows.map((row) => row[cell]);
+  } else if (cube !== undefined && column.role === 'Dimension') {
+    held = (column.axis === 1 ? cube.columnMembers : cube.rowMembers)
+      .filter((member) => member.kind === 'Member' && member.dimension === column.dimension)
+      .map((member) => member.key);
+  }
+  // --- Each value once, as it first shows ---
+  const values = new Map<string, string | number | boolean>();
+  for (const value of held) {
+    if ((typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') && !values.has(foldedValue(value))) {
+      values.set(foldedValue(value), value);
     }
   }
-  return values;
+  return [...values.values()];
+}
+
+/** What two values share when a label table holds them as one: text matches ignoring case, as SQL groups it (spec 0033 §3.2). */
+function foldedValue(value: string | number | boolean): string {
+  return typeof value === 'string' ? `s:${value.toLowerCase()}` : `v:${String(value)}`;
 }
 
 // Spec 0034 §12.3: Fill from preview, capped at 100 labels.
@@ -762,20 +655,8 @@ export function ɵtmStudioFill(
   choices: readonly TmReportChoice[],
   values: readonly (string | number | boolean)[],
 ): { readonly choices: readonly TmReportChoice[]; readonly capped: boolean; readonly added: number } {
-  const key = (value: string | number | boolean): string => (typeof value === 'string' ? `s:${value.toLowerCase()}` : `v:${String(value)}`);
-  const known = new Set(choices.map((choice) => key(choice.value)));
-  const next = [...choices];
-  let capped = false;
-  for (const value of values) {
-    if (known.has(key(value))) {
-      continue;
-    }
-    if (next.length >= ɵTM_STUDIO_CHOICES) {
-      capped = true;
-      break;
-    }
-    known.add(key(value));
-    next.push({ value });
-  }
-  return { choices: next, capped, added: next.length - choices.length };
+  const known = new Set(choices.map((choice) => foldedValue(choice.value)));
+  const fresh = values.filter((value) => !known.has(foldedValue(value)) && known.add(foldedValue(value)));
+  const added = fresh.slice(0, Math.max(0, ɵTM_STUDIO_CHOICES - choices.length));
+  return { choices: [...choices, ...added.map((value) => ({ value }))], capped: added.length < fresh.length, added: added.length };
 }

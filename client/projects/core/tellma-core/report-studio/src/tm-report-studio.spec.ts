@@ -7,7 +7,7 @@ import { HarnessPredicate, TestKey } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { TmApiError, type TmJson, type TmJsonObject, TmPageContexts, type TmReportDocument } from '@tellma/core';
+import { TmApiError, type TmJson, type TmJsonObject, TmPageContexts, type TmReportDocument, ɵTmChunkRecovery } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { ɵTM_DETAILS_CONTEXT } from '@tellma/core/details';
 import {
@@ -18,6 +18,7 @@ import {
   TmShareDialogHarness,
   tmReportResultFixture,
 } from '@tellma/core-testing';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { TmConfirmHarness, TmSelectHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
@@ -468,6 +469,60 @@ describe('the report studio', () => {
       } finally {
         document.documentElement.removeAttribute('dir');
       }
+    });
+
+    it('says why, with Try again, in the place of a panel whose code does not load, once the recovery reload declined it', async () => {
+      // A recovery that declines, recording what it was asked.
+      const reload = vi.fn(() => false);
+      await start({}, { deferBlocks: DeferBlockBehavior.Manual, providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+      for (const [width, url] of [[1280, '/17/reports/new?root=acme.Customer'], [600, '/17/reports/5/studio']] as const) {
+        reload.mockClear();
+        await browser.viewport(width, 900);
+        await TestBed.inject(Router).navigateByUrl(url);
+        await tmSettleUntil(() => document.querySelector('.tm-report-studio__definition') !== null, 'the studio shows');
+        if (width === 600) {
+          document.querySelector<HTMLElement>('.tm-report-studio__top input[type="radio"]:not(:checked)')!.click();
+          await tmSettleUntil(() => document.querySelector('.tm-report-studio__preview') !== null, 'the preview shows');
+        }
+        // Below md one panel shows at a time; the checks' block, first, has no place in the page to say anything in.
+        const panels = width === 600 ? ['.tm-report-studio__preview'] : ['.tm-report-studio__definition', '.tm-report-studio__preview'];
+        const blocks = (await rig.router.fixture.getDeferBlocks()).slice(-panels.length);
+        for (const block of blocks) {
+          await block.render(DeferBlockState.Error);
+        }
+        await tmSettleUntil(() => document.querySelectorAll('tm-studio-chunk-error tm-route-error').length === panels.length, 'the views show');
+        for (const panel of panels) {
+          const view = document.querySelector(`${panel} tm-studio-chunk-error tm-route-error`);
+          expect(view?.textContent).toContain('Check your connection, then try again.');
+          expect(view?.querySelector('button')?.textContent?.trim()).toBe('Try again');
+        }
+        expect(reload.mock.calls).toEqual(panels.map(() => [expect.any(Error), 'lazy']));
+      }
+    });
+
+    it("says over the panels that the checks, the parameters and the preview did not load, with Try again", async () => {
+      const reload = vi.fn(() => false);
+      await start({}, { deferBlocks: DeferBlockBehavior.Manual, providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+      await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+      await tmSettleUntil(() => document.querySelector('.tm-report-studio__definition') !== null, 'the studio shows');
+      // The checks' block is the studio's first.
+      const [checks] = (await rig.router.fixture.getDeferBlocks()).slice(-3);
+      await checks!.render(DeferBlockState.Error);
+      await tmSettleUntil(() => document.querySelector('tm-studio-chunk-error tm-route-error') !== null, 'the view shows');
+
+      const view = document.querySelector('tm-report-studio > tm-studio-chunk-error');
+      expect(view?.textContent).toContain("The checks, the parameters and the preview didn't load");
+      expect(view?.textContent).toContain('Check your connection, then try again.');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(Error), 'lazy');
+      // With unsaved work, which the lost checks no longer declare themselves, Try again keeps the page and says why.
+      const studioElement = rig.router.fixture.debugElement.query((node) => (node.nativeNode as Element).localName === 'tm-report-studio');
+      studioElement.injector.get(ɵTM_DETAILS_CONTEXT).update((model) => ({ ...(model as TmJsonObject), title1: 'Customers' }));
+      await tmSettle();
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      const again = view!.querySelector('button')!;
+      expect(again.textContent?.trim()).toBe('Try again');
+      again.click();
+      expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: expect.stringMatching(/^This needs a reload, which could lose unsaved work\./) }));
     });
 
     it('inserts its definition and its preview with nothing in them laid out, so each lands whole at its first update pass', async () => {

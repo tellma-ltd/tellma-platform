@@ -260,8 +260,8 @@ describe("the studio's rules", () => {
       splitter: 600,
       rails: { fields: true, definition: false },
       autoPreview: false,
-      kindTerms: {},
-      parameterCards: {},
+      document: { formatVersion: 2 },
+      parameterCards: new Map(),
       openItem: { list: 'columns', index: 1 },
       preview: undefined,
     };

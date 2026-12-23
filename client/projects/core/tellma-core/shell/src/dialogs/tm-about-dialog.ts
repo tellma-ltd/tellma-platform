@@ -5,7 +5,7 @@
 
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, InjectionToken, Injector, input, signal, type Type } from '@angular/core';
-import { TmAppVersion, TmLaunchCache, TmLocalization, TmServerText, TmTelemetry, ɵTmClientMetadataStore } from '@tellma/core';
+import { TmAppVersion, TmLaunchCache, TmLocalization, TmServerText, TmTelemetry, ɵtmChunkFailure, ɵTmClientMetadataStore } from '@tellma/core';
 import { TmTheme } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -383,8 +383,9 @@ export class TmAboutDialog {
 
   /**
    * Follows the tab selection: a selection of Diagnostics while its panel
-   * is not in loads it. When the panel cannot load, the offline line shows
-   * in its place, and the next selection tries the panel again.
+   * is not in loads it. When the panel cannot load, and the document does
+   * not load again to recover it, the offline line shows in its place, and
+   * the next selection tries the panel again.
    *
    * @param id - The selected tab's id.
    */
@@ -398,9 +399,11 @@ export class TmAboutDialog {
       .diagnostics()
       .then(
         (panel) => this.#diagnostics.set(panel),
-        (error: unknown) => {
-          // Offline, or after a deploy removed the chunk: the shortcut still copies the diagnostics.
+        async (error: unknown) => {
           this.#telemetry.error(error, { where: 'tm.about.diagnostics' });
+          // The document loads again once when that loses nothing. Else, offline or after a deploy
+          // removed the chunk, the line shows: the shortcut still copies the diagnostics.
+          await ɵtmChunkFailure(this.#injector, error);
           if (this.#offline() !== null) {
             return undefined;
           }

@@ -17,6 +17,7 @@ import {
 
 import { TmApi } from '../api/tm-api';
 import type { TmApiError, TmApiErrorKind } from '../api/tm-api-error';
+import { tmPressFailure } from '../app/tm-chunk-recovery';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import type { TmPageContext } from '../context/tm-page-context';
 import type { TmJson, TmJsonObject } from '../json/tm-json';
@@ -38,7 +39,8 @@ import { TmUrls } from '../urls/tm-urls';
 // await (§10.4 step 1); the support entry point then loads into the dialog.
 // Presses that come before they land collapse to one per kind, the last,
 // which runs the moment they do; a load that fails is tried again on the
-// next press. The facade also keeps the
+// next press, and a press's failed load goes to the app's recovery, which
+// loads the document again or says why it does not. The facade also keeps the
 // dump's contributed sections. The client state's (spec 0025 §15) comes from
 // the support host's chunk when it lands, so its builder is not in the first
 // frame, and its name is reserved for it until then.
@@ -253,7 +255,7 @@ export class TmSupport {
   #loaded: TmSupportTools | null = null;
 
   /** The press of each kind waiting for the tools, at most one: a later press replaces it. */
-  readonly #pending = new Map<string, { action: (tools: TmSupportTools) => unknown; readonly settled: Promise<void> }>();
+  readonly #pending = new Map<string, { action: (tools: TmSupportTools) => unknown; settled: Promise<void> }>();
 
   /** Whether the user can send a support request now. */
   readonly canSend: Signal<boolean> = computed(() => {
@@ -371,43 +373,36 @@ export class TmSupport {
    * Runs an action with the tools: now, synchronously, when they are
    * loaded, else once they land. Before they land, a later action of the
    * same kind replaces the waiting one, so presses never stack. A failure
-   * goes to telemetry, never to the caller.
+   * goes to telemetry and, when code did not load, to the app's recovery,
+   * never to the caller.
    *
    * @param action - The action.
    * @param where - The action's kind, for telemetry.
    * @returns A promise that settles once the action has run or failed.
    */
   #run(action: (tools: TmSupportTools) => unknown, where: string): Promise<void> {
-    const report = (error: unknown): void => this.#telemetry.error(error, { where });
-    // The action's synchronous part runs before the first await, inside the caller's frame.
-    const go = async (tools: TmSupportTools, act: (tools: TmSupportTools) => unknown): Promise<void> => {
-      try {
-        await untracked(() => act(tools));
-      } catch (error) {
-        report(error);
-      }
-    };
-    if (this.#loaded !== null) {
-      return go(this.#loaded, action);
-    }
     // --- Before the tools land: one waiting press per kind ---
     const waiting = this.#pending.get(where);
     if (waiting !== undefined) {
       waiting.action = action;
       return waiting.settled;
     }
-    const entry: { action: (tools: TmSupportTools) => unknown; settled: Promise<void> } = { action, settled: Promise.resolve() };
-    entry.settled = this.#load().then(
-      (tools) => {
-        this.#pending.delete(where);
-        return go(tools, entry.action);
-      },
-      (error: unknown) => {
-        this.#pending.delete(where);
-        report(error);
-      },
-    );
-    this.#pending.set(where, entry);
-    return entry.settled;
+    const entry = { action, settled: Promise.resolve() };
+    const go = async (): Promise<void> => {
+      try {
+        let tools = this.#loaded;
+        if (tools === null) {
+          this.#pending.set(where, entry);
+          tools = await this.#load().finally(() => this.#pending.delete(where));
+        }
+        // Once the tools are loaded, the action's synchronous part runs inside the caller's frame.
+        const loaded = tools;
+        await untracked(() => entry.action(loaded));
+      } catch (error) {
+        this.#telemetry.error(error, { where });
+        void tmPressFailure(this.#injector, error);
+      }
+    };
+    return (entry.settled = go());
   }
 }

@@ -7,6 +7,7 @@ import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
+import { attentionButton, attentionPanel } from '../support/attention';
 import { DETAILS, enterEdit, field, firstRow, landed } from '../support/details';
 import { openReadingClient } from '../support/entity';
 import { settleRead } from '../support/search';
@@ -24,7 +25,9 @@ import { settleRead } from '../support/search';
 // the entity picker's page keeps the document and says why, so the edit is
 // never lost to the reload. Each flow has spent the tab's one recovery
 // reload first, so the failure shows its view: the reload itself has a flow
-// of its own (recovery-reload.spec.ts).
+// of its own (recovery-reload.spec.ts). The bell, whose panel has no place on
+// the page until it opens, says it in a toast with Try again; the report
+// studio's Definition panel says it in the panel's own place.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -58,6 +61,32 @@ const BLOCKED: Readonly<Record<AcmeLanguage, string>> = {
 
 /** The compiled definition of the action bar's deferred view, which marks the chunk that holds it. */
 const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
+
+/** The compiled definition of the bell's panel, which marks the chunk that holds it. */
+const BELL_PANEL = 'selectors:[["tm-bell-panel"]]';
+
+/** The compiled definition of the studio's Definition panel, which marks the chunk that holds it. */
+const DEFINITION_PANEL = 'selectors:[["tm-studio-definition"]]';
+
+/**
+ * Fails every chunk that holds a text, and lets every other one load.
+ *
+ * @param page - The page.
+ * @param marker - The text.
+ * @returns The addresses that failed so far.
+ */
+async function failChunksWith(page: Page, marker: string): Promise<readonly string[]> {
+  const failed: string[] = [];
+  await page.route(CHUNK, async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes(marker)) {
+      failed.push(route.request().url());
+      return route.abort('internetdisconnected');
+    }
+    return route.fulfill({ response });
+  });
+  return failed;
+}
 
 test.describe('a chunk that fails to load', () => {
   // The worker would answer the chunks from its cache, past the page's
@@ -188,6 +217,82 @@ test.describe('a chunk that fails to load', () => {
       .getByRole('button', { name: text.discard, exact: true })
       .click();
     await expect(page.locator(DETAILS.edit)).toBeVisible();
+  });
+
+  test('says in a toast why the bell does not open, whose Try again stays while offline and then loads the page', async ({
+    page,
+    context,
+    text,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await spendRecovery(page);
+    const failed = await failChunksWith(page, BELL_PANEL);
+    await page.goto('/1/customers');
+    // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
+    await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // --- The press: no panel, and one toast that says so, with Try again ---
+    const toast = page.locator('.tm-toast');
+    await attentionButton(page, 'bell').click();
+    await expect(toast).toHaveCount(1);
+    expect(failed.length).toBeGreaterThan(0);
+    await expect(attentionPanel(page, 'bell')).toHaveCount(0);
+    await expect(attentionButton(page, 'bell')).toHaveAttribute('aria-expanded', 'false');
+
+    // --- Offline, Try again keeps the document and the toast ---
+    await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+    await context.setOffline(true);
+    const retry = toast.locator('.tm-toast__action');
+    await retry.click();
+    await expect(toast).toHaveCount(1);
+    await expect(retry).toBeVisible();
+    expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+
+    // --- The network is back: Try again loads the document, whose bell opens ---
+    await context.setOffline(false);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await retry.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry ?? null))
+      .toBeNull();
+    await attentionButton(page, 'bell').click();
+    await expect(attentionPanel(page, 'bell')).toBeVisible();
+  });
+
+  test("shows the offline view in the place of the report studio's Definition panel, whose Try again loads the page", async ({
+    page,
+    context,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await spendRecovery(page);
+    const failed = await failChunksWith(page, DEFINITION_PANEL);
+    await page.goto('/1/reports/new?root=acme.Customer');
+
+    // --- The panel's place says why, with Try again; the rest of the studio is there ---
+    const error = page.locator('.tm-report-studio__definition tm-route-error');
+    await expect(error).toBeVisible({ timeout: 20_000 });
+    expect(failed).toHaveLength(1);
+    await expect(page.locator('tm-path-picker li[role="treeitem"]').first()).toBeVisible();
+
+    // --- Offline, Try again keeps the view, in this document ---
+    await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+    await context.setOffline(true);
+    await error.getByRole('button').click();
+    await expect(error).toBeVisible();
+    expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+
+    // --- The network is back: Try again loads the document, whose panel is there ---
+    await context.setOffline(false);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await error.getByRole('button').click();
+    await expect(page.locator('tm-studio-definition [data-section="general"]')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.locator('tm-route-error')).toHaveCount(0);
   });
 
   test("keeps a page's action bar usable when its buttons' code fails to load", async ({

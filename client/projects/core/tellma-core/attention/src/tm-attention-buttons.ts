@@ -15,13 +15,14 @@ import {
   ElementRef,
   inject,
   InjectionToken,
+  Injector,
   type Signal,
   type Type,
   untracked,
   viewChild,
   ViewContainerRef,
 } from '@angular/core';
-import { TmShortcuts, TmTelemetry } from '@tellma/core';
+import { ɵtmPressFailure, TmShortcuts, TmTelemetry } from '@tellma/core';
 import { TmCounter } from '@tellma/core-ui/counter';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { tmAriaKeyShortcuts, type TmKeys } from '@tellma/core-ui/keys';
@@ -41,8 +42,10 @@ import { TmAttention, type TmPanel } from './tm-attention';
 // browser is first idle after the button renders, and on the first hover or
 // focus, so a press finds it in memory and the panel opens in the press's
 // frame; a press that beats it opens the panel as soon as it lands, since
-// the host follows the model's open panel. The shortcuts toggle the same
-// way.
+// the host follows the model's open panel. A chunk that fails to load after a
+// press goes to the app's recovery, which loads the document again or says
+// why it does not; one that fails before any press stays quiet. The
+// shortcuts toggle the same way.
 
 /** What the panels' chunk exports. Internal. */
 export interface TmAttentionPanelsChunk {
@@ -152,6 +155,7 @@ export class TmAttentionButton {
   readonly #attention = inject(TmAttention);
   readonly #load = inject(TM_ATTENTION_PANELS_LOAD);
   readonly #telemetry = inject(TmTelemetry);
+  readonly #injector = inject(Injector);
   readonly #window = inject(DOCUMENT).defaultView;
   /** The button's element. */
   private readonly buttonRef = viewChild.required<ElementRef<HTMLButtonElement>>('button');
@@ -219,11 +223,13 @@ export class TmAttentionButton {
       },
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk: a panel the press
-        // opened closes again, so the next hover, focus or press tries again.
+        // opened closes again, so the next hover, focus or press tries again,
+        // and the press's failure is the app's to recover or to explain.
         this.#telemetry.error(error, { where: 'tm-attention-buttons' });
         this.#loading = null;
         if (untracked(this.#attention.open) === this.#panel) {
           this.#attention.toggle(this.#panel, 'click');
+          void ɵtmPressFailure(this.#injector, error);
         }
       },
     );

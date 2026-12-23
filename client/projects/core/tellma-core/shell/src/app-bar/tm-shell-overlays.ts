@@ -147,9 +147,10 @@ export class TmShellOverlays {
    * overlay opens in the gesture's frame, else as soon as it lands.
    *
    * @param action - What to do with the overlays.
+   * @param quiet - Whether no gesture asked, as for a preload, so a failed load says nothing.
    */
-  run(action: (panels: TmShellPanels) => void): void {
-    this.#chunk.run(action);
+  run(action: (panels: TmShellPanels) => void, quiet?: boolean): void {
+    this.#chunk.run(action, quiet);
   }
 
   /**

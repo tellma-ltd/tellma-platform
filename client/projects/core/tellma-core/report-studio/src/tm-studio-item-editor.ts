@@ -178,7 +178,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
               <tr>
                 <th scope="col">{{ text('choices.value') }}</th>
                 @for (slot of state.slots(); track slot.slot) {
-                  <th scope="col">{{ slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol }) }}</th>
+                  <th scope="col">{{ slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol }) }}</th>
                 }
                 <th scope="col"><span class="tm-studio-item-editor__hidden">{{ text('item.remove', { label: '' }) }}</span></th>
               </tr>
@@ -195,7 +195,7 @@ function pruned(format: TmReportFormat): TmReportFormat | undefined {
                         tmInput
                         size="sm"
                         [value]="choiceLabel(choice, slot.slot)"
-                        [attr.aria-label]="slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol })"
+                        [attr.aria-label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })"
                         (valueChange)="setChoiceLabel(index, slot.slot, $event)"
                       />
                     </td>

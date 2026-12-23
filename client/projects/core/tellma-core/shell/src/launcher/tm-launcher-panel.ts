@@ -42,6 +42,7 @@ import {
   TmTelemetry,
   TmUrls,
   type TmPin,
+  ɵtmPressFailure,
   ɵtmRecentPageIcon,
 } from '@tellma/core';
 import type { TmRecents } from '@tellma/core/recents';
@@ -1265,13 +1266,20 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     }
   }
 
-  /** Loads the Menu modal's chunk once; `null` when it fails, so the next open tries again. */
+  /**
+   * Loads the Menu modal's chunk once; `null` when it fails, so the next
+   * open tries again, and the failure of one that waits is the app's to
+   * recover or to explain.
+   */
   #loadSheet(): Promise<typeof import('./tm-launcher-sheet') | null> {
     this.#sheetChunk ??= this.#pieces.sheet().then(
       (chunk) => chunk,
       (error: unknown) => {
         this.#telemetry.error(error, { where: 'tm-launcher' });
         this.#sheetChunk = null;
+        if (untracked(this.#waiting)) {
+          void ɵtmPressFailure(this.#injector, error);
+        }
         return null;
       },
     );

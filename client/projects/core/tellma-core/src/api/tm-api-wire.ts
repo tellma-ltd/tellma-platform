@@ -29,6 +29,31 @@ export const TM_WORKER_BYPASS_HEADER = 'ngsw-bypass';
 /** The internal marker of a response the outdated-client verdict judges: `412 client-outdated` or `404 route-not-found`. */
 export const TM_OUTDATED = 'outdated';
 
+// Spec 0024 §10.6, row by row.
+/** The kind each status and problem code maps to. */
+const KINDS: Readonly<Record<string, TmApiErrorKind | typeof TM_OUTDATED>> = {
+  '400 query-invalid': 'query-invalid',
+  '400 bad-request': 'bad-request',
+  '401 unauthenticated': 'unauthenticated',
+  '401 step-up-required': 'step-up',
+  '403 forbidden': 'forbidden',
+  '403 tenant-read-only': 'read-only',
+  '403 tenant-frozen': 'read-only',
+  '403 tenant-suspended': 'tenant-unavailable',
+  '404 tenant-not-found': 'tenant-not-found',
+  '404 not-found': 'not-found',
+  '404 route-not-found': TM_OUTDATED,
+  '412 client-outdated': TM_OUTDATED,
+  '409 concurrency-conflict': 'conflict',
+  '409 count-mismatch': 'conflict',
+  '409 confirmation-required': 'confirmation',
+  '413 limit-exceeded': 'limit',
+  '422 validation': 'validation',
+  '429 rate-limited': 'unavailable',
+  '504 timeout': 'unavailable',
+  '502 partial-failure': 'partial-failure',
+};
+
 /**
  * The kind a refused response maps to, or {@link TM_OUTDATED} when the
  * outdated-client verdict decides it.
@@ -38,50 +63,8 @@ export const TM_OUTDATED = 'outdated';
  * @returns The kind, or the outdated marker.
  */
 export function tmKindOf(status: number, code: string | null): TmApiErrorKind | typeof TM_OUTDATED {
-  // Spec 0024 §10.6, row by row. A blob rejection is a validation failure at
-  // whatever status its code carries (spec 0017 §8.2).
-  if (code === 'blob-rejected') {
-    return 'validation';
-  }
-  switch (`${status} ${code}`) {
-    case '400 query-invalid':
-      return 'query-invalid';
-    case '400 bad-request':
-      return 'bad-request';
-    case '401 unauthenticated':
-      return 'unauthenticated';
-    case '401 step-up-required':
-      return 'step-up';
-    case '403 forbidden':
-      return 'forbidden';
-    case '403 tenant-read-only':
-    case '403 tenant-frozen':
-      return 'read-only';
-    case '403 tenant-suspended':
-      return 'tenant-unavailable';
-    case '404 tenant-not-found':
-      return 'tenant-not-found';
-    case '404 not-found':
-      return 'not-found';
-    case '404 route-not-found':
-    case '412 client-outdated':
-      return TM_OUTDATED;
-    case '409 concurrency-conflict':
-    case '409 count-mismatch':
-      return 'conflict';
-    case '409 confirmation-required':
-      return 'confirmation';
-    case '413 limit-exceeded':
-      return 'limit';
-    case '422 validation':
-      return 'validation';
-    case '429 rate-limited':
-    case '504 timeout':
-      return 'unavailable';
-    case '502 partial-failure':
-      return 'partial-failure';
-  }
-  return status === 503 ? 'unavailable' : 'server';
+  // A blob rejection is a validation failure at whatever status its code carries (spec 0017 §8.2).
+  return code === 'blob-rejected' ? 'validation' : (KINDS[`${status} ${code}`] ?? (status === 503 ? 'unavailable' : 'server'));
 }
 
 /**

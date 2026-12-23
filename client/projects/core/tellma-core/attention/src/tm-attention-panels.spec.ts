@@ -6,7 +6,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
-import { type TmInboxRunningJob, TmLeader, TmPageActions, TmPageContexts, TmSupport } from '@tellma/core';
+import { type TmInboxRunningJob, TmLeader, TmPageActions, TmPageContexts, TmSupport, ɵTmChunkRecovery } from '@tellma/core';
 import {
   TmBellPanelHarness,
   tmFakeAssignmentsSummary,
@@ -16,6 +16,7 @@ import {
 } from '@tellma/core-testing';
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
@@ -634,6 +635,33 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => document.querySelector('tm-bell-panel') !== null, "the bell's panel opens");
       expect(attention.open()).toBe('bell');
     });
+
+    for (const panel of ['bell', 'tray'] as const) {
+      it(`asks for the recovery on a press of the ${panel} whose panel is lost, never for its preloads, and says why when it is refused`, async () => {
+        const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+        const load = vi.fn(() => Promise.reject(lost));
+        const reload = vi.fn(() => false);
+        await tmAttentionRig({}, {}, [
+          { provide: TM_ATTENTION_PANELS_LOAD, useValue: load },
+          { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+        ]);
+        const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+        // --- The idle loads of both buttons and a hover's fail quietly ---
+        await tmSettleUntil(() => load.mock.calls.length >= 2, 'the idle loads fail');
+        await tmSettle();
+        button(panel).dispatchEvent(new PointerEvent('pointerenter'));
+        await tmSettle();
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+
+        button(panel).click();
+        await tmSettleUntil(() => show.mock.calls.length > 0, 'the toast shows');
+        expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+        expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tone: 'warning', title: "You're offline", duration: 'sticky' }));
+        expect(button(panel).getAttribute('aria-expanded')).toBe('false');
+      });
+    }
+
     it('shows each notification as a link to its open route, with an export\'s Download, its time and Clear', async () => {
       const rig = await setUp();
       await rig.put('inbox', inbox());

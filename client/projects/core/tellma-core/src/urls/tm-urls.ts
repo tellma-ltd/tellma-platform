@@ -448,7 +448,7 @@ export class TmUrls implements TmTenantUrls {
    * @returns The URL, such as `/tenants?notice=tenant-not-found&from=17`.
    */
   picker(options: { readonly notice?: 'tenant-not-found'; readonly from?: number } = {}): string {
-    const query = [...(options.notice ? [`notice=${options.notice}`] : []), ...(options.from === undefined ? [] : [`from=${options.from}`])];
+    const query = (['notice', 'from'] as const).filter((name) => options[name] !== undefined).map((name) => `${name}=${options[name]}`);
     return `/tenants${query.length > 0 ? `?${query.join('&')}` : ''}`;
   }
 
@@ -530,7 +530,8 @@ export class TmUrls implements TmTenantUrls {
       return null;
     }
     const rest = segments.slice(1);
-    const tenant = (match: Omit<TmRouteMatch, 'tenantId' | 'pinnable' | 'template'>, template: string): TmRouteMatch => ({
+    // A route's template is its own path, unless it has a parameter.
+    const tenant = (match: Omit<TmRouteMatch, 'tenantId' | 'pinnable' | 'template'>, template = `/${rest.join('/')}`): TmRouteMatch => ({
       ...match,
       tenantId,
       template: `/:t${template}`,
@@ -542,15 +543,15 @@ export class TmUrls implements TmTenantUrls {
       return tenant({ kind: 'home' }, '');
     }
     if (second === 'settings' && rest.length <= 2) {
-      return tenant({ kind: 'core' }, rest.length === 2 ? '/settings/:category' : '/settings');
+      return tenant({ kind: 'core' }, rest.length === 2 ? '/settings/:category' : undefined);
     }
     if (second === 'me' && (rest.length === 1 || (rest.length === 2 && TM_ME_SECTIONS.includes(rest[1]!)))) {
-      return tenant({ kind: 'core' }, `/${rest.join('/')}`);
+      return tenant({ kind: 'core' });
     }
     if (second === 'list' && rest.length === 2) {
       const summary = this.#rules.list(rest[1]!);
       if (summary) {
-        return tenant({ kind: 'list', entity: summary.name }, `/list/${rest[1]}`);
+        return tenant({ kind: 'list', entity: summary.name });
       }
     }
     if (second === 'reports' && rest.length === 2) {
@@ -571,11 +572,11 @@ export class TmUrls implements TmTenantUrls {
     // --- The entity routes ---
     const stack = this.#rules.stack(second);
     if (stack && rest.length === 1) {
-      return tenant({ kind: 'search', entity: stack.name }, `/${second}`);
+      return tenant({ kind: 'search', entity: stack.name });
     }
     if (stack && rest.length === 2 && this.#rules.hasDetailsPage(stack)) {
       if (rest[1] === 'new') {
-        return tenant({ kind: 'create', entity: stack.name }, `/${second}/new`);
+        return tenant({ kind: 'create', entity: stack.name });
       }
       if (tmIsIdSegment(rest[1])) {
         // An id beyond the safe integers stays exact as its digits, as a `bigint` key's id travels.

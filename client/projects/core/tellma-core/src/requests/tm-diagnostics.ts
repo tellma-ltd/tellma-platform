@@ -93,14 +93,13 @@ export interface TmDiagnosticsPage {
  */
 export function tmDiagnosticsText(input: TmDiagnosticsInput, count: number): string {
   const { now, offset } = input;
-  const clock = (at: number): string => clockOf(at, offset);
-  const today = localOf(now, offset);
   const minutes = offset(now);
-  const zone = `${minutes < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
+  // The offset reads as a time of day: its hours and its minutes.
+  const zone = `${minutes < 0 ? '-' : '+'}${isoOf(0, () => Math.abs(minutes)).slice(11, 16)}`;
 
   // --- The header: who, when, which builds, where ---
   const lines = [
-    `${input.distribution} diagnostics · ${today.getUTCFullYear()}-${pad(today.getUTCMonth() + 1)}-${pad(today.getUTCDate())} ${clock(now)} ${zone}`,
+    `${input.distribution} diagnostics · ${isoOf(now, offset).slice(0, 10)} ${clockOf(now, offset)} ${zone}`,
     `UI ${input.ui || 'unknown'} · server ${input.server ?? 'unknown'} · platform ${input.platform || 'unknown'}`,
   ];
   if (input.features.length > 0) {
@@ -171,14 +170,14 @@ function requestLine(request: TmRequestRecord, now: number, offset: (at: number)
 }
 
 /**
- * The local wall time of an instant, as UTC fields shifted by the offset.
+ * The local wall time of an instant, as the ISO text of the UTC time that reads the same.
  *
  * @param at - The instant, in epoch milliseconds.
  * @param offset - The device's offset from UTC at an instant, in minutes east of UTC.
- * @returns A date whose UTC fields read the local time.
+ * @returns The text, such as `2026-03-05T14:03:05.000Z`, whose date and time are the local ones.
  */
-function localOf(at: number, offset: (at: number) => number): Date {
-  return new Date(at + offset(at) * 60_000);
+function isoOf(at: number, offset: (at: number) => number): string {
+  return new Date(at + offset(at) * 60_000).toISOString();
 }
 
 /**
@@ -189,18 +188,7 @@ function localOf(at: number, offset: (at: number) => number): Date {
  * @returns The time, such as `14:03:05`.
  */
 function clockOf(at: number, offset: (at: number) => number): string {
-  const date = localOf(at, offset);
-  return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
-}
-
-/**
- * Two digits, zero-padded.
- *
- * @param value - A number from 0 to 99.
- * @returns The digits.
- */
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
+  return isoOf(at, offset).slice(11, 19);
 }
 
 /**
