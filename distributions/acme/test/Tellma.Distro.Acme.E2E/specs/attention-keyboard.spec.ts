@@ -185,7 +185,9 @@ test.describe('the attention panels by keyboard', () => {
         .poll(() =>
           tray
             .locator('[data-tm-row]')
-            .evaluateAll((rows) => rows.map((element) => Number(element.getAttribute('data-tm-id')))),
+            .evaluateAll((rows) =>
+              rows.map((element) => Number(element.getAttribute('data-tm-id'))),
+            ),
         )
         .toEqual(ids);
       await expect(row).toBeFocused();

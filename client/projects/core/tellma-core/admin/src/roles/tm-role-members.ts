@@ -339,9 +339,6 @@ export class TmRoleMembers {
   /** The Period column's header. */
   protected readonly periodHeader = this.#l10n.ɵtext('tm.admin.memberships.period');
 
-  /** The user entity's property labels. */
-  readonly #user = computed(() => (this.#entities.loaded() ? this.#entities.get('core.User') : null));
-
   /** The Name column's header. */
   protected readonly nameHeader = this.#label('Name');
 
@@ -355,7 +352,7 @@ export class TmRoleMembers {
   protected readonly activeHeader = this.#label('IsActive');
 
   /** The Notes column's header, the membership's. */
-  protected readonly notesHeader = computed(() => (this.#entities.loaded() ? this.#entities.get('core.RoleMembership').property('Notes')?.label() : undefined) ?? 'Notes');
+  protected readonly notesHeader = this.#label('Notes', 'core.RoleMembership');
 
   /** The users' page, where memberships are edited. */
   protected readonly usersPage = computed(() => this.#urls.search('core.User'));
@@ -379,7 +376,7 @@ export class TmRoleMembers {
   /** The members, from the extra. */
   protected readonly members = computed<readonly TmRoleMember[]>(() => {
     const rows = rowsOf(this.#details.extras()[MEMBERS]) ?? [];
-    const image = this.#user()?.property('Image')?.blob?.kind ?? null;
+    const image = this.#entities.loaded() ? this.#entities.get('core.User').property('Image')?.blob?.kind : undefined;
     const opens = this.#permissions.allows('core.User', 'details')();
     return rows.map((row) => {
       const userId = numberOf(row['UserId']);
@@ -391,7 +388,7 @@ export class TmRoleMembers {
         userId,
         name,
         email,
-        imageSrc: image !== null && imageId !== null ? this.#urls.blob(image, imageId) : null,
+        imageSrc: image !== undefined && imageId !== null ? this.#urls.blob(image, imageId) : null,
         colorKey: `core.User:${String(userId)}`,
         href: opens && userId !== null ? this.#urls.target('core.User', userId) : null,
         isActive: typeof row['User.IsActive'] === 'boolean' ? row['User.IsActive'] : null,
@@ -503,12 +500,13 @@ export class TmRoleMembers {
   }
 
   /**
-   * The label signal of a user's property or multilingual group.
+   * The label signal of an entity's property or multilingual group.
    *
    * @param name - The property, such as `Email`, or the group, `Name`.
+   * @param entity - The entity; the user when omitted.
    * @returns Its label, the name until the metadata has one.
    */
-  #label(name: string): Signal<string> {
-    return computed(() => (this.#user() ? this.#entities.resolve('core.User', name)?.label() : undefined) ?? name);
+  #label(name: string, entity = 'core.User'): Signal<string> {
+    return computed(() => (this.#entities.loaded() ? this.#entities.resolve(entity, name)?.label() : undefined) ?? name);
   }
 }

@@ -390,9 +390,10 @@ test.describe('device time zone', () => {
     // Nobody has touched this tab for longer than the idle moment, which its return starts afresh.
     const returnedAt = Date.now();
     await comeIntoViewUntil(second, zonePrompt(second, lang), PROMPT_WAIT_MS);
-    expect(Date.now() - returnedAt, 'the prompt waits two seconds from the return').toBeGreaterThanOrEqual(
-      IDLE_MS,
-    );
+    expect(
+      Date.now() - returnedAt,
+      'the prompt waits two seconds from the return',
+    ).toBeGreaterThanOrEqual(IDLE_MS);
     const followed = await promptZones(second, lang);
     expect(followed.display, "the second tab shows times in the first tab's new zone").toBe(
       asked.device,
