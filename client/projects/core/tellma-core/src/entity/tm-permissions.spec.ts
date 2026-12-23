@@ -373,8 +373,8 @@ describe('TmPermissions', () => {
       });
 
       it('takes a summary that does not say how the child is held for a direct grant', async () => {
-        const { hasDirectGrant: _, ...old } = grant('acme.CustomerContact', 'Read', true);
-        const { permissions } = await rig([old as TmAccessSummary['securables'][number], grant('acme.Customer', 'Read', true)]);
+        const old = { resource: 'acme.CustomerContact', action: 'Read', hasFilter: true } as TmAccessSummary['securables'][number];
+        const { permissions } = await rig([old, grant('acme.Customer', 'Read', true)]);
 
         expect(permissions.reachable('acme.CustomerContact', 'Customer.Code')()).toBe(true);
         expect(permissions.reachable('acme.CustomerContact', 'Customer.CreditLimit')()).toBe(false);

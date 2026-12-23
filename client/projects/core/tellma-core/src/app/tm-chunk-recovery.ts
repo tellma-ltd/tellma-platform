@@ -103,8 +103,8 @@ export class TmChunkRecovery {
  * Whether the update check answered `unreachable` only because its own code
  * did not load, on a page a worker controls, with the server in reach: the
  * update service's chunk failed as a module does, so the check never asked
- * the worker; loading the chunk again answers at once, since the browser
- * keeps a module that failed to load as failed. A probe past the worker then
+ * the worker; the loader, which asks for the chunk again under an address of
+ * its own, still cannot get it. A probe past the worker then
  * stands in for the worker's verdict that the server answers, so a down
  * server or a degraded worker keeps the offline view.
  *

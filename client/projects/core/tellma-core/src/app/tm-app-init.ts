@@ -40,6 +40,8 @@ import { TmSupport } from '../support/tm-support';
 import { TmUrls } from '../urls/tm-urls';
 import type { TmAppConfig } from './tm-app-config';
 import { tmIsChunkError } from './tm-chunk-error';
+import { tmLoadRetry, type TmLoadRetry } from './tm-load-retry';
+import { tmReimport } from './tm-reimport';
 
 // The startup sequence's initializers (spec 0024 §4.3), in parallel: the
 // Core chunk; the boot language's string pack and client tables, and
@@ -74,7 +76,7 @@ export interface TmRecentsModule {
  */
 export const TM_RECENTS_LOAD = new InjectionToken<() => Promise<TmRecentsModule>>('TM_RECENTS_LOAD', {
   providedIn: 'root',
-  factory: () => () => import('@tellma/core/recents' as string) as Promise<TmRecentsModule>,
+  factory: () => tmReimport(() => import('@tellma/core/recents' as string) as Promise<TmRecentsModule>, 'TmRecents'),
 });
 
 /** The leader election's entry point, as far as the startup reads it. Internal. */
@@ -91,7 +93,7 @@ export interface TmLeaderModule {
  */
 export const TM_LEADER_LOAD = new InjectionToken<() => Promise<TmLeaderModule | null>>('TM_LEADER_LOAD', {
   providedIn: 'root',
-  factory: () => () => import('@tellma/core/leader' as string) as Promise<TmLeaderModule>,
+  factory: () => tmReimport(() => import('@tellma/core/leader' as string) as Promise<TmLeaderModule>, 'ɵTmLeaderElection'),
 });
 
 /** A promise that never settles: the app does not start under the boot page. */
@@ -200,9 +202,12 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       // check and the support host.
       // An app torn down before either moment starts nothing.
       let alive = true;
-      inject(DestroyRef).onDestroy(() => (alive = false));
-      // The entry-point loads that failed, which the next navigation's end retries.
-      const retries: (() => void)[] = [];
+      // The entry points' loads, each tried again until it succeeds; the end of a navigation cuts a wait short.
+      let entryPoints: readonly TmLoadRetry[] = [];
+      inject(DestroyRef).onDestroy(() => {
+        alive = false;
+        entryPoints.forEach((entryPoint) => entryPoint.stop());
+      });
       // The page visits know when a navigation has ended for good and its
       // page has rendered, which is the first page's render: not the app's
       // frame before the router has placed a page, nor a redirect's, nor a
@@ -213,26 +218,19 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         // and the election revalidates a warm launch and connects the hub
         // (§7.2), neither of which the first frame waits for. Their entry
         // points load now, off the first frame. A failed load (a deploy
-        // that removed the chunk, a network blip) is retried at the end of
-        // each later navigation until it loads, each failure reported; a
-        // service that fails to start is reported and not retried. The worker registers once the app settles (spec 0024
-        // §5.4), and the update banner shows from then on; an update check
-        // loads the entry point itself.
-        const start = <M>(load: () => Promise<M | null>, type: (loaded: M) => Type<unknown>, where: string): void => {
-          load()
-            .then(
-              (loaded) => alive && loaded !== null && injector.get(type(loaded)),
-              (error: unknown) => {
-                retries.push(() => start(load, type, where));
-                // The failure goes on to the report below.
-                throw error;
-              },
-            )
-            .catch((error: unknown) => telemetry.error(error, { where }));
-        };
-        start(loadRecents, (recents) => recents.TmRecents, 'tm-recents');
-        start(loadLeader, (leader) => leader.ɵTmLeaderElection, 'tm-leader');
-        start(loadUpdates, (updates) => updates.TmUpdates, 'tm-updates');
+        // that removed the chunk, a network blip) is tried again after a wait
+        // that grows, when the server becomes reachable, and at the end of
+        // the next navigation (§7.2), each failure reported; a service that
+        // fails to start is reported and not retried. The worker registers
+        // once the app settles (spec 0024 §5.4), and the update banner shows
+        // from then on; an update check loads the entry point itself.
+        const start = <M>(load: () => Promise<M | null>, type: (loaded: M) => Type<unknown>, where: string): TmLoadRetry =>
+          tmLoadRetry(injector, where, load, (loaded) => alive && loaded !== null && injector.get(type(loaded)));
+        entryPoints = [
+          start(loadRecents, (recents) => recents.TmRecents, 'tm-recents'),
+          start(loadLeader, (leader) => leader.ɵTmLeaderElection, 'tm-leader'),
+          start(loadUpdates, (updates) => updates.TmUpdates, 'tm-updates'),
+        ];
         const load = (): void => {
           // An app torn down before its idle moment starts none of these.
           if (!alive) {
@@ -267,12 +265,12 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         }
       });
       // Entering a tenant route records it as the last tenant, for the next
-      // warm launch at `/`; each navigation's end also retries the failed
-      // entry-point loads, each once.
+      // warm launch at `/`; each navigation's end also tries the entry points
+      // that failed to load again.
       router.events.subscribe((event) => {
         const ended = event instanceof NavigationEnd;
         if (ended) {
-          retries.splice(0).forEach((retry) => retry());
+          entryPoints.forEach((entryPoint) => entryPoint.nudge());
         }
         const tenantId = ended ? tmRoutedTenant(event.urlAfterRedirects) : null;
         if (tenantId !== null && store.boot.read().lastTenantId !== tenantId) {

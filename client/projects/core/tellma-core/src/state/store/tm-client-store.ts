@@ -50,6 +50,9 @@ import {
 // response that lands after another user signed in never reaches the wrong
 // partition. When IndexedDB cannot open, the store runs on its mirror alone.
 
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
+
 /** One stored document: its value, the wire tag it was fetched under, and when it was written. */
 export interface TmStoredDoc<T> {
   /** The wire tag the document was fetched under, for documents that have one; else `null`. */
@@ -862,7 +865,9 @@ export class TmClientStore {
   #storedName(name: string): string {
     const format = tmDocFormat(this.#formats, name);
     if (format === undefined) {
-      throw new Error(`The client store has no format for the document '${name}'. Register its format before storing it.`);
+      // The advice is for whoever writes the call, so a production build drops it.
+      const advice = typeof ngDevMode !== 'undefined' && ngDevMode ? ' Register its format before storing it.' : '';
+      throw new Error(`The client store has no format for the document '${name}'.${advice}`);
     }
     return tmStoredName(name, format);
   }

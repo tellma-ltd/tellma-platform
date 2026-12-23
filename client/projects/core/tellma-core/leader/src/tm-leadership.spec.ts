@@ -325,6 +325,98 @@ describe('TmLeadership', () => {
     });
   });
 
+  describe('a realtime connection that fails to load', () => {
+    /** Opens a leader with realtime on whose connection fails to load while `lost` holds, and counts its loads. */
+    const losing = async (): Promise<{ readonly tab: TmLeaderTab; readonly loads: () => number; find(): void }> => {
+      let loads = 0;
+      let lost = true;
+      await rig.realtime(true);
+      const tab = await leader({ loseHub: () => (loads++, lost) });
+      await tmUntil(() => tab.telemetry.errors().length === 1);
+      return { tab, loads: () => loads, find: () => (lost = false) };
+    };
+
+    it('loads it again after a wait that grows, reports each failure, and connects once it loads', async () => {
+      const { tab, loads, find } = await losing();
+      // The jitter's lower bound, as the rig's random is 0: 1.6 s, then 3.2 s.
+      await tmAdvance(1_600);
+      expect(loads()).toBe(2);
+      expect(tab.telemetry.errors().length).toBe(2);
+      find();
+      await tmAdvance(3_199);
+      expect(tab.hubs).toEqual([]);
+      await tmAdvance(1);
+      expect(loads()).toBe(3);
+      expect(tab.hubs[0]?.starts).toBe(1);
+      tab.hubs[0]!.sink.state('connected');
+      expect(tab.leader.hubStatus().state).toBe('connected');
+      // Loaded, it is never loaded again.
+      await tmAdvance(600_000);
+      expect(loads()).toBe(3);
+    });
+
+    it('counts as a hub that is down: the status stays connecting since the start, and the polls begin after a minute', async () => {
+      const { tab, find } = await losing();
+      const { since } = tab.leader.hubStatus();
+      await tmAdvance(59_000);
+      expect(triggers(tab)).toEqual(['leader']);
+      await tmAdvance(1_000);
+      expect(tab.leader.hubStatus()).toEqual(expect.objectContaining({ state: 'connecting', since }));
+      expect(tab.events('tm.realtime.polling')).toEqual([{ cause: 'hub-down' }]);
+      expect(triggers(tab)).toEqual(['leader', 'poll']);
+      await tmAdvance(60_000);
+      expect(triggers(tab)).toEqual(['leader', 'poll', 'poll']);
+
+      // The recovered connection ends the polls.
+      find();
+      await tmUntil(() => tab.hubs.length === 1, { step: 10_000 });
+      tab.hubs[0]!.sink.state('connected');
+      const polls = triggers(tab).length;
+      await tmAdvance(180_000);
+      expect(triggers(tab).length).toBe(polls);
+    });
+
+    it('loads it at once when the server becomes reachable, and when a follower probes', async () => {
+      const { tab, loads, find } = await losing();
+      rig.api.setOnline(false);
+      TestBed.tick();
+      rig.api.setOnline(true);
+      await tmUntil(() => loads() === 2);
+      await tmUntil(() => tab.telemetry.errors().length === 2);
+      find();
+      const follower = rig.tab();
+      await tmUntil(() => tab.hubs.length === 1);
+      expect(loads()).toBe(3);
+      expect(follower.hubs).toEqual([]);
+    });
+
+    it('stops loading it when realtime goes off or the tab stops leading, and loads it once more when realtime comes back', async () => {
+      const { tab, loads } = await losing();
+      await rig.realtime(false);
+      await tmUntil(() => tab.leader.hubStatus().state === 'disabled');
+      await tmAdvance(600_000);
+      expect(loads()).toBe(1);
+
+      await rig.realtime(true);
+      await tmUntil(() => loads() === 2);
+      await tmUntil(() => tab.telemetry.errors().length === 2);
+      // One loop runs, not one per time realtime came on.
+      await tmAdvance(1_600);
+      expect(loads()).toBe(3);
+
+      tab.close();
+      await tmAdvance(600_000);
+      expect(loads()).toBe(3);
+    });
+
+    it("does not load it again for a change to the tenant's facts", async () => {
+      const { loads } = await losing();
+      await rig.realtime(true);
+      await tmPause();
+      expect(loads()).toBe(1);
+    });
+  });
+
   // --- Events ---
 
   describe('events', () => {

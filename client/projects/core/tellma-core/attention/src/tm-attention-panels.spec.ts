@@ -15,6 +15,7 @@ import {
   TmTrayPanelHarness,
 } from '@tellma/core-testing';
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
+import { provideTellmaIcons, type TmIconSource } from '@tellma/core-ui/icon';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { page } from 'vitest/browser';
 
@@ -207,6 +208,28 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => document.querySelector('tm-bell-panel') === null, "the bell's panel closes");
       expect(rig.attention.open()).toBeNull();
       expect(button('bell').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it("keep a feature's own icons through the arrivals, the buttons and both panels, which add only names the app lacks", async () => {
+      const own = { inbox: [['path', { d: 'M1 1h22' }]], 'check-check': [['path', { d: 'M2 2h20' }]] } satisfies Record<string, TmIconSource>;
+      const rig = await setUp({}, {}, [provideTellmaIcons(own)]);
+      await rig.put('inbox', tmFakeInboxSummary());
+      await rig.put('assignments', tmFakeAssignmentsSummary());
+      const drawn = (panel: string): string | null | undefined => document.querySelector(`tm-${panel}-panel tm-empty-state path`)?.getAttribute('d');
+      await openBell(rig);
+      await tmSettleUntil(() => drawn('bell') === 'M2 2h20', "the bell's empty state draws the feature's icon");
+      await openTray(rig);
+      await tmSettleUntil(() => drawn('tray') === 'M1 1h22', "the tray's empty state draws the feature's icon");
+    });
+
+    it('draw the empty states with icons of their own in an app that registers none', async () => {
+      const rig = await setUp();
+      await rig.put('inbox', tmFakeInboxSummary());
+      await rig.put('assignments', tmFakeAssignmentsSummary());
+      await openBell(rig);
+      await tmSettleUntil(() => document.querySelector('tm-bell-panel tm-empty-state path') !== null, "the bell's empty state draws its icon");
+      await openTray(rig);
+      await tmSettleUntil(() => document.querySelector('tm-tray-panel tm-empty-state path') !== null, "the tray's empty state draws its icon");
     });
 
     it('open their panel in the end drawer below lg, whose title stands in for the heading', async () => {
