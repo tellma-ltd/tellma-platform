@@ -19,7 +19,8 @@ import { TmOptionGroup } from './tm-option-group';
 /**
  * One selectable option of a `tm-select` or `tm-multi-select`. Displays
  * one property, captures another: `value` is what lands in the model; the
- * projected content is what the user sees.
+ * projected content is what the user sees, and an option without content
+ * shows its `label`.
  *
  * tm-option holds DATA + the content template; the real `[ngOption]` row is
  * rendered by the select inside its listbox (aria's Option directive must
@@ -34,7 +35,7 @@ import { TmOptionGroup } from './tm-option-group';
  */
 @Component({
   selector: 'tm-option',
-  template: `<ng-template #content><ng-content /></ng-template>`,
+  template: `<ng-template #content><ng-content>{{ label() }}</ng-content></ng-template>`,
 })
 export class TmOption<T> {
   /** The domain value captured into the model when this option is chosen. */

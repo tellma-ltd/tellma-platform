@@ -95,8 +95,10 @@ let nextId = 0;
  *   Every drop has a path that does not drag: Enter on a field, or a
  *   double-click on one with no fields under it, opens an "Add to" menu of
  *   the report type's targets, and the term lists reorder by keyboard. The splitter is a focusable separator.
- *   Adding a field is announced politely. A standard report's panel is
- *   inert, with a notice that says why.
+ *   Adding a field is announced politely. A report the user may not
+ *   edit, such as a standard one, keeps its panel readable and reachable by
+ *   keyboard: its controls are read-only or disabled, nothing in it drags,
+ *   and a notice says why.
  */
 @Component({
   selector: 'tm-report-studio',
@@ -157,8 +159,9 @@ let nextId = 0;
     </ng-template>
 
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
-    They load once the browser is idle, so opening the studio does not wait for them. -->
-    @defer (when idle()) {
+    They load once the browser is idle, so opening the studio does not wait for them, or at the first edit when that comes
+    first: an edit is checked and previewed in a browser that is never idle. -->
+    @defer (when idle() || state.details.dirty()) {
       <tm-studio-checks />
     }
 
@@ -174,7 +177,7 @@ let nextId = 0;
         [otherMin]="340"
         [ariaLabel]="text('panels')"
       >
-        <section tmSplitterPane="start" class="tm-report-studio__panel" data-theme="dark" [inert]="state.readOnly()">
+        <section tmSplitterPane="start" class="tm-report-studio__panel" data-theme="dark">
           <ng-container [ngTemplateOutlet]="panel" />
         </section>
         <section tmSplitterPane="end" class="tm-report-studio__preview" [attr.aria-label]="text('preview')">
@@ -184,7 +187,7 @@ let nextId = 0;
         </section>
       </tm-splitter>
     } @else if (state.view() === 'definition') {
-      <section class="tm-report-studio__panel tm-report-studio__panel--alone" data-theme="dark" [inert]="state.readOnly()">
+      <section class="tm-report-studio__panel tm-report-studio__panel--alone" data-theme="dark">
         <ng-container [ngTemplateOutlet]="panel" />
       </section>
     } @else {
@@ -233,7 +236,7 @@ let nextId = 0;
               size="sm"
               [root]="root"
               mode="fields"
-              draggable
+              [draggable]="!state.readOnly()"
               dateParts
               [ariaLabel]="text('fields')"
               (activate)="openAddTo($event)"
@@ -461,8 +464,8 @@ export class TmReportStudio {
     return id === null || !this.state.details.can.create() ? null : this.#router.parseUrl(this.#urls.create('core.Report', { clone: id }));
   });
 
-  // The checks' trigger: the semantics of `@defer (on idle)`, written as a
-  // signal the block reads with `when`. Angular keeps its idle trigger in
+  // One of the checks' two triggers, beside the first edit: the semantics of
+  // `@defer (on idle)`, written as a signal the block reads with `when`. Angular keeps its idle trigger in
   // @angular/core, which the app's first load carries, so the built-in
   // trigger would add its scheduler to every page's first load.
   /** Whether the browser has been idle since the studio's first render: the checks load. */
