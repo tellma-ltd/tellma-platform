@@ -423,14 +423,16 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
     },
   };
 
-  // --- Every change while dirty saves the draft; nothing is saved before the contract is known ---
+  // --- Every change of the working copy saves the draft; the save itself waits for the contract and for an edit, whose
+  // base is what the copy began as. A picked file that still uploads makes the record dirty and changes nothing a draft
+  // holds, so the copy itself is compared ---
   effect(
     () => {
-      const ready = contract() !== null;
+      contract();
       const model = record.model() as TmJsonObject;
       record.view.tabs();
       const staged = uploads(model);
-      if (ready && record.dirty()) {
+      if (model !== record.base()) {
         untracked(() => write(staged));
       }
     },

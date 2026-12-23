@@ -307,7 +307,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** Whether the record's data has landed: a read or a save filled it, or it is a new record. */
   readonly landed: WritableSignal<boolean>;
 
-  /** Whether the working copy differs from the base, by reference. */
+  /** Whether there are unsaved changes: the working copy differs from the base, by reference, or a picked file has yet to be stored. */
   readonly dirty: Signal<boolean>;
 
   /** The extras, by name. */
@@ -437,8 +437,9 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
     this.form = this.#build(init.rules);
     this.#ruled = init.rules !== undefined;
 
-    // --- Dirty by reference: a write copies the objects on its path, never the base ---
-    this.dirty = computed(() => this.mode() !== 'view' && this.model() !== this.base());
+    // --- Dirty by reference: a write copies the objects on its path, never the base. A file picked and not stored yet
+    // is in no field, so the uploads say it is held: Cancel and the leave guard ask before it goes too ---
+    this.dirty = computed(() => this.mode() !== 'view' && (this.model() !== this.base() || this.uploads.ɵheld()));
     this.refused = computed(() => tmDetailsRefused(this.extras(), this.id()));
     const { can } = init.source;
     this.can = {
@@ -601,8 +602,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * @param destroyRef - What ends the registration.
    */
   registerField(path: string, field: TmDetailsFieldRef, destroyRef: DestroyRef = inject(DestroyRef)): void {
-    this.fields.update((fields) => new Map(fields).set(path, field));
-    destroyRef.onDestroy(() => this.fields.update((fields) => (fields.get(path) === field ? without(fields, path) : fields)));
+    enroll(this.fields, path, field, destroyRef);
   }
 
   /**
@@ -613,10 +613,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * @param destroyRef - What ends the registration.
    */
   registerCollection(name: string, collection: TmDetailsCollectionRef, destroyRef: DestroyRef = inject(DestroyRef)): void {
-    this.collections.update((collections) => new Map(collections).set(name, collection));
-    destroyRef.onDestroy(() =>
-      this.collections.update((collections) => (collections.get(name) === collection ? without(collections, name) : collections)),
-    );
+    enroll(this.collections, name, collection, destroyRef);
   }
 
   /**
@@ -733,8 +730,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
       }
       return;
     }
-    this.tabs.update((all) => new Map(all).set(id, tabs));
-    destroyRef.onDestroy(() => this.tabs.update((all) => (all.get(id) === tabs ? without(all, id) : all)));
+    enroll(this.tabs, id, tabs, destroyRef);
   }
 
   /**
@@ -756,8 +752,7 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
    * @param destroyRef - What ends the registration.
    */
   registerScroller(id: string, element: HTMLElement, destroyRef: DestroyRef): void {
-    this.view.scrollers.update((scrollers) => new Map(scrollers).set(id, element));
-    destroyRef.onDestroy(() => this.view.scrollers.update((scrollers) => (scrollers.get(id) === element ? without(scrollers, id) : scrollers)));
+    enroll(this.view.scrollers, id, element, destroyRef);
   }
 
   /**
@@ -835,14 +830,20 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
 }
 
 /**
- * A map without one key.
+ * Lists a rendered part of the layout under its key until `destroyRef` ends.
+ * Its end leaves alone a later part listed under the same key.
  *
- * @param map - The map.
- * @param key - The key.
- * @returns A copy without it.
+ * @param parts - The parts, by key.
+ * @param key - The part's key.
+ * @param part - The part.
+ * @param destroyRef - What ends the listing.
  */
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
+function enroll<V>(parts: WritableSignal<ReadonlyMap<string, V>>, key: string, part: V, destroyRef: DestroyRef): void {
+  parts.update((all) => new Map(all).set(key, part));
+  destroyRef.onDestroy(() =>
+    parts.update((all) => {
+      const rest = new Map(all);
+      return all.get(key) === part && rest.delete(key) ? rest : all;
+    }),
+  );
 }

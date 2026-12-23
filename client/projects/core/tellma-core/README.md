@@ -1842,8 +1842,9 @@ export default class CustomerDetails {
 - **The record.** One Signal Forms form over the working copy, per record. Edit sends nothing: it
   keeps the server copy as the base, makes it the working copy and focuses the first registered
   field. A write through the form or `update(recipe)` copies the objects on its path, so the
-  record is dirty exactly when the working copy is another object than the base. Cancel asks
-  "Discard changes?" when dirty, then puts the base back and sends nothing.
+  record is dirty when the working copy is another object than the base, or while a picked file is
+  held that no field has yet: one that still uploads, or whose upload failed and waits for a retry.
+  Cancel asks "Discard changes?" when dirty, then puts the base back and sends nothing.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page
