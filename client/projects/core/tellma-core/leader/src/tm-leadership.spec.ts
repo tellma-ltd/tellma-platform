@@ -336,12 +336,12 @@ describe('TmLeadership', () => {
       return { tab, loads: () => loads, find: () => (lost = false) };
     };
 
-    it('loads it again after a wait that grows, reports each failure, and connects once it loads', async () => {
+    it('loads it again after a wait that grows, reports the repeated failure once, and connects once it loads', async () => {
       const { tab, loads, find } = await losing();
       // The jitter's lower bound, as the rig's random is 0: 1.6 s, then 3.2 s.
       await tmAdvance(1_600);
       expect(loads()).toBe(2);
-      expect(tab.telemetry.errors().length).toBe(2);
+      expect(tab.telemetry.errors().length).toBe(1);
       find();
       await tmAdvance(3_199);
       expect(tab.hubs).toEqual([]);
@@ -382,7 +382,7 @@ describe('TmLeadership', () => {
       TestBed.tick();
       rig.api.setOnline(true);
       await tmUntil(() => loads() === 2);
-      await tmUntil(() => tab.telemetry.errors().length === 2);
+      await tmPause();
       find();
       const follower = rig.tab();
       await tmUntil(() => tab.hubs.length === 1);

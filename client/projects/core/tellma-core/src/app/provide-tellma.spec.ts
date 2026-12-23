@@ -411,16 +411,16 @@ describe('the startup sequence', () => {
     const telemetry = TestBed.inject(TmFakeTelemetry);
     await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
 
-    // A navigation retries, and the load fails again: reported again.
+    // A navigation retries, and the load fails again: the same failure, reported once.
     await TestBed.inject(Router).navigateByUrl('/second');
-    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
     expect(load).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => setTimeout(resolve));
     // The next navigation retries, and the load now succeeds.
     load.mockImplementation(() => Promise.resolve({ ɵTmLeaderElection: TmCountedElection }));
     await TestBed.inject(Router).navigateByUrl('/third');
     await vi.waitFor(() => expect(electionsCreated).toBe(1));
     expect(load).toHaveBeenCalledTimes(3);
-    expect(telemetry.errors().length).toBe(2);
+    expect(telemetry.errors().length).toBe(1);
 
     // A loaded election is never loaded again.
     await TestBed.inject(Router).navigateByUrl('/fourth');
@@ -443,7 +443,6 @@ describe('the startup sequence', () => {
     await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
 
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2), { timeout: 5_000 });
-    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
     load.mockResolvedValue(module);
     const api = TestBed.inject(TmFakeApi);
     api.setOnline(false);
@@ -452,6 +451,8 @@ describe('the startup sequence', () => {
     TestBed.tick();
     expect(load).toHaveBeenCalledTimes(3);
     await vi.waitFor(() => expect(electionsCreated).toBe(1));
+    // The same failure twice is reported once.
+    expect(telemetry.errors().length).toBe(1);
   });
 
   it('tries no failed load again once the app is torn down', async () => {

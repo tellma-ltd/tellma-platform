@@ -10,6 +10,8 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Access;
+using Tellma.Core.Composition;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Client;
 using Tellma.Core.Users;
@@ -18,7 +20,8 @@ namespace Tellma.Core.Tests.Crud.Query
 {
     /// <summary>
     ///     The paths a query over a child entity may read, by how the caller holds the child's Read:
-    ///     through its owner alone, by a grant of its own, or both, each filtered and not. The cases
+    ///     through its owner alone, by a grant of its own, or both, each filtered and not, and the
+    ///     same along a chain of two owners, with or without a grant at each level. The cases
     ///     are one table the client's own rule is held to as well: this suite proves that the grants
     ///     of each case compose the access summary the table states and admit exactly the paths it
     ///     lists, and the client's suite proves that the same summary offers the same paths.
@@ -30,6 +33,9 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <summary>Every case of the shared table, by name.</summary>
         public static TheoryData<string> Cases => [.. Load().Cases.Select(static item => item.Name)];
 
+        /// <summary>Every case of the shared table's chain of owners, by name.</summary>
+        public static TheoryData<string> ChainCases => [.. Load().Chain.Cases.Select(static item => item.Name)];
+
         /// <summary>The test's cancellation token.</summary>
         private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -38,8 +44,46 @@ namespace Tellma.Core.Tests.Crud.Query
         public async Task The_callers_grants_compose_the_summary_and_admit_the_paths_the_shared_table_states(string name)
         {
             CaseTable table = Load();
-            PathCase item = table.Cases.Single(candidate => candidate.Name == name);
             await using QueryRig rig = new(static tellma => ClientModel.AddTo(tellma));
+            await CheckAsync(rig, table.Root, table.Paths, table.Cases.Single(candidate => candidate.Name == name), [ClientModel.Currencies, ClientModel.Customers, ClientModel.Contacts]);
+        }
+
+        [Theory]
+        [MemberData(nameof(ChainCases))]
+        public async Task The_callers_grants_along_a_chain_of_owners_compose_the_summary_and_admit_the_paths_the_shared_table_states(string name)
+        {
+            ChainTable chain = Load().Chain;
+            await using QueryRig rig = new(ComposeChain);
+            await CheckAsync(rig, chain.Root, chain.Paths, chain.Cases.Single(candidate => candidate.Name == name), [.. chain.Entities.Select(static entity => entity.Name)]);
+        }
+
+        [Fact]
+        public async Task The_chain_the_table_describes_is_the_models()
+        {
+            // The client's suite builds its entities from the table, so the table must say what the model says.
+            await using QueryRig rig = new(ComposeChain);
+            await using AsyncServiceScope scope = rig.Scope();
+            QuerySurfaces surfaces = scope.ServiceProvider.GetRequiredService<QuerySurfaces>();
+            Assert.All(Load().Chain.Entities, entity =>
+            {
+                TraversalFacts facts = surfaces.Facts(entity.Name)!;
+                Assert.Equal(entity.Projection.Order(StringComparer.Ordinal), facts.RelatedSelect.Order(StringComparer.Ordinal));
+                Assert.Equal(entity.Owner, facts.OwnerNavigation);
+                EntityDescriptor described = rig.Schema.FindEntity(entity.Name)!;
+                Assert.All(entity.Columns, column => Assert.NotNull(SchemaLookup.Property(described, column)));
+                Assert.All(entity.References, reference => Assert.Equal(reference.Value, SchemaLookup.Navigation(described, reference.Key)?.Target.Name));
+            });
+        }
+
+        /// <summary>Checks one case: the summary its grants compose, and the paths the traversal rule admits.</summary>
+        /// <param name="rig">The rig, over the case's model.</param>
+        /// <param name="rootName">The entity every path reads from.</param>
+        /// <param name="paths">The paths the case is asked about.</param>
+        /// <param name="item">The case.</param>
+        /// <param name="touched">The entities the paths touch.</param>
+        /// <returns>A task.</returns>
+        private static async Task CheckAsync(QueryRig rig, string rootName, IReadOnlyList<string> paths, PathCase item, string[] touched)
+        {
             rig.Grant([.. item.Grants.Select(static grant => (grant.Resource, AccessActions.Read, grant.Filter))]);
             await using AsyncServiceScope scope = rig.Scope();
             AccessEvaluator evaluator = scope.ServiceProvider.GetRequiredService<AccessEvaluator>();
@@ -55,7 +99,6 @@ namespace Tellma.Core.Tests.Crud.Query
                 scope.ServiceProvider.GetRequiredService<ISecurableRegistry>(),
                 evaluator,
                 QueryRig.Now);
-            string[] touched = [ClientModel.Currencies, ClientModel.Customers, ClientModel.Contacts];
             Assert.Equal(
                 item.Securables.OrderBy(static securable => securable.Resource, StringComparer.Ordinal),
                 me.Access.Securables
@@ -71,14 +114,14 @@ namespace Tellma.Core.Tests.Crud.Query
 
             IQueryTraversalRule rule = scope.ServiceProvider.GetRequiredService<IQueryTraversalRule>();
             QueryexEngine engine = scope.ServiceProvider.GetRequiredService<QueryexEngine>();
-            EntityDescriptor root = rig.Schema.FindEntity(table.Root)!;
-            IEnumerable<string> admitted = table.Paths.Where(path =>
+            EntityDescriptor root = rig.Schema.FindEntity(rootName)!;
+            IEnumerable<string> admitted = paths.Where(path =>
             {
                 DiscoveryResult discovery = engine.DiscoverQuery(
                     new QueryDiscoverySpec { Filter = FilterTree.Leaf(path + " = " + path) },
                     new DiscoveryOptions { Schema = rig.Schema, Root = root });
                 Assert.Contains(discovery.Paths, use => string.Join('.', use.Segments) == path);
-                return rule.Check(table.Root, discovery, entity => decisions[entity]).Count == 0;
+                return rule.Check(rootName, discovery, entity => decisions[entity]).Count == 0;
             });
             Assert.Equal(item.Reachable, admitted);
         }
@@ -112,6 +155,37 @@ namespace Tellma.Core.Tests.Crud.Query
             Assert.Contains(table.Cases, static item => !item.Reachable.Contains("Customer.CreditLimit") && item.Securables.Any(static securable => securable is { Resource: ClientModel.Contacts, HasDirectGrant: true }));
         }
 
+        [Fact]
+        public void The_table_keeps_every_way_to_hold_a_chain_of_owners()
+        {
+            // A grant at each level or none, filtered and not: every combination but no grant at all.
+            ChainTable chain = Load().Chain;
+            string[] levels = [StackModel.Gadgets, StackModel.Parts, StackModel.Notes];
+            HashSet<string> held =
+            [
+                .. chain.Cases.Select(item => string.Join('+', levels.Where(level => item.Grants.Any(grant => grant.Resource == level)))
+                    + (item.Grants.All(static grant => grant.Filter is not null) ? " filtered" : " unfiltered")),
+            ];
+
+            Assert.Equal(StackModel.Notes, chain.Root);
+            foreach (string[] combination in Enumerable.Range(1, 7).Select(bits => levels.Where((_, index) => (bits & (1 << index)) != 0).ToArray()))
+            {
+                Assert.Contains(string.Join('+', combination) + " filtered", held);
+                Assert.Contains(string.Join('+', combination) + " unfiltered", held);
+            }
+
+            // The top owner's column past its projection reads through two owners, and stops at a grant on the child between.
+            Assert.Contains(chain.Cases, static item => item.Reachable.Contains("GadgetPart.Gadget.CreatedAt") && item.Securables.Count(static securable => securable is { HasFilter: true, HasDirectGrant: false }) == 2);
+            Assert.Contains(chain.Cases, static item => item.Reachable.Contains("GadgetPart.Name") && !item.Reachable.Contains("GadgetPart.Gadget.CreatedAt") && item.Grants.Count == 2);
+        }
+
+        /// <summary>Composes the model of the chain: a gadget, its part and the part's note.</summary>
+        /// <param name="tellma">The composition's builder.</param>
+        private static void ComposeChain(TellmaBuilder tellma)
+        {
+            _ = tellma.AddFeature(StackModel.Feature<GadgetService<SmGadget>>(static contribution => contribution.Entity<SmGizmo>()));
+        }
+
         /// <summary>Reads the shared table copied beside the suite.</summary>
         /// <returns>The table.</returns>
         private static CaseTable Load()
@@ -125,7 +199,23 @@ namespace Tellma.Core.Tests.Crud.Query
         /// <param name="Root">The child entity every path reads from.</param>
         /// <param name="Paths">The paths each case is asked about.</param>
         /// <param name="Cases">The cases.</param>
-        private sealed record CaseTable(string Root, IReadOnlyList<string> Paths, IReadOnlyList<PathCase> Cases);
+        /// <param name="Chain">The cases of a child whose owner is a child itself.</param>
+        private sealed record CaseTable(string Root, IReadOnlyList<string> Paths, IReadOnlyList<PathCase> Cases, ChainTable Chain);
+
+        /// <summary>The shared table's chain of owners.</summary>
+        /// <param name="Root">The last child of the chain, which every path reads from.</param>
+        /// <param name="Entities">The entities the paths touch, as far as the rule reads them.</param>
+        /// <param name="Paths">The paths each case is asked about.</param>
+        /// <param name="Cases">The cases.</param>
+        private sealed record ChainTable(string Root, IReadOnlyList<ChainEntity> Entities, IReadOnlyList<string> Paths, IReadOnlyList<PathCase> Cases);
+
+        /// <summary>One entity of the chain, from which the client's suite builds its own.</summary>
+        /// <param name="Name">The entity's name.</param>
+        /// <param name="Columns">The columns the paths read.</param>
+        /// <param name="References">The targets of its navigations, by the navigation's name.</param>
+        /// <param name="Owner">The navigation to its owner; null for an entity that is no child.</param>
+        /// <param name="Projection">Its related projection.</param>
+        private sealed record ChainEntity(string Name, IReadOnlyList<string> Columns, IReadOnlyDictionary<string, string> References, string? Owner, IReadOnlyList<string> Projection);
 
         /// <summary>One case: how the caller holds the entities, and what follows.</summary>
         /// <param name="Name">What the case shows.</param>

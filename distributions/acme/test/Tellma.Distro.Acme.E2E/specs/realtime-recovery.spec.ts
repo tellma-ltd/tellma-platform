@@ -87,11 +87,16 @@ test.describe('a lost realtime file', () => {
       cast,
       text,
     }) => {
+      // The two waits for the file alone may take longer than the usual minute.
+      test.setTimeout(150_000);
       await signInAs(page, cast.user);
       const hub = watchHub(page);
       const file = await loseFile(page, marker);
       await page.goto('/1/customers');
-      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+      // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
+      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible({
+        timeout: 20_000,
+      });
       // A mark on this document, which a new document does not carry.
       await page.evaluate(() => ((window as AcmeLiveWindow).__acmeLive = true));
 

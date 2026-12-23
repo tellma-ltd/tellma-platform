@@ -253,7 +253,8 @@ test.describe('assignments across people and tabs', () => {
   }) => {
     const cast = ASSIGNMENT_CASTS[lang];
     await signInAs(page, cast.assigner);
-    await page.goto('/1');
+    // Warm first: while the service worker installs, the page's chunk may wait longer than the test does.
+    await warmUp(page, '/1');
     await expect(attentionButton(page, 'tray')).toBeVisible();
 
     // In Arabic too, the English label's start finds the page.

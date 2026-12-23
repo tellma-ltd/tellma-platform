@@ -30,6 +30,45 @@ function rig(securables: TmAccessSummary['securables'], options: TmEntityRigOpti
   return tmEntityRig({ ...options, access: { securables, ...options.access } });
 }
 
+/**
+ * The rig's options for the shared table's chain of owners, whose entities
+ * the recorded model lacks: each is a recorded entity with the columns, the
+ * navigations and the related projection the table gives it, which the
+ * server's suite holds to its own model.
+ */
+function ownerChain(): TmEntityRigOptions {
+  const { chunk, summaries } = tmTestEntities();
+  const base = chunk.entities.find((entity) => entity.name === 'acme.CustomerContact')!;
+  const summary = summaries.find((entity) => entity.name === base.name)!;
+  const json = (name: string): string => name[0]!.toLowerCase() + name.slice(1);
+  const entities = cases.chain.entities.map(({ name, columns, references, owner, projection }) => {
+    const targets = references as Readonly<Record<string, string>>;
+    return {
+      ...base,
+      name,
+      kind: owner === null ? ('stack' as const) : ('child' as const),
+      owner: owner === null ? undefined : { entity: targets[owner]!, navigation: owner, collection: 'Rows' },
+      relatedSelect: projection,
+      properties: [
+        ...columns.map((column) => ({ ...base.properties[0]!, name: column, json: json(column) })),
+        ...Object.keys(targets).map((navigation) => ({ ...base.properties[1]!, name: `${navigation}Id`, json: `${json(navigation)}Id`, foreignKeyOf: navigation })),
+      ],
+      navigations: Object.entries(targets).map(([navigation, target]) => ({
+        ...base.navigations[0]!,
+        name: navigation,
+        json: json(navigation),
+        foreignKey: `${navigation}Id`,
+        target,
+        kind: navigation === owner ? ('owner' as const) : ('reference' as const),
+      })),
+    };
+  });
+  return {
+    chunk: { ...chunk, entities: [...chunk.entities, ...entities] },
+    summaries: entities.map(({ name, kind }) => ({ ...summary, name, kind })),
+  };
+}
+
 describe('TmPermissions', () => {
   afterEach(() => TestBed.resetTestingModule());
 
@@ -353,40 +392,9 @@ describe('TmPermissions', () => {
         expect(cases.paths.filter((path) => permissions.reachable(cases.root, path)())).toEqual(reachable);
       });
 
-      it('walks a chain of owners as the root while no child in it is held directly, and stops at the first other navigation', async () => {
-        // No recorded child has a child of its own, so one is added under acme.CustomerContact.
-        const { chunk } = tmTestEntities();
-        const contact = chunk.entities.find((entity) => entity.name === 'acme.CustomerContact')!;
-        const note: TmEntitiesChunk = {
-          ...chunk,
-          entities: [
-            ...chunk.entities,
-            {
-              ...contact,
-              name: 'acme.ContactNote',
-              owner: { entity: 'acme.CustomerContact', navigation: 'Contact', collection: 'Notes' },
-              navigations: [{ ...contact.navigations[0]!, name: 'Contact', json: 'contact', foreignKey: 'CustomerId', target: 'acme.CustomerContact' }],
-            },
-          ],
-        };
-        const summaries = [{ ...tmTestEntities().summaries.find((entity) => entity.name === 'acme.CustomerContact')!, name: 'acme.ContactNote' }];
-        const paths = ['Contact.Email', 'Contact.Customer.CreditLimit', 'Contact.Customer.Currency.DecimalPlaces'];
-        const reach = async (contactDirect: boolean): Promise<string[]> => {
-          const { permissions } = await rig(
-            [
-              grant('acme.ContactNote', 'Read', true, false),
-              grant('acme.CustomerContact', 'Read', true, contactDirect),
-              grant('acme.Customer', 'Read', true),
-            ],
-            { chunk: note, summaries },
-          );
-          return paths.filter((path) => permissions.reachable('acme.ContactNote', path)());
-        };
-
-        expect(await reach(false)).toEqual(['Contact.Email', 'Contact.Customer.CreditLimit']);
-        TestBed.resetTestingModule();
-        // The contact's own grant makes its owner any other entity, though the contact itself still reads as the root.
-        expect(await reach(true)).toEqual(['Contact.Email']);
+      it.each(cases.chain.cases)('offers the paths the server admits along a chain of owners: $name', async ({ securables, reachable }) => {
+        const { permissions } = await rig(securables, ownerChain());
+        expect(cases.chain.paths.filter((path) => permissions.reachable(cases.chain.root, path)())).toEqual(reachable);
       });
 
       it('takes a summary that does not say how the child is held for a direct grant', async () => {

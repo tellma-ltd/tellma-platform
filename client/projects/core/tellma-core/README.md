@@ -563,7 +563,9 @@ A load that no press asks for recovers by itself: the entry points the startup l
 render (`/leader`, `/updates` and `/recents`) and the leader's `/realtime`. One attempt at a time, it
 is tried again after 2 s, then after waits that double to 5 minutes, each ±20 %, and at once when the
 server becomes reachable, when a navigation ends (the startup's entry points) or when a follower
-probes (`/realtime`). Each failure is reported. Until `/leader` loads, the tab holds no lock and does
+probes (`/realtime`). With no server in reach nothing is tried again until it is back; only the first
+load runs then, since the service worker may hold the file. A failure that repeats is reported once,
+until one of another kind follows it, and nothing is reported once the app or the leadership ends. Until `/leader` loads, the tab holds no lock and does
 not poll, and its `hubStatus` stays `connecting`; while `/realtime` recovers, the hub counts as down,
 so the status line says that live updates are paused, and the leader polls after a minute.
 

@@ -202,12 +202,9 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       // check and the support host.
       // An app torn down before either moment starts nothing.
       let alive = true;
-      // The entry points' loads, each tried again until it succeeds; the end of a navigation cuts a wait short.
+      // The entry points' loads, each tried again until it succeeds or the app ends; a navigation's end cuts a wait short.
       let entryPoints: readonly TmLoadRetry[] = [];
-      inject(DestroyRef).onDestroy(() => {
-        alive = false;
-        entryPoints.forEach((entryPoint) => entryPoint.stop());
-      });
+      inject(DestroyRef).onDestroy(() => (alive = false));
       // The page visits know when a navigation has ended for good and its
       // page has rendered, which is the first page's render: not the app's
       // frame before the router has placed a page, nor a redirect's, nor a
@@ -220,7 +217,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         // points load now, off the first frame. A failed load (a deploy
         // that removed the chunk, a network blip) is tried again after a wait
         // that grows, when the server becomes reachable, and at the end of
-        // the next navigation (§7.2), each failure reported; a service that
+        // the next navigation (§7.2), a repeated failure reported once; a service that
         // fails to start is reported and not retried. The worker registers
         // once the app settles (spec 0024 §5.4), and the update banner shows
         // from then on; an update check loads the entry point itself.

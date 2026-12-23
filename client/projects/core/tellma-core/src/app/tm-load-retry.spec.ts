@@ -10,8 +10,9 @@ import { provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-t
 import { tmLoadRetry, type TmLoadRetry } from './tm-load-retry';
 
 // A load tried again until it succeeds: the waits that double up to a cap,
-// their jitter, what cuts a wait short, that two attempts never overlap, and
-// what ends the attempts.
+// their jitter, what cuts a wait short, that two attempts never overlap, that
+// none runs with no server in reach, what is reported, and what ends the
+// attempts.
 
 /** What a browser throws for a module that failed to load. */
 const LOST = new TypeError('Failed to fetch dynamically imported module');
@@ -72,14 +73,15 @@ describe('tmLoadRetry', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('waits twice as long after each failure, up to 5 minutes, and reports each', async () => {
+  it('waits twice as long after each failure, up to 5 minutes, and reports the repeated failure once', async () => {
     await start();
     const waits: number[] = [];
     for (let index = 0; index < 10; index++) {
       waits.push(await nextWait());
     }
     expect(waits).toEqual([2, 4, 8, 16, 32, 64, 128, 256, 300, 300].map((seconds) => seconds * 1_000));
-    expect(TestBed.inject(TmFakeTelemetry).errors().length).toBe(11);
+    expect(load).toHaveBeenCalledTimes(11);
+    expect(TestBed.inject(TmFakeTelemetry).errors().length).toBe(1);
     load.mockResolvedValue('module');
     await nextWait();
     expect(use).toHaveBeenCalledTimes(1);
@@ -117,6 +119,54 @@ describe('tmLoadRetry', () => {
     expect(load).toHaveBeenCalledTimes(1);
     await online(true);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('tries nothing while the server is unreachable, however long, and once when it becomes reachable', async () => {
+    await start();
+    await online(false);
+    retry.nudge();
+    await vi.advanceTimersByTimeAsync(600_000);
+    retry.nudge();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await online(true);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(await nextWait()).toBe(2_000);
+  });
+
+  it('tries when the server is back even if it went between two looks, as no look at it sees every change', async () => {
+    await start();
+    // The wait ends while the server is unreachable, which is over before the app looks again.
+    TestBed.inject(TmFakeApi).setOnline(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    await online(true);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failure again only when its kind changes, whatever address the file was asked for at', async () => {
+    const errors = (): number => TestBed.inject(TmFakeTelemetry).errors().length;
+    const lost = (address: string): TypeError => new TypeError(`Failed to fetch dynamically imported module: https://acme.example/chunk-A.js${address}`);
+    load.mockRejectedValue(lost(''));
+    await start();
+    for (const address of ['#1', '#2', '#13']) {
+      load.mockRejectedValue(lost(address));
+      await nextWait();
+    }
+    expect(errors()).toBe(1);
+    // The server's return is no news of the file.
+    await online(false);
+    await online(true);
+    expect(errors()).toBe(1);
+
+    // The file loads and its own code fails; then it is lost again.
+    load.mockRejectedValue(new SyntaxError('The module does not export that name.'));
+    await nextWait();
+    await nextWait();
+    expect(errors()).toBe(2);
+    load.mockRejectedValue(lost('#17'));
+    await nextWait();
+    expect(errors()).toBe(3);
   });
 
   it('never runs two attempts at once: nothing cuts in while one is in flight', async () => {
@@ -157,6 +207,46 @@ describe('tmLoadRetry', () => {
     fail();
     await vi.advanceTimersByTimeAsync(600_000);
     expect(load).toHaveBeenCalledTimes(2);
+    // The first load of each start is all that was reported.
+    expect(TestBed.inject(TmFakeTelemetry).errors().length).toBe(1);
+  });
+
+  it.each<[string, (settle: { resolve: (loaded: string) => void; reject: (error: unknown) => void }) => void]>([
+    ['fails', ({ reject }) => reject(LOST)],
+    ['succeeds, and whose use throws', ({ resolve }) => resolve('module')],
+  ])('ends with the app: an attempt in flight that then %s leaves no report, no rejection and no timer', async (_, settle) => {
+    const rejected = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+    window.addEventListener('unhandledrejection', rejected);
+    try {
+      let attempt!: Parameters<typeof settle>[0];
+      load.mockImplementation(() => new Promise((resolve, reject) => (attempt = { resolve, reject })));
+      use.mockImplementation(() => {
+        throw new Error('The service failed to start.');
+      });
+      await start();
+      const telemetry = TestBed.inject(TmFakeTelemetry);
+
+      TestBed.resetTestingModule();
+      settle(attempt);
+      await vi.advanceTimersByTimeAsync(600_000);
+      // The browser tells of a rejection nobody caught in a task of its own.
+      vi.useRealTimers();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(rejected).not.toHaveBeenCalled();
+      expect(telemetry.errors()).toEqual([]);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('unhandledrejection', rejected);
+    }
+  });
+
+  it('ends with the app while it waits', async () => {
+    await start();
+    TestBed.resetTestingModule();
+    expect(vi.getTimerCount()).toBe(0);
+    retry.nudge();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('reports a use that throws, and does not load again for it', async () => {
