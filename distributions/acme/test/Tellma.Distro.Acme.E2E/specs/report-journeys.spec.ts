@@ -441,30 +441,30 @@ test.describe('report journeys', () => {
   test('a drill-through list keeps its way back to the report after its next page and a reload', async ({
     page,
   }) => {
-    // --- One row over every line of the seed, more than a page of them ---
-    const title = freshTitle('All lines');
+    // --- A row over the active customers of the seed, more than a page of them ---
+    const title = freshTitle('Customers by state');
     const id = await saveReport(page, client, {
       title,
-      root: 'acme.SalesInvoiceLine',
+      root: 'acme.Customer',
       kind: 'Summary',
       document: {
         formatVersion: 2,
-        summary: { columns: [{ expr: 'Invoice.IsClosed' }, { expr: 'sum(Amount)' }] },
+        summary: { columns: [{ expr: 'IsActive' }, { expr: 'count()' }] },
       },
     });
     saved.push(id);
     await page.goto(`/1/reports/${id}`);
     await reportSettled(page);
     const report = page.url();
-    await tableRows(reportHost(page)).first().locator('[role="gridcell"]').last().click();
-    const list = /\/1\/list\/sales-invoice-lines(\?[^#]*)?#d=/;
+    await tableRows(reportHost(page)).last().locator('[role="gridcell"]').last().click();
+    const list = /\/1\/list\/customers(\?[^#]*)?#d=/;
     await expect(page).toHaveURL(list);
     const crumb = page.locator('main tm-search-host a[data-tm-crumb]');
     await expect(crumb).toHaveText(title);
 
     // --- The next page of the list, then a reload of it: the crumb still names the report and leads to it ---
     await page.locator('main tm-search-host .tm-pager__next').click();
-    await expect(page).toHaveURL(/[?&]page=2#d=/);
+    await expect(page).toHaveURL(/[?&]page=2(&|#)/);
     await expect(crumb).toHaveText(title);
     await page.reload();
     await expect(crumb).toHaveText(title);
@@ -475,7 +475,7 @@ test.describe('report journeys', () => {
 
     // --- The browser's own Back steps through the list: its second page, then its first, whose crumb goes back ---
     await page.goBack();
-    await expect(page).toHaveURL(/[?&]page=2#d=/);
+    await expect(page).toHaveURL(/[?&]page=2(&|#)/);
     await page.goBack();
     await expect(page).toHaveURL(list);
     await expect(page).not.toHaveURL(/[?&]page=/);

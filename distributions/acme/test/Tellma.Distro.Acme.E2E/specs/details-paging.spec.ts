@@ -5,6 +5,8 @@
 
 import { type BrowserContext, type Page } from '@playwright/test';
 
+import { signInAs } from '@tellma/core-testing/e2e';
+
 import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   arabicDigits,
@@ -163,7 +165,7 @@ test.describe("the details page's pager", () => {
     page,
     cast,
   }) => {
-    await openTenant(page, cast.user);
+    await signInAs(page, cast.user);
     await page.setViewportSize({ width: 1440, height: 900 });
     // The chunks the page downloads that hold the pager; the last check waits for every one read.
     const pagers: string[] = [];
