@@ -727,10 +727,10 @@ export class TmDetailsFrame implements OnInit {
   });
 
   /** The pager of a record opened from a search page, once its chunk has loaded; `null` otherwise. */
-  protected readonly paging = this.controller.ɵpaging.asReadonly();
+  protected readonly paging = this.controller.ɵpaging;
 
   /** Whether the pager's chunk is loading, which holds Refresh back. */
-  protected readonly pagerLoading = computed(() => this.controller.ɵpagerState() === 'loading');
+  protected readonly pagerLoading = this.controller.ɵpagerLoading;
 
   /** The page actions' ids: `details.*` on an entity's page, `settings.*` on a settings page. */
   protected readonly ids = computed(() => {
@@ -858,8 +858,8 @@ export class TmDetailsFrame implements OnInit {
   /** Why the Actions trigger is disabled when the record's actions could not load. */
   protected readonly offlineReason = computed(() => this.#l10n.ɵtext('tm.errors.offline.title')());
 
-  /** Whether Save may run now: in edit or create mode, over a record that has landed, with no write in flight. */
-  protected readonly saveEnabled = computed(() => !this.#viewing() && !this.controller.busy() && (this.controller.record()?.landed() ?? false));
+  /** Whether Save may run now. */
+  protected readonly saveEnabled = this.controller.ɵsavable;
 
   /** Whether New may run now. */
   protected readonly createEnabled = computed(() => this.#viewing() && this.controller.source().can.create());

@@ -57,7 +57,7 @@ import { ɵtmLoad } from '@tellma/core/entity';
 import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsRefreshOptions, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
-import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
+import type { TmDetailsPaging } from './tm-details-paging';
 import { type TmDetailsHostView, TmDetailsRecordState } from './tm-details-record';
 import type { TmDetailsLinkHost, TmDetailsRecall } from './tm-details-restore';
 import type { TmDetailsSaveHost, TmDetailsSummaryView } from './tm-details-save';
@@ -201,14 +201,6 @@ let restoreModule: typeof import('./tm-details-restore') | null = null;
 const loadRestore = (): Promise<typeof import('./tm-details-restore')> =>
   import('./tm-details-restore').then((chunk) => (restoreModule = chunk));
 
-/**
- * Loads the draft writer's chunk, which a record loads as it enters edit or
- * create mode.
- *
- * @returns The chunk's exports.
- */
-const loadDraft = (): Promise<typeof import('./tm-details-draft')> => import('./tm-details-draft');
-
 /** The loader of the chunk that resumes a draft, which a test may replace to fail the load. Internal. */
 export const ɵtmDetailsResumeLoader: {
   /** Loads the chunk and resolves its exports. */
@@ -229,38 +221,31 @@ export const ɵtmDetailsContextLoader: {
   forget: () => void;
 } = { load: () => import('./tm-details-page-context'), forget: () => contextModule.set(null) };
 
-/**
- * Loads the page context's chunk.
- *
- * @returns The chunk's exports.
- */
-const loadContext = (): Promise<typeof import('./tm-details-page-context')> =>
-  ɵtmDetailsContextLoader.load().then((chunk) => {
-    contextModule.set(chunk);
-    return chunk;
-  });
+/** Loads the page context's chunk, which every page of this tab then builds its context with. */
+const loadContext = (): Promise<void> => ɵtmDetailsContextLoader.load().then((chunk) => contextModule.set(chunk));
 
 /**
- * Loads the pager's chunk, which a record opened from a search page loads
- * as it opens.
- *
- * @returns The chunk's exports.
+ * The pager's chunk loader, which the search page calls as it opens a row,
+ * so the pager loads beside the navigation; the details page calls it for a
+ * record opened from a search page. A test may replace it to hold or fail
+ * the load. Internal.
  */
-const loadPaging = (): Promise<typeof import('./tm-details-paging')> => import('./tm-details-paging');
+export const ɵtmDetailsPagingLoader: {
+  /** Loads the pager's chunk and resolves its exports. */
+  load: () => Promise<typeof import('./tm-details-paging')>;
+} = { load: () => import('./tm-details-paging') };
 
-/** The save flow's chunk loader, which a test may replace to fail the load. Internal. */
+/** How long Refresh waits for the pager's code before it shows without it, in milliseconds. */
+const PAGER_WAIT_MS = 3_000;
+
+/**
+ * The save flow's chunk loader, which a record calls ahead as it enters edit
+ * or create mode. A test may replace it to fail the load. Internal.
+ */
 export const ɵtmDetailsSaveLoader: {
   /** Loads the save flow's chunk and resolves its exports. */
   load: () => Promise<typeof import('./tm-details-save')>;
 } = { load: () => import('./tm-details-save') };
-
-/**
- * Loads the save flow's chunk, which a record prefetches as it enters edit or
- * create mode.
- *
- * @returns The chunk's exports.
- */
-const loadSave = (): Promise<typeof import('./tm-details-save')> => ɵtmDetailsSaveLoader.load();
 
 /**
  * Registers the page's context, in the place of the one the page published
@@ -569,7 +554,6 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** The read's state: `loading`, `ready` or `error`. */
   readonly status: Signal<TmDetailsStatus> = computed(() => {
     const record = this.#record();
-    const read = this.#read.status();
     if (this.#layoutFailure() !== null) {
       return 'error';
     }
@@ -577,26 +561,23 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // A failed read under the edit of a landed record keeps the edit; any other shows the error state.
       return record !== null && record.landed() && record.mode() !== 'view' ? 'ready' : 'error';
     }
-    if (read === 'error') {
-      // A failure the edit answered: the record stays on screen.
-      return record !== null && record.landed() && record.key === this.#routed().key ? 'ready' : 'loading';
-    }
-    if (read === 'loading' || read === 'reloading') {
-      return 'loading';
-    }
-    return record !== null && record.landed() && record.key === this.#routed().key ? 'ready' : 'loading';
+    // A read whose failure the edit answered leaves the record on screen, as one that settled does.
+    return !this.reading() && this.#here() ? 'ready' : 'loading';
   });
+
+  /**
+   * Whether Save may run now: in edit or create mode, over a record that has
+   * landed, with no write in flight, and not while the error state shows, as
+   * when a new record's layout or rules did not load. Internal.
+   */
+  readonly ɵsavable: Signal<boolean> = computed(() => this.mode() !== 'view' && this.#record()!.landed() && !this.#busy() && this.status() !== 'error');
 
   /** The read's failure, while the error state shows. */
   readonly error: Signal<TmApiError | null> = computed(() => {
     if (this.status() !== 'error') {
       return null;
     }
-    const failure = this.#layoutFailure();
-    if (failure !== null) {
-      return failure;
-    }
-    return apiErrorOf(this.#read.error());
+    return this.#layoutFailure() ?? apiErrorOf(this.#read.error());
   });
 
   /** A refresh that failed while the record is edited, which the status strip shows; `null` otherwise. */
@@ -616,10 +597,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * Whether a quiet read runs over the record on screen, which leaves every
    * control as it was, Edit included. Internal.
    */
-  readonly ɵrereading: Signal<boolean> = computed(() => {
-    const record = this.#record();
-    return this.reading() && !this.loud() && record !== null && record.landed() && record.key === this.#routed().key;
-  });
+  readonly ɵrereading: Signal<boolean> = computed(() => this.reading() && !this.loud() && this.#here());
 
   /** The pager through the search results the page was opened from, once its chunk has loaded; `null` elsewhere. Internal. */
   readonly ɵpaging = signal<TmDetailsPaging | null>(null);
@@ -633,12 +611,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly ɵlist: Signal<string> = computed(() => this.ɵpaging()?.list() ?? this.#urls.search(this.source().entity));
 
   /**
-   * Where the pager stands: `none` on a page opened elsewhere, `loading`
-   * while its chunk loads, then `ready`, or `failed` when it could not load.
-   * Internal: the frame holds Refresh back while it loads, so the trailing
-   * group appears whole.
+   * Whether the pager's chunk loads, which ends when it lands, fails or
+   * takes too long. Internal: the frame holds Refresh back meanwhile, so the
+   * trailing group appears whole.
    */
-  readonly ɵpagerState = signal<'none' | 'loading' | 'ready' | 'failed'>('none');
+  readonly ɵpagerLoading = signal(false);
 
   /**
    * Whether a record is held under a running read: a refresh, a step, a
@@ -699,18 +676,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Focuses the Edit button, once the frame renders it. */
   ɵfocusEdit: () => void = () => undefined;
 
-  /** The server copy's display name, as a signal of parts, for the title. */
+  /** The server copy's display name, for the title: a signal of its parts, and one of its text. */
   readonly #recordName = computed(() => {
     const record = this.#record();
-    const entity = record?.entity();
-    return record === null || entity === undefined ? null : this.#names.parts(record.source.entity, entity as TmJsonObject);
-  });
-
-  /** The server copy's display name, as text. */
-  readonly #recordText = computed(() => {
-    const record = this.#record();
-    const entity = record?.entity();
-    return record === null || entity === undefined ? null : this.#names.of(record.source.entity, entity as TmJsonObject);
+    const entity = record?.entity() as TmJsonObject | undefined;
+    return record === null || entity === undefined ? null : { parts: this.#names.parts(record.source.entity, entity), text: this.#names.of(record.source.entity, entity) };
   });
 
   /** The routed record's cached display name, for a fresh open and the error state. */
@@ -740,14 +710,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     }
     const name = this.#recordName();
     if (name !== null && this.status() !== 'error') {
-      return { parts: name(), text: this.#recordText()?.() ?? '' };
+      return { parts: name.parts(), text: name.text() };
     }
     const cached = this.#cachedName();
-    const parts = cached?.parts() ?? null;
-    if (parts !== null) {
-      return { parts, text: cached?.text() ?? '' };
+    const parts = cached?.parts();
+    if (parts) {
+      return { parts, text: cached!.text() ?? '' };
     }
-    return this.status() === 'error' ? { parts: null, text: this.#entities.label(source.entity)() } : { parts: null, text: '' };
+    return { parts: null, text: this.status() === 'error' ? this.#entities.label(source.entity)() : '' };
   });
 
   /** Why Edit is disabled for a fact the user can act on, or `null`. */
@@ -961,8 +931,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         return;
       }
       untracked(() => {
-        void loadSave().catch(() => undefined);
-        void loadDraft().then(
+        void ɵtmDetailsSaveLoader.load().catch(() => undefined);
+        void import('./tm-details-draft').then(
           (chunk) => {
             if (!this.#destroyed && this.#record() === record) {
               chunk.ɵtmDetailsDraftWriter(this.#draftHost(), record);
@@ -1215,7 +1185,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    */
   async save(): Promise<boolean> {
     const record = this.#record();
-    if (record === null || record.mode() === 'view' || !record.landed() || this.#busy()) {
+    if (record === null || !this.ɵsavable()) {
       return false;
     }
     this.#busy.set(true);
@@ -1223,7 +1193,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     try {
       let chunk: typeof import('./tm-details-save');
       try {
-        chunk = await ɵtmLoad(loadSave);
+        chunk = await ɵtmLoad(ɵtmDetailsSaveLoader.load);
       } catch (error) {
         // The save flow did not load, as when the network dropped: the edit stays, and the presenter says so.
         void this.#present(error as TmApiError, 'save');
@@ -1698,6 +1668,16 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
+   * Whether the record on screen is the routed one, landed.
+   *
+   * @returns Whether it is.
+   */
+  #here(): boolean {
+    const record = this.#record();
+    return record !== null && record.landed() && record.key === this.#routed().key;
+  }
+
+  /**
    * Loads the layout's component and, beside it, the declaration's rules:
    * the layout renders once both are in hand, after the record on screen
    * has taken the rules, and a failure of either is the layout's.
@@ -1709,7 +1689,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     const rulesLoader = untracked(this.descriptor).declaration['validate'] as
       | (() => Promise<TmEntityRules<T> | { readonly default: TmEntityRules<T> }>)
       | undefined;
-    const component = reflectComponentType(layout as Type<unknown>) !== null ? (layout as Type<unknown>) : null;
+    const component = reflectComponentType(layout as Type<unknown>) && (layout as Type<unknown>);
     // With no rules to wait for, a component renders at once.
     if (component !== null && rulesLoader === undefined) {
       this.#layout.set(component);
@@ -1718,9 +1698,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     try {
       const [loaded, rules] = await Promise.all([component ?? (layout as TmLazyComponent)(), rulesLoader?.()]);
       if (run === this.#layoutRun) {
-        this.#rules = typeof rules === 'function' ? rules : rules?.default;
-        if (this.#rules !== undefined) {
-          this.#record()?.ɵrules(this.#rules);
+        const own = typeof rules === 'function' ? rules : rules?.default;
+        // A loader that answers without rules failed too: the form must not render as if they had passed.
+        if (rulesLoader && typeof own !== 'function') {
+          throw new Error('No rules loaded.');
+        }
+        this.#rules = own;
+        if (own) {
+          this.#record()?.ɵrules(own);
         }
         this.#layout.set(typeof loaded === 'function' ? loaded : loaded.default);
       }
@@ -1907,44 +1892,33 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       paging.sync(id, from, page);
       return;
     }
-    if (from === null || this.ɵpagerState() === 'loading') {
+    if (from === null || this.ɵpagerLoading()) {
       return;
     }
-    this.ɵpagerState.set('loading');
-    loadPaging().then(
-      (chunk) => {
-        if (this.#destroyed) {
-          return;
-        }
-        this.ɵpaging.set(runInInjectionContext(this.#injector, () => new chunk.TmDetailsPaging(this.#pagingHost())));
-        this.ɵpagerState.set('ready');
+    // A load that fails or hangs leaves the pager's slot empty and gives Refresh back; the next record that carries
+    // a source tries again, and a load that lands late still brings the pager.
+    const settle = (): void => this.ɵpagerLoading.set(false);
+    this.ɵpagerLoading.set(true);
+    setTimeout(settle, PAGER_WAIT_MS);
+    ɵtmDetailsPagingLoader.load().then((chunk) => {
+      // Of two loads, a hung one and the next record's, the first to land makes the pager.
+      if (!this.#destroyed && this.ɵpaging() === null) {
+        const create = (): TmDetailsPaging =>
+          new chunk.TmDetailsPaging({
+            descriptor: this.descriptor,
+            mode: this.mode,
+            status: this.status,
+            title: computed(() => this.title().text),
+            shown: computed(() => this.#record()?.id() ?? null),
+            announce: (message) => this.#announce(message),
+            navigate: (url, extras) => this.#navigate(url, extras),
+          });
+        this.ɵpaging.set(runInInjectionContext(this.#injector, create));
         // The record routed now, which a step may have moved while the chunk loaded.
         this.#page(untracked(this.#routed).id);
-      },
-      () => {
-        // The pager's slot stays empty; Refresh shows, and the next record that carries a source tries again.
-        if (!this.#destroyed) {
-          this.ɵpagerState.set('failed');
-        }
-      },
-    );
-  }
-
-  /**
-   * What the pager reads from the host and asks of it.
-   *
-   * @returns The pager's host.
-   */
-  #pagingHost(): TmDetailsPagingHost {
-    return {
-      descriptor: this.descriptor,
-      mode: this.mode,
-      status: this.status,
-      title: computed(() => this.title().text),
-      shown: computed(() => this.#record()?.id() ?? null),
-      announce: (message) => this.#announce(message),
-      navigate: (url, extras) => this.#navigate(url, extras),
-    };
+      }
+      settle();
+    }, settle);
   }
 
   /**

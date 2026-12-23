@@ -6,8 +6,8 @@
  * validation schema every record's form gets, and the page action bar that
  * ends a page hatch's compact header. It loads with the first
  * details route; the edit controls load on the first edit, a child grid's
- * grid once it nears the viewport, the pager with the first record opened
- * from a search page, and the entity picker's Create and Edit page when a
+ * grid once it nears the viewport, the pager as a search page opens a
+ * record, and the entity picker's Create and Edit page when a
  * picker opens it.
  *
  * @packageDocumentation
@@ -21,6 +21,9 @@
 // --- The routed host, the source page, and the loader of the picker's Create and Edit page ---
 export { TmDetailsHost, ɵtmDetailsPickerPage } from './src/tm-details-host';
 export { TmDetailsPage } from './src/tm-details-page';
+
+// --- The pager's loader, which the search page calls as it opens a row ---
+export { ɵtmDetailsPagingLoader } from './src/tm-details-controller';
 
 // --- The page's action bar, which the compact header ends with, and a page outside the host renders too ---
 export { TmPageActionBar } from './src/tm-page-action-bar';

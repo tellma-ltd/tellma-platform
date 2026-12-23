@@ -1062,6 +1062,56 @@ describe('the details host', () => {
     expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
   });
 
+  it.each([
+    ['nothing', undefined],
+    ['a module with no default export', {}],
+    ['a default export that is no rules function', { default: { currencyId: 'required' } }],
+  ])("shows the error state when the declaration's rules loader resolves with %s, and loads both on Try again", async (_, answer) => {
+    let empty = true;
+    const validate = vi.fn(() => Promise.resolve((empty ? answer : { default: currencyRule }) as never));
+    await start(undefined, { validate });
+    const layouts = tmLoadTestPage.mock.calls.length;
+    const page = await open('/17/customers/5');
+    await errorState('the error state renders');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect([validate.mock.calls.length, tmLoadTestPage.mock.calls.length - layouts]).toEqual([1, 1]);
+
+    // Still without rules, Try again loads both and shows the error state again.
+    errorButton('Try again').click();
+    await tmSettleUntil(() => validate.mock.calls.length === 2, 'the rules load again');
+    await tmSettle();
+    await errorState('the error state renders again');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(tmLoadTestPage.mock.calls.length - layouts).toBe(2);
+
+    empty = false;
+    errorButton('Try again').click();
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
+    expect(await page.getErrorState()).toBeNull();
+    const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
+    expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
+  it("saves no new record whose declaration's rules did not load, and offers Save once they have", async () => {
+    let empty = true;
+    await start(undefined, { validate: () => Promise.resolve((empty ? {} : { default: currencyRule }) as never) });
+    await open('/17/customers/new');
+    await errorState('the error state renders');
+    const save = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.tm-details__save');
+    const controller = router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController);
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(save()?.disabled ?? true).toBe(true);
+    expect(await controller.save()).toBe(false);
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+
+    empty = false;
+    errorButton('Try again').click();
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
+    await tmSettleUntil(() => save()?.disabled === false, 'Save is offered');
+    const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
+    expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
   it("waits for the form's uploads before Save writes, and writes once they settle", async () => {
     await start();
     const page = await openCustomer(5);

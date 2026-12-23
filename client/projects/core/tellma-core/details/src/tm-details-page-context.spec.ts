@@ -9,7 +9,7 @@ import { TmEntities, type TmJsonObject, tmPage } from '@tellma/core';
 import { TmPageContextHarness } from '@tellma/core-testing';
 
 import { tmEntityRig } from '../../src/entity/tm-entity.testing.util';
-import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
+import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails } from './tm-details-context';
 import { ɵtmDetailsContextLoader } from './tm-details-controller';
 import { TmDetailsPage } from './tm-details-page';
@@ -18,6 +18,9 @@ import { type TmDetailsSource, tmEntitySource } from './tm-details-source';
 // The context a settings page publishes: a source page of kind `settings`
 // publishes its category, mode and dirty state, and no entity; until the
 // context's code lands, a minimal context of the page's own stands for it.
+// A record's page keeps the same minimal context for as long as that code is
+// late, and for good when it fails, so its identity and its visit's
+// telemetry never depend on it.
 
 /** A layout that shows the record's name. */
 @Component({
@@ -121,5 +124,55 @@ describe('the settings page context', () => {
     const context = TestBed.inject(TmPageContextHarness).current();
     expect(context).toMatchObject({ kind: 'settings', status: 'ready', state: { category: 'general', mode: 'view', dirty: false }, errors: [] });
     expect(context?.entity).toBeUndefined();
+  });
+});
+
+describe("a record's page context while its code is not in", () => {
+  /** What lands the held load of the context's code, and what fails it. */
+  let held: { readonly land: () => void; readonly fail: () => void };
+
+  beforeEach(() => {
+    const { load } = ɵtmDetailsContextLoader;
+    const gate = new Promise<void>((resolve, reject) => (held = { land: resolve, fail: () => reject(new Error('The chunk failed to load.')) }));
+    // Each page asks for the load, and a rejection each one hears is no failure of the test's own.
+    gate.catch(() => undefined);
+    // The code stays loaded for the whole file once any page has loaded it: forgotten, the page waits for the held load.
+    ɵtmDetailsContextLoader.forget();
+    ɵtmDetailsContextLoader.load = () => gate.then(load);
+    onTestFinished(() => {
+      ɵtmDetailsContextLoader.load = load;
+    });
+  });
+
+  it.each(['late', 'failed'] as const)('keeps the identity, title, status and visit of the page when the code is %s', async (how) => {
+    const rig = await tmEntityRig({ access: { isSystem: true } });
+    let answer!: (value: TmJsonObject) => void;
+    rig.api.respond('customers/get', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    const contexts = TestBed.inject(TmPageContextHarness);
+    const visits = (): readonly Readonly<Record<string, unknown>>[] =>
+      rig.telemetry
+        .recent()
+        .filter((item) => item.name === 'tm.page.visit')
+        .map((item) => item.props);
+    await rig.router.navigateByUrl('/17/customers/5');
+    await tmSettleUntil(() => contexts.current()?.entity === 'acme.Customer' && answer !== undefined, 'the page publishes its context');
+    if (how === 'failed') {
+      held.fail();
+      await tmSettle();
+    }
+
+    // --- The page is named and followed from the minimal context, before the record lands and after ---
+    const page = { kind: 'details', entity: 'acme.Customer', routeTemplate: '/:t/customers/:id' };
+    expect(contexts.current()).toMatchObject({ ...page, status: 'loading', state: { id: 5, mode: 'view', dirty: false } });
+    answer(RECORD);
+    await tmSettleUntil(() => contexts.current()?.status === 'ready', 'the record lands');
+    expect(contexts.current()).toMatchObject({ ...page, status: 'ready', title: 'C-005 - Customer 5', state: { id: 5, mode: 'view', dirty: false }, errors: [] });
+
+    // --- Its visit ends ready, timed to the record ---
+    const before = visits().length;
+    await rig.router.navigateByUrl('/17/customers');
+    await tmSettleUntil(() => visits().length > before, 'the visit is reported');
+    expect(visits()[before]).toMatchObject({ entry: 'navigation', outcome: 'ready' });
+    held.land();
   });
 });
