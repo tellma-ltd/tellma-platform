@@ -423,3 +423,40 @@ Every other measure is within 0.01 of what it was.
   `chunk-retry`, failed on the second run in both languages and passed in both when run alone. Its route sends every chunk
   through the test process, and the page watch shows the page drawn right after the 5 s wait for its title ended. It does
   not reach the code of this round, but it is fragile on a busy machine: it failed once in the first delivery's runs too.
+
+## Size after the merge
+
+With PC-FB54 and PC-FB50 merged in, `@tellma/core` measured 58.07 KB against its limit of 58. PC-FB54 and this batch each
+fitted alone. The first bundle held the same code twice in three places, and two loops the platform does in one call. No
+limit, text or public API changed.
+
+- **One base64url decoder.** The profile cookie and the search URL's `#d=` payload each had their own. Both now use
+  `tmDecodeBase64Url` (`src/json/tm-base64-url.ts`). The payload still refuses padding, which the cookie accepts.
+- **One parser of a JSON object.** The payload used its own copy of `tmParseJsonObject`. The shared one lets an array
+  through, but both readers of the payload refuse it, as it has no `filter`.
+- **One load that runs once.** The locale write's loader repeated the metadata loaders' helper, now `tmLoadOnce`
+  (`src/app/tm-load-once.ts`). One difference: a chunk that loads but whose service cannot be created is tried again on the
+  next change, as a failed load is. Before, that failure was kept.
+- **`tmAppConfigOf`** flattens the nested providers with `flat(Infinity)`, in the same depth-first order.
+- **The string packs' reserved names** are compared with the key's first segment.
+
+Of the code that grew in the two batches, what must run when chunks fail stays in the first bundle. The wait for a renewed
+session (about 0.06 KB) has no lazy home: the leader tab and the session flows both use it, and the flows' chunk is at 3.99
+of 4.
+
+| Measure, KB gzip | Merged | Now | Limit |
+|---|---|---|---|
+| `@tellma/core` | 58.07 | 57.91 | 58 |
+| `@tellma/core`, cap line | 57.98 | 57.82 | 58 |
+| `/errors` | 6.49 | 6.49 | 6.5 |
+| Session flows chunk | 3.99 | 3.99 | 4 |
+| `/search`, import dialog chunk | 4.96 | 4.96 | 5 |
+| Acme `initialJs` | not measured | 243.89 | warns at 244 |
+| Acme `searchRoute` | not measured | 121.79 | 122 |
+| Acme `detailsRoute` | not measured | 94.13 | 94.5 |
+| Acme first frame | not measured | 56.36 | 56.5 |
+
+Checks, all clean: client `build`, `size:check`, `typecheck`, `typecheck:emitted`, `lint` and `api:check` (no report changed);
+`lint:test`, 624 passed; the 30 unit spec files of the folders touched, 523 passed; the Acme Release build. Browser, one
+project at a time with no retries: `chunk-retry`, `recovery-reload`, `session`, `session-sign-out` and `store-boot`, 25 passed
+in each language, and `rtl-boot`, 3 passed, which runs in the English project only.

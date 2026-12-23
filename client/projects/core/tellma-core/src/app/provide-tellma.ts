@@ -186,18 +186,8 @@ export function provideTellma(config: TmAppConfig): EnvironmentProviders {
  * ```
  */
 export function tmAppConfigOf(appConfig: ApplicationConfig): TmAppConfig | null {
-  // Walk the providers depth first, since provider lists nest freely.
-  const pending: unknown[] = [...appConfig.providers];
-  while (pending.length > 0) {
-    const provider = pending.shift();
-    if (Array.isArray(provider)) {
-      pending.unshift(...(provider as unknown[]));
-    } else if (typeof provider === 'object' && provider !== null) {
-      const config = configs.get(provider);
-      if (config !== undefined) {
-        return config;
-      }
-    }
-  }
-  return null;
+  // Provider lists nest freely.
+  const providers = (appConfig.providers as readonly unknown[]).flat(Infinity) as object[];
+  const own = providers.find((provider) => configs.has(provider));
+  return (own && configs.get(own)) ?? null;
 }

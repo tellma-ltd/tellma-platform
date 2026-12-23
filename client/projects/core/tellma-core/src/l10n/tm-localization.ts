@@ -24,6 +24,7 @@ import { firstValueFrom } from 'rxjs';
 import { TM_API_HOST } from '../api/tm-api-host';
 import { ɵTM_APP_CONFIG, type TmLanguageDefinition, type TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
+import { tmLoadOnce } from '../app/tm-load-once';
 import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
@@ -143,8 +144,8 @@ export class TmLocalization {
   /** The locale write, once the first change it saves has loaded it. */
   readonly #writer = signal<TmLocaleWrite | undefined>(undefined);
 
-  /** The locale write's load, while it runs or once it succeeded. */
-  #writerLoad: Promise<TmLocaleWrite> | undefined;
+  /** Loads the locale write's chunk once and creates the writer; a failed load is tried again on the next change. */
+  readonly #loadWriter = tmLoadOnce(async () => this.#injector.get((await import('./tm-locale-write')).TmLocaleWrite));
 
   /** The languages whose strings have loaded. */
   readonly #loadedLanguages = signal<ReadonlySet<string>>(new Set());
@@ -643,18 +644,6 @@ export class TmLocalization {
     if (from.calendar !== this.#calendarCode()) {
       this.#telemetry.event('tm.l10n.calendar-changed', { from: from.calendar, to: this.#calendarCode() });
     }
-  }
-
-  /** Loads the locale write's chunk once and creates the writer; a failed load is tried again on the next change. */
-  #loadWriter(): Promise<TmLocaleWrite> {
-    this.#writerLoad ??= import('./tm-locale-write').then(
-      ({ TmLocaleWrite: writer }) => this.#injector.get(writer),
-      (error: unknown) => {
-        this.#writerLoad = undefined;
-        throw error;
-      },
-    );
-    return this.#writerLoad;
   }
 
   /** Points Transloco and `<html lang dir>` at a language. */
