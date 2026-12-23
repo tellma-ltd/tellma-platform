@@ -138,7 +138,8 @@ the startup gate validates.
   sweep's, the storage key's and the staging quota's indexes.
 - **Standalone table types**: every `contribution.TableType<T>()` class, in `dbo` under its class
   name unless its `[TableType]` says otherwise. `CoreFeature` contributes `IdList`, `BigIdList`,
-  `GuidList`, `StringList`, `DateList`, `IdStampList`, `VersionTagList` and `UserPreferenceList`.
+  `GuidList`, `StringList`, `DateList`, `IdStampList`, `BigIdStampList`, `VersionTagList` and
+  `UserPreferenceList`.
 - **The platform collation** (`DatabaseCollations.Platform`) and named default constraints.
 
 Standalone types follow the entity rules: enums by name, timestamps `datetimeoffset(3)` unless

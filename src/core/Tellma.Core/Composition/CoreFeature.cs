@@ -428,6 +428,7 @@ namespace Tellma.Core.Composition
                 .TableType<StringList>()
                 .TableType<DateList>()
                 .TableType<IdStampList>()
+                .TableType<BigIdStampList>()
                 .TableType<VersionTagList>();
         }
     }

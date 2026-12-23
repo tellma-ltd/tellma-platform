@@ -87,6 +87,7 @@ namespace Tellma.Core.Tests.Crud.Writes
                 .OnDelete<PwTicket>(Deleted<PwTicket>)
                 .OnDelete<PwLabel>(Deleted<PwLabel>)
                 .OnDelete<PwNode>(Deleted<PwNode>)
+                .OnDelete<PwBig>(Deleted<PwBig>)
                 .OnUpdate<PwTicket>(Updated<PwTicket>)
                 .OnUpdate<PwLabel>(Updated<PwLabel>)
                 .OnSave<PwTicket>(static _ => new SaveReceipt(Committed, 1, 0, 0))
@@ -160,15 +161,21 @@ namespace Tellma.Core.Tests.Crud.Writes
         }
 
         [Fact]
-        public async Task A_delete_comparing_stamps_on_a_long_keyed_stack_is_a_bad_request_before_any_round_trip()
+        public async Task Stamps_ride_the_delete_of_a_long_keyed_stack_beside_their_ids_and_a_missing_one_is_refused_at_its_id()
         {
+            _rig.Grant((PipelineWriteModel.Bigs, AccessActions.Read, null), (PipelineWriteModel.Bigs, AccessActions.Delete, null));
+            const long id = int.MaxValue + 1L;
             await using AsyncServiceScope scope = _rig.Scope();
             EntityService<PwBig, long> bigs = scope.ServiceProvider.GetRequiredService<EntityService<PwBig, long>>();
 
-            BadRequestException refused = await Assert.ThrowsAsync<BadRequestException>(() => bigs.DeleteByIdsAsync([1L], [DateTimeOffset.UnixEpoch], Token));
+            _ = await bigs.DeleteByIdsAsync([id, 2L], [Stamp, Stamp.AddSeconds(1)], Token);
+            DeleteSpec<PwBig>.ByIds spec = Assert.IsType<DeleteSpec<PwBig>.ByIds>(Assert.Single(_rig.Script.Batches[0].Of(ScriptedKind.Delete)).Statement);
+            Assert.Equal([id, 2L], spec.Ids.Cast<long>());
+            Assert.Equal([Stamp, Stamp.AddSeconds(1)], spec.ExpectedStamps!);
 
-            Assert.Equal(PipelineWriteModel.Bigs, refused.Arguments!["resource"]);
-            Assert.Equal(0, _rig.Script.RoundTrips);
+            ValidationException missing = await Assert.ThrowsAsync<ValidationException>(() => bigs.DeleteByIdsAsync([id, 2L], [null, Stamp], Token));
+            Assert.Equal([$"Ids[0] {ValidationCodes.ConcurrencyStampRequired}"], Lines(missing));
+            Assert.Equal(1, _rig.Script.RoundTrips);
         }
 
         [Fact]

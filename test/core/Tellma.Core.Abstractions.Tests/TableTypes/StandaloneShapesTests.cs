@@ -31,14 +31,17 @@ namespace Tellma.Core.Abstractions.Tests.TableTypes
             Assert.NotNull(id.GetCustomAttribute<KeyAttribute>());
         }
 
-        [Fact]
-        public void The_stamp_list_carries_an_id_and_a_seven_digit_stamp()
+        [Theory]
+        [InlineData(typeof(IdStampList), typeof(int))]
+        [InlineData(typeof(BigIdStampList), typeof(long))]
+        public void Each_stamp_list_carries_an_id_and_a_seven_digit_stamp(Type list, Type key)
         {
-            PropertyInfo[] properties = typeof(IdStampList).GetProperties();
+            PropertyInfo[] properties = list.GetProperties();
 
-            Assert.Equal(["Id", "ModifiedAt"], properties.Select(static property => property.Name));
+            Assert.Equal([("Id", key), ("ModifiedAt", typeof(DateTimeOffset))], properties.Select(static property => (property.Name, property.PropertyType)));
+            Assert.NotNull(properties[0].GetCustomAttribute<KeyAttribute>());
             Assert.Equal("datetimeoffset(7)", properties[1].GetCustomAttribute<ColumnAttribute>()!.TypeName);
-            Assert.NotNull(typeof(IdStampList).GetCustomAttribute<TableTypeAttribute>());
+            Assert.NotNull(list.GetCustomAttribute<TableTypeAttribute>());
         }
 
         [Fact]

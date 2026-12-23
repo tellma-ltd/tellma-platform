@@ -4833,6 +4833,20 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 grants: new[] { "tellma_app" });
 
             migrationBuilder.CreateTableType(
+                name: "BigIdStampList",
+                physicalName: "BigIdStampList_85e3c51b",
+                schema: "dbo",
+                scope: "tellma.tenant",
+                definitionHash: "85e3c51b34c0fe7e9bcf3f574d378bc43829780f515e414e2a5d5a1d1701b1a6",
+                columns: new[]
+                {
+                    new TableTypeColumnDefinition { Name = "Id", StoreType = "bigint" },
+                    new TableTypeColumnDefinition { Name = "ModifiedAt", StoreType = "datetimeoffset(7)" },
+                },
+                primaryKey: new[] { "Id" },
+                grants: new[] { "tellma_app" });
+
+            migrationBuilder.CreateTableType(
                 name: "DateList",
                 physicalName: "DateList_566fd984",
                 schema: "dbo",
@@ -5172,7 +5186,7 @@ namespace Tellma.Core.Migrator.TestDistribution.Migrations
                 primaryKey: new[] { "Id" },
                 grants: new[] { "tellma_app" });
 
-            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_bf85c846", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_f612bd5c", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
+            migrationBuilder.CleanupTableTypes(scope: "tellma.tenant", keepList: new[] { "AssignmentsList_6194a486", "DashboardSharesList_b6944ebc", "DashboardWidgetsList_e7b998df", "DashboardsList_d0198e7d", "ExportsList_c26beccc", "ImportsList_a76843f4", "JobsList_bf85c846", "NotificationsList_45bbd83e", "OutgoingEmailAttachmentsList_69b8bfd2", "OutgoingEmailsList_c103cd34", "PermissionsList_c3b8a544", "ReportSharesList_5677d1f4", "ReportsList_e6b7b69d", "RoleMembershipsList_fd20e92d", "RolesList_1c112254", "SchedulesList_d3b566e0", "SettingEntriesList_609d1ba0", "SettingsList_546e3508", "SupportRequestsList_6f034c58", "UsersList_cd4bd58d", "AssignmentRequestList_5bd62995", "BigIdList_7629c0a3", "BigIdStampList_85e3c51b", "DateList_566fd984", "EmailDeliveryEventList_f9c9c1c7", "GuidList_922aa933", "IdList_9b0dfe3c", "IdStampList_36427f71", "JobLeaseList_17bf60e1", "JobOutcomeList_f612bd5c", "JobProgressList_33eeb232", "JobRequestList_f3ef6d1d", "NotificationPreferenceList_61bf7917", "NotificationRequestList_ce85c577", "NotificationRowList_09a87408", "NotificationSliceList_29aa6852", "OutgoingEmailOutcomeList_9ab65983", "ScheduleNextList_e422990c", "ShareGrantList_ac865ac1", "StringList_bb8903a2", "UserInvitationOutcomeList_42e4ff20", "UserPreferenceList_8b1ed724", "VersionTagList_e552f6b8", "GadgetsList_d6f3f00e" });
         }
 
         /// <inheritdoc />
