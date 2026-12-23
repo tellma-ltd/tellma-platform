@@ -178,7 +178,7 @@ public sealed class ApiOptions
     public int ConcurrentExportsPerUser { get; set; } = 2;
     public int ConcurrentImportsPerUser { get; set; } = 1;
     public int ConcurrentBlobReadsPerUser { get; set; } = 8;                   // a caller's own allowance of the tenant's (§8.2)
-    public int BlobReadQueuePerUser { get; set; }                              // a caller's own queue (§8.2)
+    public int BlobReadQueuePerUser { get; set; } = 256;                       // a caller's own queue (§8.2)
     public int ConcurrentBlobReadsPerTenant { get; set; } = 32;
     public int BlobReadQueuePerTenant { get; set; } = 256;
     public int ConcurrentReportsPerUser { get; set; } = 4;                     // the interactive lane (§8.2)
@@ -431,9 +431,10 @@ The rules:
   in, it is discarded before validation (spec 0015 §6.2); only an import reports
   `Import.LanguageNotConfigured` at the path.
 - **The group's own name is refused.** `name` is no member of an entity with a `Name` group: it is never
-  sent, in details and save results alike. A body carrying it, at any depth, is 400 `bad-request` naming
-  its path, because skipping it would lose what the caller typed. This is the one exception to skipping
-  an unknown member. An entity with an ordinary `Name` sends and takes `name` like any other property.
+  sent, in details and save results alike. A body carrying it, at any depth, is 400 `bad-request` with
+  `arguments.reason = "localized-member"` and the member's place in `arguments.path`
+  (`entities[3].name`), because skipping it would lose what the caller typed. This is the one exception to
+  skipping an unknown member. An entity with an ordinary `Name` sends and takes `name` like any other property.
 - **Source generation.** `TellmaApiJsonContext` (`Tellma.Core.Abstractions.Api`, metadata mode)
   covers every request and result record of §3.3–§3.4, the records the problem body's `errors` and
   `errorDetails` carry, `RowPage`, `QueryRowSet`, `RelatedEntities` and the scalar types; entity,
@@ -671,14 +672,15 @@ platform wrote. It is moved to the request's own clause: the last of `filters`, 
 
 ### 3.5 Query rows
 
-The service answers `query` with spec 0012's `RowPage` and `get-by-parent-ids` with a bare
-`QueryRowSet` (spec 0015 §5.4); the wire wraps both in one envelope. A `QueryRowSet` is one typed
+The service answers `query` and `get-by-parent-ids` with spec 0012's `RowPage`, the latter with rows alone
+(spec 0015 §5.4); the wire writes both as one envelope. A `QueryRowSet` is one typed
 buffer per column plus a null bitmap per nullable column, filled by the data-access reader through
 typed getters. The response's `rows` is the row set (the page's `Rows` on `query`); on `query`,
 `count` and `countCapped` come from the page's `Count` and `ancestors` from its `Ancestors`, each
-absent when not requested. `localized` is `true` when a text the caller wrote read a localized field
-(spec 0010 §F.24), and absent otherwise: the answer then depends on the reader's language, so a client
-that switches language reads it again. A report's result carries the same member (spec 0033).
+absent when not requested. `localized` is `true` when a clause of the query read a localized field, the
+default order, a named filter and a service's search included (spec 0015 §5.2), and absent otherwise: the
+answer then depends on the reader's language, so a client that switches language reads it again. A
+report's result carries the same member (spec 0033 §9.1).
 This spec owns the row set's JSON converter, which writes row-major arrays with `Utf8JsonWriter`,
 switching on the buffer's element type once per column. `long[]` and `decimal[]` cells are strings
 (§3.2). It writes a column's `Type` (spec 0008 §7.1) as the type's name without the `Qx` prefix
@@ -687,7 +689,11 @@ switching on the buffer's element type once per column. `long[]` and `decimal[]`
 
 ```csharp
 // Tellma.Core.Abstractions.Data (spec 0012) — the members this spec uses
-public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors, int? CountCap);   // Count: the capped count when CountCap was given; cap + 1 means more than the cap
+// Count: the capped count when CountCap was given; cap + 1 means more than the cap
+public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors, int? CountCap)
+{
+    public bool Localized { get; init; }
+}
 
 public sealed class QueryRowSet
 {
@@ -1314,7 +1320,14 @@ verdicts as this surface reports them: `Provisioning` → 404 `tenant-not-found`
 `tenant-schema-behind` with `Retry-After: 30` (spec 0012 §4.3); `ReadOnly` → a mutation without
 `AllowWhenReadOnly` 403 `tenant-read-only`, everything else served; `Frozen` → every mutation 403
 `tenant-frozen`, reads served; `Suspended` → 403 `tenant-suspended`; `Retired` or unknown id → 404
-`tenant-not-found`. A sensitive securable on a session below the
+`tenant-not-found`.
+
+**A membership nobody can verify,** because the database or the catalog is out of reach or the check timed
+out (spec 0014 §12.1), is 503 `dependency-unavailable` only for a caller who already knows the tenant: one
+with a cached connection, or an active row in their own tenant list. Anyone else gets the 404, and the
+failure is logged.
+
+A sensitive securable on a session below the
 configured assurance is 401 `step-up-required` with `WWW-Authenticate: Bearer
 error="insufficient_user_authentication", acr_values="<acr>", max_age=<seconds>` (spec 0003); the
 SPA re-authenticates through `/bff/login` and repeats the request. A caller without an `auth_time`
@@ -1480,7 +1493,7 @@ RFC 9457, `application/problem+json`:
 { "type": "https://tellma.com/problems/validation", "title": "Validation failed", "status": 422,
   "detail": "Correct the highlighted values and try again.", "instance": "4bf92f3577b34da6a3ce929d0e0e4736",
   "code": "validation", "arguments": { "scope": "fields" },
-  "errors": [ { "path": "entities[0].name1", "code": "Required", "message": "The Name (E) field is required.", "arguments": { "property": "Name1" } },
+  "errors": [ { "path": "entities[0].name1", "code": "Required", "message": "The Name (E) field is required.", "arguments": { "property": "Name" } },
               { "path": "entities[0].parentId", "code": "Tree.Cycle", "message": "A center cannot be its own ancestor.", "arguments": { } } ],
   "errorDetails": null }
 ```
@@ -1567,6 +1580,7 @@ the problems the framework raises before a handler runs:
 | Cause | Status | `code` |
 |---|---|---|
 | Malformed JSON, `MaxDepth` overflow | 400 | `bad-request`, `arguments.reason = "malformed-json"` |
+| A body that names a multilingual group (§3.1) | 400 | `bad-request`, `arguments.reason = "localized-member"` and `arguments.path` |
 | The cookie challenge on an API endpoint without a session (§5.2) | 401 | `unauthenticated` — the SPA tells it apart from `step-up-required` |
 | A bearer credential on a cookie-only surface (§5.2) | 401 | `unsupported-credential` |
 | A route miss under a tenant prefix | 404 | `route-not-found` — the SPA reads it as a sign of an outdated client (spec 0024 §5.6); an entity miss stays `not-found` |
@@ -1626,7 +1640,7 @@ partition key is the principal; every rejection is 429 with `Retry-After` and
 | `tellma-reports` | `{tenantId}:{sub}:{lane}` | interactive: `ConcurrentReportsPerUser` 4 concurrent, queue `ReportQueuePerUser` 8; batch: `ConcurrentBatchReportsPerUser` 6, queue `BatchReportQueuePerUser` 24; both oldest-first |
 | `tellma-test-notifications` | `{sub}` | `TestNotificationsPerHourPerUser` 10, fixed window of an hour |
 | `tellma-telemetry` | `{sub}` | `TelemetryBatchesPerMinutePerUser` 60, sliding window of 6 segments, queue 0 |
-| `tellma-blobs`, the caller's own allowance | `{tenantId}:{sub}` | `ConcurrentBlobReadsPerUser` 8 concurrent, queue `BlobReadQueuePerUser` oldest-first |
+| `tellma-blobs-user`, the caller's own allowance, implied by `tellma-blobs` | `{tenantId}:{sub}` | `ConcurrentBlobReadsPerUser` 8 concurrent (at most `ConcurrentBlobReadsPerTenant`, else startup fails), queue `BlobReadQueuePerUser` 256 oldest-first |
 | `tellma-blobs`, the tenant's | `{tenantId}` | `ConcurrentBlobReadsPerTenant` 32 concurrent, queue `BlobReadQueuePerTenant` 256 oldest-first |
 | `tellma-mcp` | `{tenantId}:{sub}` | `ToolCallsPerMinutePerUser` 120, sliding window |
 
@@ -1683,6 +1697,10 @@ Three request-timeout policies apply:
   - spec 0033's `reports/run`, `reports/export` and `reports/audience`;
   - spec 0035's `dashboards/audience`;
 - **`tellma-mcp`** (`ToolTimeout` 60 s) on the MCP endpoint.
+
+**A wait for a permit** (§8.2) does not count: the timeout stops while the request waits, and starts again,
+whole, when the wait ends. The queue's own length bounds the wait. A tool call's wait does count towards its
+60 s.
 
 On timeout the response is 504 `timeout` when nothing was written; otherwise the connection is
 aborted. Nothing was written when no persist was sent and the response body has not begun. A request that
@@ -1932,7 +1950,8 @@ and answers `isError` with `tenant-read-only` or `tenant-frozen`; an action decl
 runs on the former, as on the web. A handle is a name, not a capability: `tellma_describe` listing an
 entity grants nothing.
 
-**Limits per tool call.** 120 tool calls per minute per `{tenantId}:{sub}`, 60 s per call. Beside them a
+**Limits per tool call.** 120 tool calls per minute per `{tenantId}:{sub}`, 60 s per call, any wait for a
+permit included. Beside them a
 tool call takes the limits its work would take over HTTP (§8.2): an action runs under its own route
 policy, and under the user's and the tenant's limits. An agent's report runs in the interactive lane. A
 refusal is an `isError` result with the code `rate-limited` and the wait `Retry-After` would carry.
@@ -2100,11 +2119,13 @@ filter, validation and concurrency rule is the service's:
 - **Sensitive securables stay in the web app.** A tool call whose securable is sensitive
   (`IsSensitive`, spec 0014 §4.3) — `tellma_save` on `(E, Save)`, `tellma_delete` on `(E, Delete)`,
   `tellma_action` on the action's securable (`(E, Action)` of an `EntityActionDescriptor`, the
-  `Securable` of an `ApiActionDescriptor`), so `activate` and `deactivate` on `(E, Activate)` — is
-  refused before the service is called, as `isError` with the code `sensitive-operation` and the
+  `Securable` of an `ApiActionDescriptor`), so `activate` and `deactivate` on `(E, Activate)`, and each of
+  them on `(E, Read)` as well — is refused before the service is called, as `isError` with the code `sensitive-operation` and the
   text "this operation requires the {displayName} web app". `{displayName}` is the distribution's
   display name in the message language: the `Distribution_DisplayName` string, else the configured
-  name (spec 0024 §3.1). `tellma_describe` omits sensitive operations and actions from an
+  name (spec 0024 §3.1). An API action is held to `(E, Read)` only when its securable is `E`'s own `Save`,
+  `Delete` or an entity action's, so an import is. `tellma_describe` omits sensitive operations and actions
+  from an
   entity's description, and `tellma_whoami`'s matrix omits them. A distribution that removes a
   pair from the step-up set (spec 0014 §4.3) opens that operation to agents.
 

@@ -1242,10 +1242,11 @@ messages. Every change saves itself.
   busy meanwhile:
   - `Sent` shows "Sent";
   - `NoContactAddress` shows "Add an email address in your profile first." with a link to
-    `TmUrls.page('me/profile')`;
-  - `NotConfigured` shows "Email isn't set up for this server.";
-  - `Rejected` shows a corrective message. For email, it says the address was refused and links to
-    `TmUrls.page('me/profile')`; for another channel, it names the channel.
+    `TmUrls.page('me/profile')`; for a channel other than email, "a contact address";
+  - `NotConfigured` shows "{channel} isn't set up for this server.";
+  - `Rejected` shows, for email, "Your email address was refused. Check it in your profile, or ask
+    your administrator for help." with a link to `TmUrls.page('me/profile')`; for another channel,
+    "The {channel} message was refused. Ask your administrator for help."
 - **Page context.** Kind `settings`, state `{ category: 'notifications', mode: 'edit', dirty }`
   (spec 0026 §9.3). Its actions are `notifications.settings.set { type, channel, enabled }`, which
   saves like a click, and `notifications.settings.test { channel }`.

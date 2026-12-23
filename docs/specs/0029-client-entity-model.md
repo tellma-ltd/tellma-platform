@@ -662,8 +662,8 @@ declare function tmRowsToObjects(root: TmEntityDescriptor, set: TmQueryRowSet): 
   left out, and cells keep the row set's values.
 - **Language switch.** Cells re-render from the held rows. The `orderBy` of a `text` or
   `navigation` column may change with the slot; the host re-reads only when the rebuilt request
-  differs from the held result's, or when the server marked the held result as localized: the
-  user's own Queryex read a group's anchor, which resolves by language (spec 0030 §5.4).
+  differs from the held result's, or when the server marked the held result as localized: a clause of
+  its query read a group's anchor, which resolves by language (spec 0030 §5.4).
 
 ### 6.3 Example — the Centers grid, `en` + `ar`, user in Arabic
 

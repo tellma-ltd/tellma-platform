@@ -1595,7 +1595,9 @@ Sign-out waits for running saves first, then asks only about what is still at ri
    show in the click's frame, since no trigger stays on screen. It posts `drafts.query`. The
    acting tab, and every tab that answers, first sends its changed preference keys (0025 §9.4) and
    its queued locale write (§7.2), which count as running saves. Every tab answers within 300 ms
-   with `{ dirty: TmDrafts.dirtyCount(), busy: TmApi.writesInFlight() > 0 }` (0025 §6.2).
+   with `{ dirty, busy: TmApi.writesInFlight() > 0 }` (0025 §6.2). `dirty` is `TmDrafts.dirtyCount()`,
+   or 1 when the tab has no draft but its page or an open dialog says it holds unsaved work
+   (`dirty: true` in its context's `state`, spec 0026 §9.3), such as a file still uploading.
 2. **Wait.** While any tab is busy, the label reads "Waiting for a save to finish…", and the tab
    re-asks every second, for at most the 60 s write watchdog (§10.3). The saving tab is not
    blocked, so it shows its save's outcome. The wait has no Cancel, and Escape does nothing.
@@ -1626,7 +1628,9 @@ Sign-out waits for running saves first, then asks only about what is still at ri
   calls.
 - **Failure.** On no answer or a non-200, `state` returns to `active`, a toast says "Couldn't sign
   out. Check your connection and try again." (0028 §8.1), and `signOut()` rejects. Other tabs
-  re-check the cookie and lift their overlay after 15 s without `session.signed-out`.
+  re-check the cookie and lift their overlay after 15 s without `session.signed-out`. A `401` means
+  the session had already ended, so it counts as signed out, unless a newer session's cookie comes
+  within §8.6's wait: a sign-in in another tab then replaced the session, and the sign-out failed.
 - **Clean-up.** Spec 0025 §2.6's session clean-up, then `TmDrafts.clearAll(sub)`.
 - **Its own echo.** The acting tab ignores the messages that echo its own sign-out, and a leader tab
   already in `signing-out` ignores the hub's `session.ended` (§8.5).
@@ -1643,14 +1647,28 @@ The hub's `session.ended { session-terminated }` reaches the leader tab (0025 §
 `session.signed-out`. Every tab then runs §8.4's clean-up (the store sweeps once), deletes the
 stale profile cookie (`tellma.profile=; Max-Age=0; Path=/; Secure`) and replaces to `/signed-out`.
 
+The event and the message name the session that ended, and each tab goes by that name. A tab whose
+cookie names a newer session, on arrival or after the clean-up, leaves that cookie alone and follows
+the newer session: it reloads when the user is the same, and takes the changed-user path (§8.7) when
+not. A session that a sign-in in this browser replaced (`session-replaced`) signs no tab out; the
+leader connects again under the new one (0025 §8.5).
+
 ### 8.6 Expiry path
 
 1. **Trigger:** `401 unauthenticated`, or `check()` returns `missing` mid-session.
-2. **The tab** runs spec 0025 §2.6's session clean-up for the expiry path, deletes a stale profile
-   cookie, sets `state` to `expired` and posts `session.expired`. The expiry path keeps the drafts
-   and the boot record's `sub` and `lastTenantId`; only sign-out clears those two (§8.4, §8.5). So
-   when a tab closes at the session-ended dialog, a later launch at `/` still returns to the last
-   tenant (§4.2 step 3c).
+2. **The tab** sets `state` to `expired`, shows step 3's dialog, runs spec 0025 §2.6's session
+   clean-up for the expiry path, deletes a stale profile cookie and posts `session.expired`. The
+   expiry path keeps the drafts and the boot record's `sub` and `lastTenantId`; only sign-out clears
+   those two (§8.4, §8.5). So when a tab closes at the session-ended dialog, a later launch at `/`
+   still returns to the last tenant (§4.2 step 3c).
+   - **The wait.** The server ends the session a sign-in replaces before its answer brings the new
+     cookie. So after a `401` under a cookie that is still there, everything behind the dialog waits
+     for a newer session's cookie, 5 s at most. Sign in ends the wait. A page closed during the wait
+     deletes the ended session's cookie, so the next launch cleans up; a page that enters the
+     back-forward cache deletes nothing.
+   - **A newer session.** When the cookie names another session after the wait or after the clean-up,
+     or names one where there was none, the tab keeps that cookie, posts nothing and follows the
+     session, as §8.5 does.
 3. **Every tab of that `sub`** keeps its drafts and shows the session-ended dialog (`alertdialog`,
    focus on the button): "Your session ended" / "Sign in to continue. Your work is kept." with a
    Sign in button. Escape does nothing, there is no close button, and Back or Forward leaves the

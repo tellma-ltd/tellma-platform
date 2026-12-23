@@ -295,7 +295,9 @@ Every rule deletes user partitions only, so the device partition survives every 
 
 1. `sweep('session-ended')`.
 2. `TmClientCache.clearAll({ keep })` (spec 0010 §D.5). It keeps `tm-app` and `tm.boot`. On the
-   expiry path it also keeps every `tm.draft:*` key, so drafts survive expiry (§11).
+   expiry path it also keeps every `tm.draft:*` key, so drafts survive expiry (§11), and
+   `tm.session.end`, the session end the tab may have recorded while the clean-up ran (spec 0024
+   §8.4).
 3. On sign-out only (spec 0024 §8.4, §8.5): `boot.patch({ sub: null, lastTenantId: null })`. The
    expiry path (spec 0024 §8.6) keeps both fields. So when the user closes the tab and later
    launches at `/`, the launch reaches `tm-boot.js` step 3c (spec 0024 §4.2) and returns to the
@@ -694,8 +696,8 @@ type TmBusMessage =
   | { type: 'prefs.changed'; tenantId: number; values: Readonly<Record<string, string | null>>; revert?: true } // TmPreferences.set (§9.3); null = reset; revert: a refused value taken back
   | { type: 'l10n.switched'; lang: string }                                       // TmLanguageSwitchedMessage: this tab switched the language (spec 0024 §7.2)
   | { type: 'drafts.query'; replyTo: string }                                     // sign-out's wait and confirmation (spec 0024 §8.4)
-  | { type: 'drafts.reply'; replyTo: string; dirty: number; busy: boolean }      // dirty = TmDrafts.dirtyCount; busy = TmApi.writesInFlight > 0
-  | { type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed'; sub: string }; // device channel (spec 0024 §8)
+  | { type: 'drafts.reply'; replyTo: string; dirty: number; busy: boolean }      // spec 0024 §8.4 step 1
+  | { type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed'; sub: string; sh?: string }; // device channel (spec 0024 §8); sh: the session that ends, on the first two
 ```
 
 ## 7. Leader election
@@ -811,7 +813,7 @@ interface TmHubSink {
   state(state: Exclude<TmHubState, 'disabled'>): void;       // each state change of the connection
   connected(): void;                                          // after every successful (re)connect
   refused(status: 401 | 403 | 404): void;                     // a terminal negotiate verdict
-  ended(reason: 'session-terminated' | 'access-revoked' | 'tenant-unavailable'): void; // session.ended
+  ended(reason: 'session-terminated' | 'session-replaced' | 'access-revoked' | 'tenant-unavailable', sh?: string): void; // session.ended; sh: the session that ended
 }
 interface TmHubConnection { start(): void; stop(): Promise<void>; nudge(): void } // nudge: cut the current wait short
 
@@ -902,7 +904,8 @@ signal never renews the session.
 
 | Signal | Leader action | Result in every tab |
 |---|---|---|
-| `session.ended { session-terminated }` | post `session.signed-out { sub }` and run spec 0024 §8.5 | spec 0024 §8.5: the clean-up, the stale cookie deleted, `/signed-out` |
+| `session.ended { session-terminated }` | post `session.signed-out { sub, sh }` and run spec 0024 §8.5 | spec 0024 §8.5: the clean-up, the stale cookie deleted, `/signed-out` |
+| `session.ended { session-replaced }` | stop the hub, wait for the new session's cookie, 5 s at most, and connect again | none; when no cookie came, the negotiate decides |
 | `session.ended { access-revoked }` or `{ tenant-unavailable }` | stop the hub; a `terminal` refresh | decided by the sync (below) |
 | negotiate `401` | a `terminal` refresh | `401 unauthenticated` → spec 0024 §8.6 |
 | negotiate `403` or `404` | a `terminal` refresh | as `access-revoked` |
@@ -1369,7 +1372,7 @@ frame, the 2 s failover, and a hung hub never delaying navigation.
 7. **`TmHub` runs its own reconnect loop, and its traffic is background** — waits can be cut short,
    and a forgotten tab never keeps a session alive; a refusal the sync does not share keeps backing
    off while degraded polling keeps the documents current — (§8.2, §8.3, §8.5).
-8. **Refused negotiates and `session.ended` go through a `terminal` refresh, a background
+8. **Refused negotiates and an ended access go through a `terminal` refresh, a background
    `client/sync`** — `TmApi` stays the one HTTP classifier, the tenant errors take the standard
    paths, and a hub signal never renews the session (Review flag 5) — (§5.3, §8.5).
 9. **Leader documents are a registry that spec 0028 fills; `/realtime` is a dynamic import** — no

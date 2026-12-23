@@ -610,7 +610,10 @@ or the English one where the Arabic name is blank.
 // Tellma.Core.Abstractions.Excel
 public sealed record ExcelQuery(
     string RootEntity, IReadOnlyList<string> SelectPaths, string? OrderBy, KeySetRestriction? Restriction,
-    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents);
+    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents)
+{
+    public ReferenceMetadata? OpenLookup { get; init; }                 // the [OpenLookup] reference whose values this looks up (§10.1)
+}
 
 public sealed record ExcelPage(
     IReadOnlyList<IReadOnlyList<object?>> Rows, IReadOnlyList<ExcelPage> Dependents, int? Count);
@@ -1122,6 +1125,10 @@ into one whose languages are `en, ar`; the plan reports the resolved slot (§8.3
 - **No language.** A column that names a slot with no language beside it (`Name2`) maps to that
   slot, subject to spec 0015's `Import.LanguageNotConfigured` when the slot is gated off. The
   group's name alone (`Name`) maps to slot 1.
+- **A display export's text belongs to no slot.** Its `Name` column holds what its reader saw (§5.3), so in
+  a workbook whose manifest says `Display` a column that resolves to a group's own name, on the entity or on
+  a reference, is server-owned (§8.1). A retyped header or a renamed sheet changes nothing. An override that
+  names a slot still maps it.
 
 ### 8.3 Column and collection paths
 
@@ -1272,7 +1279,8 @@ one round trip through `ReadAsync` over `EntityService.ExcelRowSource(ExportSour
 whose `RootEntity` is a lookup target on that entity under the caller's `Read` decision for its
 resource — `Denied` yields no rows, so an unreadable reference resolves as not found. A target
 nobody guards follows spec 0015 §7.4's rule: the target's own `Read` decision, or its owner's, opens
-the lookup; else a declaration scoped to the referring property; else it is denied. The compiled
+the lookup; else `[OpenLookup]` on the referring property, which the query carries as `OpenLookup`; else it
+is denied. Values of an open and of a closed property are never looked up together. The compiled
 shape of one query, illustratively (the row source binds the TVP as `@tb{b}_t{i}` and names it as
 the restriction's `TableSource`):
 

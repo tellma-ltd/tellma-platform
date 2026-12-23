@@ -300,6 +300,7 @@ public sealed class CollationAttribute(string name) : Attribute;        // on a 
 public sealed class TreeAttribute(int MaxDepth = 32) : Attribute;       // on type; inherited
 public sealed class ParentKeyAttribute : Attribute;                     // on property: the child's owning foreign key
 public sealed class ReferencesAttribute(Type target) : Attribute;       // on an int or long property: a many-to-one foreign key to target's table; ReferenceConvention (§1.3) maps it
+public sealed class OpenLookupAttribute : Attribute;                    // beside [References]: an unguarded target may be looked up (spec 0015 §7.4)
 public sealed class TableIndexAttribute(params string[] properties) : Attribute;   // on type; repeatable; inherited: a non-unique index over the named properties, in order; TableIndexConvention (§1.3) maps it
 public sealed class MaxChildrenAttribute(int Count) : Attribute;        // on a [NotMapped] child collection: rows per parent; default 10,000
 public sealed class ServerOwnedAttribute : Attribute;                   // on property: client value overwritten from the before image (update) or the fresh default (insert)
@@ -339,6 +340,7 @@ The data layer's own reading of each annotation:
 | `[Tree]` | `MAXRECURSION` cap of the tree statements (§10.2); metadata `Tree.MaxDepth` | — |
 | `[ParentKey]` | child collections (§2.3); the synchronise statements (§8.3) | — |
 | `[References]` | `ReferenceConvention` (§1.3); an entry of `EntityMetadata.References` (§3.1), whose Queryex navigation is the column minus `Id` (§11.1) | the reference check (`Fk.NotFound`) and `Fk.InUse`: spec 0015 |
+| `[OpenLookup]` | a facet of the entry in `EntityMetadata.References` | the lookup it opens: spec 0015 §7.4 |
 | `[TableIndex]` | `TableIndexConvention` (§1.3) | — |
 | `[MaxChildren]` | metadata `Children[].MaxCount` (§2.3, §3.1) | the ceiling's enforcement, in save step 1: spec 0015 |
 | `[Sibling]` | `SiblingConvention` (§1.3): the foreign key and no sequence (§4.2); the owner-to-sibling navigation in the Queryex schema (§11.1) | the sibling's writer and reader: the feature that owns it (spec 0011 §2.4) |
@@ -552,7 +554,7 @@ public sealed record ChildCollectionMetadata(
     string Property, EntityMetadata Child, PropertyMetadata ParentKey, int MaxCount,
     Func<object, IReadOnlyList<object>?> Getter);       // MaxCount: [MaxChildren], rows per parent
 
-public sealed record ReferenceMetadata(string Navigation, PropertyMetadata ForeignKey, EntityMetadata Target);
+public sealed record ReferenceMetadata(string Navigation, PropertyMetadata ForeignKey, EntityMetadata Target, bool IsOpenLookup);
 
 public sealed record NaturalKeyMetadata(PropertyMetadata Property, bool IsDeclared, int Order);
 
@@ -640,8 +642,8 @@ start on any error). Rules:
   - No `[DefaultSelect]`, `[RelatedSelect]` or `[Cacheable]` select names the logical field; each names
     the slots.
 - **Display names.** A `[DisplayNameSource]` names a `[Multilingual]` group or a
-  string, integer or date scalar of the leaf; its `Prefix` names a string or integer scalar of the
-  leaf. A `[RelatedSelect]` contains `Id`, the display-name columns and `Code` (§2.5).
+  string, integer or date scalar of the leaf, and never one slot of a group; its `Prefix` names a string or
+  integer scalar of the leaf. A `[RelatedSelect]` contains `Id`, the display-name columns and `Code` (§2.5).
 - **Shadow columns.** The model holds no shadow column but the platform's own: the period columns of a
   temporal table, a tree's `Node`, and five machinery columns, `StateJson`, `LeaseToken` and
   `ConfirmedKeys` of `core.Jobs` (spec 0020 §2.3) and `StorageKey` and `Sha256` of `core.Blobs` (spec
@@ -683,7 +685,12 @@ public sealed class QueryRowSet
     public sealed class Builder(IReadOnlyList<QueryColumn> columns, IReadOnlyList<Type> fieldTypes, int capacity);   // created from the open reader's metadata before the first Read (§11.3); one AppendRow per row
 }
 
-public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors, int? CountCap);   // Count: the capped count when CountCap was given; cap + 1 means more than the cap. CountCap: that cap; null exactly when Count is
+// Count: the capped count when CountCap was given; cap + 1 means more than the cap.
+// CountCap: that cap; null exactly when Count is.
+public sealed record RowPage(QueryRowSet Rows, int? Count, QueryRowSet? Ancestors, int? CountCap)
+{
+    public bool Localized { get; init; }                // set by the CRUD pipeline (spec 0015 §5.2)
+}
 
 public sealed class RelatedEntities                     // typed sets restricted to each entity's related projection
 {
@@ -822,9 +829,11 @@ IF NOT EXISTS (SELECT 1 FROM [dbo].[__TellmaSchema] WHERE [Fingerprint] = @tm_sc
 ```
 
 `@tm_schema` is the running model's fingerprint, bound by the executor once per batch. A database
-the migrator has not yet brought to this model refuses every request with `503 tenant-schema-behind`
+the migrator has not yet brought to this model refuses every batch with `503 tenant-schema-behind`
 (spec 0011's `TenantUnavailableException`, `Retry-After: 30`) rather than serving a reader that
-may select a missing column; a database one migration ahead still lists the previous fingerprint
+may select a missing column. One read runs without the guard: a request's membership check, which reads two
+columns of `core.Users` that every version has, so that a caller who is no active member is answered 404
+(spec 0016 §5.5). A database one migration ahead still lists the previous fingerprint
 and is served; a database two or more ahead is refused likewise, because compatibility is promised
 across one migration only. The check costs one seek on a two-row table per round trip, is correct
 on the first request after a migration with no cache to invalidate, and survives a restore from
@@ -1273,6 +1282,7 @@ public sealed class DataOptions
 {
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan MaintenanceCommandTimeout { get; set; } = TimeSpan.FromSeconds(600);
+    public TimeSpan WriteBackTimeout { get; set; } = TimeSpan.FromSeconds(30);      // the finish of an action that called another system (spec 0015 §11.2)
     public int RetryAttempts { get; set; } = 3;                                    // re-runs after the first attempt: four attempts in all
     public TimeSpan RetryBaseDelay { get; set; } = TimeSpan.FromMilliseconds(50);   // 50, 200, 800 ms with ±25 % jitter
     public TimeSpan SlowRoundTripThreshold { get; set; } = TimeSpan.FromSeconds(5);
@@ -1283,8 +1293,8 @@ public sealed class DataOptions
 ```
 
 The `core.options` startup check (spec 0011 §2.3) validates `DataOptions`: `IdBufferLowWater` positive;
-`RetryAttempts` ≥ 0; `RetryBaseDelay`, both timeouts, `SlowRoundTripThreshold`,
-`LargeBatchThreshold` and `ConflictIdsInMessage` positive.
+`RetryAttempts` ≥ 0; `WriteBackTimeout` positive and at most one hour; `RetryBaseDelay`, both command
+timeouts, `SlowRoundTripThreshold`, `LargeBatchThreshold` and `ConflictIdsInMessage` positive.
 
 Every round trip is one OpenTelemetry span (the SqlClient instrumentation's `db.*` attributes)
 carrying `tellma.db.role = tenant | catalog`, `tellma.data.purpose`, `tellma.data.operation` and
@@ -1414,6 +1424,15 @@ Retry is the executor's job: SqlClient's own retry logic is inert inside a trans
   `Unknown` → `DataAccessAmbiguousException(Unknown)` → spec 0015's
   `DependencyUnavailableException` with a reload instruction. Metered `tellma.data.commit.probes` by
   `outcome`.
+- **A batch that may leave rows out.** One save may skip a row whose referenced row is gone: the welcome
+  email of a user deleted meanwhile (spec 0022 §3.1). A missing row then proves nothing by itself, so its
+  probe reads differently:
+  - Any row found → `Committed`.
+  - No row found → `NotCommitted` when one of the declared rows references nothing, or a row that still
+    exists, because a commit would have written it; `Unknown` otherwise. The references are read by a
+    second statement after the count, with no locking hint.
+  - A re-run after `NotCommitted` that would write none of the probed rows rolls back and is probed again:
+    if the first attempt committed late, nothing would collide to show it.
 - **The probe's own failures.** The probe re-runs after a reported or a lost-connection failure of its
   own, within the batch's delays and attempts, and after a timeout of its own at most once.
 - **A defect that may have committed** (§6.4) is never re-run. With inserted rows the probe decides:

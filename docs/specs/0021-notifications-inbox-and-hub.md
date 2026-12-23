@@ -797,7 +797,8 @@ renders in.
 
 A channel that writes rows enlists them with `host` (spec 0015 §13.3), so they commit with the
 delivery job's completion; `email` enlists its rows through spec 0022's outbox (spec 0022 §4). Such
-a channel declares `IEnlists<TTarget>` for a stack that serves `Enlist`. The delivery frame admits
+a channel declares `IEnlists<TTarget>` for a stack that serves `Enlist`, and its feature contributes
+it by its class, so the composition holds the pair. The delivery frame admits
 it as a participant, and no other frame does. A channel that calls an API sends from `DeliverAsync`,
 so a crash between the send and the completion re-runs the job and can send twice; a channel that
 needs fail-closed delivery writes its own outbox row, as `email` does. An exception from
@@ -1135,9 +1136,10 @@ the other two. The name grammar is the type-key grammar of §2.3. Publishing an 
 | `job.changed` | `{ jobId }` | spec 0020 (claim, progress-carrying renewal, the immediate renewal after a jump in percent, `Append`, completion, the job actions) | the job's `RequestedById` |
 | `cache.changed` | `{ tag, value? }` | spec 0013 §2.5's epilogue contributor, per bumped tag; the tracker, as `{ tag: 'tenant' }` on a tenant state change (§6.5) | the tenant group for tenant-level tags; every connection of the tenant, told by the instance that hosts it, for `tenant`; the affected users for user-level tags (spec 0013 §2.5) |
 | `assignments.changed` | none | spec 0028's `IAssignments` and `assignments/seen` | the parties of the change (spec 0028 §4.5) |
-| `session.ended` | `{ reason }` | the hub's listeners (§6.5) | the closing connections |
+| `session.ended` | `{ reason, sessionHandle? }` | the hub's listeners (§6.5) | the closing connections |
 
-`session.ended` reasons: `session-terminated`, `access-revoked`, `tenant-unavailable`. Payloads are
+`session.ended` reasons: `session-terminated`, `session-replaced`, `access-revoked`,
+`tenant-unavailable`. `sessionHandle` names the session that ended, for the first two. Payloads are
 ids and short codes only; a payload whose serialisation exceeds `ClientEvent.MaxPayloadBytes`
 (4,096) is refused with `InvalidOperationException` — a thin event that grew is a design error, not
 a runtime condition. Both refusals are thrown to the caller synchronously by `Publish` and
@@ -1182,13 +1184,15 @@ registers in place of the null one.
 
 `HubConnectionTracker` (singleton) implements spec 0011's `ISessionTerminationListener` and
 `ITenantStateListener` (restated members: `SessionsTerminatedAsync(subject, sessionHandles)`,
-`TenantAccessRevokedAsync(tenantId, subject)`, `OnStateChangedAsync(tenant, previous)`), and maps
+`SessionsReplacedAsync(subject, sessionHandles)`, `TenantAccessRevokedAsync(tenantId, subject)`,
+`OnStateChangedAsync(tenant, previous)`), and maps
 each connection this instance hosts to `(tenantId, userId, subject, handle, HubCallerContext)`; the
 listener delivers handles (spec 0011 §7.4), so no session key is held, matched or logged here.
 
 | Call | Event sent first | Then closed |
 |---|---|---|
 | `SessionsTerminatedAsync(subject, sessionHandles)` (back-channel logout, revocation; spec 0011) | `session.ended { session-terminated }` to each `t{tenantId}.x{handle}`, in every tenant the session may hold a connection in | every connection in those groups |
+| `SessionsReplacedAsync(subject, sessionHandles)` (a sign-in over the session, before it is answered; spec 0011) | `session.ended { session-replaced }`, to the same groups | every connection in those groups |
 | `TenantAccessRevokedAsync(tenantId, subject)` (spec 0018's `UserService` after a deactivation commits) | `session.ended { access-revoked }` to `t{tenantId}.s{subject}` | that group |
 | `OnStateChangedAsync(tenant, previous)` with the new state `Suspended` or `Retired`, and `OnRemovedAsync(tenant)` | `session.ended { tenant-unavailable }` to this instance's connections of the tenant | those connections |
 | `OnStateChangedAsync` to `ReadOnly`, `Frozen`, `Active` or `Provisioning` | `cache.changed { tag: 'tenant' }` to this instance's connections of the tenant, so open tabs re-read the tenant's state (spec 0025 §4.4) | nothing (reads stay allowed; a reconnect re-runs the verdicts) |
@@ -1199,9 +1203,10 @@ group.
 
 - **Telling a connection.** `session.ended` goes directly to each connection this instance hosts,
   and, for a session's end or a revocation in a mode that reaches other instances, to the rest of
-  the group (`GroupExcept`). The sends run side by side, each bounded at 2 seconds. A connection
-  whose send failed or did not finish in time is closed all the same and counts as untold
-  (`told = false`, §10.1).
+  the group (`GroupExcept`). The sends run side by side, each bounded at 2 seconds. A session's
+  close tells its groups, one per tenant, side by side too, 32 at a time, because a sign-in that
+  replaces a session is answered only after the close. A connection whose send failed or did not
+  finish in time is closed all the same and counts as untold (`told = false`, §10.1).
 - **A session's tenants** are those of its connections on this instance and, in a mode that reaches
   other instances, those of the subject's membership hints.
 - **Tenant state** changes run on every instance, so each instance tells and closes only its own
@@ -1209,7 +1214,7 @@ group.
 - **A late connect.** The tracker remembers an ended session, a revoked subject and an unavailable
   tenant for 5 minutes on Azure SignalR Service, which is how long a negotiate's token can still
   open a connection, and for 10 seconds self-hosted. A connection that arrives in that time is told
-  `session.ended` and closed.
+  `session.ended`, with the close's own reason, and closed.
 - **In-process and Redis.** `OnStateChangedAsync` reaches every instance, because every registry
   refreshes. The session store's and `UserService`'s calls run on the instance that served the
   logout or the deactivation, which aborts the connections it hosts. With a Redis backplane, the
@@ -1412,7 +1417,7 @@ public static class RealtimeTelemetryNames              // constants; Events is 
 | `tellma.realtime.events` (spec 0016) | counter, `{event}` | `event` | push volume |
 | `tellma.realtime.connections` | up-down counter, `{connection}` | `mode ∈ in-process \| redis \| azure` | open connections on this instance |
 | `tellma.realtime.connects` | counter, `{attempt}` | `outcome ∈ connected \| refused \| invocation-refused` | connect churn and refusals; `refused` also counts a hub request answered 401 or 403 by authentication, authorization or the CSRF control |
-| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| access-revoked \| tenant-unavailable`, `told ∈ true \| false` | forced closes, and whether `session.ended` was sent first |
+| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| session-replaced \| access-revoked \| tenant-unavailable`, `told ∈ true \| false` | forced closes, and whether `session.ended` was sent first |
 
 The tenant and the user are never tags. Alert queries under `infra/monitoring/`: `suppressed`
 rising against `created` for one type (a mute wave or a dedup storm), `connects{refused}` per

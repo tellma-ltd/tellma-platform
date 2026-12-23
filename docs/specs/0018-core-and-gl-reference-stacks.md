@@ -577,6 +577,7 @@ SELECT o.[UserId], u.[IsActive],                              -- NULL: the row i
     CASE WHEN u.[Subject] <> o.[Subject] THEN 1 ELSE 0 END AS [Differs],
     CASE WHEN EXISTS (SELECT 1 FROM [core].[Users] AS x WHERE x.[Subject] = o.[Subject] AND x.[Id] <> o.[UserId])
            OR EXISTS (SELECT 1 FROM @tb{b}_t0 AS x WHERE x.[Subject] = o.[Subject] AND x.[UserId] <> o.[UserId])
+           OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)   -- skipped by the UPDATE, whose holder has gone since
          THEN 1 ELSE 0 END AS [Taken]
 FROM @tb{b}_t0 AS o LEFT JOIN [core].[Users] AS u ON u.[Id] = o.[UserId];
 ```
@@ -651,10 +652,12 @@ validator, the blob-reference check, judges nothing over rows that reference no 
 counts as unjudged there.
 
 **Cancellation.** Once the identity server has answered, in full or as a prefix, the write-back
-completes under the bounded server timeout of spec 0015 §11.2, whatever becomes of the request. A
+completes within spec 0015 §11.2's `WriteBackTimeout`, whatever becomes of the request. A
 repeat email remains possible when the call is cut before its answer arrives, when that timeout fires,
 or when the database fails between the two systems: nothing is recorded, the admin re-invites, and the
-user is emailed again.
+user is emailed again. The write-back checks the caller again, so a caller deactivated while the
+identity server answered records nothing either, and `UsersInviteNotRecorded` logs how many users
+were answered.
 
 ### 3.4 Invitation status
 
@@ -834,7 +837,9 @@ open during the remote call, as for `invite`:
    counts it under the `Credentials` grant (spec 0015 §11.2);
    `ValidateActionAsync("issue-credentials")`:
    `Kind = Service` else `Users.NotService`; `IsActive = 1` else `Users.Inactive`. As for `invite`,
-   the method awaits `context.ValidatedAsync()` and calls `context.BeginExternalOperation()`.
+   the method awaits `context.ValidatedAsync()`. It does not call `context.BeginExternalOperation()`: a
+   cancelled request must not be finished, because it would revoke the working client and leave a new
+   secret that nobody received.
 2. **Remote call.** `CreateServiceAccountAsync(tenantId, Name1)`. A failure raises per §2.2 with
    nothing written.
 3. **Write-back (RT2).** `context.Update` (spec 0015 §11.2) with `Subject = clientId` and, when the
@@ -908,7 +913,9 @@ public sealed record PermissionProblem(int PermissionId, AccessProblemCode Code,
   the plan's `IdsSource` on `RoleId`. The service interpolates the identifier and never spells its
   name. It projects `UserId, User.Name1, User.Name2, User.Name3, User.Email, User.ImageId,
   User.IsActive, User.State, StartsAt, EndsAt, Notes`, ordered by `User.Name`, at most 500 rows,
-  omitting memberships that have ended; the page shows each window's status (spec 0032 §5.4).
+  omitting memberships that have ended; the page shows each window's status (spec 0032 §5.4). The order,
+  and so the first 500, follow the reader's language: after a language switch the role page reads the
+  details again.
 - **The members filter.** The query's filter is the caller's `core.User × Read` decision rebased
   through `User` (`FilterTree.Via`, spec 0014 §5.5), so the extra holds the rows that decision admits and a
   filtered grant reveals no hidden user. Only when the decision is `Denied` does the service add no
@@ -1335,7 +1342,8 @@ instrument.
 Log events (structured, Information unless stated):
 `IdentityCall(endpoint, count, outcome, elapsedMs)`;
 `UsersInvited(count, invited, reinvited, active, errors)`;
-`UsersInvitePartial(processed, remaining)` (Warning); `ServiceAccountDeleteFailed(userId)` (Warning,
+`UsersInvitePartial(processed, remaining)` (Warning); `UsersInviteNotRecorded(answered)` (Warning, §3.3);
+`ServiceAccountDeleteFailed(userId)` (Warning,
 with the exception); `UserAccessRevoked(userId)`;
 `UserPreferencesChangedByAdministrator(targetId, area)`; `SampleCentersProvisioned(tenantId, count)`;
 `TenantAdministratorInvited(tenantId, userId, status)`;

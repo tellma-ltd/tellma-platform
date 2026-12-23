@@ -668,9 +668,10 @@ Both changes update the open page in place, without a navigation, and re-read on
 request would change.
 
 - **Language switch.** Labels, display names, enum labels and formats re-render from the held rows
-  with no request (spec 0029 §4.2). The exception is a result the server marks as localized: the
-  user's own filter or expression read a group's anchor, such as `Name`, which means the reader's
-  language (spec 0029 §1). The page re-reads that result, since other rows may match.
+  with no request (spec 0029 §4.2). The exception is a result the server marks as localized: a clause of
+  its query read a group's anchor, such as `Name`, which means the reader's language (spec 0029 §1). That is
+  the user's own filter or expression, or the stack's default order, a named filter or its search. The page
+  re-reads that result, since other rows may match.
 - **Permissions or settings tag moved.** Descriptors rebuild (spec 0029 §4.1), and the plan
   re-resolves through `TmPermissions.reachable`. Newly unreachable columns drop (`source:
   'preference'` or `'url'`), and toolbar gates re-render. The tenant's other page-state entries

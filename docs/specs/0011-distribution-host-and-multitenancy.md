@@ -750,7 +750,8 @@ any state `→ Retired`; `Retired` is terminal. One verdict is not a state:
 `503 tenant-schema-behind`, raised by spec 0012's executor at the head of every round trip against
 a database whose recorded schema fingerprints do not include the running model's (spec 0012
 §4.3), so a database the migrator has not yet reached — or one two migrations ahead —
-is refused before any statement runs, whatever the snapshot says.
+is refused before any statement runs, whatever the snapshot says. The guard tells it to an active member
+only, whom it finds by reading `core.Users` alone; anyone else gets 404 `tenant-not-found`.
 
 ### 3.4 The registry: an in-memory snapshot with a bounded staleness
 
@@ -796,10 +797,13 @@ public interface ITenantRegistry                            // singleton; snapsh
   ignored suspension.
 - **The one exception: renewing a held lease.** Beyond `MaxStaleness`, spec 0020's worker may still use a
   tenant's last-known entry to renew a job lease it already holds, so a longer catalog outage does not let
-  a running job start twice elsewhere. The exception lasts for a further bounded period, counted from the
-  snapshot's last confirmation. It holds only while the entry is `Active` or `ReadOnly` and its location is
-  the one the lease was claimed in, and it sends the renewal statement alone. Every request, scope, claim,
-  poll, completion and other connection keeps the `503 catalog-unavailable` refusal.
+  a running job start twice elsewhere. The exception lasts `Tellma:Catalog:LeaseRenewalGrace` past the end
+  of `MaxStaleness` (default `00:15:00`, at most an hour, zero for never). It holds only while the entry is
+  `Active` or `ReadOnly` and its location is the one the lease was claimed in, and it sends the renewal
+  statement alone. A tenant whose state or location this instance wrote is withheld from it until a reload
+  that began after the write is published, whatever the snapshot's age. Every request, scope, claim, poll,
+  completion and other connection keeps the `503 catalog-unavailable` refusal. Both bounds are measured on
+  the monotonic clock, from the snapshot's last confirmation.
 - **Id buffers follow the location.** The process's buffers of reserved ids (spec 0012 §7) are keyed by
   tenant, server and database, so a relocation or a cut-over never hands out ids reserved in another
   database.
@@ -1246,6 +1250,7 @@ public interface ITenantStateListener
 public interface ISessionTerminationListener
 {
     Task SessionsTerminatedAsync(string subject, IReadOnlyList<string> sessionHandles);   // handles of §7.4, never keys
+    Task SessionsReplacedAsync(string subject, IReadOnlyList<string> sessionHandles);     // default body: SessionsTerminatedAsync
     Task TenantAccessRevokedAsync(int tenantId, string subject);
 }
 ```
@@ -1263,6 +1268,10 @@ the buffer's key (§3.4), when the location changed.
   revocation, with the handles (§7.4) of the deleted rows. `POST /bff/logout` calls it with the
   caller's own handle before that row is deleted. A session key reaches no listener and no log. It
   runs on the instance that served the logout or the revocation.
+- **`SessionsReplacedAsync`** is called by the session store (§5.5) when a sign-in in the same
+  browser replaces a session: a step-up, a second sign-in, or another user's sign-in over it. The
+  subject is the replaced session's. The old session has ended as finally as a terminated one, but
+  the browser is about to hold a new one, so the hub's clients wait for it (spec 0025 §8.5).
 - **`TenantAccessRevokedAsync`** is called by spec 0018's `UserService` after a deactivation
   commits. It runs on the instance that served the deactivation; spec 0021 §6.5 says how the other
   instances' connections close.
@@ -1284,7 +1293,8 @@ deactivated users (raised by the tenant middleware, the connect initializer and 
 deferred verification). `TenantUnavailableException` carries `tenant-not-found` for a background scope on
 a `Provisioning`, `Retired` or unknown tenant (§4.4). With code `tenant-schema-behind`
 (`State = null`, `RetryAfter` 30 s) it is raised by spec 0012's executor when the tenant database's
-recorded schema fingerprints do not include the running model's (spec 0012 §4.3). Spec 0016 maps
+recorded schema fingerprints do not include the running model's (spec 0012 §4.3); a request answers it to
+an active member only (§3.3). Spec 0016 maps
 the three, and §3.7's `TenantStateException`, to problem details; CSRF rejection is
 `403 csrf-rejected` (§5.4). Problem codes are kebab-case.
 
@@ -1555,6 +1565,9 @@ public sealed record LogoutResult(string RedirectUrl);     // POST /bff/logout: 
   the store computes the row's `Handle` (§7.4) and stamps it into the ticket's properties, so every
   `RetrieveAsync` returns it with the ticket and the tenant middleware binds it as
   `RequestContext.SessionHandle` (§4.3); the key stays inside the cookie and the store.
+  A sign-in over a live session ends that session, in this order: the new row is stored, the old
+  row is deleted and evicted, the listeners hear `SessionsReplacedAsync` (§4.5), and only then the
+  answer brings the new cookies. So a copy of the old cookie is worthless before the new one exists.
   `RetrieveAsync` consults a per-instance bounded `MemoryCache` (`Tellma:Session:CacheTtl`, default
   60 s, 50,000 entries) and falls back to one primary-key read (§7.5), which stamps the row's
   `TokensVersion` into the ticket's properties (`StoreAsync` stamps 0); `RenewAsync` writes through,
@@ -2371,7 +2384,7 @@ The `Tellma` section; keys are additive-only within a family major. Every option
     "DisplayName": "Acme",
     "Copyright": null,
     "PublicOrigin": "https://acme.app.tellma.com",
-    "Catalog": { "ConnectionString": "…;Database=tellma-acme-catalog;Authentication=Active Directory Managed Identity;Encrypt=True;Max Pool Size=10", "RefreshInterval": "00:00:15", "MaxStaleness": "00:05:00" },
+    "Catalog": { "ConnectionString": "…;Database=tellma-acme-catalog;Authentication=Active Directory Managed Identity;Encrypt=True;Max Pool Size=10", "RefreshInterval": "00:00:15", "MaxStaleness": "00:05:00", "LeaseRenewalGrace": "00:15:00" },
     "Sql": {
       "Profiles": { "default": "Authentication=Active Directory Managed Identity;Encrypt=True;Max Pool Size=20;Min Pool Size=0" },
       "MaxPoolSizePerTenant": 20, "MaxWarmTenants": 10, "AllowSqlPassword": false, "DatabasePrefix": "tellma-acme", "ApplicationPrincipal": "tellma-acme",

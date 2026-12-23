@@ -4897,8 +4897,8 @@ nested parentheses; text past the limits.
 
 ### §F.24 Localized fields
 
-**Target:** 0008 §1.4 (`ValidatedExpression`), §2.1 (`QueryCompilationOptions`), §3 (the schema), §16
-(caches). **Requested by:** spec 0012 §2.6, §2.7, §11.1; spec 0014 §3.7; spec 0033 §3.1. **Why:** a
+**Target:** 0008 §1.4 (`ValidationOptions`, `ValidatedExpression`), §2.1 (`QueryCompilationOptions`,
+`CompiledQuery`), §3 (the schema), §16 (caches), Appendix A. **Requested by:** spec 0012 §2.6, §2.7, §11.1; spec 0014 §3.7; spec 0033 §3.1. **Why:** a
 multilingual group stores one column per language slot (`Name1`, `Name2`, `Name3`). A text that says
 `Name` means the name in the reader's language, and the engine picks the column when it compiles.
 
@@ -4908,14 +4908,29 @@ public sealed class PropertyDescriptor
     public IReadOnlyList<string> SlotColumns { get; }              // new; a localized field's columns, slot 1 first; empty for an ordinary property
 }
 
+public sealed class EntityBuilder                                  // of QueryexSchemaBuilder
+{
+    public EntityBuilder Localized(string name, params IReadOnlyList<string> slots);   // new; slots: the names of one to three text properties, slot 1 first
+}
+
 public sealed record QueryCompilationOptions
 {
     public int ContentSlot { get; init; } = 1;                     // new; the reader's slot: 1, 2 or 3
 }
 
+public sealed record ValidationOptions
+{
+    public bool LanguageNeutral { get; init; }                     // new; refuses a localized field in the text
+}
+
 public sealed record ValidatedExpression
 {
     public bool ContainsLocalized { get; init; }                   // new; the expression reads a localized field
+}
+
+public sealed record CompiledQuery
+{
+    public bool ContainsLocalized { get; init; }                   // new; some clause of the query reads a localized field
 }
 
 public abstract class FilterTree
@@ -4948,15 +4963,21 @@ public abstract class FilterTree
   carry no language. The clamped slot is always in the compiled query's key, even for a text that names no
   localized field: a hit is served before the clauses are read. A constant statement (§F.9) reads no path,
   so its key does not change.
-- **`ContainsLocalized`** tells a host that a text's answer depends on the language. A host uses it to
-  refuse such a text (spec 0014 §3.7), or to re-run a query when its reader changes language.
-- **`LanguageNeutral`** is true exactly where its inner tree is, and compiles as the inner tree does. It
-  refuses a localized field anywhere inside, so a criterion wrapped in it fails closed and never resolves
-  by language. The rest of the filter it is composed into may still read `P`.
+- **`ContainsLocalized`** tells a host that an answer depends on the language: of one text on
+  `ValidatedExpression`, and of a whole query, whichever of its clauses reads the field, on
+  `CompiledQuery`. A host uses it to re-run a query when its reader changes language.
+- **`FilterTree.LanguageNeutral`** is true exactly where its inner tree is, and compiles as the inner tree
+  does. It refuses a localized field anywhere inside, so a criterion wrapped in it fails closed and never
+  resolves by language. The rest of the filter it is composed into may still read `P`.
+- **`ValidationOptions.LanguageNeutral`** refuses the same fields while the text can still be corrected, as
+  at a role's save (spec 0014 §3.7).
+- **The diagnostic** of both is QX3008, "a localized field is not permitted here", at the span of each such
+  path. Its argument is `name`, the dotted path as the schema spells it, such as `Manager.Name`.
 - **Discovery** reports `P` in `Paths` under its own name. A host that grants paths treats it as reading
   every slot the field has, whatever the reader's language.
-- **Caller errors:** a `ContentSlot` outside 1 to 3, and at `Build()` a localized field with no column or
-  one that shares its name with another member.
+- **Caller errors:** a `ContentSlot` outside 1 to 3; a key-set restriction (§F.1) over a localized field,
+  since the keys are of one column; and at `Build()` a localized field with no slot or more than three, one
+  that shares its name with another member, or slots that are not text properties of one collation.
 
 **Example —** `Select = "Id, Customer.Name"` and `OrderBy = "Customer.Name"` from `acme.SalesInvoice`,
 for a reader of slot 2:
@@ -4975,7 +4996,7 @@ and `Pn` at slots 1 to 3 over fields of one, two and three slots, in a filter, a
 grouping key and an aggregate, and for a nullable group; a plain column at slot 1. One text compiled at
 slots 1, 2 and 1 gives the right SQL each time, and two slots compiled in parallel never swap.
 `ContainsLocalized` over a nested read; `LanguageNeutral` refusing a localized field at any depth, inside
-`Via` and `Exists` too, beside a caller's filter that reads one; the caller errors. Differential over a
+`Via` and `Exists` too, beside a caller's filter that reads one, and at validation; the caller errors. Differential over a
 fixture group with null slots.
 
 ### Part F — Testing

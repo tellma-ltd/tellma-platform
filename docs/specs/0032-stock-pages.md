@@ -743,6 +743,9 @@ no request of its own.
   or scheduled. A user with a current and a scheduled window has a row for each.
 - **Limits.** The server sends at most 500 members, ordered by name. A 500-row list adds "Showing
   the first 500 members." Over 20 rows, a search field filters the rows on the client.
+- **Language switch.** The server ordered the names in the reader's language, so more than one member
+  makes the page refresh quietly, whichever tab shows. A page restored from the tab's memory does the same
+  when its members were read in another language.
 - **Read-only.** "Add a role to a user from the user's page." links to `/{t}/users`.
 - **Insets.** The tab's lines and its search take the fields' inline room from the card's edge (32
   px, or the card's own padding below `sm`), and the grid runs edge to edge. A line that stands in
