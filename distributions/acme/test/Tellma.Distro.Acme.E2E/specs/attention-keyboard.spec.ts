@@ -15,12 +15,14 @@ import {
   attentionPanel,
   attentionStored,
   assignmentsSummary,
+  hubEvents,
   inboxSummary,
   panelsLanded,
   serveSummaries,
   serveVerbs,
   servedAssignment,
   servedNotice,
+  type ServedSummaries,
 } from '../support/attention';
 
 // The attention panels by keyboard alone (spec 0028 §6.3, §7.2, §13 WCAG
@@ -28,7 +30,8 @@ import {
 // its first row; each list is one tab stop whose rows rove with Up, Down,
 // Home and End, and whose row controls follow the reading direction with
 // Left and Right; Delete on a bell row clears it, the clear is announced,
-// and focus moves to the row in its place; and Escape closes the panel with
+// and focus moves to the row in its place; a tray row keeps focus while
+// newer copies arrive, and Enter opens it; and Escape closes the panel with
 // focus back on its button. At a desktop's width the panels are popovers,
 // at a phone's the end drawer. The summaries and the verbs are served, so
 // the user's real inbox never changes.
@@ -68,9 +71,12 @@ async function openByShortcut(page: Page, slot: AttentionSlot): Promise<Locator>
 }
 
 test.describe('the attention panels by keyboard', () => {
+  /** What the summaries' reads answer with, which a flow changes for the next read. */
+  let summaries: ServedSummaries;
+
   test.beforeEach(async ({ page, cast }) => {
     const context = page.context();
-    await serveSummaries(context, {
+    summaries = {
       inbox: inboxSummary(
         ROWS,
         [],
@@ -81,7 +87,8 @@ test.describe('the attention panels by keyboard', () => {
         0,
         Array.from({ length: ROWS }, (_, index) => servedAssignment(9_501 + index)),
       ),
-    });
+    };
+    await serveSummaries(context, summaries);
     await serveVerbs(context);
     await signInAs(page, cast.user);
     await warmUp(page, '/1');
@@ -150,6 +157,43 @@ test.describe('the attention panels by keyboard', () => {
       await expect(tray).toHaveCount(0);
       await expect(attentionButton(page, 'tray')).toBeFocused();
     }
+  });
+
+  test('a tray row keeps focus while newer copies insert above it, move it and withdraw another, and Enter opens it', async ({
+    page,
+  }) => {
+    const hub = await hubEvents(page);
+    await page.goto('/1');
+    await panelsLanded(page);
+    const tray = await openByShortcut(page, 'tray');
+    await page.keyboard.press('ArrowDown');
+    const row = tray.locator('[data-tm-row][data-tm-id="9502"] [data-tm-row-control]');
+    await expect(row).toBeFocused();
+
+    // --- Live copies: two new rows on top, then the row first with one of them gone ---
+    for (const ids of [
+      [9_505, 9_504, 9_501, 9_502, 9_503],
+      [9_502, 9_505, 9_501, 9_503],
+    ]) {
+      summaries.assignments = assignmentsSummary(
+        ids.length,
+        0,
+        ids.map((id) => servedAssignment(id)),
+      );
+      await hub.send('assignments.changed');
+      await expect
+        .poll(() =>
+          tray
+            .locator('[data-tm-row]')
+            .evaluateAll((rows) => rows.map((element) => Number(element.getAttribute('data-tm-id')))),
+        )
+        .toEqual(ids);
+      await expect(row).toBeFocused();
+    }
+
+    await page.keyboard.press('Enter');
+    await expect(tray).toHaveCount(0);
+    await expect(page).toHaveURL(/\/1\/customers\/99502$/);
   });
 
   test('a shortcut opens its panel from a field', async ({ page }) => {

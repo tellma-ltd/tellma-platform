@@ -14,7 +14,11 @@ import { tmKeysMatch } from '@tellma/core-ui/keys';
 // the one focus last rested on, else the first row's link. Up and Down move
 // between rows, Home and End jump to the ends, and Left and Right move among
 // a row's controls in the reading direction, so they swap in Arabic. Delete
-// on a row asks the owner to remove it. When the control that held focus
+// on a row asks the owner to remove it. An update that moves the focused row
+// leaves focus on it, though the browser drops the focus of an element that
+// moves in the document. Nor does an update activate a row the user did not
+// press: a touch's click lands on whatever lies under the finger as it lifts,
+// so a click on another row than the one pressed does nothing. When the control that held focus
 // leaves a row that stays, such as a Stop that hides once asked, focus moves
 // to the row's link; when the row itself leaves the list, to the row now in
 // its place, else the previous one, else to whatever the owner names.
@@ -38,6 +42,7 @@ const CONTROL = '[data-tm-row-control]';
   host: {
     '(keydown)': 'keydown($event)',
     '(focusin)': 'focused($event)',
+    '(focusout)': 'unfocused()',
   },
 })
 export class TmRovingRows {
@@ -50,15 +55,36 @@ export class TmRovingRows {
   /** The control and the row that held focus, and the row's place, to recover focus when either leaves. */
   #focus: { readonly control: HTMLElement; readonly row: HTMLElement; readonly index: number } | null = null;
 
+  /** Whether the user took focus from that control, so a move of its row takes none back. */
+  #left = false;
+
+  /** The row a pointer was last pressed on, until its click. */
+  #pressed: Element | null = null;
+
   /** Where focus goes when the last row leaves while focused, such as the panel's heading. */
   readonly fallback = input<HTMLElement | null>(null);
 
   /** A row's Delete key: the row's element, whose owner removes it. */
   readonly rowDelete = output<HTMLElement>();
 
-  /** Creates the list, which re-applies its tab stop after every render. */
+  /** Creates the list, which re-applies its tab stop after every render and drops a click that slid to another row. */
   constructor() {
     afterEveryRender(() => this.#sync());
+    // --- Heard on the way down, before the rows' own handlers ---
+    const rowOf = (event: Event): Element | null => (event.target as Element).closest('[data-tm-row]');
+    this.#list.addEventListener('pointerdown', (event) => (this.#pressed = rowOf(event)), true);
+    this.#list.addEventListener(
+      'click',
+      (event) => {
+        // A click by a key, an assistive technology or code counts no press, so it is always the row's own.
+        if (event.detail > 0 && this.#pressed !== null && this.#pressed !== rowOf(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        this.#pressed = null;
+      },
+      true,
+    );
   }
 
   /**
@@ -117,6 +143,15 @@ export class TmRovingRows {
     }
   }
 
+  /**
+   * Notes whether focus truly left its control. A row that moves drops its
+   * focus too, but within a render, whose end puts it back before the
+   * microtask reads it.
+   */
+  protected unfocused(): void {
+    queueMicrotask(() => (this.#left = this.#list.ownerDocument.activeElement !== this.#focus?.control));
+  }
+
   // --- The tab stop ---
 
   /** The rows, in order. */
@@ -129,19 +164,25 @@ export class TmRovingRows {
     return row?.querySelector<HTMLElement>(CONTROL) ?? undefined;
   }
 
-  /** Re-applies the tab stop, and moves focus on when the focused row left the list. */
+  /** Re-applies the tab stop, gives a focused row that moved its focus back, and moves focus on when the focused row left the list. */
   #sync(): void {
     const rows = this.#rows();
     // --- A focused control that left: its row's link while the row stays; else the row in its place, the previous one, the fallback ---
     const focus = this.#focus;
+    const active = this.#list.ownerDocument.activeElement;
+    const lost = active === null || active === this.#list.ownerDocument.body || !active.isConnected;
     if (focus !== null && !focus.control.isConnected) {
       this.#focus = null;
-      const active = this.#list.ownerDocument.activeElement;
-      if (active === null || active === this.#list.ownerDocument.body || !active.isConnected) {
+      if (lost) {
         const next = focus.row.isConnected ? this.#primary(focus.row) : this.#primary(rows[Math.min(focus.index, rows.length - 1)]);
         (next ?? this.fallback())?.focus();
         return;
       }
+    } else if (focus !== null && lost && !this.#left) {
+      // --- A focused control whose row moved: focus stays on it, and the update scrolls nothing ---
+      focus.control.focus({ preventScroll: true });
+      // One that no longer takes focus, such as a disabled button, is not asked again at every render.
+      this.#left = this.#list.ownerDocument.activeElement !== focus.control;
     }
     // --- The focused row's place follows the rows that insert or leave above it, so recovery finds the row in its place ---
     if (this.#focus !== null && this.#focus.row.isConnected) {

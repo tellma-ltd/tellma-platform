@@ -15,7 +15,7 @@ import { TM_API_HOST } from '../api/tm-api-host';
 import type { TmStringTree } from '../app/tm-app-config';
 import { TM_NOW } from '../app/tm-now';
 import { TM_TOAST_FEEDBACK_MS } from '../attention/tm-toast-durations';
-import { TmInputIdle } from '../attention/tm-input-idle';
+import { TM_INPUT_IDLE_MS, TmInputIdle } from '../attention/tm-input-idle';
 import { TmEntities } from '../entity/tm-entities';
 import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
@@ -44,8 +44,9 @@ import type { TmZoneAnswer } from './tm-zone-prompt';
 // 5. the option on: the automatic update, then the toast;
 // 6. the same offset now, so nothing visible would change: record;
 // 7. the prompt, in one tab of the user's: once the user's hands are off the
-//    keyboard and pointer and no modal is open, the steps run again, and
-//    the dialog asks. The answer is recorded; a tab closed first records
+//    keyboard and pointer, for two seconds counted afresh from the tab's
+//    return to view, and no modal is open, the steps run again, and the
+//    dialog asks. The answer is recorded; a tab closed first records
 //    nothing, so the next check asks again.
 //
 // The automatic update and the prompt both run under the user's
@@ -194,6 +195,8 @@ export class TmZoneCheck {
 
   /** Whether the triggers are started. */
   #started = false;
+  /** When the tab last came into view, on the page's monotonic clock; when this service started, before the tab was hidden. */
+  #shown = performance.now();
   /** The routed tenant's partition key the entry trigger last checked, or `null` outside a tenant. */
   #entered: string | null = null;
   /** The last check queued, which every later one waits for. */
@@ -241,6 +244,7 @@ export class TmZoneCheck {
     // --- The tab comes into view; the localization service has re-read the device's zone by then ---
     const stop = this.#host.listen('document', 'visibilitychange', () => {
       if (this.#host.visible()) {
+        this.#shown = performance.now();
         void this.check();
       }
     });
@@ -390,11 +394,22 @@ export class TmZoneCheck {
     );
   }
 
-  /** Waits until the user's hands are off the keyboard and pointer and no modal is open, at once. */
+  /**
+   * Waits until the user's hands are off the keyboard and pointer, the tab
+   * has been in view for as long as the input-idle clock waits, and no modal
+   * is open, all at once.
+   */
   async #quiet(): Promise<void> {
     const idle = this.#injector.get(TmInputIdle);
     for (;;) {
       await idle.whenIdle();
+      // The clock ran on while the tab was hidden, so a return to it would find the user idle already: the wait starts
+      // afresh then, and again on every later return, and input meanwhile holds the next round.
+      const left = this.#shown + TM_INPUT_IDLE_MS - performance.now();
+      if (left > 0) {
+        await new Promise((resolve) => setTimeout(resolve, left));
+        continue;
+      }
       if (this.#app.destroyed || ɵtmOpenModals().length === 0) {
         return;
       }

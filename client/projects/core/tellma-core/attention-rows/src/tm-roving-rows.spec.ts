@@ -157,4 +157,51 @@ describe('tmRovingRows', () => {
     await fixture.whenStable();
     expect(document.activeElement?.textContent?.trim()).toBe('Row 4');
   });
+
+  it('keeps focus on a control whose row moves, and takes none back once the user left the list', async () => {
+    const fixture = await setup();
+    const clear = control(fixture, 'Clear 2');
+    clear.focus();
+    for (const ids of [[2, 1, 3], [1, 3, 2], [4, 2, 3, 1]]) {
+      fixture.componentInstance.ids.set(ids);
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(clear);
+      expect(stops(fixture)).toEqual(['Clear 2']);
+    }
+
+    // The user leaves for the page itself; a row that moves later pulls focus nowhere.
+    clear.blur();
+    await fixture.whenStable();
+    fixture.componentInstance.ids.set([1, 3, 2]);
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('drops a click on another row than the one pressed, and takes every other', async () => {
+    const fixture = await setup();
+    const clicked: string[] = [];
+    for (const text of ['Row 1', 'Clear 1', 'Row 2']) {
+      control(fixture, text).addEventListener('click', (event) => {
+        event.preventDefault();
+        clicked.push(text);
+      });
+    }
+    const pointer = (text: string, type: 'pointerdown' | 'click'): boolean =>
+      control(fixture, text).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: type === 'click' ? 1 : 0 }));
+
+    // The rows moved under the finger: its click, whose default is following the link, does nothing.
+    pointer('Row 1', 'pointerdown');
+    expect(pointer('Row 2', 'click')).toBe(false);
+    expect(clicked).toEqual([]);
+
+    // The same press on the row it lands on, on any of its controls, is taken.
+    pointer('Row 1', 'pointerdown');
+    pointer('Clear 1', 'click');
+    // A click by a key or by code counts no press, whatever was pressed before.
+    pointer('Row 1', 'pointerdown');
+    control(fixture, 'Row 2').click();
+    // Neither does a press outlive its click.
+    pointer('Row 2', 'click');
+    expect(clicked).toEqual(['Clear 1', 'Row 2', 'Row 2']);
+  });
 });
