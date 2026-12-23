@@ -720,8 +720,11 @@ describe('TmSessionFlows', () => {
     });
 
     it('answers with the drafts service once it exists', async () => {
-      const rig = await setUp();
+      // The service's chunk loads before the app starts. Two seconds after the start the page under test counts as
+      // visited, and the visit waits unsent among the preferences; a drafts query sends it first and answers busy, as
+      // the sign-out needs, which is not what this test is about.
       const { TmDrafts } = await import('@tellma/core/drafts');
+      const rig = await setUp();
       const service = TestBed.inject(TmDrafts);
       service.save(service.key(17, 'test.Center', 5), { name: 'Unsaved' });
       rig.bus.receive({ type: 'drafts.query', replyTo: 'q2' });
