@@ -29,7 +29,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridEditorDef, type TmGridEditorPopup, TmGridHeaderDef, TmGridRowEndDef } from '@tellma/core-ui/grid';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
-import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD } from '@tellma/core/details';
+import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD, ɵtmGridCells } from '@tellma/core/details';
 import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 import ShieldCheck from 'lucide/dist/esm/icons/shield-check.mjs';
 import Users from 'lucide/dist/esm/icons/users.mjs';
@@ -756,7 +756,7 @@ export class TmRolePermissions {
     const ready = signal(false);
     afterNextRender(() => {
       ready.set(true);
-      this.#details.registerCollection(COLLECTION, { ready: ready.asReadonly(), visible: this.#visible, reveal: (rowId, options) => this.#reveal(rowId, options) }, destroyRef);
+      this.#details.registerCollection(COLLECTION, { ready: ready.asReadonly(), visible: this.#visible, ...ɵtmGridCells(this.grid), reveal: (rowId, options) => this.#reveal(rowId, options) }, destroyRef);
     });
   }
 

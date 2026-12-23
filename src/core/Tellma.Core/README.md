@@ -1785,7 +1785,9 @@ a stack's `ExcelRowSource` and, for an exportable child query surface, by
 `ExportSource`: by ids, an id key-set restriction over the distinct ids narrowed to the key type
 (more than `MaxIds` refused), inactive rows included; by query, the clauses as a query's (filters,
 named filters, search, arguments) and the activatable conjunct unless `IncludeInactive`; all, the
-access filter alone. The ordering is the query's, else the source's, else `Id`, and the key ends
+access filter alone. The ordering is the query's, else the source's, else the surface's
+`DefaultOrderBy` (`Id desc` when none is declared), so an export runs in its list's order; `Id` for
+all, a dependent, a lookup and a flat read. The key ends
 every ordering that does not already end with it, so pages cut by skip neither repeat nor drop a
 row that ties on the ordering. The type-level
 check runs once, before the first page.
@@ -3045,8 +3047,11 @@ after a tenant's migrations, such as
 
 `IdentityServerClient` is the distribution's client of its identity server's v1 management API:
 the bulk invite, the bulk delivery status, and creating and deleting service accounts. It is one
-singleton per host, tenant-agnostic, registered by `CoreFeature` for the web host and the migrator
-alike. Its options, `IdentityServerClientOptions`, bind from `Tellma:Identity` (the section the web
+singleton per host, registered by `CoreFeature` for the web host and the migrator alike, and holds no
+tenant: the two service-account calls take the tenant id, which `UserService` passes from the tenant
+its scope is bound to, never from a request. The identity server finds an account only for the
+distribution and the tenant it was created for, and a `404` on a delete is success, so a copy of a
+tenant that kept a client id of the original's cannot delete that client. Its options, `IdentityServerClientOptions`, bind from `Tellma:Identity` (the section the web
 host's sign-in options bind from too) and the platform settles them after binding: `ClientId` is
 `<slug>-svc`, and in in-proc identity mode `Authority` is the in-proc engine's issuer,
 `{Tellma:PublicOrigin}/id`, whatever the section says. `core.options` judges them: the authority
@@ -3546,11 +3551,15 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   binds sheets (override, manifest, sheet names, then the first visible sheet when there is no
   manifest) and columns (override, manifest, header index) to `ImportPaths`, gates the identity
   columns of a file from another tenant or deployment, and answers the `ImportPlan`: each sheet's and
-  column's status, the row keys, the totals and whether the import must run in the background. A
-  header past 255 characters is kept cut and maps only by an override.
+  column's status, the row keys, the totals and whether the import must run in the background. The
+  header row is the first row with a filled cell among the first 64 the sheet stores; a sheet that
+  goes on without one is refused (`Import.HeaderNotFound`) rather than read to its end. A header
+  past 255 characters is kept cut and maps only by an override.
 - **The import.** `import` (under the stack's `Save`) runs a file of at most
   `MaxSynchronousImportRows` rows in the request; a larger one is refused whole as
-  `Import.TooLargeForSynchronous`. `ImportParser` reads every mapped sheet once, through
+  `Import.TooLargeForSynchronous`, which says, once the rows are counted, whether a background import
+  may save them in one transaction (`atomicAllowed`, by the rule the plan and the job share,
+  `AtomicImportCeiling`). `ImportParser` reads every mapped sheet once, through
   `ImportDecoders` and the cell codec, into an `ImportSession`: each row's assigned members, its row
   key, its parent link and the references it names, with every cell error collected and the whole
   file refused before anything is read from the database. Duplicate row keys, orphan child rows, the
@@ -3572,7 +3581,22 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   stack's `Read`, allowed in a `ReadOnly` tenant, and `export/start` on every exportable child
   surface) and `import/start` (under the stack's `Save`) check the request as their synchronous
   twins do, then hand it to a job with the caller's culture, calendar, zone and language
-  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`. An
+  (`ExcelJobStarts`); a request that would not fit a job's arguments is a `BadRequestException`.
+  Every start, a report's included, first names the securables its run is known to exercise, and
+  `UnattendedWork` refuses one that includes a sensitive one before anything is written or queued
+  (`Jobs.InteractiveRequired`, or `IndividualRequiredException` for a service account), however recent
+  the caller's own sign-in: an import by the stack's `Save`, with its `Read` when a mode updates
+  stored rows; an export by the root's `Read` and that of every entity its columns, clauses and
+  child sheets read beyond the related projection (`ExcelRowsOperation.ReadsOfAsync`, the root's alone
+  for an empty list of ids, whose run reads nothing else); a stored or inline report by its document's
+  reads the same way, and a coded one by its own securable. A path the caller may not read is refused
+  first, in the words the run would use (`UnattendedReads`), and a report's caller without the
+  permission itself gets the ordinary denial, so neither learns that the pair is sensitive. What the
+  file asks for is known only to the job, which parses the whole of it first: before it saves a chunk
+  it refuses the run, with the start's own code, when a value of any chunk still to come needs a lookup under a sensitive
+  `Read`, the stack's own or a reference's target's (`ImportSession.ReadsFrom`,
+  `ExcelRowsOperation.RequireLookupsAsync`), so that refusal never leaves a part of the file saved.
+  A pair that becomes sensitive after that is refused by the chunk that meets it. An
   export's start enqueues `core.export` and answers its job alone; an import's start inserts its
   `core.Imports` row, which owns the upload, and the row's persist enqueues `core.import`, so the
   answer names both. `ExportJobHandler` checks the run-as user's `Read` again, writes the workbook

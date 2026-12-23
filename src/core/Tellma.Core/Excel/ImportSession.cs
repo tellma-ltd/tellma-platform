@@ -8,6 +8,7 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.ExcelRows;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Excel
@@ -177,6 +178,41 @@ namespace Tellma.Core.Excel
             }
 
             return queries;
+        }
+
+        /// <summary>
+        ///     What the chunks from a position on ask of the caller's reads before their rows are
+        ///     saved: the entities their cells are looked up in, and the stack's own entity when a row
+        ///     names a new row of an earlier chunk, which the save then judges as a stored one.
+        /// </summary>
+        /// <param name="fromRow">The first position; the session's row count for none.</param>
+        /// <param name="chunkEnd">The last position of the chunk that starts at a position.</param>
+        /// <returns>The reads, each entity once per use.</returns>
+        public LookupReads ReadsFrom(int fromRow, Func<int, int> chunkEnd)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(fromRow);
+            ArgumentNullException.ThrowIfNull(chunkEnd);
+            bool looksUp = false;
+            HashSet<(EntityMetadata Target, bool Open)> targets = [];
+            while (fromRow < Order.Count)
+            {
+                // --- The chunk's lookups, then its references to rows an earlier chunk committed ---
+                int toRow = chunkEnd(fromRow);
+                foreach ((EntityMetadata target, _, ReferenceMetadata? open, _) in LookupValues(fromRow, toRow))
+                {
+                    looksUp = true;
+                    _ = targets.Add((target, open is not null));
+                }
+
+                foreach (ImportColumn column in CommittedReferences(fromRow, toRow))
+                {
+                    _ = targets.Add((Shape.Entity, column.Path.Reference!.IsOpenLookup));
+                }
+
+                fromRow = toRow + 1;
+            }
+
+            return new LookupReads(looksUp, targets);
         }
 
         /// <summary>

@@ -47,6 +47,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     }): void;
     clearHistory(): void;
     readonly columns: Signal<readonly TmGridColumn<any, any>[]>;
+    commitEdit(): void;
     readonly contentKey: _angular_core.InputSignal<number | string | undefined>;
     readonly controlsId: Signal<string>;
     protected readonly core: ɵTmGridCore<T>;
@@ -59,6 +60,7 @@ export abstract class TmGridBase<T> implements TmGridDriverTarget {
     readonly field: _angular_core.InputSignal<FieldTree<T[]> | undefined>;
     focus(): void;
     readonly gridId: _angular_core.InputSignal<string>;
+    readonly heldCells: Signal<readonly TmGridHeldCell[]>;
     readonly loading: _angular_core.InputSignalWithTransform<boolean, unknown>;
     readonly loadingDef: Signal<TmGridLoadingDef | undefined>;
     readonly menuRowId: Signal<TmRowId | null>;
@@ -245,6 +247,13 @@ export class TmGridHeaderEndDef {
     readonly template: TemplateRef<any>;
     static ɵdir: _angular_core.ɵɵDirectiveDeclaration<TmGridHeaderEndDef, "ng-template[tmGridHeaderEnd]", never, {}, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmGridHeaderEndDef, never>;
+}
+
+// @public
+export interface TmGridHeldCell {
+    readonly column: string;
+    readonly message: string | null;
+    readonly rowId: TmRowId;
 }
 
 // @public

@@ -101,8 +101,10 @@ Copy this package's structure:
 1. `strings/strings-xx.ts` — translate every key of `TM_UI_STRINGS_EN` and of the
    tables entry points ship beside it (`TM_PIVOT_STRINGS_EN` under `pivot`,
    `TM_TILES_TREE_STRINGS_EN` under `tilesTree`, `TM_CHART_STRINGS_EN` under
-   `chart`); keep the ICU categories
-   your language needs; branch on `{gender}` only where grammar requires it.
+   `chart`, `TM_DATE_POPUP_STRINGS_EN` under `datePopup`), and the
+   `gridRecovery` keys this package lists, whose English ships in a lazy chunk
+   of the grid; keep the ICU categories your language needs, leaving out one
+   whose words equal `other`'s; branch on `{gender}` only where grammar requires it.
 2. Vendor the script's font subsets (see `tools/fonts/vendor-fonts-ar.mjs`)
    if the language needs a non-Latin face; skip fonts entirely for
    Latin-script locales.

@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
+using Tellma.Core.Crud.Query;
 using Tellma.Core.Data;
 using Tellma.Core.Queryex;
 
@@ -198,7 +199,7 @@ namespace Tellma.Core.Reports
                 {
                     TraversalRefusal first = refusals[0];
                     refusedBy(first.Entity);
-                    throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', first.Path.Segments));
+                    throw QueryTraversalRule.Refused(first);
                 }
 
                 // --- A tree's attributes, which its member statement reads on every node: as a navigation into the
@@ -211,7 +212,7 @@ namespace Tellma.Core.Reports
                     {
                         TraversalRefusal first = reached[0];
                         refusedBy(first.Entity);
-                        throw new ForbiddenException(ForbiddenCode, first.Entity, AccessActions.Read, ForbiddenReason.RestrictedPath, string.Join('.', [.. member.Under, .. first.Path.Segments]));
+                        throw QueryTraversalRule.Refused(first, member.Under);
                     }
                 }
 

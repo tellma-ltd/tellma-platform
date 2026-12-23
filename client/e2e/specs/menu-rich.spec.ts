@@ -516,6 +516,44 @@ test.describe('checkable items and reasons', () => {
 });
 
 test.describe('links', () => {
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const forcedColors of ['none', 'active'] as const) {
+      test(`the current page's link wears a bar at the inline start, apart from a hovered row (${dir}, forced colors ${forcedColors})`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ forcedColors });
+        await page.goto(storyUrl('menu-rich', { dir }));
+        await trigger(page).click();
+        const current = row(page, 'Jump to the note');
+        const other = row(page, 'Documentation');
+        await expect(current).toHaveAttribute('aria-current', 'page');
+        const edge = dir === 'ltr' ? 'left' : 'right';
+        await expect(current).toHaveCSS(`border-${edge}-width`, '2px');
+        await other.hover();
+        await expect(other).toHaveCSS(`border-${edge}-width`, '0px');
+        // The bar is ink on the row's fill, in either palette.
+        const [bar, panel] = await current.evaluate((element, side) => {
+          const style = getComputedStyle(element);
+          const fill = getComputedStyle(element.closest('.tm-menu__panel')!).backgroundColor;
+          return [style.getPropertyValue(`border-${side}-color`), fill];
+        }, edge);
+        expect(bar).not.toBe(panel);
+        // Its label stays in line with the other rows'.
+        const start = (locator: Locator): Promise<number> =>
+          locator
+            .locator('.tm-menu__label')
+            .evaluate(
+              (label, side) =>
+                side === 'left'
+                  ? label.getBoundingClientRect().left
+                  : label.getBoundingClientRect().right,
+              edge,
+            );
+        expect(Math.abs((await start(current)) - (await start(other)))).toBeLessThanOrEqual(0.5);
+      });
+    }
+  }
+
   test('a plain click runs the action in place; a link with none is followed', async ({ page }) => {
     await page.goto(storyUrl('menu-rich'));
     await openMenu(page);

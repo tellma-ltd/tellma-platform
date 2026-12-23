@@ -20,7 +20,9 @@ import { expect, test } from '../support/acme';
 // a failure while its update check still reaches the server. A second
 // flow loses the update service's own entry point with a page's chunks, as
 // the bug can: the check then cannot ask the worker, and a probe past the
-// worker finds the server in reach, so the document still reloads once.
+// worker finds the server in reach, so the document still reloads once. A
+// third loses the code of one panel of a page that otherwise loaded, whose
+// place would stay empty with nothing to say so.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -99,6 +101,39 @@ function dropUnloadedChunks(page: Page): Promise<number> {
     }
     return dropped;
   }, CHUNK.source);
+}
+
+/** A class name only the studio's Definition panel holds, which finds its file. */
+const DEFINITION_MARKER = 'tm-studio-definition__';
+
+/**
+ * Drops from the worker's caches the chunks that hold a text.
+ *
+ * @param page - A page the worker controls.
+ * @param marker - The text.
+ * @returns How many were dropped.
+ */
+function dropChunksWith(page: Page, marker: string): Promise<number> {
+  return page.evaluate(
+    async ({ pattern, text }) => {
+      const chunk = new RegExp(pattern);
+      let dropped = 0;
+      for (const name of (await caches.keys()).filter((key) => key.includes(':assets:'))) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) {
+          if (
+            chunk.test(new URL(request.url).pathname) &&
+            (await (await cache.match(request))?.text())?.includes(text) &&
+            (await cache.delete(request))
+          ) {
+            dropped++;
+          }
+        }
+      }
+      return dropped;
+    },
+    { pattern: CHUNK.source, text: marker },
+  );
 }
 
 /**
@@ -249,6 +284,50 @@ test.describe('the recovery reload', () => {
     await expect(picker.first()).toBeVisible();
     expect(navigations).toBe(2);
     expect(aborted.length).toBeGreaterThan(1);
+    await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+  });
+
+  test('reloads once when the code of one panel is lost on a page that loaded, whose place would stay empty', async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/1');
+    // The studio once, so the device has seen its chunks; then a new document of it, below.
+    await page.goto(STUDIO);
+    const panel = page.locator('tm-studio-definition [data-section="general"]');
+    await expect(panel).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await recoveryMark(page)).toBeNull();
+
+    // --- The worker's fetch of the panel's chunk fails with ERR_ABORTED until the reload starts ---
+    let failing = true;
+    const aborted: string[] = [];
+    await page.context().route(
+      (url) => CHUNK.test(url.pathname),
+      (route: Route) => {
+        if (!failing) {
+          return route.fallback();
+        }
+        aborted.push(route.request().url());
+        return route.abort('aborted');
+      },
+    );
+    expect(await dropChunksWith(page, DEFINITION_MARKER)).toBe(1);
+    // The studio's own document is the first navigation; the reload is the second.
+    let navigations = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        navigations++;
+        failing = navigations < 2;
+      }
+    });
+    await page.goto(STUDIO, { waitUntil: 'commit' });
+
+    // --- One reload, which lands on the studio with its panel: two documents in turn, on a busy machine a while ---
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    expect(navigations).toBe(2);
+    expect(aborted.length).toBeGreaterThan(0);
     await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
   });
 });

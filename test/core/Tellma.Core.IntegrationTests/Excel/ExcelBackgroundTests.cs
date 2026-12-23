@@ -40,7 +40,8 @@ namespace Tellma.Core.IntegrationTests.Excel
     ///     checkpoint across a crash, a host stop, a lost lease and a smaller chunk size, a chunk's
     ///     errors, refusals and warnings, a stop requested mid-chunk or while waiting, a changed
     ///     file, the atomic mode, mutually linked new rows, and a background refusal of the
-    ///     caller's access; and a report's background export, an inline one's and a coded one's.
+    ///     caller's access; a report's background export, an inline one's and a coded one's; and
+    ///     every start refused, with nothing stored, for work that would ask for a recent sign-in.
     /// </summary>
     /// <param name="fixture">The database.</param>
     [Trait("Category", "Integration")]
@@ -593,18 +594,160 @@ namespace Tellma.Core.IntegrationTests.Excel
         [Fact]
         public async Task A_background_import_whose_save_asks_for_a_recent_sign_in_fails_once_with_the_refusal_on_its_row()
         {
-            (byte[] template, ImportPlan plan) = await TemplateAsync(CoreResources.Role);
-            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Row(("Name1", "Imported role"), ("Code", "IMP-1"), ("IsPublic", false))]));
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Widget(null, "IMP-1")]));
 
-            // --- The start passes its step-up bar; the job's scope has no sign-in to show the role's save ---
-            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest(), CoreResources.Role);
+            // --- The save becomes sensitive while the job waits; the job's scope has no sign-in to show it ---
+            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest());
+            _ = fixture.SensitiveSaves.Add(Widgets);
             Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
 
             // --- One attempt, its refusal on the row, nothing saved ---
             Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
             using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
             Assert.Equal(ExcelErrorCodes.ImportStepUpRequired, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
-            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Roles] WHERE [Code] = 'IMP-1';"));
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'IMP-1';"));
+        }
+
+        [Theory]
+        [InlineData(Widgets, ImportMode.Insert, false, true, AccessActions.Save)]
+        [InlineData(Widgets, ImportMode.Update, true, false, AccessActions.Read)]
+        [InlineData(Widgets, ImportMode.Upsert, true, false, AccessActions.Read)]
+        public async Task An_import_start_that_saves_or_reads_under_a_sensitive_securable_is_refused_before_an_import_or_a_job_is_stored(
+            string resource, ImportMode mode, bool sensitiveRead, bool sensitiveSave, string action)
+        {
+            // --- The caller's sign-in is fresh; the job would have none ---
+            (byte[] template, _) = await TemplateAsync(resource);
+            if (sensitiveRead)
+            {
+                _ = fixture.SensitiveReads.Add(resource);
+            }
+
+            if (sensitiveSave)
+            {
+                _ = fixture.SensitiveSaves.Add(resource);
+            }
+
+            await RefusedAsync((resource, action), () => StartImportAsync(template, new StartImportRequest { Mode = mode, RowKey = mode == ImportMode.Insert ? null : "Id" }, resource));
+        }
+
+        [Fact]
+        public async Task A_background_insert_that_reads_no_stored_row_runs_for_a_stack_whose_read_is_sensitive()
+        {
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Widget(null, "NEW-1")]));
+            _ = fixture.SensitiveReads.Add(Widgets);
+
+            _ = await StartImportAsync(workbook, new StartImportRequest());
+
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(1, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] = 'NEW-1';"));
+        }
+
+        [Fact]
+        public async Task A_background_insert_with_blank_references_runs_for_a_stack_whose_read_is_sensitive()
+        {
+            // --- A node's sheet has the columns to name another node, and no row names one ---
+            fixture.Options.ImportChunkRows = 1;
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Node(null, "BR-1", null), Node(null, "BR-2", null)]));
+            _ = fixture.SensitiveReads.Add(Nodes);
+
+            _ = await StartImportAsync(workbook, new StartImportRequest(), Nodes);
+
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(2, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes] WHERE [Code] IN ('BR-1', 'BR-2');"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_background_insert_whose_last_chunk_names_a_row_of_a_stack_whose_read_is_sensitive_is_refused_before_any_chunk_commits(bool byIdentity)
+        {
+            // --- Three chunks; only the last names another node, by its code or by the first row's identity ---
+            fixture.Options.ImportChunkRows = 1;
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Node(-1, "SR-1", null), Node(-2, "SR-2", null), Node(-3, "SR-3", byIdentity ? -1L : "SR-1")]));
+            StartImportRequest request = new();
+            if (byIdentity)
+            {
+                string parent = plan.Sheets[0].Columns.Single(static column => column.Path == "Parent.Code").Column;
+                request.ColumnMappings = [new ImportColumnMapping(plan.Sheets[0].Sheet, parent, "Parent.Id")];
+            }
+
+            _ = fixture.SensitiveReads.Add(Nodes);
+            JobAccepted accepted = await StartImportAsync(workbook, request, Nodes);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
+
+            // --- One attempt, the refusal on the row, and nothing committed ---
+            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            Assert.Empty(Committed());
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes] WHERE [Code] LIKE 'SR-%';"));
+            using var result = JsonDocument.Parse((string)(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")))["ResultJson"]!);
+            Assert.Equal(JobStartCodes.InteractiveRequired, Assert.Single(result.RootElement.GetProperty("errors").EnumerateArray()).GetProperty("code").GetString());
+            Assert.Empty(result.RootElement.GetProperty("committedRowRanges").EnumerateArray());
+        }
+
+        [Fact]
+        public async Task An_export_start_that_reads_under_a_sensitive_securable_is_refused_by_every_route_before_a_job_is_stored()
+        {
+            // --- The exported rows themselves: a stack's two exports, a child's, and a report's ---
+            await SeedWidgetsAsync(1);
+            using var list = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "Code" } ], "orderBy": [ { "term": 0 } ] } }""");
+            ReportExportRequest inline = new(null, new ReportInline(Widgets, ReportKind.List, list.RootElement.Clone(), Name: null, Title: "Codes"), null, null);
+            ExportRequest codes = new() { Columns = [new ExportColumn("Code", Header: null)] };
+            _ = fixture.SensitiveReads.Add(Widgets);
+            await RefusedAsync((Widgets, AccessActions.Read), () => InvokeAsync(ImporterId, Widgets, "export/start", codes));
+            await RefusedAsync((Widgets, AccessActions.Read), () => InvokeAsync(ImporterId, Widgets, "export-for-import/start", new ExportForImportRequest { Ids = [FirstWidget] }));
+            await RefusedAsync((Widgets, AccessActions.Read), () => InvokeAsync(ImporterId, CoreResources.Report, "export/start", inline));
+
+            // --- A route that runs while the caller waits still serves the rows to the same sign-in ---
+            await using (ExportOutcome exported = Assert.IsType<ExportOutcome>(await InvokeAsync(ImporterId, Widgets, "export", codes)))
+            {
+                Assert.Equal(1, exported.Rows);
+            }
+
+            // --- A coded report, by the securable of its action ---
+            fixture.SensitiveReads.Clear();
+            _ = fixture.SensitiveReads.Add(ExportedReports.Resource);
+            Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal) { ["Kind"] = JsonSerializer.SerializeToElement("Plain") };
+            await RefusedAsync((ExportedReports.Resource, AccessActions.Read), () => InvokeAsync(ImporterId, CoreResources.Report, "export/start", new ReportExportRequest(null, null, ExportedReports.PlatformKey, arguments)));
+
+            // --- An entity a path reaches: by a column, a filter, a child surface's column, and a report's column ---
+            fixture.SensitiveReads.Clear();
+            _ = fixture.SensitiveReads.Add(CoreResources.User);
+            ExportColumn[] email = [new ExportColumn("CreatedBy.Email", Header: null)];
+            using var reaching = JsonDocument.Parse(/*lang=json,strict*/ """{ "formatVersion": 2, "list": { "columns": [ { "path": "CreatedBy.Email" } ], "orderBy": [ { "term": 0 } ] } }""");
+            (string Resource, object Body)[] starts =
+            [
+                (Widgets, new ExportRequest { Columns = email }),
+                (Widgets, new ExportRequest { Columns = codes.Columns, Filters = ["CreatedBy.Email != ''"] }),
+                (Parts, new ExportRequest { Columns = [new ExportColumn("Widget.CreatedBy.Email", Header: null)] }),
+                (CoreResources.Report, new ReportExportRequest(null, new ReportInline(Widgets, ReportKind.List, reaching.RootElement.Clone(), Name: null, Title: "Creators"), null, null)),
+            ];
+            foreach ((string resource, object body) in starts)
+            {
+                await RefusedAsync((CoreResources.User, AccessActions.Read), () => InvokeAsync(DirectoryId, resource, "export/start", body));
+
+                // --- One who may not read users is refused the path, as the export that runs while they wait refuses it ---
+                ForbiddenException queued = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync(ImporterId, resource, "export/start", body));
+                ForbiddenException waited = await Assert.ThrowsAsync<ForbiddenException>(() => InvokeAsync(ImporterId, resource, "export", body));
+                Assert.Equal((CoreResources.User, AccessActions.Read, ForbiddenReason.RestrictedPath), (queued.Resource, queued.Action, queued.Reason));
+                Assert.Equal((waited.Resource, waited.Action, waited.Reason, waited.Path), (queued.Resource, queued.Action, queued.Reason, queued.Path));
+            }
+        }
+
+        [Fact]
+        public async Task A_background_export_whose_read_becomes_sensitive_while_it_waits_fails_once_with_the_refusal()
+        {
+            await SeedWidgetsAsync(1);
+            JobAccepted accepted = Assert.IsType<JobAccepted>(await InvokeAsync(ImporterId, Widgets, "export/start", new ExportRequest { Columns = [new ExportColumn("Code", Header: null)] }));
+            _ = fixture.SensitiveReads.Add(Widgets);
+
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ExportStepUpRequired);
+
+            Assert.Equal(1, (await fixture.JobAsync(accepted.JobId)).Attempts);
+            Assert.Equal(0, await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Exports];"));
         }
 
         [Fact]
@@ -635,9 +778,9 @@ namespace Tellma.Core.IntegrationTests.Excel
             (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
             byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Widget(null, "NEW-1"), Widget(FirstWidget, "UPD-1")]));
 
-            // --- The start's session is at the bar; the job's scope has no sign-in to show the read an update is ---
-            _ = fixture.SensitiveReads.Add(Widgets);
+            // --- The read becomes sensitive while the job waits; the job's scope has no sign-in to show the read an update is ---
             JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest { Mode = ImportMode.Upsert, RowKey = "Id" });
+            _ = fixture.SensitiveReads.Add(Widgets);
             Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Failed, ExcelErrorCodes.ImportFailed);
 
             // --- The create is stored and counted, the update refused in one attempt ---
@@ -1047,6 +1190,18 @@ namespace Tellma.Core.IntegrationTests.Excel
                 ?? registry.ChildQueries.Single(surface => surface.Resource == resource).Actions;
             ApiActionDescriptor action = actions.Single(candidate => candidate.Name == name);
             return await scope.ServiceProvider.GetRequiredService<IApiActionInvoker>().InvokeAsync(action, body, Token);
+        }
+
+        /// <summary>Asserts that a start is refused as work that needs its caller present, and that it stored neither a job nor an import.</summary>
+        /// <param name="securable">The sensitive securable the refusal names.</param>
+        /// <param name="start">The start.</param>
+        /// <returns>A task that completes once both are checked.</returns>
+        private async Task RefusedAsync((string Resource, string Action) securable, Func<Task> start)
+        {
+            ValidationError error = Assert.Single((await Assert.ThrowsAsync<ValidationException>(start)).Errors);
+            Assert.Equal((JobStartCodes.InteractiveRequired, ValidationPath.Root), (error.Code, error.Path));
+            Assert.Equal(securable, ((string)error.Arguments!["resource"]!, (string)error.Arguments["action"]!));
+            Assert.Equal((0, 0), (await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Jobs];"), await fixture.CountAsync("SELECT COUNT(*) FROM [core].[Imports];")));
         }
 
         /// <summary>An empty editable export of a stack, with the plan of its import.</summary>

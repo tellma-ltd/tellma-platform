@@ -701,6 +701,7 @@ export interface TmDetailsDraft {
     readonly model: TmJson;
     readonly savingAt?: number;
     readonly tabs?: Readonly<Record<string, string>>;
+    readonly unkept?: number;
     readonly uploads?: readonly TmBlobDescriptor[];
     readonly v: 1;
     readonly withheld?: true;

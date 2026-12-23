@@ -15,6 +15,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Crud.ExcelRows;
 using Tellma.Core.Localization;
 
 namespace Tellma.Core.Excel
@@ -33,6 +34,7 @@ namespace Tellma.Core.Excel
     /// <param name="services">The job scope, whose operations of the imported resource are resolved by its name.</param>
     /// <param name="imports">Reads the row's file and saves each chunk.</param>
     /// <param name="importer">Parses the file.</param>
+    /// <param name="rowSources">The row sources' operation, which knows what a chunk's lookups ask of the caller.</param>
     /// <param name="contexts">Builds the parse's context from the job's localization.</param>
     /// <param name="host">The job frame, which the Import row's update is enlisted with.</param>
     /// <param name="options">The codec's options: the chunk size, the atomic ceiling and the errors reported.</param>
@@ -51,6 +53,7 @@ namespace Tellma.Core.Excel
         IServiceProvider services,
         ExcelImports imports,
         IExcelImporter importer,
+        ExcelRowsOperation rowSources,
         ExcelContextFactory contexts,
         IOpenWriteHost host,
         IOptions<ExcelOptions> options,
@@ -96,24 +99,6 @@ namespace Tellma.Core.Excel
             }
         }
 
-        /// <summary>The ceiling an atomic import crossed, as the rows against it and its value; null within every ceiling.</summary>
-        /// <param name="session">The parsed import.</param>
-        /// <param name="limits">The stack's limits.</param>
-        /// <param name="maxAtomicRows">The atomic import's own row ceiling.</param>
-        /// <returns>The rows and the ceiling, or null.</returns>
-        private static (long Rows, long MaxRows)? AtomicCeiling(ImportSession session, StackLimits limits, int maxAtomicRows)
-        {
-            // Every row at every depth against the atomic ceiling, the parent rows against the parent
-            // ceiling, then every row against the one save's.
-            long total = session.Sheets.Sum(static sheet => (long)sheet.Rows.Count);
-            long parents = session.Order.Count;
-            int parentCeiling = Math.Min(limits.MaxSaveCount, limits.MaxIds);
-            return total > maxAtomicRows ? (total, maxAtomicRows)
-                : parents > parentCeiling ? (parents, parentCeiling)
-                : total > limits.MaxRowsPerSave ? (total, limits.MaxRowsPerSave)
-                : null;
-        }
-
         /// <summary>The two passes, then the outcome on the Import row.</summary>
         /// <param name="item">The job's item.</param>
         /// <param name="arguments">The job's arguments.</param>
@@ -144,7 +129,8 @@ namespace Tellma.Core.Excel
                     session = await target.ParseAsync(importer, workbook, request, context, item.CancellationToken).ConfigureAwait(false);
                 }
 
-                if (request.Atomic && AtomicCeiling(session, target.Limits, _options.MaxAtomicImportRows) is (long rows, long maxRows))
+                long total = session.Sheets.Sum(static sheet => (long)sheet.Rows.Count);
+                if (request.Atomic && AtomicImportCeiling.Crossed(total, session.Order.Count, target.Limits, _options.MaxAtomicImportRows) is (long rows, long maxRows))
                 {
                     throw ImportFaults.TooLargeForAtomic(rows, maxRows);
                 }
@@ -164,9 +150,18 @@ namespace Tellma.Core.Excel
                 // --- Pass 2: the chunks from the checkpoint on, each its own transaction ---
                 int next = checkpoint?.NextRow ?? 0;
                 int last = session.Order.Count - 1;
-                int parentCeiling = Math.Min(target.Limits.MaxSaveCount, target.Limits.MaxIds);
-                chunks = CommittedChunks(session, request.Atomic, target.Limits, next);
+                Func<int, int> chunkEnd = ChunkEnds(session, request.Atomic, target.Limits);
+                chunks = CommittedChunks(chunkEnd, next);
                 counted = true;
+
+                // --- The reads the chunks left will ask for, before the first of them commits: a job has
+                // no sign-in to step up, so a file that names a stored row in its last chunk under a
+                // sensitive read could only ever stop half way ---
+                if (item.CancellationReason == JobCancellationReason.None)
+                {
+                    await rowSources.RequireLookupsAsync(arguments.Resource, session.ReadsFrom(next, chunkEnd), CancellationToken.None).ConfigureAwait(false);
+                }
+
                 while (next <= last)
                 {
                     // A requested stop takes effect between chunks, so the chunk in flight commits.
@@ -178,7 +173,7 @@ namespace Tellma.Core.Excel
 
                     ThrowIfInterrupted(item);
                     int from = next;
-                    int to = request.Atomic ? last : session.ChunkEnd(from, _options.ImportChunkRows, parentCeiling, target.Limits.MaxRowsPerSave);
+                    int to = chunkEnd(from);
                     item.Progress.Report(ExcelJobs.Percent(from, session.Order.Count), new JobMessage(ExcelJobs.ImportResolving), state: null);
 
                     // The chunk's round trips ride the job scope's token, which a requested stop leaves running.
@@ -312,25 +307,33 @@ namespace Tellma.Core.Excel
             item.Progress.Append(batch, ExcelJobs.Percent(to + 1, session.Order.Count), new JobMessage(ExcelJobs.ImportSaving), state);
         }
 
-        /// <summary>
-        ///     The chunks earlier attempts committed up to a checkpoint's next row: one for an atomic
-        ///     import, else the chunk boundaries replayed from the first row.
-        /// </summary>
+        /// <summary>The chunk boundaries of an import: every row at once for an atomic one, else as many as the chunk size and one save's ceilings take.</summary>
         /// <param name="session">The parsed import.</param>
         /// <param name="atomic">Whether the import saves as one chunk.</param>
         /// <param name="limits">The stack's limits.</param>
+        /// <returns>The last position of the chunk that starts at a position.</returns>
+        private Func<int, int> ChunkEnds(ImportSession session, bool atomic, StackLimits limits)
+        {
+            int parentCeiling = Math.Min(limits.MaxSaveCount, limits.MaxIds);
+            return from => atomic ? session.Order.Count - 1 : session.ChunkEnd(from, _options.ImportChunkRows, parentCeiling, limits.MaxRowsPerSave);
+        }
+
+        /// <summary>
+        ///     The chunks earlier attempts committed up to a checkpoint's next row: the chunk
+        ///     boundaries replayed from the first row.
+        /// </summary>
+        /// <param name="chunkEnd">The last position of the chunk that starts at a position.</param>
         /// <param name="nextRow">The checkpoint's next row; zero when none committed.</param>
         /// <returns>The chunks.</returns>
-        private int CommittedChunks(ImportSession session, bool atomic, StackLimits limits, int nextRow)
+        private static int CommittedChunks(Func<int, int> chunkEnd, int nextRow)
         {
             // The checkpoint's fixed shape keeps no chunk count, so the boundaries are replayed under
             // the current chunk size, the same pure function of the order each attempt used; a size
             // changed between attempts makes this the count the current size would have committed.
-            int parentCeiling = Math.Min(limits.MaxSaveCount, limits.MaxIds);
             int count = 0;
             for (int from = 0; from < nextRow; count++)
             {
-                from = (atomic ? session.Order.Count - 1 : session.ChunkEnd(from, _options.ImportChunkRows, parentCeiling, limits.MaxRowsPerSave)) + 1;
+                from = chunkEnd(from) + 1;
             }
 
             return count;

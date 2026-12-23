@@ -167,7 +167,8 @@
         "chart-engine": 200.15
       },
       "./grid": {
-        "grid-deferred": 3
+        "grid-deferred": 3,
+        "grid-recovery": 2
       }
     },
     "treeShakes": {

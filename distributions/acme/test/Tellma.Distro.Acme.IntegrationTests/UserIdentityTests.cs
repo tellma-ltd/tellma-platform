@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Globalization;
 using System.Net;
@@ -21,6 +22,8 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.AspNetCore;
 using Tellma.Distro.Acme.TestSupport;
 using Tellma.Identity.Data;
+using Tellma.Identity.Data.Entities;
+using Tellma.Identity.Services.Audit;
 using Tellma.Identity.TestSupport;
 
 namespace Tellma.Distro.Acme.IntegrationTests
@@ -29,7 +32,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
     ///     The users' identity actions end to end against Acme's in-proc identity engine: an invite
     ///     answering each of the engine's outcomes and the delivery of the email it sent, a sandbox's
     ///     invite that only looks accounts up and welcomes the one it linked, and a service account whose issued credentials obtain
-    ///     a token the tenant's API resolves to that account, until a rotation retires them.
+    ///     a token the tenant's API resolves to that account, until a rotation retires them, and which
+    ///     another tenant holding the same client id cannot delete.
     /// </summary>
     /// <param name="sql">The SQL Server the migrator and the host run against.</param>
     [Trait("Category", "Integration")]
@@ -146,7 +150,71 @@ namespace Tellma.Distro.Acme.IntegrationTests
             Assert.True(rotated is not null, rotatedAnswer);
         }
 
+        [Fact]
+        public async Task A_sandbox_that_kept_a_live_service_account_s_client_id_cannot_delete_that_client()
+        {
+            AcmeMigrator acme = new(sql, "acme_client_owner");
+            _ = await acme.MigrateAsync();
+            await using AcmeHost host = await AcmeHost.StartAsync(acme.Values);
+            using HttpClient client = host.CreateBrowser(new CookieContainer());
+            int live = await SaveAsync(host, Live, new User { Kind = UserKind.Service, Name1 = "Robot" });
+            CredentialsResult issued = await IssueAsync(host, Live, live);
+
+            // --- Two sandbox accounts, each naming the live client in turn, as a copied row would ---
+            int rotated = await SaveAsync(host, Sandbox, new User { Kind = UserKind.Service, Name1 = "Rotated copy" });
+            int deactivated = await SaveAsync(host, Sandbox, new User { Kind = UserKind.Service, Name1 = "Deactivated copy" });
+            await LinkAsync(acme, Sandbox, rotated, issued.ClientId);
+            CredentialsResult own = await IssueAsync(host, Sandbox, rotated);
+            await LinkAsync(acme, Sandbox, deactivated, issued.ClientId);
+            await DeactivateAsync(host, Sandbox, deactivated);
+
+            // --- Neither the rotation nor the deactivation reached the live tenant's client ---
+            (string? token, string answer) = await TokenAsync(client, issued);
+            Assert.True(token is not null, answer);
+            await using (AsyncServiceScope identity = host.Services.CreateAsyncScope())
+            {
+                List<AuditEvent> refusals = await identity.ServiceProvider.GetRequiredService<TellmaIdentityDbContext>().Set<AuditEvent>()
+                    .Where(static row => row.Action == AuditActions.ServiceAccountRefused)
+                    .ToListAsync(Token);
+                Assert.Equal([issued.ClientId, issued.ClientId], refusals.Select(static row => row.ClientId));
+            }
+
+            // --- Each tenant still deletes its own ---
+            await DeactivateAsync(host, Sandbox, rotated);
+            Assert.Null((await TokenAsync(client, own)).Token);
+            await DeactivateAsync(host, Live, live);
+            Assert.Null((await TokenAsync(client, issued)).Token);
+        }
+
         // --- Helpers ---
+
+        /// <summary>Names a client on a service account's row directly, as a copy of another tenant's database would hold it.</summary>
+        /// <param name="acme">The deployment.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="id">The account.</param>
+        /// <param name="clientId">The client's id.</param>
+        /// <returns>A task that completes when the row names the client.</returns>
+        private static async Task LinkAsync(AcmeMigrator acme, int tenantId, int id, string clientId)
+        {
+            await using SqlConnection connection = new(acme.TenantConnectionString(tenantId));
+            await connection.OpenAsync(Token);
+            await using SqlCommand command = connection.CreateCommand();
+            command.CommandText = "UPDATE [core].[Users] SET [Subject] = @client, [JoinedAt] = SYSUTCDATETIME() WHERE [Id] = @id;";
+            _ = command.Parameters.AddWithValue("@client", clientId);
+            _ = command.Parameters.AddWithValue("@id", id);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+        }
+
+        /// <summary>Deactivates a user of a tenant as the system.</summary>
+        /// <param name="host">The host.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="id">The user.</param>
+        /// <returns>A task that completes when the deactivation and its effects ran.</returns>
+        private static async Task DeactivateAsync(AcmeHost host, int tenantId, int id)
+        {
+            await using TenantScope scope = await SystemScopeAsync(host, tenantId);
+            _ = await Users(scope).ExecuteActionAsync("deactivate", [id], null, new ActionOptions(), Token);
+        }
 
         /// <summary>Maps the bearer probe, which answers who the request resolved to.</summary>
         /// <param name="endpoints">The host's groups.</param>

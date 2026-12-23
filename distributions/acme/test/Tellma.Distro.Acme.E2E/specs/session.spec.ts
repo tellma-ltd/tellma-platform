@@ -37,6 +37,13 @@ import { recordSends } from '../support/tabs';
 /** The busy overlay while it shows. */
 const ACTIVE_OVERLAY = '.tm-busy-overlay--active';
 
+/**
+ * How long a tab may take to show the signed-out page: a whole document,
+ * which the other tabs load at the same moment, and which loads twice when
+ * the browser loses one of its scripts.
+ */
+const SIGNED_OUT_MS = 30_000;
+
 /** A sign-out's three tabs, its BFF logout held until the flow lets it go. */
 interface SignOutTabs {
   /** The tabs: the one that signs out first, then the two others. */
@@ -235,7 +242,9 @@ test.describe('session', () => {
     }
     release();
     for (const tab of tabs) {
-      await expect(tab.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible();
+      await expect(tab.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible({
+        timeout: SIGNED_OUT_MS,
+      });
     }
   });
 
@@ -252,7 +261,9 @@ test.describe('session', () => {
     const menu = await openSessionMenu(page, lang);
     await menu.getByRole('menuitem', { name: SHELL_TEXT[lang].signOut }).click();
     release();
-    await expect(page.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible({
+      timeout: SIGNED_OUT_MS,
+    });
 
     // The batches, one per tenant, with the sign-out's own event among them, went first.
     const paths = sent.map(({ path }) => path);

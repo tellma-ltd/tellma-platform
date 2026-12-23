@@ -10,6 +10,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The package's own tests judge the conformance suite's internal rules on their own, so a
+         rule that lets a wrong refusal pass is found without a stack that raises it. -->
+    <InternalsVisibleTo Include="Tellma.Core.Testing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Tellma.Core.Abstractions\Tellma.Core.Abstractions.csproj" />
   </ItemGroup>
 

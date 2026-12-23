@@ -226,8 +226,8 @@ namespace Tellma.Core.Tests.Identity
         {
             _harness.Server.Api = (_, _) => Fail(failure);
 
-            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.CreateServiceAccountAsync("Nightly import", Cancellation));
-            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.DeleteServiceAccountAsync("acme-sa-1", Cancellation));
+            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.CreateServiceAccountAsync(17, "Nightly import", Cancellation));
+            _ = await Assert.ThrowsAsync<DependencyUnavailableException>(() => _harness.Client.DeleteServiceAccountAsync(17, "acme-sa-1", Cancellation));
         }
 
         /// <summary>An answer that fails the way <paramref name="failure" /> says.</summary>

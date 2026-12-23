@@ -35,7 +35,7 @@ import { TmButton } from '@tellma/core-ui/button';
 import { TM_PARSE_ERROR, type TmCellEdit, type TmParseError } from '@tellma/core-ui/contracts';
 import { TmGrid, TmGridColumn, TmGridDisplayDef, TmGridEditorDef, type TmGridEditorPopup } from '@tellma/core-ui/grid';
 import { ɵtmReadInstant } from '@tellma/core-ui/l10n-input';
-import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD } from '@tellma/core/details';
+import { injectTmDetails, TmDetailsTab, ɵTM_DETAILS_RECORD, ɵtmGridCells } from '@tellma/core/details';
 import { type TmGridColumnConfig, ɵtmGridColumnFor, tmSelectPlan, TmValue } from '@tellma/core/entity';
 
 import { tmRegisterAdminStrings } from '../tm-admin-strings';
@@ -518,7 +518,7 @@ export class TmUserMemberships {
     const ready = signal(false);
     afterNextRender(() => {
       ready.set(true);
-      this.#details.registerCollection(COLLECTION, { ready: ready.asReadonly(), visible: this.#visible, reveal: (rowId, options) => this.#reveal(rowId, options) }, destroyRef);
+      this.#details.registerCollection(COLLECTION, { ready: ready.asReadonly(), visible: this.#visible, ...ɵtmGridCells(this.grid), reveal: (rowId, options) => this.#reveal(rowId, options) }, destroyRef);
     });
   }
 

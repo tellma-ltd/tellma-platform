@@ -43,8 +43,8 @@ namespace Tellma.Core.Tests.Users
             Assert.True(context.CompletePersisted());
             CredentialsResult result = await running;
 
-            (string displayName, IdentityServiceAccount account) = Assert.Single(_kit.Identity.Created);
-            Assert.Equal("Robot", displayName);
+            (int tenantId, string displayName, IdentityServiceAccount account) = Assert.Single(_kit.Identity.Created);
+            Assert.Equal((UsersKit.TenantId, "Robot"), (tenantId, displayName));
             Assert.Equal(new CredentialsResult(3, account.ClientId, account.ClientSecret), result);
             KeyValuePair<string, object?> unchanged = Assert.Single(Assert.Single(context.Updates).Assignments);
             Assert.Equal((nameof(User.LastInviteError), null), (unchanged.Key, unchanged.Value));
@@ -75,7 +75,7 @@ namespace Tellma.Core.Tests.Users
             FormattableString swap = Assert.Single(recorder.Statements).Sql;
             Assert.Contains("[JoinedAt] = COALESCE([JoinedAt], {1})", swap.Format, StringComparison.Ordinal);
             Assert.Equal("svc-old", swap.GetArgument(3));
-            Assert.Equal(["svc-old"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-old")], _kit.Identity.Deleted);
             Assert.NotEqual("svc-old", result.ClientId);
         }
 
@@ -124,7 +124,7 @@ namespace Tellma.Core.Tests.Users
 
             Assert.Same(ended, await Assert.ThrowsAsync<TimeoutException>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
-            Assert.Equal([created], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, created)], _kit.Identity.Deleted);
             Assert.Empty(_kit.Memberships.Recorded);
             Assert.Empty(_kit.Runner.Runs);
         }
@@ -145,7 +145,7 @@ namespace Tellma.Core.Tests.Users
             Assert.Equal(BatchPurpose.Read, purpose);
             object?[] arguments = [3, created];
             Assert.Equal(arguments, read.GetArguments());
-            Assert.Equal([created], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, created)], _kit.Identity.Deleted);
             Assert.Empty(_kit.Memberships.Recorded);
             Assert.DoesNotContain(_kit.Logs.Entries, static entry => entry.EventId.Name == "ServiceAccountClientKept");
         }
@@ -164,7 +164,7 @@ namespace Tellma.Core.Tests.Users
             // The commit happened, but the caller is still answered the failure: the secret reaches nobody.
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
-            Assert.Equal(["svc-old"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-old")], _kit.Identity.Deleted);
             Assert.Equal([(UsersKit.TenantId, created, true)], _kit.Memberships.Hints());
         }
 
@@ -198,7 +198,7 @@ namespace Tellma.Core.Tests.Users
 
             Assert.Same(ended, await Assert.ThrowsAnyAsync<Exception>(() => running));
             string created = Assert.Single(_kit.Identity.Created).Account.ClientId;
-            Assert.Equal([created], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, created)], _kit.Identity.Deleted);
             Assert.Empty(_kit.Runner.Runs);
         }
 

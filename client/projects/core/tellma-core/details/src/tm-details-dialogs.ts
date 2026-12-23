@@ -32,8 +32,9 @@ export const ɵtmDetailsDialogsLoader: {
 } = { load: () => import('./tm-details-dialogs-body') };
 
 /**
- * The editor's dialogs: the concurrency dialog, the deletion dialog and the
- * leave dialog, each an alert dialog focused on its primary choice.
+ * The editor's dialogs: the concurrency dialog, the deletion dialog, the
+ * leave dialog and Cancel's own question, each an alert dialog focused on
+ * its primary choice.
  *
  * @example
  * ```ts
@@ -80,6 +81,16 @@ export class TmDetailsDialogs {
    */
   async leave(): Promise<'discard' | 'stay'> {
     return (await this.#body()).ɵtmLeaveDialog(this.#injector);
+  }
+
+  /**
+   * Asks whether Cancel may give an edit's changes up. Internal: the details host asks it.
+   *
+   * @returns Whether to discard them; Escape keeps the edit.
+   * @throws TmApiError of kind `offline` when the dialog's code cannot load.
+   */
+  async ɵdiscard(): Promise<boolean> {
+    return (await this.#body()).ɵtmDiscardDialog(this.#injector);
   }
 
   /**

@@ -15,6 +15,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tellma.Identity.IntegrationTests.Infrastructure;
 using Tellma.Identity.Services.ClientMetadata;
+using Tellma.Identity.Services.Provisioning;
 using Tellma.Identity.TestSupport;
 
 namespace Tellma.Identity.IntegrationTests.Flows
@@ -100,6 +101,53 @@ namespace Tellma.Identity.IntegrationTests.Flows
             (name, redirects) = await ReadRowAsync(factory, ClientId);
             Assert.Equal("Agent Two", name);
             Assert.Equal([ListedRedirect, NewRedirect], redirects.Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task A_request_pushed_for_an_origin_is_refused_once_the_origin_is_retired()
+        {
+            const string Origin = "https://acme.app.tellma.com";
+            LocalDocumentServer server = new();
+            server.Publish(ClientId, Document(ClientId, "Example Agent", [ListedRedirect]));
+            using StandaloneFactory factory = CreateFactory("iddocmoved", server);
+            using OidcFlowClient flow = factory.CreateFlowClient();
+            await ConsentTests.SignInAsync(factory, flow, "docmoved@example.com");
+            await OnboardAsync(Origin);
+            string[] pushed =
+            [
+                await PushAsync(flow, ClientId, PortedRedirect, Origin),
+                await PushAsync(flow, ClientId, PortedRedirect, Origin),
+            ];
+
+            // While the origin is in use, the request reaches the user's consent.
+            using (HttpResponseMessage page = await AuthorizePushedAsync(pushed[0]))
+            {
+                Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+            }
+
+            // The server accepted the other one too, and judges it again when it is authorized:
+            // the client and its callback still stand, the resource does not.
+            await OnboardAsync("https://acme.tellma.example");
+            using HttpResponseMessage refused = await AuthorizePushedAsync(pushed[1]);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Contains(
+                OpenIddictConstants.Errors.InvalidTarget,
+                await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+                StringComparison.Ordinal);
+
+            async Task OnboardAsync(string origin)
+            {
+                using IServiceScope scope = factory.Services.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<IClientProvisioningService>().CreateDistributionAsync(
+                    "acme", new Uri(origin), backchannelLogoutUri: null, allowTokenExchange: false, TestContext.Current.CancellationToken);
+            }
+
+            Task<HttpResponseMessage> AuthorizePushedAsync(string requestUri)
+            {
+                string url = "/connect/authorize?client_id=" + Uri.EscapeDataString(ClientId)
+                    + "&request_uri=" + Uri.EscapeDataString(requestUri);
+                return flow.Browser.GetAsync(new Uri(url, UriKind.Relative), TestContext.Current.CancellationToken);
+            }
         }
 
         [Fact]
@@ -410,19 +458,28 @@ namespace Tellma.Identity.IntegrationTests.Flows
             return Uri.UnescapeDataString(pair["code=".Length..]);
         }
 
-        /// <summary>Pushes an authorization request for a public document client.</summary>
-        private static async Task PushAsync(OidcFlowClient flow, string clientId, string redirectUri)
+        /// <summary>
+        ///     Pushes an authorization request for a public document client, for a distribution's
+        ///     API when a resource is named, and returns its request URI.
+        /// </summary>
+        private static async Task<string> PushAsync(OidcFlowClient flow, string clientId, string redirectUri, string? resource = null)
         {
             (_, string challenge) = OidcFlowClient.CreatePkcePair();
-            await flow.PushAuthorizationRequestAsync(new Dictionary<string, string>
+            Dictionary<string, string> parameters = new()
             {
                 ["client_id"] = clientId,
                 ["redirect_uri"] = redirectUri,
                 ["response_type"] = "code",
-                ["scope"] = "openid profile",
+                ["scope"] = resource is null ? "openid profile" : "openid tellma_api",
                 ["code_challenge"] = challenge,
                 ["code_challenge_method"] = "S256",
-            });
+            };
+            if (resource is not null)
+            {
+                parameters["resource"] = resource;
+            }
+
+            return await flow.PushAuthorizationRequestAsync(parameters);
         }
 
         /// <summary>Reads a document client's row: its display name and its registered redirects.</summary>

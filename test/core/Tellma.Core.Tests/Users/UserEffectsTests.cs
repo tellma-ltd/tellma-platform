@@ -40,7 +40,7 @@ namespace Tellma.Core.Tests.Users
 
             Assert.Equal([(UsersKit.TenantId, "sub-ada"), (UsersKit.TenantId, "svc-1")], _kit.Listener.Revoked);
             Assert.Equal([(UsersKit.TenantId, "sub-ada", false), (UsersKit.TenantId, "svc-1", false)], _kit.Memberships.Hints());
-            Assert.Equal(["svc-1"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-1")], _kit.Identity.Deleted);
             Assert.Equal(2, _kit.Logs.Entries.Count(static entry => entry.EventId.Name == "UserAccessRevoked"));
         }
 
@@ -84,7 +84,7 @@ namespace Tellma.Core.Tests.Users
             Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "UserAccessRevocationFailed");
             Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "UserMembershipHintFailed");
             Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "ServiceAccountDeleteFailed");
-            Assert.Equal(["svc-1"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-1")], _kit.Identity.Deleted);
         }
 
         [Fact]
@@ -98,7 +98,7 @@ namespace Tellma.Core.Tests.Users
 
             Assert.Equal([(UsersKit.TenantId, "svc-first"), (UsersKit.TenantId, "svc-new")], _kit.Listener.Revoked);
             Assert.Equal([(UsersKit.TenantId, "svc-first", false), (UsersKit.TenantId, "svc-new", false)], _kit.Memberships.Hints());
-            Assert.Equal(["svc-first", "svc-new"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-first"), (UsersKit.TenantId, "svc-new")], _kit.Identity.Deleted);
             Assert.DoesNotContain(_kit.Logs.Entries, static entry => entry.EventId.Name == "UserAccountsNotReadBack");
         }
 
@@ -110,7 +110,7 @@ namespace Tellma.Core.Tests.Users
 
             await CommitAsync("deactivate", [robot, unlinked], readBack: null);
 
-            Assert.Equal(["svc-1"], _kit.Identity.Deleted);
+            Assert.Equal([(UsersKit.TenantId, "svc-1")], _kit.Identity.Deleted);
             Assert.Equal([(UsersKit.TenantId, "svc-1", false)], _kit.Memberships.Hints());
             CapturedLogEntry lost = Assert.Single(_kit.Logs.Entries, static entry => entry.EventId.Name == "UserAccountsNotReadBack");
             Assert.Equal(LogLevel.Warning, lost.Level);

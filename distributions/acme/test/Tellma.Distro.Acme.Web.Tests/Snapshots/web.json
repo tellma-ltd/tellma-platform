@@ -28771,7 +28771,7 @@
               "null",
               "string"
             ],
-            "description": "The ordering, as query ordering text; null orders by id."
+            "description": "The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none."
           },
           "search": {
             "type": [
@@ -28836,7 +28836,7 @@
               "null",
               "string"
             ],
-            "description": "The ordering, as query ordering text; null orders by id."
+            "description": "The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none."
           },
           "search": {
             "type": [

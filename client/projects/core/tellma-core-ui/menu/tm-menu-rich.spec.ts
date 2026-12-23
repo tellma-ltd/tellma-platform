@@ -725,9 +725,22 @@ describe('tm-menu entry kinds', () => {
         ...entries(host),
       ]);
       await open(fixture);
+      // The tokens the row is drawn with; this page loads no preset.
+      const tokens = { '--accent': 'teal', '--focus-ring-width': '2px', '--menu-item-padding-x': '10px', '--weight-medium': '500' };
+      Object.entries(tokens).forEach(([name, value]) => document.body.style.setProperty(name, value));
+      onTestFinished(() => Object.keys(tokens).forEach((name) => document.body.style.removeProperty(name)));
 
       expect(row('Here').getAttribute('aria-current')).toBe('page');
       expect(row('Docs').hasAttribute('aria-current')).toBe(false);
+
+      // It shows: a bar at the inline start and more weight, its label in line with the others.
+      const [here, docs] = [row('Here'), row('Docs')].map((element) => getComputedStyle(element));
+      expect(here!.borderInlineStartWidth).toBe('2px');
+      expect(docs!.borderInlineStartWidth).toBe('0px');
+      expect(here!.fontWeight).toBe('500');
+      const label = (name: string): number =>
+        row(name).querySelector('.tm-menu__text')!.getBoundingClientRect().left;
+      expect(label('Here')).toBe(label('Docs'));
     });
 
     it('a disabled link carries no address and does nothing', async () => {

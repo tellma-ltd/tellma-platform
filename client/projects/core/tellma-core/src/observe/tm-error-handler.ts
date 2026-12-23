@@ -3,9 +3,10 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type ErrorHandler, inject, Injectable } from '@angular/core';
+import { type ErrorHandler, inject, Injectable, Injector } from '@angular/core';
 
 import type { TmApiErrorKind } from '../api/tm-api-error';
+import { tmChunkFailure } from '../app/tm-chunk-recovery';
 import { TmTelemetry } from './tm-telemetry';
 
 // The app's error handler (spec 0026 §4). Angular hands it every error a
@@ -17,6 +18,14 @@ import { TmTelemetry } from './tm-telemetry';
 // keeps its record and queues its item. The classification, the filters,
 // the redaction and the throttles live in the telemetry pipeline's lazy
 // chunk, so this class costs the first frame almost nothing.
+//
+// One error is also acted on: a `@defer` block with no `@error` block whose
+// code did not load. Its place in the page stays empty for as long as the
+// document lives, and nobody but this handler hears of it, so it asks for
+// the recovery reload as a page's other lazy chunks do.
+
+/** Angular's code for a `@defer` block that failed to load and has no `@error` block. */
+const DEFER_FAILED = -750;
 
 /** How an error reached the platform. */
 export type TmErrorSource = 'api' | 'render' | 'global';
@@ -57,7 +66,10 @@ export interface TmErrorRecord {
 /**
  * The error handler `provideTellma` installs: every uncaught error,
  * unhandled rejection and template error reaches {@link TmTelemetry.error},
- * which marks it `global` or `render`.
+ * which marks it `global` or `render`. A `@defer` block without an `@error`
+ * block whose code did not load also loads the document again, once, when
+ * that loses nothing and the server is in reach, since its place in the page
+ * would otherwise stay empty.
  *
  * @example
  * ```ts
@@ -68,14 +80,19 @@ export interface TmErrorRecord {
 @Injectable()
 export class TmErrorHandler implements ErrorHandler {
   readonly #telemetry = inject(TmTelemetry);
+  readonly #injector = inject(Injector);
 
   /**
    * Reports an error to telemetry, which marks it `global` while the browser
-   * dispatches an uncaught error or rejection, else `render`.
+   * dispatches an uncaught error or rejection, else `render`; and recovers
+   * from a deferred block that failed to load.
    *
    * @param error - What was thrown or rejected.
    */
   handleError(error: unknown): void {
     this.#telemetry.error(error);
+    if ((error as { code?: unknown } | null)?.code === DEFER_FAILED) {
+      void tmChunkFailure(this.#injector, error);
+    }
   }
 }

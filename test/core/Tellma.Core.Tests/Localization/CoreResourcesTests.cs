@@ -141,7 +141,7 @@ namespace Tellma.Core.Tests.Localization
             Type[] catalogues =
             [
                 typeof(ValidationCodes), typeof(SettingsValidationCodes), typeof(AccessCodes), typeof(BlobRejectedException), typeof(OutgoingEmailCodes),
-                typeof(JobEnqueueCodes), typeof(JobErrorCodes), typeof(JobValidationCodes), typeof(ScheduleValidationCodes), typeof(NotificationValidationCodes),
+                typeof(JobEnqueueCodes), typeof(JobErrorCodes), typeof(JobValidationCodes), typeof(JobStartCodes), typeof(ScheduleValidationCodes), typeof(NotificationValidationCodes),
                 typeof(SupportRequestCodes), typeof(ReportValidationCodes),
             ];
 

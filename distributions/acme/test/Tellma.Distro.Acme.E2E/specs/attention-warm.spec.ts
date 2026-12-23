@@ -52,7 +52,10 @@ test.describe('the attention surfaces, warm', () => {
     await attentionStored(page, { unseen: ROWS, open: ROWS });
   });
 
-  test('offline, the badges, both panels and the home lists show from the device', async ({
+  // Quarantined: chunk-*.js ERR_ABORTED just after an offline launch, on the Linux runner in chromium (a
+  // Chromium service-worker bug): the bell's panel never loads in that document, and the recovery
+  // reload runs only online.
+  test('offline, the badges, both panels and the home lists show from the device @quarantine', async ({
     page,
     text,
   }) => {
