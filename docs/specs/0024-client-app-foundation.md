@@ -1668,7 +1668,8 @@ leader connects again under the new one (0025 §8.5).
    clean-up for the expiry path, deletes a stale profile cookie and posts `session.expired`. The
    expiry path keeps the drafts and the boot record's `sub` and `lastTenantId`; only sign-out clears
    those two (§8.4, §8.5). So when a tab closes at the session-ended dialog, a later launch at `/`
-   still returns to the last tenant (§4.2 step 3c).
+   still returns to the last tenant (§4.2 step 3c). Spec 0025 §2.6 states the one exception, a sweep
+   that did not finish.
    - **The wait.** The server ends the session a sign-in replaces before its answer brings the new
      cookie. So after a `401` under a cookie that is still there, everything behind the dialog waits
      for a newer session's cookie, 5 s at most. Sign in ends the wait. A page closed during the wait

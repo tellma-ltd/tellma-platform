@@ -293,7 +293,7 @@ Every rule deletes user partitions only, so the device partition survives every 
 
 **The session clean-up**, run by spec 0024 §8.4, §8.5 and §8.6, makes these calls in order:
 
-1. `sweep('session-ended')`.
+1. `sweep('session-ended')`, for 1 s at most.
 2. `TmClientCache.clearAll({ keep })` (spec 0010 §D.5). It keeps `tm-app` and `tm.boot`. On the
    expiry path it also keeps every `tm.draft:*` key, so drafts survive expiry (§11), and
    `tm.session.end`, the session end the tab may have recorded while the clean-up ran (spec 0024
@@ -301,7 +301,8 @@ Every rule deletes user partitions only, so the device partition survives every 
 3. On sign-out only (spec 0024 §8.4, §8.5): `boot.patch({ sub: null, lastTenantId: null })`. The
    expiry path (spec 0024 §8.6) keeps both fields. So when the user closes the tab and later
    launches at `/`, the launch reaches `tm-boot.js` step 3c (spec 0024 §4.2) and returns to the
-   last tenant.
+   last tenant. The exception is an expiry whose sweep failed or ran out of time: it clears `sub`
+   alone, so the next signed-in launch is cold and sweeps again.
 
 **The store's boot step** (an initializer of spec 0024 §4.3) opens `tm-app` and compares
 `boot.sub` (B) with the profile's `sub` (P):
