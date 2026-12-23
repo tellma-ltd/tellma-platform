@@ -374,6 +374,27 @@ describe('the drill-through list and the search hatch', () => {
       expect(back).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['steps back once from the entry the drill opened', undefined, 2, 1],
+      ['opens the source page from an entry the list pushed', false, 2, 0],
+      ['opens the source page from the only entry of a tab', undefined, 1, 0],
+    ])('goes by the length of the history in a browser without the Navigation API: the crumb %s', async (_, pushed, length, steps) => {
+      const spies = [vi.spyOn(window, 'navigation', 'get').mockReturnValue(undefined as never), vi.spyOn(window.history, 'length', 'get').mockReturnValue(length)];
+      onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+      const source = '/17/customers?q=Customer';
+      await open(() => source);
+      TestBed.inject(Router).setUpLocationChangeListener();
+      const list = `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`;
+      const state = { tmDrill: { fromUrl: source, fromTitle: 'Sales', ...(pushed === undefined ? {} : { back: pushed }) } };
+      await TestBed.inject(Router).navigateByUrl(list, { state });
+      await tmSettleUntil(() => address() === list && settled(), 'the list settles');
+
+      const back = vi.spyOn(TestBed.inject(Location), 'back');
+      host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]')!.click();
+      await tmSettleUntil(() => address() === source && settled(), 'the crumb leads to the source page');
+      expect(back).toHaveBeenCalledTimes(steps);
+    });
+
     it('leads a bare link, or a drill from another origin, to the reports', async () => {
       const { rig } = await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`);
       const crumb = (): HTMLAnchorElement | null => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]');

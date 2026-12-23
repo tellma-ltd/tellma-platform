@@ -711,6 +711,59 @@ describe('the details pager', () => {
       expect(trailing()).toEqual([true, true]);
     });
 
+    it.each([
+      ['fails before its three seconds are over', 1_000, 0],
+      ['fails after them, while the next one runs', 3_000, 1_000],
+    ])('gives a load its own three seconds when the one before it %s', async (_, before, after) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      const show = async (id: number): Promise<void> => {
+        const opened = TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+        await tmWaitUntil(() => shows(id), () => step(0), `customer ${id} lands`);
+        await opened;
+      };
+      await show(5);
+      await step(before);
+      if (after === 0) {
+        loads[0]!.fail();
+        await step(0);
+      }
+      expect(trailing()).toEqual([true, false]);
+
+      // --- The next record's load has all of its own time, whatever becomes of the first ---
+      await show(6);
+      expect([loads.length, trailing()]).toEqual([2, [false, false]]);
+      await step(after);
+      loads[0]!.fail();
+      await step(0);
+      expect(trailing()).toEqual([false, false]);
+      await step(2_999 - after);
+      expect(trailing()).toEqual([false, false]);
+      await step(1);
+      expect(trailing()).toEqual([true, false]);
+    });
+
+    it('shows Refresh with the pager a late load brings while the next record’s own still runs', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      for (const id of [5, 6]) {
+        const opened = TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+        await tmWaitUntil(() => shows(id), () => step(0), `customer ${id} lands`);
+        await opened;
+        await step(id === 5 ? 3_000 : 0);
+      }
+      expect([loads.length, trailing()]).toEqual([2, [false, false]]);
+      await loads[0]!.land();
+      await tmWaitUntil(() => trailing()[1], () => step(0), 'the pager shows');
+      expect(trailing()).toEqual([true, true]);
+    });
+
     it('makes one pager of a hung load and the next record’s, whichever lands first', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const step = async (ms: number): Promise<void> => {

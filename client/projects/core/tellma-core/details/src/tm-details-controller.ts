@@ -573,18 +573,19 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
 
   /**
    * Whether Save may run now: in edit or create mode, over a record that has
-   * landed, with no write in flight, and not while the error state shows, as
-   * when a new record's layout or rules did not load. Internal.
+   * landed, with no write in flight, once the layout and the declaration's
+   * rules are in, so never while a failure of theirs shows. Internal.
    */
-  readonly ɵsavable: Signal<boolean> = computed(() => this.mode() !== 'view' && this.#record()!.landed() && !this.#busy() && this.status() !== 'error');
+  readonly ɵsavable: Signal<boolean> = computed(
+    // The layout is set only with the rules beside it, and a failed load clears it: without it the form holds the
+    // platform's rules alone. A failed read shows no error state here, since a landed record keeps its edit.
+    () => this.mode() !== 'view' && this.#record()!.landed() && !this.#busy() && this.#layout() !== null,
+  );
 
   /** The read's failure, while the error state shows. */
-  readonly error: Signal<TmApiError | null> = computed(() => {
-    if (this.status() !== 'error') {
-      return null;
-    }
-    return this.#layoutFailure() ?? apiErrorOf(this.#read.error());
-  });
+  readonly error: Signal<TmApiError | null> = computed(() =>
+    this.status() === 'error' ? (this.#layoutFailure() ?? apiErrorOf(this.#read.error())) : null,
+  );
 
   /** A refresh that failed while the record is edited, which the status strip shows; `null` otherwise. */
   readonly refreshFailure: Signal<TmApiError | null> = computed(() => {
@@ -617,11 +618,11 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   readonly ɵlist: Signal<string> = computed(() => this.ɵpaging()?.list() ?? this.#urls.search(this.source().entity));
 
   /**
-   * Whether the pager's chunk loads, which ends when it lands, fails or
-   * takes too long. Internal: the frame holds Refresh back meanwhile, so the
-   * trailing group appears whole.
+   * The timer of the pager's chunk while the page waits for it, which ends
+   * when it lands, fails or takes too long; `false` otherwise. Internal: the
+   * frame holds Refresh back meanwhile, so the trailing group appears whole.
    */
-  readonly ɵpagerLoading = signal(false);
+  readonly ɵpagerLoading = signal<ReturnType<typeof setTimeout> | false>(false);
 
   /**
    * Whether a record is held under a running read: a refresh, a step, a
@@ -1711,8 +1712,16 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       if (run === this.#layoutRun) {
         // A failed layout load, as an error the page's error state describes; it
         // keeps what the load rejected with as its message, by which a refresh
-        // tells a module that failed to load from any other failure.
-        this.#layoutFailure.set(new TmApiError({ kind: 'offline', code: 'layout-not-loaded', message: String(error) }));
+        // tells a module that failed to load from any other failure. Only a lost
+        // module is the connection's doing; anything else, such as a module with
+        // no rules in it, is the app's own fault, and telemetry hears of it.
+        const fault = ɵtmRetryInPlace(this.#injector, error, false);
+        if (fault) {
+          this.#injector.get(TmTelemetry).error(error, { where: 'tm-details-layout' });
+        }
+        // A layout from before the failure goes, so that Save waits for the next load too.
+        this.#layout.set(null);
+        this.#layoutFailure.set(new TmApiError({ kind: fault ? 'server' : 'offline', code: 'layout-not-loaded', message: String(error) }));
         // With no update to blame, the recovery reload, a workaround for a Chromium bug (@tellma/core's
         // boot/tm-script-recovery.ts); never under a picker, whose page beneath may hold a draft.
         void ɵtmChunkFailure(this.#injector, error, !this.picker && 'lazy');
@@ -1890,24 +1899,36 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       return;
     }
     // A load that fails or hangs leaves the pager's slot empty and gives Refresh back; the next record that carries
-    // a source tries again, and a load that lands late still brings the pager.
-    const settle = (): void => this.ɵpagerLoading.set(false);
-    this.ɵpagerLoading.set(true);
-    setTimeout(settle, PAGER_WAIT_MS);
+    // a source tries again, and a load that lands late still brings the pager. Each load ends its own wait alone, once:
+    // one that fails after its time must not end the next one's.
+    const settle = (): void => {
+      clearTimeout(timer);
+      if (this.ɵpagerLoading() === timer) {
+        this.ɵpagerLoading.set(false);
+      }
+    };
+    const timer = setTimeout(settle, PAGER_WAIT_MS);
+    this.ɵpagerLoading.set(timer);
     ɵtmDetailsPagingLoader.load().then((chunk) => {
       // Of two loads, a hung one and the next record's, the first to land makes the pager.
       if (!this.#destroyed && this.ɵpaging() === null) {
-        const create = (): TmDetailsPaging =>
-          new chunk.TmDetailsPaging({
-            descriptor: this.descriptor,
-            mode: this.mode,
-            status: this.status,
-            title: computed(() => this.title().text),
-            shown: computed(() => this.#record()?.id() ?? null),
-            announce: (message) => this.#announce(message),
-            navigate: (url, extras) => this.#navigate(url, extras),
-          });
-        this.ɵpaging.set(runInInjectionContext(this.#injector, create));
+        this.ɵpaging.set(
+          runInInjectionContext(
+            this.#injector,
+            () =>
+              new chunk.TmDetailsPaging({
+                descriptor: this.descriptor,
+                mode: this.mode,
+                status: this.status,
+                title: computed(() => this.title().text),
+                shown: computed(() => this.#record()?.id() ?? null),
+                announce: (message) => this.#announce(message),
+                navigate: (url, extras) => this.#navigate(url, extras),
+              }),
+          ),
+        );
+        // The pager is in, whichever load brought it: no other is waited for.
+        this.ɵpagerLoading.set(false);
         // The record routed now, which a step may have moved while the chunk loaded.
         this.#page(untracked(this.#routed).id);
       }

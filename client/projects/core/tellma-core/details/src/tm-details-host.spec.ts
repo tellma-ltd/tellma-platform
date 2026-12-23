@@ -985,7 +985,7 @@ describe('the details host', () => {
     expect(document.querySelector('.tm-test-layout__value')?.textContent).toBe('Customer 5');
   });
 
-  it('shows the offline state when the layout fails to load, and loads it on Try again', async () => {
+  it('shows the error state when the layout fails to load, and loads it on Try again', async () => {
     await start();
     tmLoadTestPage.mockImplementation(() => Promise.reject(new Error('The chunk failed to load.')));
     const page = await open('/17/customers/5');
@@ -1011,6 +1011,9 @@ describe('the details host', () => {
     await errorState('the error state renders');
     await tmSettleUntil(() => reload.mock.calls.length > 0, 'the recovery is asked');
     expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+    // A module that did not come is the connection's doing, and no fault to report.
+    expect(document.querySelector('tm-error-state')!.textContent).toContain("You're offline");
+    expect(rig.telemetry.errors()).toEqual([]);
     const loads = tmLoadTestPage.mock.calls.length;
     const read = reads().length;
 
@@ -1076,7 +1079,7 @@ describe('the details host', () => {
     expect(form['code']!().errors()).toEqual([]);
   });
 
-  it("shows the offline state when the declaration's rules fail to load, and loads both on Try again", async () => {
+  it("shows the error state when the declaration's rules fail to load, and loads both on Try again", async () => {
     let fail = true;
     await start(undefined, {
       validate: () => (fail ? Promise.reject(new Error('The chunk failed to load.')) : Promise.resolve({ default: currencyRule as never })),
@@ -1105,6 +1108,9 @@ describe('the details host', () => {
     await errorState('the error state renders');
     expect(document.querySelector('tm-test-details-layout')).toBeNull();
     expect([validate.mock.calls.length, tmLoadTestPage.mock.calls.length - layouts]).toEqual([1, 1]);
+    // The fault is the app's, not the connection's: the page says so, and telemetry hears of it.
+    expect(document.querySelector('tm-error-state')!.textContent).toContain('Something went wrong');
+    expect(rig.telemetry.errors()).toEqual([expect.objectContaining({ message: 'No rules loaded.' })]);
 
     // Still without rules, Try again loads both and shows the error state again.
     errorButton('Try again').click();
@@ -1140,6 +1146,48 @@ describe('the details host', () => {
     await tmSettleUntil(() => save()?.disabled === false, 'Save is offered');
     const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
     expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
+  it.each([
+    ['the first load', false],
+    ['Try again', true],
+  ])("saves no clone while the declaration's rules are on their way, at %s, and keeps its edits for the Save they allow", async (_, retried) => {
+    let answer!: (rules: unknown) => void;
+    await start(undefined, { validate: () => new Promise((resolve) => (answer = resolve as never)) });
+    const page = await open('/17/customers/new?clone=5');
+    const controller = router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController);
+    await tmSettleUntil(() => controller.record()?.landed() === true, 'the copy lands');
+    controller.update((model) => ({ ...(model as TmJsonObject), name1: 'Typed' }));
+    if (retried) {
+      answer({});
+      await errorState('the error state renders');
+      errorButton('Try again').click();
+      await tmSettleUntil(() => document.querySelector('tm-error-state') === null, 'the load runs again');
+    }
+    const saves = (): unknown[] => rig.api.calls().filter((call) => call.route === 'customers/save');
+    rig.api.respond('customers/save', () => saved(6, 'Typed'));
+
+    // --- The copy is on screen and could be written, but its rules are not in: every way to save is off ---
+    await tmSettleUntil(() => controller.status() === 'ready', 'the record rests');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(await page.isEnabled('save')).toBe(false);
+    const { outcome } = await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+    expect(outcome).not.toBe('done');
+    expect(await controller.save()).toBe(false);
+    await tmSettle();
+    expect(saves()).toEqual([]);
+
+    // --- The rules land: the edit stands, a value they refuse is not written, and one they take is ---
+    answer({ default: currencyRule });
+    await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
+    expect([latest()!.details.model()['name1'], latest()!.details.dirty(), await page.isEnabled('save')]).toEqual(['Typed', true, true]);
+    expect(await controller.save()).toBe(false);
+    expect(saves()).toEqual([]);
+    latest()!.details.update((model) => ({ ...model, currencyId: 1 }));
+    await tmSettle();
+    await page.click('save');
+    await tmSettleUntil(() => saves().length === 1, 'the save writes');
+    expect(saves()).toEqual([expect.objectContaining({ body: expect.objectContaining({ entities: [expect.objectContaining({ name1: 'Typed', currencyId: 1 })] }) })]);
   });
 
   it("waits for the form's uploads before Save writes, and writes once they settle", async () => {
@@ -1328,7 +1376,7 @@ describe('the details host', () => {
     const record = layout.record;
     layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
     let finish!: (blob: TmBlobDescriptor) => void;
     let wrote = false;
     const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
@@ -1445,7 +1493,7 @@ describe('the details host', () => {
     await page.click('edit');
     latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
 
     await manualChangeDetection(async () => {
       const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
@@ -1466,7 +1514,7 @@ describe('the details host', () => {
     await page.click('edit');
     latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
     // The test's location keeps its entries and its position in them.
     const location = TestBed.inject(Location) as unknown as Location & { readonly _history: readonly unknown[]; readonly _historyIndex: number };
     const history = (): readonly number[] => [location._historyIndex, location._history.length];

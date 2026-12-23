@@ -209,6 +209,8 @@ test.describe("the details page's pager", () => {
     await expect(page.locator(DETAILS.next)).toBeVisible();
     await expect(page.locator(DETAILS.refresh)).toBeVisible();
     await expect.poll(() => pagerPosition(page)).toBe(1);
+    // A chunk runs in the page before the test has read its body.
+    await Promise.all(reads);
     expect(pagers).toHaveLength(1);
 
     // --- The record lands under them ---
