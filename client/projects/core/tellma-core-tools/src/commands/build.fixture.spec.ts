@@ -99,7 +99,12 @@ describe('tellma-client build on the fixture app', () => {
     // The fixture's package.json sets its own warn line; the error line is the platform's.
     expect(first.out).toMatch(/^initialJs +\d+\.\d\d +\d+\.\d\d +244 +260 +\d+$/m);
     expect(first.out).toMatch(/^corePrimaryFirstFrame +\d+\.\d\d +\d+\.\d\d +- +56 +[1-9]\d*$/m);
-    // The lazy page, which no budget covers, prints on a line of its own with no level.
+    // The four interactions, each measured from the platform's own page.
+    for (const [name, level] of Object.entries({ editableGrid: '165\\.5', reportStudio: '106', firstChart: '209', dashboardEditor: '19' })) {
+      expect(first.out, name).toMatch(new RegExp(`^${name} +\\d+\\.\\d\\d +\\d+\\.\\d\\d +- +${level} +[1-9]\\d*$`, 'm'));
+    }
+    // The lazy page prints on a line of its own with no level, and so does a chunk a budget covers.
+    expect(first.out).toMatch(/^lazy:\S*chart-engine\.ts +\d+\.\d\d +\d+\.\d\d +- +- +1$/m);
     expect(first.out).toMatch(/^lazy:src\/app\/review-page\.ts +\d+\.\d\d +\d+\.\d\d +- +- +\d+$/m);
   });
 

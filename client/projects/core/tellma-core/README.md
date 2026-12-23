@@ -2386,9 +2386,14 @@ Each entry point's gzipped weight, as a production app ships it after the Angula
 ceiling in `package.json` (`"tellma".budgetsInKb`), checked by `pnpm run size:check`; every raise
 carries a note beside it.
 
-The primary entry point also has the platform's cap of 50 KB at gzip level 9 on that same weight,
+The primary entry point also has the platform's cap of 58 KB at gzip level 9 on that same weight,
 which `size:check` holds it to: the whole entry point, every member counted whether or not an app
-uses it, its `import()`-only chunks apart. Raising it takes `"tellma".capsInKb` with a note,
-`{ ".": { "error": 52, "note": "…" } }`; the product owner has raised this package's to 55 KB. A distribution's `tellma-client build` also prints the
-primary's code on its own app's first frame (`corePrimaryFirstFrame`), held to the same 55 KB: a
-lower bound of this weight, since an app ships only the members it uses.
+uses it, its `import()`-only chunks apart. The product owner sets that cap, and raising it takes a
+decision of theirs. The specs' shares of it are planning estimates, which may move between the
+parts within the cap; they sum to 57.5 KB, with 0.5 KB unassigned. A distribution's
+`tellma-client build` also prints the primary's code on its own app's first frame
+(`corePrimaryFirstFrame`), with a level of its own: a lower bound of this weight, since an app
+ships only the members it uses.
+
+Every chunk an entry point loads with `import()`, a `@defer` block's included, has a ceiling on its
+own code in `"tellma".lazyChunkBudgetsInKb`; `size:check` fails on a chunk without one.
