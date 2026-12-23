@@ -26,7 +26,7 @@ export interface TmActionDialogContext<A = TmJsonObject> {
     readonly action: TmEntityActionDescriptor;
     close(outcome?: TmEntityActionOutcome | null): void;
     readonly entity: string;
-    guard(check: (() => boolean | Promise<boolean>) | null): void;
+    guard(check: (() => boolean | Promise<boolean>) | null, unsaved?: () => boolean): void;
     readonly ids: readonly TmId[];
     readonly initial: Partial<A>;
     run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>;

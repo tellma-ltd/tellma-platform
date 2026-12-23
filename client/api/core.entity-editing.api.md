@@ -118,8 +118,9 @@ export class TmEntityPickers {
 // @public
 export class TmLazyPickerPage {
     constructor();
+    protected readonly blocked: _angular_core.WritableSignal<Signal<string> | null>;
     protected close(): void;
-    protected readonly closeText: _angular_core.Signal<string>;
+    protected readonly closeText: Signal<string>;
     protected readonly failedText: ReturnType<TmLocalization['ɵtext']>;
     protected readonly page: _angular_core.WritableSignal<Type<unknown> | null>;
     protected readonly pageInjector: Injector;

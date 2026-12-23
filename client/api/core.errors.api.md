@@ -15,8 +15,10 @@ export type TmErrorAction = 'close' | 'continue' | 'reload' | 'reload-anyway' | 
 
 // @public
 export interface TmErrorContext {
+    readonly create?: boolean;
     readonly entity?: string;
     readonly kind: 'action' | 'read' | 'save';
+    readonly rereads?: boolean;
     readonly tenantId?: number;
 }
 
