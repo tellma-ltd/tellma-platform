@@ -93,7 +93,7 @@ namespace Tellma.Identity.Tests.Services
         [Theory]
         [InlineData("null")]
         [InlineData("[]")]
-        [InlineData("""{"https://acme.example.com":"1"}""")]
+        [InlineData(/*lang=json,strict*/ """{"https://acme.example.com":"1"}""")]
         public async Task A_malformed_record_is_an_error_and_never_read_as_nothing_retired(string record)
         {
             using var document = JsonDocument.Parse(record);

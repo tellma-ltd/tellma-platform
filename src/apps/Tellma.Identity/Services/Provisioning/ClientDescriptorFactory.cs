@@ -257,8 +257,8 @@ namespace Tellma.Identity.Services.Provisioning
             }
 
             TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.DocumentClient, "true");
-            TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.CreatedUtc, createdUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-            TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.FetchedUtc, fetchedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.CreatedUtc, createdUtc.ToString("O", CultureInfo.InvariantCulture));
+            TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.FetchedUtc, fetchedUtc.ToString("O", CultureInfo.InvariantCulture));
 
             return descriptor;
         }

@@ -191,7 +191,8 @@ a requested resource is granted when it equals a granted one exactly, or when it
 `ResourceGrantValidator` decides what a request is evaluated against and audits every refusal as
 `ResourceRefused`, and one OpenIddict handler per endpoint asks it (`Handlers/ResourceGrantHandlers.cs`):
 authorization, pushed authorization, device authorization, and the token endpoint for every grant.
-OpenIddict's own resource checks are turned off, and a refusal is always `invalid_target`.
+OpenIddict's own resource checks are turned off, and the refusal of a resource is always
+`invalid_target`; a stored grant for a retired origin is refused before that, as described below.
 
 | Request | Evaluated against |
 |---|---|
@@ -221,10 +222,9 @@ carries. Access tokens already issued lapse on their own (ten minutes by default
 distribution API request checks any of this. The old origin is retired before the distribution's BFF
 client is rewritten, so a convergence that fails on the way retires it on its next run.
 
-A device request's resources are carried into its codes. A token request
-against a stored grant narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the
-rotated refresh token keeps the grant, so every refresh is evaluated against the original
-authorization.
+A device request's resources are carried into its codes. A token request against a stored grant
+narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the rotated refresh token keeps
+the grant, so every refresh is evaluated against the original authorization.
 
 A token's audience is exactly its named resources — for a machine token (`MachineTokenAudiences`,
 for `client_credentials` and token exchange) and an interactive one (`TellmaPrincipalFactory`)
