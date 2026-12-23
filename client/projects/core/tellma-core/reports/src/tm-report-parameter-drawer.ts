@@ -93,8 +93,8 @@ export class ɵTmReportParameterDrawer {
 
   /** Says what a reload would lose, and focuses the first field a run waits for, when "Fill in" opened the drawer. */
   constructor() {
-    // The changes held until Apply are input that a reload would lose.
-    this.#ref.unsaved = () => Object.keys(this.#held()).length > 0;
+    // The changes held until Apply are input that a reload would lose, and so is text a field has yet to commit.
+    this.#ref.unsaved = () => this.shownFields().some((field) => field.ɵdraft !== undefined) || Object.keys(this.#held()).length > 0;
     const keys = (this.#data.focus ?? []).map((key) => key.toLowerCase());
     if (keys.length > 0) {
       // The dialog takes its own first focus once rendered too; the field takes it after, in the next task.

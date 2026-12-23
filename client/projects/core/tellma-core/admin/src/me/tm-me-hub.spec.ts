@@ -386,7 +386,7 @@ describe('the My settings hub', () => {
       expect(document.querySelector('tm-me-profile-layout tm-scope-line')?.textContent?.trim()).toBe('Applies in Acme Trading only.');
     });
 
-    it("publishes each section's page context: Language & region and Display in edit mode and never dirty", async () => {
+    it("publishes each section's page context: Language & region and Display in edit mode, and clean while nothing failed to save", async () => {
       await start();
       const contexts = TestBed.inject(TmPageContexts);
       await open('/17/me/region', 'Language & region');
@@ -705,10 +705,14 @@ describe('the My settings hub', () => {
       expect(await field.getErrorTexts()).toEqual(['This region is not offered.']);
       const retry = [...document.querySelectorAll<HTMLButtonElement>('tm-me-region button')].find((button) => button.textContent?.trim() === 'Try again')!;
       expect(retry).toBeDefined();
+      // The refused choice waits in memory alone, so the page says that it holds something unsaved.
+      const state = (): unknown => TestBed.inject(TmPageContexts).current()?.state();
+      expect(state()).toEqual({ category: 'region', mode: 'edit', dirty: true });
 
       rig.api.respond('users/me/locale', (call: TmFakeApiCall) => ({ preferredRegion: (call.body as { readonly region?: string }).region, modifiedAt: LATER, preferencesTag: 'P2' }));
       retry.click();
       await tmSettleUntil(() => status() === 'All changes saved', 'Try again saves');
+      expect(state()).toEqual({ category: 'region', mode: 'edit', dirty: false });
       expect(calls('users/me/locale').map((call) => call.body)).toEqual([calls('users/me/locale')[0]!.body, calls('users/me/locale')[0]!.body]);
       expect(document.querySelector('tm-me-region button')).toBeNull();
     });
@@ -730,6 +734,7 @@ describe('the My settings hub', () => {
       await tmSettleUntil(() => document.querySelector('tm-me-region tm-region-field tm-select') !== null, 'the fields render');
       expect(status()).toBe('');
       expect(document.querySelector('tm-me-region button')).toBeNull();
+      expect(TestBed.inject(TmPageContexts).current()?.state()).toEqual({ category: 'region', mode: 'edit', dirty: false });
       const field = await (await loader().getChildLoader('tm-region-field')).getHarness(TmFormFieldHarness);
       expect(await field.getErrorTexts()).toEqual([]);
     });

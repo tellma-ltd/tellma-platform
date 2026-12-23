@@ -20,7 +20,8 @@ and by the error presenter, so they cannot disagree. A lost answer, an unreadabl
 5xx whose code proves nothing are open; a 4xx the server worded and the codes for work it never wrote are
 not. An open save offers Close alone and points to the record, or for a create to the entity's list. The
 draft keeps its "write in flight" mark, so the notice after a reload still says so. Actions and deletes get
-the honest part only: no retry for the new code, and the server's words.
+the honest part only: no retry for the new code, and the server's words. An Excel import writes records, so it
+follows the save's rule (R1-2).
 
 ### PC-F334: never reload over unsaved work when a module fails to load
 
@@ -106,6 +107,9 @@ was lost, and Edit was never disabled a second time.
 | 0024 §4.4 | Name `unsaved` on the modal's configuration and reference as the way a dialog says whether it holds input. |
 | 0031 §3.2 | "`loading` over a held record: Edit disabled" holds for a loud read. During a quiet refresh Edit stays enabled, and a press starts the edit once the read lands. |
 | 0031 §8.6 | `guard(check)` becomes `guard(check, unsaved?)`. |
+| 0024 §4.4 | Say that a failed navigation's Try again asks the same check as every other, and that a page says it holds input with `dirty: true` in its context's `state` or with a `form`. |
+| 0030 §13.3 | An import that may have gone through closes the dialog, marks the page stale and reads it again, and the error says to check the entity's list. |
+| 0026 §9.3 | `settings`: `dirty` is true on My settings' Language & region while a refused choice waits for Try again. |
 
 ### Tests seen failing first
 
@@ -194,4 +198,228 @@ adds a word there has to win it back first.
 
 ### Findings
 
+Range a5b0e1b01...ef90310ef, by reading only (D-424): no build and no test was run. **0 blocking, 2 major, 7 minor**, and
+one question for the owner. Paths under `client/projects/core/tellma-core` are given from that folder.
+
+**R1-1 (major). A failed navigation's Try again still loads a new document without asking whether work would be lost.**
+`src/app/tm-app.ts:86-89`, `TmNavigationFailure.retry()`, calls `location.assign` at once. It is the root's Try again
+after a module that failed to load, so it is one of the paths of #73 item 4 and spec 0024 §4.4 ("every Try again that
+reloads"). The template at line 102 says that the routed page stays below the view.
+- *Failure.* A link's page chunk fails and the `offline` view shows above the page, which can still be used. The user goes
+  on typing, opens a dialog, or starts a save, then presses Try again. The document goes, with the dialog's input. Leaving
+  asked once, before the chunk was fetched, and never again: `location.assign` runs no router guard.
+- *Offline.* The press neither keeps the view nor announces "You're offline". It navigates.
+- The package README now says "No reload that follows a module's failure, the user's Try again or the one at startup, may
+  lose work. One check decides for all of them". That is not true here. `tm-app.spec.ts:149-157` pins the unconditional
+  assign.
+- *Fix.* Send it through `tmRetryInPlace`, with a way to name the address: for example an optional last argument that runs
+  in place of `location.reload()`. `ɵfailed` must keep `failure.error`. Add tests with a dirty page, a dialog that does not
+  say, and offline. This lands in `@tellma/core` (57.85 of 58) and in the first frame (56.34 of 56.5). It should fit in
+  under 0.1 KB, but only `size:check` can tell. If not, the bytes can come from the `say === false` and `say` branches of
+  `tmRetryInPlace`, which could become one callback.
+
+**R1-2 (major). An Excel import whose outcome is unknown tells the user to try again, and offers Import again.**
+`search/src/tm-import-dialog.ts:736-748`. `#failed` presents an import's failed write as `kind: 'action'` and returns to
+the check step, where Import is one press away with the same file and choices.
+- *Failure.* An import is the longest write the app sends (the long timeout of spec 0016 §8.3), so it is the write a
+  gateway is most likely to cut off. A gateway's 502 or 504, a 500 `internal` or an unreadable 200 reaches the `server` row:
+  "Something went wrong. {displayName} couldn't finish this. Try again." If the import had committed, a second press in
+  Insert mode adds every row of the file again. A bare 503 reads as "busy" in the same way.
+- `commit-unknown` and `outcome-unknown` have honest words, but the dialog still stays ready to send.
+- An import writes records through the save pipeline, so I read #132 as covering it. The notes' "Actions and deletes get
+  the honest part only" does not mention imports.
+- *Fix.* When `imported` is true, present with `{ kind: 'save', create: true, entity }`. That gives the unknown outcome its
+  title, "Check the {entities} list" and Close alone, and changes no proven failure, as no `retry` is passed. Better still,
+  close the dialog when `ɵtmSaveMayHaveCommitted(error)`, as it already does for `committed-result-lost`. Add a test with
+  `unexpected-response` and one with `commit-unknown`. The first form adds a few bytes to the import dialog's own lazy
+  chunk and nothing to `/errors`.
+- *For the orchestrator.* Entity actions meet the same "couldn't finish this. Try again." on a gateway's 5xx. Spec 0024
+  §10.6 and §11 word them so, and #132 leaves actions open, so I do not count that as a defect of this batch.
+
+**R1-3 (minor). A settings save that provably committed can still answer `dependency-unavailable`.**
+`src/core/Tellma.Core/Settings/SettingsService.Save.cs:309-317`. When the probe proves the commit, `ClosingReadsAsync` runs
+a Read batch. If that batch exhausts its retries, which is likely just after a lost connection, `ApiActionInvoker.cs:86`
+translates it to `dependency-unavailable` with `Retry-After`. The frame's `IsCommitted` is false, since the method commits
+its own batch.
+- *Failure.* `NOTHING_COMMITTED` (`error-paths/src/tm-save-outcome.ts`) takes the code as proof. The settings page clears
+  the draft's mark, says the app is busy and offers Try again. The retry then conflicts with the user's own save. The stamp
+  check prevents a double write, hence minor. It is the one path I found where a listed code follows a commit.
+- *Fix.* In that catch block only, turn a failure of `ClosingReadsAsync` into `CommittedResultLostException`. Add a test
+  with a proven commit whose closing read fails. No client bytes.
+
+**R1-4 (minor). A waiting Edit press can start an edit while another write runs.**
+`details/src/tm-details-controller.ts:1123`. `editEnabled` needs `!busy()` at the press, but `ɵpressEdit` does not ask again
+after its wait, and `edit()` never does. The record's other actions stay enabled during a quiet read
+(`tm-details-actions.ts:400`).
+- *Failure.* Edit is pressed during a quiet read, then Deactivate or Delete before the read lands. The read lands and the
+  page enters edit mode under the running write, which the rest of the page excludes.
+- *Fix.* `if (!this.#destroyed && !this.#busy() && this.#record() === record)`, and a test. `/details` has 0.15 KB left.
+
+**R1-5 (minor). A dropped Edit press is reported as done.** `details/src/tm-details-frame.ts:1004-1009`. After
+`ɵpressEdit()` the action always sends `tm.details.edit` and returns `{ outcome: 'done' }`, also when the read failed or the
+record went.
+- *Failure.* The telemetry counts edits that never began, and an assistant that invoked the action is told that the page is
+  in edit mode.
+- *Fix.* Have `ɵpressEdit` return whether the edit started. If not, return `{ outcome: 'cancelled' }` and send no event.
+  The two "drops a press" cases in `tm-details-host.spec.ts` can assert it. A few bytes in `/details`.
+
+**R1-6 (minor). A page that says nothing about its input counts as clean, where a dialog that says nothing blocks.**
+`src/app/tm-chunk-error.ts:54-66`. A custom page is dirty only if its context's `state` has a `dirty` member or it
+publishes a `form`. `TmPageContext.state` does not say so, and the route host's default context is `state: {}`
+(`src/routes/tm-route-host.ts:484`).
+- *Failure.* A distribution's page guards its form as `tmLeaveGuard`'s own example shows, with
+  `tmLeaveGuard({ dirty: … })`. The app then asks before a link leaves it, but a failed chunk inside the page, or a link's,
+  reloads over the form with no question. No page in this repository is affected: the details page publishes `dirty`, and
+  Acme's credit review holds no input.
+- *Fix, smallest.* State the rule in the TSDoc of `TmPageContext.state` and of `tmLeaveGuard`, and in the README's paragraph
+  on the check. That costs no bytes. Reading the leave checks from `tmReloadSafety` is more robust, but costs bytes in
+  `@tellma/core`.
+
+**R1-7 (minor). Two holders say they hold nothing while they do.**
+- `reports/src/tm-report-parameter-drawer.ts:97` counts only committed values. Text typed in a field and not yet left
+  (`TmReportParameterField.ɵdraft`) is not counted, so the automatic recovery reload can drop it. *Fix:* also
+  `this.shownFields().some((field) => field.ɵdraft !== undefined)`. `/reports` has 0.04 KB left, so measure it. The bytes
+  can come from `Object.keys(this.#held()).length > 0`, which the class writes twice.
+- `admin/src/me/tm-me-hub.ts:166` publishes a constant `dirty: false` for Language & region. After a refused locale save
+  the choice waits behind Try again, in memory only, and `pagehide` does not send it
+  (`src/l10n/tm-locale-write.ts:588`). A recovery reload then drops it. The Notifications page counts `failed` as dirty.
+  *Fix:* compute `dirty` from the locale write's `failed` state. `/admin` has 0.41 KB left.
+
+**R1-8 (minor). The support dialog says "Couldn't send the request" when a gateway cut off the answer.**
+`support/src/tm-support-dialog.ts:1040-1051`. The new branch covers `commit-unknown` alone. A 502, 504 or unreadable 200 on
+the submit has no problem body and takes the `failed` heading, though the request may have gone through. The branch's own
+comment says that this heading must never do that. A second send files a second request and alerts the administrators
+twice.
+- *Fix.* For `stage === 'submit'`, use `ɵtmSaveMayHaveCommitted(api)` for the heading. `/support` has 0.06 KB left, and one
+  condition would replace two. Keeping Try again there is fine, as the wording is honest.
+
+**R1-9 (minor, older than this batch). A create that saved can be restored with no warning after the session changes.**
+`src/api/tm-http-api.ts:1024-1031`. When the session ended or changed while a write was out, its answer, a 200 included, is
+discarded and the write rejects as `unauthenticated` or `cancelled`. `ɵtmSaveMayHaveCommitted` answers false for both, so
+`details/src/tm-details-save.ts:299-304` clears the draft's "write in flight" mark.
+- *Failure.* After sign-in the create's draft comes back without "check first", and a second Save inserts it twice.
+- *Fix.* Keep the mark for these two kinds unless the status proves a refusal (`error.status` is 0 here), in the save chunk
+  (6.77 of 7), not in the shared verdict. It can wait for a later batch if the orchestrator prefers.
+
+**A background job can repeat a committed action. This needs a ruling.** Yes: a job whose action ends `commit-unknown` can
+run it a second time. `JobEnding.Of` (`src/core/Tellma.Core/Jobs/JobEnding.cs:76-88`) treats only
+`CommittedResultLostException` as final. `commit-unknown` falls to `Threw`, which is `Retry` with `Jobs.Internal`, as the
+last row of spec 0020 §3.4 says. If the first run had committed, the action runs again.
+- Spec 0020 does not name `commit-unknown`. §3.6 accepts the general risk: a handler is correct only if every step is
+  idempotent or it checkpoints in the same transaction. Specs 0016 and 0024 say that `commit-unknown` is never retried,
+  but they speak of routes and clients.
+- **The ruling in issue 144 does not cover it.** #144 is about `PartialFailureException`, where the action is known to have
+  committed. Here nobody knows.
+- The question for the owner: fail such an item with its own code and no automatic retry, or leave it to §3.6's contract?
+  This batch is not wrong to leave it, and its notes say so.
+
+**Checked, with no finding.**
+- *PC-F333, server.* Save, action, delete and enlisted writes all answer an unproven commit with `commit-unknown`, and a
+  retry that ran out after an unknown attempt does too. `timeout` is never sent once a persist was sent. No `Retry-After`
+  goes out. The MCP filter gives a model the same words. `NOTHING_COMMITTED` holds, but for R1-3.
+- *PC-F333, client.* No write is retried by the API client. The picker's inline create uses the same save. Both languages
+  say where to look, and a proven failure keeps Try again.
+- *PC-F334.* The other dialogs that say `false` take no input worth keeping. Silent ones block. A refusal never traps the
+  user: the lazy picker page says why beside Close, and elsewhere the toast is kept above the modals. The explicit Reload
+  of an outdated client and the reload of a broken worker cache are other paths, and unchanged.
+- *PC-F335.* The bounds match the owner's table, and the tests are deterministic at both ends, 10 s and above it.
+- *PC-F328.* A second press, a page left, another record, a failed read and a record that became read-only are all handled,
+  and the button shows as pending. A read that never ends stops at the client's watchdog.
+- *Tests.* The changed assertions follow the rulings, and I found none that passes without its rule. Not run here.
+
 ### Responses
+
+All nine are fixed, none is contested, and no limit was raised. Paths are as in the findings.
+
+**R1-1. Fixed.** `retry()` goes through `tmRetryInPlace`, which takes an optional last argument that loads the document
+again, here at the failed address. So the page and dialog check, the toast and the offline announcement are the shared
+ones, and the README's sentence is true. Tests in `tm-app.spec.ts`: unsaved changes below the view (refused, then allowed
+once they are saved), a dialog that does not say, and offline.
+
+**R1-2. Fixed, in the better form.** When an import's write may have gone through, the dialog closes, the entity's
+remembered pages turn stale, the page reads again, and the presenter gets `{ kind: 'save', create: true, entity }`: "Check
+the {entities} list", with Close alone. This is the path `committed-result-lost` already took, and one condition now covers
+both. A proven failure stays on the check, ready to try again. The same holds for `import/start`. Tests: a 502 page, an
+unreadable 200, `commit-unknown` and a lost connection, through the real presenter, and a `dependency-unavailable` that
+stays and then imports.
+
+**R1-3. Fixed.** In that catch block only, a failure of the closing reads is logged as `CommittedResultLost` and thrown as
+`CommittedResultLostException`. The names' mirror to the catalog now starts before the reads, as on the normal path, so a
+failed read does not skip it either. An integration test commits, loses the response, and fails the reads. Without the rule
+it gets `DependencyUnavailableException`, as the finding says.
+
+**R1-4. Fixed** as proposed, with a test in which another write takes the page before the read lands.
+
+**R1-5. Fixed.** `ɵpressEdit` returns whether the edit started. A dropped press answers `cancelled` and sends no event. All
+the "drops a press" tests assert both, and the press that edits asserts `done` and one event.
+
+**R1-6. Fixed in the documentation.** The TSDoc of `TmPageContext.state` and of `tmLeaveGuard` and the README's paragraph
+state the rule. The leave checks were not added to `tmReloadSafety`: this round frees no bytes in `@tellma/core`, which R1-1
+grows.
+
+**R1-7. Both fixed.** The drawer also counts text a field has yet to commit. Language & region is `dirty` while the routed
+tenant's own write stands failed, read as the section reads it, so another tenant's refusal does not mark it. It adds no
+leave question, since only a leave guard asks one.
+
+**R1-8. Fixed.** The shared verdict decides the heading for a submit, in place of the two conditions. The connection's
+message stays with a lost connection, because it would be untrue of a gateway's page, which shows the heading and the
+reference alone. A 500 `internal` now has the unconfirmed heading too, so one older assertion changed with the rule. Tests:
+502, an unreadable 200, and a proven failure that keeps "Couldn't send the request".
+
+**R1-9. Fixed here, in the save chunk.** The mark stays when a write ends with status 0 and the connection was not lost,
+which is `unauthenticated` or `cancelled` with its answer discarded. Reading a declaration's `createdUrl` more shortly,
+with the same result, pays for most of it, so the chunk grows by 9 bytes. The larger saving there, one walk for a
+collection's own errors, is already in PC-FB53, so it is left to that batch. One side effect, accepted: the same two kinds also come from the check before a write is sent, so a save
+stopped there keeps the mark, and the restored draft says to check first when nothing was sent. Telling the two apart would
+need a change in `@tellma/core`. Tests: both kinds keep the mark, and a server's own 401, a write never sent and a busy
+database clear it.
+
+**Background jobs that end `commit-unknown`:** not touched.
+
+**Seen failing first.** The settings test failed with its rule switched off. With the eight client files put back to the
+last commit, 17 of the tests above failed, at least one for each of R1-1, R1-2, R1-4, R1-5 and R1-7 to R1-9. Two others
+failed in that run under load, on code this round does not touch, and passed on the fixed code.
+
+**Sizes, KB gzip.**
+
+| Measure | Before | After | Limit |
+|---|---|---|---|
+| Acme `initialJs` | 243.87 | 243.93 | warns at 244 |
+| Acme `searchRoute` | 121.76 | 121.74 | 122 |
+| Acme `detailsRoute` | 94.10 | 94.12 | 94.5 |
+| Acme first frame | 56.34 | 56.36 | 56.5 |
+| `@tellma/core` | 57.85 | 57.86 | 58 |
+| `/details` | 30.35 | 30.37 | 30.5 |
+| `/details`, save chunk | 6.77 | 6.78 | 7 |
+| `/search`, import dialog chunk | 4.94 | 4.96 | 5 |
+| `/reports` | 20.46 | 20.46 | 20.5 |
+| `/reports`, parameter drawer chunk | 1.30 | 1.32 | 1.5 |
+| `/admin` | 32.09 | 32.15 | 32.5 |
+| `/support` | 14.94 | 14.97 | 15 |
+
+Every other measure is within 0.01 of what it was.
+
+**Checks.**
+
+| Check | Result |
+|---|---|
+| `Tellma.slnx` build | Build succeeded, 0 warnings |
+| `dotnet format --verify-no-changes`, the two C# files | Clean |
+| Integration on a container, `Settings` namespace | 43 passed |
+| Unit, `Tellma.Core.Tests`, settings | 129 passed |
+| Client `build`, `lint`, `typecheck`, `typecheck:emitted`, `size:check`, `api:check` | Clean, no API report changed |
+| `lint:test` | 624 passed |
+| Client unit, core in full | 5,188 passed, 6 failed; the 4 files alone: 103 of 103 |
+| Acme Release build | Within every budget |
+| Browser, en and ar | First run 80 of 84; every failure passed on a later run, see below |
+
+- **The 6 failures of the full core run** are in `tm-dashboard-page`, `tm-report-parameter-field`, `tm-tenant-shell` and
+  `tm-app`. The one in `tm-app` is an older test whose 1 s wait ran out. All four files passed when run again alone.
+- **After `lint` and `api:check`** one line of the save chunk was shortened (`createdUrl`). The lint of the touched files, both
+  typechecks, the build, the sizes, the full core run and the Acme build ran on the final code.
+- **Browser specs:** `chunk-retry`, `recovery-reload`, `import-confirmation`, `search-transfer`, `transfer-pages`,
+  `support`, `support-dialog`, `support-axe`, `keyboard-support`, `my-settings`, `details-save` and `details-draft`. Four
+  Arabic tests failed in the first run, on waits under load. Three passed on the second. The fourth, the action bar test of
+  `chunk-retry`, failed on the second run in both languages and passed in both when run alone. Its route sends every chunk
+  through the test process, and the page watch shows the page drawn right after the 5 s wait for its title ended. It does
+  not reach the code of this round, but it is fragile on a busy machine: it failed once in the first delivery's runs too.

@@ -1002,7 +1002,9 @@ export class TmDetailsFrame implements OnInit {
           enabled: this.editEnabled,
           disabledReason: computed(() => (viewing() ? controller.editReason() : null)),
           invoke: async (_args, origin) => {
-            await controller.ɵpressEdit();
+            if (!(await controller.ɵpressEdit())) {
+              return { outcome: 'cancelled' };
+            }
             // Spec 0031 §18: how users enter edit mode, sampled.
             this.#injector.get(TmTelemetry).event('tm.details.edit', { via: origin }, { sampled: true });
             return { outcome: 'done' };

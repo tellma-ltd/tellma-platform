@@ -633,6 +633,23 @@ namespace Tellma.Core.IntegrationTests.Settings
             Assert.Equal(LogLevel.Error, logged.Level);
         }
 
+        [Fact]
+        public async Task A_save_whose_commit_only_the_probe_proved_and_whose_closing_reads_fail_says_it_committed_never_that_the_database_is_busy()
+        {
+            string admin = await AdminAsync();
+            await using ServiceProvider lossy = fixture.CreateInstance(configure: services => services.Replace(ServiceDescriptor.Scoped<IGuardedBatchRunner>(
+                provider => new LostResponseRunner(ActivatorUtilities.CreateInstance<GuardedBatchRunner>(provider), new(), readsFail: true))));
+
+            CommittedResultLostException lost = await Assert.ThrowsAsync<CommittedResultLostException>(
+                () => InvokeAsync<SettingsSaveResult>(admin, "save", Entries((SettingsSuiteKeys.Width.Name, "9", null)), lossy));
+
+            // --- The failure behind it is logged, and the save stands ---
+            _ = Assert.IsType<DataAccessRetryExhaustedException>(lost.InnerException);
+            _ = Assert.Single(lossy.GetFakeLogCollector().GetSnapshot(), static record => record.Id.Name == "CommittedResultLost");
+            TenantSettingsDetails details = await InvokeAsync<TenantSettingsDetails>(admin, "details");
+            Assert.Equal(9, details.Values[SettingsSuiteKeys.Width.Name].GetInt32());
+        }
+
         // --- Helpers ---
 
         /// <summary>The test's own mark: the users' read is sensitive.</summary>
@@ -821,8 +838,12 @@ namespace Tellma.Core.IntegrationTests.Settings
         /// </summary>
         /// <param name="inner">The runner that runs the batches.</param>
         /// <param name="announcements">Counts the counting announcement's runs.</param>
-        private sealed class LostResponseRunner(IGuardedBatchRunner inner, LostResponseRunner.Announcements announcements) : IGuardedBatchRunner
+        /// <param name="readsFail">Whether every batch after the lost one fails, as while the database is still out of reach.</param>
+        private sealed class LostResponseRunner(IGuardedBatchRunner inner, LostResponseRunner.Announcements announcements, bool readsFail = false) : IGuardedBatchRunner
         {
+            /// <summary>Whether a persist has lost its response.</summary>
+            private bool _lost;
+
             /// <inheritdoc />
             public async Task<TResult> RunAsync<TResult>(
                 BatchPurpose purpose,
@@ -830,6 +851,11 @@ namespace Tellma.Core.IntegrationTests.Settings
                 Func<ConnectedUser, BatchOutcome, TResult> read,
                 CancellationToken cancellationToken = default)
             {
+                if (_lost && readsFail)
+                {
+                    throw new DataAccessRetryExhaustedException(new TimeoutException("The database did not answer."), attempts: 3);
+                }
+
                 if (purpose != BatchPurpose.Persist)
                 {
                     return await inner.RunAsync(purpose, compose, read, cancellationToken);
@@ -849,6 +875,7 @@ namespace Tellma.Core.IntegrationTests.Settings
                     cancellationToken);
 
                 // --- Its response is lost, and the probe finds it committed ---
+                _lost = true;
                 throw new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), CommitVerdict.Committed);
             }
 

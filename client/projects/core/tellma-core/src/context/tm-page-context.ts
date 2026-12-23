@@ -50,7 +50,13 @@ export interface TmPageContext {
    * a return to a stale page), so a reader never takes held content for current.
    */
   readonly status: Signal<'loading' | 'ready' | 'error'>;
-  /** The kind's own state: ids, codes, modes, flags and counts, as plain JSON. */
+  /**
+   * The kind's own state: ids, codes, modes, flags and counts, as plain JSON.
+   * A page or a dialog that holds input it has not saved must say so, with
+   * `dirty: true` here or in a `form`: the app may load the document again
+   * after a part of it failed to load, and takes a page that says neither
+   * for one that holds nothing. A leave guard alone does not say it.
+   */
   readonly state: Signal<TmJson>;
   /** What the page's grids and lists display, when it shows any. */
   readonly visible?: Signal<TmVisibleData | undefined>;

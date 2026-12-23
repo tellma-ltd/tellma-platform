@@ -80,10 +80,16 @@ export function tmReloadSafety(injector: Injector): 'safe' | 'unsafe' | 'unknown
  *   text as a signal, which follows the language. `false` for a
  *   retry the user did not ask for, such as a background refresh, which
  *   never loads the document again and says nothing.
+ * @param reload - Loads the document again; by default at the address it is at.
  * @returns True when the caller should load again in place; false when the
  *   document is reloading or the view stays.
  */
-export function tmRetryInPlace(injector: Injector, error: unknown, say?: ((reason: Signal<string>) => void) | false): boolean {
+export function tmRetryInPlace(
+  injector: Injector,
+  error: unknown,
+  say?: ((reason: Signal<string>) => void) | false,
+  reload = (): void => injector.get(TM_SESSION_HOST).location.reload(),
+): boolean {
   const chunk = tmIsChunkError(error);
   if (chunk && say !== false) {
     const text = (key: string): Signal<string> => injector.get(TmLocalization).ɵtext(`tm.errors.${key}`);
@@ -92,7 +98,7 @@ export function tmRetryInPlace(injector: Injector, error: unknown, say?: ((reaso
       void injector.get(LiveAnnouncer).announce(text('offline.title')());
       say?.(text('offline.retry'));
     } else if (tmReloadSafety(injector) === 'safe') {
-      injector.get(TM_SESSION_HOST).location.reload();
+      reload();
     } else if (say) {
       say(text('reloadBlocked'));
     } else {

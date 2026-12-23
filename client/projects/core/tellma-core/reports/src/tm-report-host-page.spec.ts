@@ -425,6 +425,11 @@ describe('TmReportHost in page mode', () => {
       const input = (key: string): HTMLInputElement | null => document.querySelector(`tm-report-parameter-drawer tm-report-parameter-field[data-key="${key}"] input`);
       await tmSettleUntil(() => input('Region') !== null && input('Year') !== null, 'the drawer opens with its fields');
       const runs = calls(on).length;
+      // Text typed in a field and not yet left is nowhere else either.
+      expect(ɵtmModalsUnsaved()).toEqual([false]);
+      input('Region')!.value = 'Ea';
+      input('Region')!.dispatchEvent(new Event('input'));
+      expect(ɵtmModalsUnsaved()).toEqual([true]);
       for (const [key, text] of [['Region', 'East'], ['Year', '2026']] as const) {
         const field = input(key)!;
         field.value = text;

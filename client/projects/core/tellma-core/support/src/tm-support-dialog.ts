@@ -34,6 +34,7 @@ import {
   ɵTmClientMetadataStore,
   type ɵTmSupportSnapshot,
 } from '@tellma/core';
+import { ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import type { TmPageContextSnapshot } from '@tellma/core/page-snapshot';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -1015,7 +1016,8 @@ export class TmSupportDialog {
 
   /**
    * A failed send, as the alert words it: the problem's errors, else its
-   * title and detail; a dropped connection in its own words.
+   * title and detail; a dropped connection in its own words. A submit that
+   * may have gone through is never headed as not sent.
    *
    * @param error - The failure.
    * @param stage - The step that failed.
@@ -1024,30 +1026,28 @@ export class TmSupportDialog {
   #failure(error: unknown, stage: 'upload' | 'submit'): TmSendFailure {
     const api = error instanceof TmApiError ? error : null;
     const traceId = api?.traceId ?? '';
+    const { failed, dropped, unconfirmed } = this.text.dialog;
+    // A submit whose answer never came, or did not say, may have gone through;
+    // an upload, or a submit that never left or was refused, certainly did not.
+    const unproven = stage === 'submit' && api !== null && ɵtmSaveMayHaveCommitted(api);
+    const heading = unproven ? unconfirmed.title : failed;
     if (api?.kind === 'offline') {
-      // A submit whose answer never came may have gone through; anything else
-      // (an upload, or a submit that never left) certainly did not. Both are
-      // worded in the past, as the connection may be back by the time it reads.
-      return stage === 'submit' && api.code === 'outcome-unknown'
-        ? { heading: this.text.dialog.unconfirmed.title, lines: [this.text.dialog.unconfirmed.message], list: false, traceId }
-        : { heading: this.text.dialog.failed, lines: [this.text.dialog.dropped], list: false, traceId };
+      // Both are worded in the past, as the connection may be back by the time it reads.
+      return { heading, lines: [unproven ? unconfirmed.message : dropped], list: false, traceId };
     }
     const problem = api?.problem ?? null;
     const errors = problem?.['errors'];
     if (Array.isArray(errors) && errors.length > 0) {
       const lines = (errors as readonly TmProblemError[]).map((item) => this.#serverText.error(item));
-      return { heading: this.text.dialog.failed, lines, list: true, traceId };
+      return { heading, lines, list: true, traceId };
     }
     if (problem === null) {
-      return { heading: this.text.dialog.failed, lines: [], list: false, traceId };
+      return { heading, lines: [], list: false, traceId };
     }
     const words = this.#serverText.problem(problem);
     const title = computed(() => words().title);
     const detail = computed(() => words().detail);
-    // A commit the server could not tell: the request may have gone through, so its heading never says it was not sent.
-    if (problem.code === 'commit-unknown') {
-      return { heading: this.text.dialog.unconfirmed.title, lines: [detail], list: false, traceId };
-    }
-    return { heading: this.text.dialog.failed, lines: untracked(detail) === '' ? [title] : [title, detail], list: false, traceId };
+    // Under the unconfirmed heading the problem's own title would say it a second time, or say that it failed.
+    return { heading, lines: untracked(detail) === '' ? [title] : unproven ? [detail] : [title, detail], list: false, traceId };
   }
 }

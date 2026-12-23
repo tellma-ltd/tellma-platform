@@ -552,6 +552,51 @@ describe('the search page’s import dialog', () => {
     expect(calls(opened.api, route).length).toBe(1);
   });
 
+  it.each([
+    ["a gateway's page", new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' })],
+    ['an unreadable success', new TmApiError({ kind: 'server', status: 200, code: 'unexpected-response' })],
+    ['a commit the server could not tell', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' })],
+    ['a lost connection', new TmApiError({ kind: 'offline', code: 'outcome-unknown' })],
+  ])('closes on an import that may have gone through, reads the page again and says to check the list first, with no Try again: %s', async (_, error) => {
+    const opened = await open();
+    opened.api.respond('customers/import', () => {
+      throw error;
+    });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    const reads = calls(opened.api, 'customers/query').length;
+
+    // The real presenter shows its dialog.
+    await dialog.import();
+    const shown = (): string => document.querySelector('tm-modal-shell')?.textContent ?? '';
+    await tmSettleUntil(() => shown().includes("We couldn't confirm this"), 'the error dialog opens');
+    expect(shown()).toContain('Check the Customers list before trying to save again.');
+    expect(shown()).not.toContain('Try again');
+    expect(dialogOpen()).toBe(false);
+    await tmSettleUntil(() => calls(opened.api, 'customers/query').length > reads, 'the page reads again');
+    expect(calls(opened.api, 'customers/import').length).toBe(1);
+  });
+
+  it('stays on the check after an import that provably saved nothing, ready to try again', async () => {
+    const opened = await open();
+    opened.api.respond('customers/import', () => {
+      throw new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' });
+    });
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    await dialog.import();
+    await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+    expect(presented.mock.calls[0]![1].kind).toBe('action');
+    expect(await dialog.getStep()).toBe('check');
+    opened.api.respond('customers/import', { inserted: 2, updated: 0, warnings: [] });
+    await dialog.import();
+    await result();
+    expect(await (await dialog.getResult()).getCounts()).toBe('2 added, 0 updated');
+  });
+
   it('names the rows a stopped import saved', async () => {
     const opened = await open();
     opened.api.respond('customers/import', { inserted: 40, updated: 0, warnings: [], stopped: true, committedRowRanges: [{ from: 2, to: 41 }] });

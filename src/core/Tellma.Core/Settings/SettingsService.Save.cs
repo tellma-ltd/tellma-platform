@@ -5,6 +5,7 @@
 
 using Microsoft.AspNetCore.DataProtection;
 using System.Collections.Frozen;
+using System.Diagnostics;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
@@ -14,6 +15,8 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Crud;
+using Tellma.Core.Crud.Actions;
+using Tellma.Core.Crud.Validation;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Data.Conventions;
@@ -45,6 +48,7 @@ namespace Tellma.Core.Settings
         /// <exception cref="ValidationException">The patch names something unknown, or a value it sets is refused.</exception>
         /// <exception cref="ConcurrencyException">A row's stamp is not the one the patch expects.</exception>
         /// <exception cref="TenantUnavailableException">The tenant's state admits no persist.</exception>
+        /// <exception cref="CommittedResultLostException">The save committed and its response was lost, and the reads that would answer it failed too.</exception>
         [ApiAction("save", MemberOnly = true, Mcp = McpExposure.Hidden)]
         public async Task<SettingsSaveResult> SaveAsync(TenantSettingsPatch patch, CancellationToken cancellationToken = default)
         {
@@ -219,7 +223,7 @@ namespace Tellma.Core.Settings
         ///     language change moves, and the closing reads of the categories the composing user
         ///     reads. A patch that writes nothing runs the closing reads alone, on a Read batch. A
         ///     commit the probe proved after its response was lost is answered from the closing reads
-        ///     run again on their own.
+        ///     run again on their own; when those fail too, the caller learns that the save committed.
         /// </summary>
         /// <param name="patch">The patch.</param>
         /// <param name="merge">What it writes.</param>
@@ -228,6 +232,7 @@ namespace Tellma.Core.Settings
         /// <param name="cancellationToken">Cancels the batch before it is sent.</param>
         /// <returns>The committed batch's outcome and closing reads, and the mirror started after its commit.</returns>
         /// <exception cref="ConcurrencyException">A row's stamp moved, a row was deleted, or a concurrent save inserted a listed key.</exception>
+        /// <exception cref="CommittedResultLostException">The save committed, its response was lost, and its closing reads failed.</exception>
         private async Task<SettingsPersist> PersistAsync(
             TenantSettingsPatch patch,
             SettingsMerge merge,
@@ -311,13 +316,25 @@ namespace Tellma.Core.Settings
             {
                 // Spec 0015 §8: the probe found an inserted entry, so the save committed and only its
                 // response was lost. What its composers announce without the results (the version
-                // tags' moves) is announced first; its closing reads run again on their own, and the
-                // mirror the commit would have started starts now.
+                // tags' moves) is announced first; the mirror the commit would have started starts
+                // now, and its closing reads run again on their own.
                 sent?.RunProvenCommitCallbacks((_, failure) => SettingsLog.SettingsAnnouncementFailed(logger, failure, tenantId));
-                (outcome, reads, held) = await ClosingReadsAsync(merge.Changes).ConfigureAwait(false);
                 if (merge.Mirror is TenantDisplayNames names)
                 {
                     mirror = MirrorAsync(tenantId, names);
+                }
+
+                try
+                {
+                    (outcome, reads, held) = await ClosingReadsAsync(merge.Changes).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (CommittedResults.IsLostBy(failure))
+                {
+                    // The save stands. A read's own failure, such as a busy database's, would tell the caller
+                    // that nothing was written and to save again.
+                    await MirroredAsync(mirror, tenantId).ConfigureAwait(false);
+                    CrudLog.CommittedResultLost(logger, nameof(SaveAsync), nameof(SettingsService), "action:save", Activity.Current?.TraceId.ToString(), failure);
+                    throw new CommittedResultLostException(failure);
                 }
             }
             catch (DataAccessException failure) when (Translate(failure) is ConcurrencyException translated)

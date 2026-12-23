@@ -37,6 +37,7 @@ import {
 } from '@tellma/core';
 import { TmOutcomeToasts } from '@tellma/core/attention';
 import { ɵtmByteSize, ɵtmLoad } from '@tellma/core/entity';
+import { ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import { TmImportResultView } from '@tellma/core/import-result';
 import { TmPageState } from '@tellma/core/memory';
 import { TmAlert } from '@tellma/core-ui/alert';
@@ -696,8 +697,10 @@ export class ɵTmImportDialog {
    * a tenant that is gone or unavailable, goes to the presenter even before
    * the first plan, since only its dialog signs in again or leaves the
    * tenant: the first inspection of a stack whose save is sensitive asks
-   * for the step-up. An import that committed and lost its answer closes the
-   * dialog, which would send the file again, and shows over the page.
+   * for the step-up. An import that may have gone through closes the dialog,
+   * whose Import would add the file's rows again, and the presenter says over
+   * the page to check the list first; one that provably saved nothing keeps
+   * the check, ready to try again.
    *
    * @param error - The failure.
    * @param imported - Whether an import's write failed, rather than an upload or an inspection.
@@ -723,19 +726,20 @@ export class ɵTmImportDialog {
       this.step.set('result');
       return;
     }
-    // --- An import that committed and lost its answer: nothing here may send the file again ---
-    const lost = error.code === 'committed-result-lost';
-    if (lost) {
+    // --- An import that committed, or may have: nothing here may send the file again, and the page shows what it saved ---
+    const unproven = imported && ɵtmSaveMayHaveCommitted(error);
+    if (unproven) {
       this.data.busy.set(false);
       this.#imported();
       this.ref.close();
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const presenter = this.data.injector.get(EnvironmentInjector).get(TmErrorPresenter);
-    const context = { kind: 'action', entity: this.#entity } as const;
+    // An unproven import is worded as an unproven create, which points to the entity's list.
+    const context = { kind: unproven ? 'save' : 'action', create: unproven, entity: this.#entity } as const;
     // With a plan in hand (an import's write, or a choice's inspection), the check stays, so the step can be tried again.
-    if (lost || untracked(this.answer) !== null) {
-      if (!lost) {
+    if (unproven || untracked(this.answer) !== null) {
+      if (!unproven) {
         this.step.set('check');
       }
       await presenter.present(error, context);

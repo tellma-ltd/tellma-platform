@@ -1097,13 +1097,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Enters edit mode at the user's press. While a quiet read runs, or its
    * record has yet to land, the edit starts once it has, so that it begins
-   * from the fresh record and its stamp; a press whose read failed, or whose
-   * record or page has gone meanwhile, is dropped. Internal: the Edit action
-   * calls it.
+   * from the fresh record and its stamp; a press whose read failed, whose
+   * record or page has gone meanwhile, or that a write has overtaken, is
+   * dropped. Internal: the Edit action calls it.
    *
-   * @returns Settles once the edit has started, or was dropped.
+   * @returns Whether the edit started, once it has or was dropped.
    */
-  async ɵpressEdit(): Promise<void> {
+  async ɵpressEdit(): Promise<boolean> {
     const record = this.#record();
     if (this.reading() || (this.#read.hasValue() && this.#read.value() !== this.#adopted)) {
       await new Promise<void>((resolve) => {
@@ -1120,9 +1120,10 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         this.#injector.get(DestroyRef).onDestroy(resolve);
       });
     }
-    if (!this.#destroyed && this.#record() === record) {
+    if (!this.#destroyed && !this.#busy() && this.#record() === record) {
       this.edit();
     }
+    return record?.mode() === 'edit';
   }
 
   /**

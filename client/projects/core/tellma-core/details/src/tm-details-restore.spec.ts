@@ -432,6 +432,8 @@ describe('the details restore', () => {
   it.each([
     ['no answer came', new TmApiError({ kind: 'offline', code: 'outcome-unknown' })],
     ['the server could not tell', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' })],
+    ['the session ended meanwhile, which discards the answer', new TmApiError({ kind: 'unauthenticated' })],
+    ['the session changed meanwhile, which discards the answer', new TmApiError({ kind: 'cancelled' })],
   ])('marks the draft while a write is in flight, keeps the mark when %s, and says after a reload that the last save may have finished', async (_name, unknown) => {
     await start();
     const key = await editCustomer();
@@ -460,7 +462,11 @@ describe('the details restore', () => {
     expect(telemetry('tm.details.draft-restored')).toEqual([{ mode: 'edit', stale: false, saving: true, reconciled: false }]);
   });
 
-  it("clears the draft's mark once a failed write's answer proves nothing committed", async () => {
+  it.each([
+    ['a busy database', new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' })],
+    ["the server's own refusal of the session", new TmApiError({ kind: 'unauthenticated', status: 401 })],
+    ['a write that never left', new TmApiError({ kind: 'offline', code: 'not-sent' })],
+  ])("clears the draft's mark once a failed write proves nothing committed: %s", async (_name, proof) => {
     await start();
     await editCustomer();
     let answer: (error: TmApiError) => void = () => undefined;
@@ -472,7 +478,7 @@ describe('the details restore', () => {
     await manualChangeDetection(() => harness.click('save'));
     await tmSettleUntil(() => writes().length === 1, 'the write leaves');
     expect(typeof stored()?.['savingAt']).toBe('number');
-    answer(new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }));
+    answer(proof);
     await tmSettleUntil(() => stored()?.['savingAt'] === undefined, 'the answer clears the mark');
   });
 

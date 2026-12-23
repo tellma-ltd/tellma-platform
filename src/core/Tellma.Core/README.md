@@ -1205,7 +1205,9 @@ the settings editor validates them. A row the step already completed is left alo
     delete, an unchanged value is skipped) and the closing reads, and a language change also
     bumps `permissions` and every `entity:*` tag. A concurrent first write of a key is a conflict,
     not a unique violation. The answer carries the editor's view, the client view and the settings
-    wire tag; the store is offered the committed settings. A name change is mirrored into the
+    wire tag; the store is offered the committed settings. A save whose response was lost, and
+    that the commit probe proved, is answered from its closing reads run again, or as
+    `committed-result-lost` when those fail too. A name change is mirrored into the
     tenant catalog after commit; a failing mirror is logged (`SettingsNamesMirrorFailed`) and the
     save stands.
   - `refresh-caches` (`Save` on the typed row): one persist batch bumps every tenant tag and both

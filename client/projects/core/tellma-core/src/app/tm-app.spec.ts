@@ -4,16 +4,21 @@
 // LICENSE file in the root directory of this source tree.
 
 import { provideLocationMocks } from '@angular/common/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { DestroyRef, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationError, provideRouter, Router } from '@angular/router';
 import { provideTellmaTesting, TmFakeTelemetry } from '@tellma/core-testing';
+import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TM_API_UPDATES, type TmApiUpdateCheck } from '../api/tm-api-seams';
 import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
+import type { TmPageContext } from '../context/tm-page-context';
+import { TmPageContexts } from '../context/tm-page-contexts';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmRouteHost } from '../routes/tm-route-host';
-import { TmFakeSessionHost } from '../session/tm-session.testing.util';
+import { tmAppRig } from '../routes/tm-app.testing.util';
+import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../session/tm-session.testing.util';
 import { TmNavigationFailure } from './tm-app';
 import { TmChunkRecovery } from './tm-chunk-recovery';
 
@@ -23,7 +28,8 @@ import { TmChunkRecovery } from './tm-chunk-recovery';
 // workaround for a Chromium bug), first navigation or later; a failure
 // inside the window, or with no worker or server to ask, shows offline. Try again loads the failed address as a new document, since
 // Chromium today keeps a module that failed to load as failed until its
-// document goes.
+// document goes, and only while the page below and the open dialogs hold
+// nothing it would lose.
 
 /**
  * What a chunk that did not load throws.
@@ -155,5 +161,63 @@ describe('TmNavigationFailure', () => {
     failures.retry();
     expect(page.assigned).toEqual(['/17/centers']);
     expect(page.reloads).toBe(0);
+  });
+
+  describe('keeps the view on Try again, saying why, rather than leave with work the new document would lose', () => {
+    /** What ends what a test opened over the page. */
+    const closing: (() => void)[] = [];
+
+    afterEach(() => closing.splice(0).forEach((close) => close()));
+
+    /** Fails a navigation of a whole app, whose words the refusal reads, and spies on the toasts. */
+    async function failed(): Promise<{ readonly page: TmFakeSessionHost; readonly toasts: () => unknown[]; readonly retry: () => void }> {
+      const page = recovered(0);
+      await tmAppRig({
+        providers: [
+          { provide: TmChunkRecovery, useClass: TmChunkRecovery },
+          { provide: TM_API_UPDATES, useValue: { check: () => Promise.resolve('none') } },
+          tmFakeSessionHostProvider(page),
+        ],
+      });
+      const failures = TestBed.inject(TmNavigationFailure);
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show').mockReturnValue(undefined as never);
+      failures.ɵfailed(failure(chunkError()));
+      await vi.waitFor(() => expect(failures.view()).toBe('offline'));
+      const retry = (): void => {
+        failures.retry();
+        expect(failures.view()).toBe('offline');
+      };
+      return { page, toasts: () => show.mock.calls.map(([toast]) => toast), retry };
+    }
+
+    it('with unsaved changes on the page below, until they are saved', async () => {
+      const { page, toasts, retry } = await failed();
+      const dirty = signal(true);
+      const context = { kind: 'custom', routeTemplate: '/:t/credit-review', title: signal(''), status: signal('ready'), errors: signal([]), actions: signal([]) } as const;
+      TestBed.inject(TmPageContexts).register({ ...context, state: () => ({ dirty: dirty() }) } as unknown as TmPageContext, TestBed.inject(DestroyRef));
+
+      retry();
+      expect(page.assigned).toEqual([]);
+      expect(toasts()).toEqual([expect.objectContaining({ tone: 'warning', duration: 'sticky' })]);
+
+      dirty.set(false);
+      retry();
+      expect(page.assigned).toEqual(['/17/centers']);
+    });
+
+    it('with an open dialog that does not say whether it holds input', async () => {
+      const { page, toasts, retry } = await failed();
+      closing.push(ɵtmModalOpened(document.createElement('div'), undefined));
+      retry();
+      expect(page.assigned).toEqual([]);
+      expect(toasts()).toHaveLength(1);
+    });
+
+    it("while the browser is offline, where a new document would be the browser's own offline page", async () => {
+      const { page, toasts, retry } = await failed();
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      retry();
+      expect([page.assigned, toasts()]).toEqual([[], []]);
+    });
   });
 });

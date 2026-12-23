@@ -626,7 +626,7 @@ describe('TmSupportDialog', () => {
       await (await dialog.getButton('Send')).click();
       await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
       await tmSettle();
-      expect(await dialog.getFailure()).toEqual({ heading: "Couldn't send the request", text: 'Something went wrong', reference: FAILED });
+      expect(await dialog.getFailure()).toEqual({ heading: "We couldn't confirm the request was sent", text: 'Something went wrong', reference: FAILED });
       expect(await dialog.getFooterButtons()).toEqual(['Download instead', 'Cancel', 'Try again']);
       expect(events(rig, 'tm.support.send-failed')).toEqual([{ screenshot: true, pageData: true, stage: 'submit', kind: 'server' }]);
 
@@ -764,6 +764,33 @@ describe('TmSupportDialog', () => {
       await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
       await tmSettle();
       expect(await dialog.getFailure()).toEqual({ heading: "We couldn't confirm the request was sent", text: detail, reference: FAILED });
+    });
+
+    for (const status of [502, 200]) {
+      it(`never says a request was not sent when a gateway cut off its answer, or nothing could read it (${status})`, async () => {
+        const rig = await setUp();
+        const dialog = await openDialog(rig);
+        rig.api.respond('support-requests/submit', () => {
+          throw new TmApiError({ kind: 'server', status, code: 'unexpected-response', traceId: FAILED });
+        });
+        await (await dialog.getButton('Send')).click();
+        await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
+        await tmSettle();
+        expect((await dialog.getFailure())?.heading).toBe("We couldn't confirm the request was sent");
+        expect(await dialog.getFooterButtons()).toContain('Try again');
+      });
+    }
+
+    it('says a request was not sent when the server proves it wrote nothing', async () => {
+      const rig = await setUp();
+      const dialog = await openDialog(rig);
+      rig.api.respond('support-requests/submit', () => {
+        throw new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable', traceId: FAILED });
+      });
+      await (await dialog.getButton('Send')).click();
+      await tmSettleUntil(() => document.querySelector('tm-support-dialog[data-tm-state="failed"]') !== null, 'the send fails');
+      await tmSettle();
+      expect((await dialog.getFailure())?.heading).toBe("Couldn't send the request");
     });
 
     for (const code of ['outcome-unknown', 'network'] as const) {

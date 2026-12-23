@@ -17,7 +17,6 @@ import {
   type TmId,
   type TmJsonObject,
   type TmContextError,
-  type TmLazyComponent,
   TmLocalization,
   type TmProblemError,
   TmServerText,
@@ -289,22 +288,21 @@ class TmDetailsSaveRun<T> {
         // Spec 0031 §8.1 step 4, §11.1: the draft on disk says a write is in flight until its answer arrives.
         record.ɵdraft?.mark(this.#injector.get(TM_NOW)());
         // The mark clears once the write's outcome is known; a write that may have gone through keeps it until a
-        // later write's is, so a reload restores the draft with the warning to check first.
+        // later write's is, so a reload restores the draft with the warning to check first. So does one that ended
+        // with no answer and no lost connection: the session ended or changed meanwhile, which discards the answer.
+        let unproven = false;
         return source
           .write({ model: body, base, concurrency, confirmations: attempt.confirmations })
-          .then(
-            (saved) => {
+          .catch((error: unknown) => {
+            unproven = error instanceof TmApiError && (ɵtmSaveMayHaveCommitted(error) || (!error.status && error.kind !== 'offline'));
+            throw error;
+          })
+          .finally(() => {
+            view?.removeEventListener('beforeunload', unload);
+            if (!unproven) {
               record.ɵdraft?.mark(null);
-              return saved;
-            },
-            (error: unknown) => {
-              if (!(error instanceof TmApiError && ɵtmSaveMayHaveCommitted(error))) {
-                record.ɵdraft?.mark(null);
-              }
-              throw error;
-            },
-          )
-          .finally(() => view?.removeEventListener('beforeunload', unload));
+            }
+          });
       },
       {
         entity: source.entity,
@@ -482,9 +480,9 @@ class TmDetailsSaveRun<T> {
       const descriptor = this.#descriptor;
       const key = descriptor.property(descriptor.key.property)?.json ?? 'id';
       const id = (saved.entity as TmJsonObject)[key] as TmId;
-      const details = descriptor.declaration['details'] as TmDetailsDeclaration<string> | TmLazyComponent | undefined;
-      const createdUrl = typeof details === 'object' ? details.createdUrl : undefined;
-      const target = createdUrl === undefined ? urls.details(entity, id) : createdUrl(saved.entity as never, urls);
+      // A lazy component in the declaration's place carries no URL of its own.
+      const details = descriptor.declaration['details'] as Partial<TmDetailsDeclaration<string>> | undefined;
+      const target = details?.createdUrl?.(saved.entity as never, urls) ?? urls.details(entity, id);
       const snapshot: TmDetailsSnapshot = {
         entity: saved.entity as TmJsonObject,
         related: saved.related ?? {},
