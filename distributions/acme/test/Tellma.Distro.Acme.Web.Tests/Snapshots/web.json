@@ -32115,7 +32115,10 @@
       "ReviewedFilter": {
         "required": [
           "permissionId",
+          "isPublic",
           "modifiedAt",
+          "resource",
+          "action",
           "filter"
         ],
         "type": "object",
@@ -32125,16 +32128,28 @@
             "description": "The permission that holds the filter.",
             "format": "int32"
           },
+          "isPublic": {
+            "type": "boolean",
+            "description": "Whether the permission's role is public, as reviewed."
+          },
           "modifiedAt": {
             "description": "When its role was last modified, as reviewed; the confirmation is refused when the role changed since.",
             "format": "date-time"
+          },
+          "resource": {
+            "type": "string",
+            "description": "The permission's resource, as reviewed."
+          },
+          "action": {
+            "type": "string",
+            "description": "The permission's action, as reviewed."
           },
           "filter": {
             "type": "string",
             "description": "The text reviewed; the confirmation is refused when the stored text differs."
           }
         },
-        "description": "One stored filter as the person who confirms it read it."
+        "description": "One stored filter as the person who confirms it read it, with everything that decides what\nthe confirmation grants: the permission's resource and action, and whether its role is public.\nThe confirmation is refused when any of it differs from what is stored."
       },
       "Role": {
         "type": "object",

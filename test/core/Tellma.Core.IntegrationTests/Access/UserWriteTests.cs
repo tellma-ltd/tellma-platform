@@ -532,7 +532,7 @@ namespace Tellma.Core.IntegrationTests.Access
         private async Task<EntitiesResult<Role>> ConfirmAsync(AsyncServiceScope scope, int role, params (int PermissionId, string Filter)[] reviewed)
         {
             DateTimeOffset modifiedAt = await fixture.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, Where("SELECT [ModifiedAt] FROM [core].[Roles]", role, "Id"));
-            ConfirmFiltersArguments arguments = new([.. reviewed.Select(filter => new ReviewedFilter(filter.PermissionId, filter.Filter, modifiedAt))]);
+            ConfirmFiltersArguments arguments = new([.. reviewed.Select(filter => new ReviewedFilter(filter.PermissionId, CoreResources.User, AccessActions.Read, false, filter.Filter, modifiedAt))]);
             return await scope.Roles().ExecuteActionAsync(RoleService<Role>.ConfirmFiltersAction, [role], arguments, new ActionOptions { ReturnEntities = false }, Token);
         }
 

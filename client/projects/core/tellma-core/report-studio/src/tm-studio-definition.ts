@@ -121,7 +121,8 @@ let nextId = 0;
     <!-- Parameters: a card per name the expressions hold, in order of appearance. -->
     <section class="tm-studio-definition__section" data-section="parameters" [attr.aria-labelledby]="id + '-parameters'">
       <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'parameters' }" />
-      @if ((state.checks()?.cards() ?? []).length === 0) {
+      <!-- How to add one, to a user who can, once the checks have found none. -->
+      @if (state.details.mode() !== 'view' && state.checks()?.cards()?.length === 0) {
         <p class="tm-studio-definition__hint">{{ text('parameters.none') }}</p>
       }
       <tm-studio-parameters />

@@ -1250,6 +1250,40 @@ describe('the report studio', () => {
       });
     }
 
+    it('shows the parameters of a report the user may not edit, and its preview, in a browser that is never idle', async () => {
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      try {
+        await readOnly('Summary');
+        expect(document.querySelector('.tm-studio-parameters__card')!.textContent).toContain('@Since');
+        await tmSettleUntil(() => calls('reports/run').length > 0, 'the preview runs on its own');
+      } finally {
+        idle.mockRestore();
+      }
+    });
+
+    it('says how to add a parameter only to a user who can, once the checks have found none', async () => {
+      const hint = (): string | undefined => document.querySelector('[data-section="parameters"] .tm-studio-definition__hint')?.textContent?.trim();
+      await readOnly('Chart');
+      expect(document.querySelector('[data-section="parameters"]')).not.toBeNull();
+      expect(hint()).toBeUndefined();
+      TestBed.resetTestingModule();
+
+      // The checks wait for a browser that is never idle, so nothing says yet whether the report has parameters.
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      try {
+        await start();
+        await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+        await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
+        await tmSettle();
+        expect([document.querySelector('tm-studio-checks'), hint()]).toEqual([null, undefined]);
+        await (await studio()).addField('Name', 'Columns');
+        await tmSettleUntil(() => hint() !== undefined, 'the hint shows with the checks');
+        expect(hint()).toBe('Write @Name in the filter or an expression to add a parameter.');
+      } finally {
+        idle.mockRestore();
+      }
+    });
+
     it("tells assistive technology and the clipboard a read-only report's terms, expressions, parameters and settings", async () => {
       const harness = await readOnly('Summary');
       // A term is named by what it is, since nothing in it can be edited.

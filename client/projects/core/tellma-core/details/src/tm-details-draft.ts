@@ -429,6 +429,8 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
       const ready = contract() !== null;
       const model = record.model() as TmJsonObject;
       record.view.tabs();
+      // A new base has its own stamp, which the draft keeps, or its restore would meet a conflict with it.
+      record.base();
       const staged = uploads(model);
       if (ready && record.dirty()) {
         untracked(() => write(staged));

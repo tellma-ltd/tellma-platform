@@ -2757,7 +2757,7 @@ built-in actions as well as saves.
 | `Permissions.FilterNotSupported` | a filter on `*` or on a securable without a filter root |
 | `Permissions.FilterTooLong` | a filter beyond `MaxFilterLength` (`maxLength`) |
 | `Permissions.FilterVersionUnsupported` | an unchanged filter whose stored stamp this engine does not compile, or the confirmation of one stamped by a newer engine (`version`, `minimum`) |
-| `Permissions.FilterChanged` | the confirmation of a filter that is no longer the text its reviewer read, or whose role changed since |
+| `Permissions.FilterChanged` | the confirmation of a filter that is not what its reviewer read: its text, its permission's resource or action, or its role differs |
 | `Permissions.FilterLocalized` | a filter that reads a localized field, such as `Name`, in any tenant: what the role grants would follow each user's language (`field`, and `slots`, the numbered fields to name instead) |
 | `Permissions.FilterInvalid` | a blank filter, or one the engine does not validate against the tenant's current schema as a predicate over the root: one error per diagnostic, each with its `code` and arguments |
 | `Permissions.WildcardResourceOnPublicRole` | a permission on `*` of a public role |
@@ -2773,11 +2773,12 @@ the drift classifier's, so a permission the rules accept never drifts on the dep
 
 A save never moves the stamp of an unchanged text, so a filter whose version this engine no longer
 compiles is affirmed by a person: `POST …/roles/confirm-filters` takes the roles' ids and the
-`filters`, each `{ "permissionId", "filter", "modifiedAt" }` with the text and the role's
-modification time the person read. It asks for the role save's grant and recent sign-in and runs
+`filters`, each `{ "permissionId", "resource", "action", "isPublic", "filter", "modifiedAt" }`: the
+permission's pair and text, and its role's public switch and modification time, as the person read
+them. A permission is listed once. It asks for the role save's grant and recent sign-in and runs
 the escalation test on every filter. It validates the stored text under the running version, and
 only then moves the stamp, stamps the role as modified by the caller and moves the permissions tag.
-A filter or a role that changed since is refused, and so is any change to the role that commits
+Anything that differs from what is stored is refused, and so is any change to the role that commits
 while the confirmation runs. A refusal leaves every stamp as it was. Agents cannot call it.
 
 The escalation test (`AccessDelegation`) lets a caller hand out a pair only when their own set holds

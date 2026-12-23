@@ -185,8 +185,8 @@ namespace Tellma.Core.Abstractions.Access
         public const string FilterVersionUnsupported = "Permissions.FilterVersionUnsupported";
 
         /// <summary>
-        ///     A filter to confirm is no longer the text the caller reviewed: it, its permission or its
-        ///     role changed since, or the permission is gone.
+        ///     A filter to confirm is not what the caller reviewed: its text, the permission's resource or
+        ///     action, or the role differs from what is stored, or the permission is gone.
         /// </summary>
         public const string FilterChanged = "Permissions.FilterChanged";
 

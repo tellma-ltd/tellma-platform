@@ -99,6 +99,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Serial
                 ["filters"] = new JsonArray(new JsonObject
                 {
                     ["permissionId"] = reviewed["permissions"]![0]!["id"]!.DeepClone(),
+                    ["resource"] = "gl.Center",
+                    ["action"] = "Read",
+                    ["isPublic"] = false,
                     ["filter"] = "Id != 0",
                     ["modifiedAt"] = reviewed["modifiedAt"]!.DeepClone(),
                 }),

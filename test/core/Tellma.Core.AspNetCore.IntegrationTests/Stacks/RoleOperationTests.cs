@@ -96,11 +96,25 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             JsonNode unsaved = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(role))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
             Assert.Equal("Permissions.FilterVersionUnsupported", Assert.Single(unsaved["errors"]!.AsArray())!["code"]!.GetValue<string>());
 
-            // --- A text other than the stored one is refused at the filter it names; the text that was read is confirmed ---
             int permissionId = role["permissions"]![0]!["id"]!.GetValue<int>();
+
+            // --- A body with a null filter, or one that leaves out what was read, is a bad request ---
+            JsonObject none = Confirmation("Id != 0");
+            none["arguments"]!["filters"] = new JsonArray((JsonNode?)null);
+            _ = (await admin.PostAsync(Tenant, "roles/confirm-filters", none)).ExpectProblem(HttpStatusCode.BadRequest, "bad-request");
+            foreach (string member in (string[])["resource", "action", "isPublic", "filter"])
+            {
+                JsonObject partial = Confirmation("Id != 0");
+                Assert.True(partial["arguments"]!["filters"]![0]!.AsObject().Remove(member));
+                _ = (await admin.PostAsync(Tenant, "roles/confirm-filters", partial)).ExpectProblem(HttpStatusCode.BadRequest, "bad-request");
+            }
+
+            // --- A text, or an action, other than the stored one is refused at the filter it names; what was read is confirmed ---
             JsonNode refused = (await admin.PostAsync(Tenant, "roles/confirm-filters", Confirmation("Id = 0"))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
             JsonNode error = Assert.Single(refused["errors"]!.AsArray())!;
             Assert.Equal(("Permissions.FilterChanged", "arguments.filters[0].filter"), (error["code"]!.GetValue<string>(), error["path"]!.GetValue<string>()));
+            JsonNode narrowed = (await admin.PostAsync(Tenant, "roles/confirm-filters", Confirmation("Id != 0", "Save"))).ExpectProblem(HttpStatusCode.UnprocessableEntity, "validation");
+            Assert.Equal("Permissions.FilterChanged", Assert.Single(narrowed["errors"]!.AsArray())!["code"]!.GetValue<string>());
             JsonNode confirmed = (await admin.PostAsync(Tenant, "roles/confirm-filters", Confirmation("Id != 0"))).Expect(HttpStatusCode.OK);
             Assert.Empty(confirmed["extras"]!["problems"]!.AsArray());
             JsonObject after = Assert.Single(Wire.Entities(confirmed));
@@ -110,7 +124,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             _ = (await admin.PostAsync(Tenant, "roles/save", Wire.Save(after))).Expect(HttpStatusCode.OK);
             _ = (await admin.PostAsync(Tenant, "roles/delete", Wire.Ids(id))).Expect(HttpStatusCode.OK);
 
-            JsonObject Confirmation(string filter)
+            JsonObject Confirmation(string filter, string action = "Read")
             {
                 JsonObject body = Wire.Ids(id);
                 body["include"] = new JsonArray("problems");
@@ -120,6 +134,9 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
                     ["filters"] = new JsonArray(new JsonObject
                     {
                         ["permissionId"] = permissionId,
+                        ["resource"] = "gl.Center",
+                        ["action"] = action,
+                        ["isPublic"] = false,
                         ["filter"] = filter,
                         ["modifiedAt"] = role["modifiedAt"]!.DeepClone(),
                     }),

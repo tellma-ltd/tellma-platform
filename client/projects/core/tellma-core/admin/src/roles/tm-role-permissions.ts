@@ -612,19 +612,23 @@ export class TmRolePermissions {
   });
 
   /**
-   * The permissions whose filter is to review: the drifted ones and those a
-   * failed save refused, written in a version of the expression language the
-   * server no longer runs; none for a user who may not save the role.
+   * The permissions whose filter is to review, written in a version of the
+   * expression language the server no longer runs: the stored ones whose
+   * text the user has not changed, and those a failed save refused; none for
+   * a user who may not save the role. One stays while the user edits its
+   * resource or action, since a save still refuses its text; its pane then
+   * says what to put back before it can be confirmed.
    */
   readonly #reviews = computed(() => {
     const ids = new Set<TmId | undefined>();
     if (this.#details.can.edit()) {
-      for (const [id, problem] of this.#drifted()) {
-        if (problem.code === 'VersionUnsupported') {
+      const rows = this.#permissions();
+      const stored = this.#stored();
+      for (const { id, filter } of rows) {
+        if (this.#problems().get(id as number)?.code === 'VersionUnsupported' && textOf(filter) === textOf(stored.get(id as number)?.filter)) {
           ids.add(id);
         }
       }
-      const rows = this.#permissions();
       for (const { segments, value, error } of this.#record.errors()) {
         const row = rows[segments[1] as number];
         // The refusal holds while the row's text is the one it named.

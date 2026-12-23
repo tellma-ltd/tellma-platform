@@ -149,7 +149,7 @@ namespace Tellma.Core.Tests.Access
         {
             Role role = Private(5, Permission(Widget, AccessActions.Read, Valid, id: 11, version: QueryexLanguage.Minimum - 1), Permission(Kind, AccessActions.Read, "Name = 'a'", id: 12, version: QueryexLanguage.Minimum - 1));
 
-            Assert.Empty(await ConfirmAsync(Admin(), [new ReviewedFilter(11, Valid, default)], role));
+            Assert.Empty(await ConfirmAsync(Admin(), [Reviewed(11, Valid)], role));
             (string text, ValidationOptions options) = Assert.Single(_validations);
             Assert.Equal((Valid, QueryexLanguage.Version, Widget), (text, options.QueryexVersion, options.Root?.Name));
             Assert.True(options.LanguageNeutral);
@@ -160,7 +160,7 @@ namespace Tellma.Core.Tests.Access
         {
             Role role = Private(5, Permission(Widget, AccessActions.Read, "Nope > 5", id: 11, version: QueryexLanguage.Minimum - 1));
 
-            ValidationError error = Assert.Single(await ConfirmErrorsAsync(Admin(), [new ReviewedFilter(11, "Nope > 5", default)], role));
+            ValidationError error = Assert.Single(await ConfirmErrorsAsync(Admin(), [Reviewed(11, "Nope > 5")], role));
             Assert.Equal(("Arguments.Filters[0].Filter", AccessCodes.FilterInvalid), (error.Path.ToString(), error.Code));
             Assert.Equal("QX3001", error.Arguments["code"]);
             Assert.Equal(QueryexLanguage.Minimum - 1, role.Permissions![0].FilterQueryexVersion);
@@ -176,7 +176,7 @@ namespace Tellma.Core.Tests.Access
             // The permission 12 has no filter, and 13 is on no target.
             Role role = Private(5, Permission(Widget, AccessActions.Read, Valid, id: 11, version: QueryexLanguage.Minimum - 1), Permission(Widget, AccessActions.Save, id: 12));
 
-            Assert.Equal([("Arguments.Filters[0].Filter", AccessCodes.FilterChanged)], await ConfirmAsync(Admin(), [new ReviewedFilter(permissionId, reviewed, default)], role));
+            Assert.Equal([("Arguments.Filters[0].Filter", AccessCodes.FilterChanged)], await ConfirmAsync(Admin(), [Reviewed(permissionId, reviewed)], role));
             Assert.Empty(_validations);
         }
 
@@ -186,8 +186,30 @@ namespace Tellma.Core.Tests.Access
             // The pair, or the role's reach, may be another's under the same text.
             Role role = Private(5, Permission(Widget, AccessActions.Read, Valid, id: 11, version: QueryexLanguage.Minimum - 1));
 
-            Assert.Equal([("Arguments.Filters[0].Filter", AccessCodes.FilterChanged)], await ConfirmAsync(Admin(), [new ReviewedFilter(11, Valid, role.ModifiedAt.AddTicks(1))], role));
+            Assert.Equal([("Arguments.Filters[0].Filter", AccessCodes.FilterChanged)], await ConfirmAsync(Admin(), [Reviewed(11, Valid) with { ModifiedAt = role.ModifiedAt.AddTicks(1) }], role));
             Assert.Empty(_validations);
+        }
+
+        [Theory]
+        [InlineData(Widget, AccessActions.Save, false)]
+        [InlineData(Kind, AccessActions.Read, false)]
+        [InlineData(Widget, AccessActions.Read, true)]
+        public async Task A_filter_reviewed_on_another_resource_action_or_reach_than_the_stored_one_is_not_confirmed(string resource, string action, bool isPublic)
+        {
+            // The caller changed the pair or the public switch and never saved it, so the role's time is the stored one.
+            Role role = Private(5, Permission(Widget, AccessActions.Read, Valid, id: 11, version: QueryexLanguage.Minimum - 1));
+
+            Assert.Equal([("Arguments.Filters[0].Filter", AccessCodes.FilterChanged)], await ConfirmAsync(Admin(), [Reviewed(11, Valid, resource, action, isPublic)], role));
+            Assert.Empty(_validations);
+        }
+
+        [Fact]
+        public async Task A_permission_is_confirmed_once_in_a_request()
+        {
+            Role role = Private(5, Permission(Widget, AccessActions.Read, Valid, id: 11, version: QueryexLanguage.Minimum - 1));
+
+            Assert.Equal([("Arguments.Filters[1].PermissionId", ValidationCodes.EntityDuplicateId)], await ConfirmAsync(Admin(), [Reviewed(11, Valid), Reviewed(11, Valid)], role));
+            _ = Assert.Single(_validations);
         }
 
         [Fact]
@@ -196,7 +218,7 @@ namespace Tellma.Core.Tests.Access
             Role role = Private(5, Permission(Kind, AccessActions.Read, "Name = 'a'", id: 11, version: QueryexLanguage.Minimum - 1), Permission(Widget, AccessActions.Read, Valid, id: 12, version: QueryexLanguage.Minimum - 1));
             UserAccess caller = Caller(CallerId, (Widget, AccessActions.Read));
 
-            ValidationError error = Assert.Single(await ConfirmErrorsAsync(caller, [new ReviewedFilter(12, Valid, default), new ReviewedFilter(11, "Name = 'a'", default)], role));
+            ValidationError error = Assert.Single(await ConfirmErrorsAsync(caller, [Reviewed(12, Valid), Reviewed(11, "Name = 'a'", Kind)], role));
             Assert.Equal(("Arguments.Filters[1].Filter", AccessCodes.EscalationBeyondSelf), (error.Path.ToString(), error.Code));
             Assert.Equal((Kind, AccessActions.Read), (error.Arguments["resource"], error.Arguments["action"]));
             Assert.Equal([AccessTelemetryNames.GuardEscalation], _harness.GuardTags);
@@ -220,7 +242,7 @@ namespace Tellma.Core.Tests.Access
                     ("Arguments.Filters[2].Filter", AccessCodes.UnknownSecurable),
                     ("Arguments.Filters[3].Filter", AccessCodes.FilterNotSupported),
                 ],
-                await ConfirmAsync(Admin(), [new ReviewedFilter(11, Valid, default), new ReviewedFilter(12, Valid, default), new ReviewedFilter(13, Valid, default), new ReviewedFilter(14, Valid, default)], role));
+                await ConfirmAsync(Admin(), [Reviewed(11, Valid), Reviewed(12, Valid, "fx.Gone"), Reviewed(13, Valid, action: "Gone"), Reviewed(14, Valid, action: "Approve")], role));
             Assert.Empty(_validations);
         }
 
@@ -558,6 +580,18 @@ namespace Tellma.Core.Tests.Access
             DeleteContext<Role, int> context = Delete(_loader, CallerId, ids, targets);
             await Rules(Admin(), Schema).ValidateDeleteAsync(context);
             return Errors(context.Errors);
+        }
+
+        /// <summary>A filter as its reviewer read it, on a role that carries no modification time.</summary>
+        /// <param name="permissionId">The permission.</param>
+        /// <param name="filter">The text.</param>
+        /// <param name="resource">The permission's resource.</param>
+        /// <param name="action">The permission's action.</param>
+        /// <param name="isPublic">Whether the role is public.</param>
+        /// <returns>The reviewed filter.</returns>
+        private static ReviewedFilter Reviewed(int permissionId, string filter, string resource = Widget, string action = AccessActions.Read, bool isPublic = false)
+        {
+            return new ReviewedFilter(permissionId, resource, action, isPublic, filter, default);
         }
 
         /// <summary>Validates a confirmation of filters.</summary>

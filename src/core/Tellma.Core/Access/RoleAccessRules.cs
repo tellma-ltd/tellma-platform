@@ -223,9 +223,9 @@ namespace Tellma.Core.Access
         // Spec 0014 §3.7 rule 4: a confirmation is the one way an unchanged text takes the current
         // stamp. It hands the grant out again, so the escalation test runs on every row of it.
         /// <summary>
-        ///     The rules of a confirmation of filters: each is still the text the caller reviewed, on a
-        ///     permission of a target role that the caller may hand out, and validates under the
-        ///     running language version.
+        ///     The rules of a confirmation of filters: each is listed once, is still what the caller
+        ///     reviewed, on a permission of a target role that the caller may hand out, and validates
+        ///     under the running language version.
         /// </summary>
         /// <param name="context">The action's context, after its first round.</param>
         /// <returns>A task that completes when every filter is checked.</returns>
@@ -250,14 +250,26 @@ namespace Tellma.Core.Access
 
             ValidationPath list = ValidationPath.Root.Property(ArgumentsProperty).Property(nameof(ConfirmFiltersArguments.Filters));
             QueryexSchema schema = _database.Schema;
+            HashSet<int> seen = [];
             for (int index = 0; index < reviewed.Count; index++)
             {
                 ReviewedFilter filter = reviewed[index];
                 ValidationPath at = list.Index(index).Property(nameof(ReviewedFilter.Filter));
 
-                // --- What the caller read is what would be stamped: the text, and through the role's own time its pair and the role's reach ---
+                // --- Each permission once, so the targets' stored permissions bound the work ---
+                if (!seen.Add(filter.PermissionId))
+                {
+                    context.Errors.Add(list.Index(index).Property(nameof(ReviewedFilter.PermissionId)), ValidationCodes.EntityDuplicateId);
+                    continue;
+                }
+
+                // --- What the caller read is what would be stamped: the text, its pair and the role's reach, on the role as it stood ---
+                // The role's own time cannot tell a pair the caller changed and never saved, so the request names the pair too.
                 if (!stored.TryGetValue(filter.PermissionId, out (TRole Role, Permission Permission) found)
                     || found.Role.ModifiedAt != filter.ModifiedAt
+                    || found.Role.IsPublic != filter.IsPublic
+                    || !string.Equals(found.Permission.Resource, filter.Resource, StringComparison.Ordinal)
+                    || !string.Equals(found.Permission.Action, filter.Action, StringComparison.Ordinal)
                     || !string.Equals(found.Permission.Filter, filter.Filter, StringComparison.Ordinal))
                 {
                     context.Errors.Add(at, AccessCodes.FilterChanged);
