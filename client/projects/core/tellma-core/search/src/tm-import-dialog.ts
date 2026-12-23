@@ -8,6 +8,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   effect,
   ElementRef,
@@ -67,9 +68,14 @@ import { ɵtmImportCount, ɵtmImportItems, ɵtmImportText, ɵtmImportTexts } fro
 // 3. Import: in the tab, `import`, a write that is never aborted, while the
 //    dialog cannot be dismissed nor the page left; in the background,
 //    `import/start`. The plan's row count comes from the sheets' declared
-//    ranges, which a stale one undercounts, so an `import` the parse finds
-//    too large to run while the user waits is sent once more, as it is, to
-//    `import/start`. Leaving the page between writes closes the dialog.
+//    ranges, which a stale one undercounts, so the parse may find an
+//    `import` too large to run while the user waits. It is then sent once
+//    more, with the same mapping and options, to `import/start`, all or
+//    nothing as the tab's import is; where the plan allows no such run, the
+//    check says the background saves the file in parts, and the user starts
+//    it. An import that needs the user's sign-in as it runs never starts in
+//    the background: the check says to split the file. Leaving the page
+//    between writes closes the dialog.
 // 4. Result: the import result view over the outcome, after which the
 //    entity's remembered pages turn stale and the page reads again; or over
 //    a 422's errors, with Back, Choose another file and, when every error is
@@ -148,11 +154,11 @@ function importKey(entity: string): TmPreferenceKey<TmImportRemembered> {
   return tmPreferenceKey<TmImportRemembered>(`search.${entity}.import`, 'write-behind', {}, isRemembered);
 }
 
-/** The code of an `import` the parse found too large to run in the tab, which the background runs. */
+/** The code of an `import` the parse found too large to run in the tab. */
 const TOO_LARGE_FOR_SYNCHRONOUS = 'Excel.Import.TooLargeForSynchronous';
 
 /** The failures the error presenter acts on (a step-up's sign-in, a tenant that is gone or unavailable), which an inline message cannot. */
-const PRESENTED: ReadonlySet<TmApiError['kind']> = new Set(['step-up', 'tenant-not-found', 'tenant-unavailable']);
+const PRESENTED: readonly TmApiError['kind'][] = ['step-up', 'tenant-not-found', 'tenant-unavailable'];
 
 /** The check step's component, once this tab loaded its chunk. */
 let checkType: Type<ɵTmImportCheck> | null = null;
@@ -179,6 +185,19 @@ function bucket(rows: number): string {
 }
 
 /**
+ * The arguments of an `import`'s refusal when it was refused only because
+ * the file is too large to run in the tab: the parse counted more rows than
+ * the plan, whose count the sheets' declared ranges gave.
+ *
+ * @param error - The failure.
+ * @returns The arguments; `undefined` for any other failure.
+ */
+function tooLargeForSynchronous(error: unknown): TmJsonObject | undefined {
+  const [first, second] = ɵtmImportItems(error instanceof TmApiError ? error.problem?.['errors'] : undefined);
+  return !second && first?.['code'] === TOO_LARGE_FOR_SYNCHRONOUS ? (first['arguments'] as TmJsonObject) : undefined;
+}
+
+/**
  * The codes of a refused import's errors when every listed one is a
  * warning the user may confirm, so the import may run again with them
  * confirmed; none otherwise. A refusal over unconfirmed warnings carries
@@ -188,29 +207,10 @@ function bucket(rows: number): string {
  * @param problem - The refusal's problem body.
  * @returns The codes.
  */
-/**
- * Whether an `import` was refused only because the file is too large to
- * run in the tab: the parse counted more rows than the plan, whose count
- * the sheets' declared ranges gave.
- *
- * @param error - The failure.
- * @returns Whether the background would take the same body.
- */
-function tooLargeForSynchronous(error: unknown): boolean {
-  if (!(error instanceof TmApiError) || error.kind !== 'validation' || error.problem === null) {
-    return false;
-  }
-  const errors = ɵtmImportItems(error.problem['errors']);
-  return errors.length === 1 && ɵtmImportText(errors[0]?.['code']) === TOO_LARGE_FOR_SYNCHRONOUS;
-}
-
 function confirmableOf(problem: TmJsonObject): readonly string[] {
   const errors = ɵtmImportItems(problem['errors']);
-  const codes = errors.map((error) => {
-    const args = error['arguments'];
-    return args !== null && typeof args === 'object' && !Array.isArray(args) && (args as TmJsonObject)['confirmable'] === true ? ɵtmImportText(error['code']) : null;
-  });
-  return codes.length > 0 && codes.every((code) => code !== null && code !== '') ? (codes as string[]) : [];
+  const codes = errors.map((error) => ((error['arguments'] as TmJsonObject | null | undefined)?.['confirmable'] === true ? ɵtmImportText(error['code']) : null));
+  return codes.every((code) => code) ? (codes as string[]) : [];
 }
 
 /**
@@ -369,8 +369,11 @@ export class ɵTmImportDialog {
   /** The drop zone's accepted files: Excel workbooks only, which is all the importer reads. */
   protected readonly accept = `.xlsx,${XLSX}`;
 
+  /** What the user may do, and which of it asks for their sign-in. */
+  readonly #permissions = inject(TmPermissions);
+
   /** Whether importing asks the user to confirm it is them. */
-  protected readonly sensitive = inject(TmPermissions).sensitive(this.#entity, 'Save');
+  protected readonly sensitive = this.#permissions.sensitive(this.#entity, 'Save');
 
   /** The step on screen. */
   protected readonly step = signal<TmImportStep>('file');
@@ -405,6 +408,15 @@ export class ɵTmImportDialog {
   /** Whether a background import runs all or nothing. */
   readonly #atomic = signal(false);
 
+  /**
+   * Whether the file must be split: it is above what the tab imports, and
+   * its import never runs in the background, since its save needs the
+   * user's sign-in, or the read an update mode does.
+   */
+  readonly #split = computed(
+    () => this.answer()?.['requiresBackground'] === true && (this.sensitive || (this.#mode() !== 'Insert' && this.#permissions.sensitive(this.#entity, 'Read'))),
+  );
+
   /** Whether an import runs in the tab. */
   protected readonly running = signal(false);
 
@@ -433,6 +445,7 @@ export class ɵTmImportDialog {
       mode: this.#mode,
       rowKey: this.#rowKey,
       atomic: this.#atomic,
+      split: this.#split,
       inspecting: this.inspecting.asReadonly(),
       busy: this.data.busy.asReadonly(),
       inspect: () => void this.#inspect(),
@@ -528,15 +541,17 @@ export class ɵTmImportDialog {
   /**
    * Imports the file: in the tab, a write that is never aborted while the
    * dialog may not be dismissed, its outcome or its refusal shown as the
-   * result; a large file in the background, which closes the dialog, as
-   * does a file the tab's import finds too large after all. A plain Import,
+   * result; a large file in the background, which closes the dialog. A file
+   * the tab's import finds too large after all goes to the background once,
+   * all or nothing, or back to the check when it may not. A plain Import,
    * with nothing confirmed, forgets the warnings the earlier refusals named.
    *
    * @param confirmations - The warnings' codes the user confirmed.
    */
   protected async run(confirmations: readonly string[]): Promise<void> {
     const answer = untracked(this.answer);
-    if (answer === null || this.#fileId === null || untracked(this.data.busy)) {
+    // A file to split imports nowhere; the check says so, with Import disabled.
+    if (answer === null || this.#fileId === null || untracked(this.data.busy) || untracked(this.#split)) {
       return;
     }
     // A plain Import starts the warnings to confirm afresh.
@@ -561,24 +576,40 @@ export class ɵTmImportDialog {
     try {
       if (answer['requiresBackground'] === true) {
         // --- In the background: the job's toast tracks it, and the dialog closes ---
-        const atomic = answer['atomicAllowed'] === true && untracked(this.#atomic);
-        await this.#start({ ...body, atomic }, confirmations);
+        const start = { ...body, atomic: answer['atomicAllowed'] === true && untracked(this.#atomic) };
+        const accepted = await this.#api.write<{ readonly jobId: number }>(`${segment}/import/start`, start, { confirmations });
+        this.data.injector.get(TmOutcomeToasts).jobStarted(accepted.jobId);
+        this.#report('started');
+        this.data.busy.set(false);
+        this.ref.close();
         return;
       }
       // --- In the tab: the result step shows it running, and then its outcome ---
-      this.result.set(null);
-      this.failed.set(false);
+      this.#clear();
       this.running.set(true);
       this.step.set('result');
       let outcome: TmJsonObject;
       try {
         outcome = await this.#api.write<TmJsonObject>(`${segment}/import`, body, { confirmations });
       } catch (error) {
-        // A plan that undercounted the rows: the same body in the background, once, where the check offered no atomic run.
-        if (!tooLargeForSynchronous(error)) {
+        const refused = tooLargeForSynchronous(error);
+        if (!refused) {
           throw error;
         }
-        await this.#start({ ...body, atomic: false }, confirmations);
+        // --- A plan that undercounted the rows: the check now shows the file as the large one it is,
+        // to import all or nothing, as this import was, where the server allows it. The refusal says so
+        // of the rows it counted, which the plan's answer may not hold for ---
+        const atomicAllowed = (refused['atomicAllowed'] ?? answer['atomicAllowed']) === true;
+        this.answer.set({ ...answer, requiresBackground: true, atomicAllowed });
+        this.#atomic.set(atomicAllowed);
+        this.back();
+        if (atomicAllowed && !untracked(this.#split)) {
+          this.data.busy.set(false);
+          await this.run(confirmations);
+        } else {
+          // Nothing starts: the check says to split the file, or that the background saves it in parts.
+          this.#report('failed');
+        }
         return;
       }
       this.result.set(outcome);
@@ -592,26 +623,16 @@ export class ɵTmImportDialog {
     }
   }
 
-  /**
-   * Starts the import in the background: the job's toast tracks it, and
-   * the dialog closes.
-   *
-   * @param body - The `import/start` body.
-   * @param confirmations - The warnings' codes the user confirmed.
-   */
-  async #start(body: TmJsonObject, confirmations: readonly string[]): Promise<void> {
-    const accepted = await this.#api.write<{ readonly jobId: number }>(`${this.data.segment}/import/start`, body, { confirmations });
-    this.data.injector.get(TmOutcomeToasts).jobStarted(accepted.jobId);
-    this.#report('started');
-    this.data.busy.set(false);
-    this.ref.close();
-  }
-
   /** Goes back from a refusal to the check, with the same file and choices. */
   protected back(): void {
+    this.#clear();
+    this.step.set('check');
+  }
+
+  /** Forgets the last import's result. */
+  #clear(): void {
     this.result.set(null);
     this.failed.set(false);
-    this.step.set('check');
   }
 
   /** Starts over with another file. */
@@ -620,8 +641,7 @@ export class ɵTmImportDialog {
     this.#fileId = null;
     this.#choices.set(new Map());
     this.answer.set(null);
-    this.result.set(null);
-    this.failed.set(false);
+    this.#clear();
     this.problem.set(null);
     this.#ignoreUnmapped.set(false);
     // The mode and key start as the entity's last import ran; the inspection keeps the key only if the file offers it.
@@ -748,7 +768,7 @@ export class ɵTmImportDialog {
     // Before the first plan the message shows under the drop zone, which stays should the user decline the presenter's dialog.
     this.problem.set(untracked(presenter.describe(error, context).message));
     this.step.set('file');
-    if (PRESENTED.has(error.kind)) {
+    if (PRESENTED.includes(error.kind)) {
       await presenter.present(error, context);
     }
   }

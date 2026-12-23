@@ -780,6 +780,7 @@ export class TmImportDialogHarness extends ComponentHarness {
     getResult(): Promise<TmImportResultHarness>;
     getRowKey(): Promise<string | null>;
     getSheets(): Promise<string[]>;
+    getSplit(): Promise<string | null>;
     getStep(): Promise<TmImportDialogStep>;
     getWarnings(): Promise<string[]>;
     hasAtomic(): Promise<boolean>;
@@ -789,6 +790,7 @@ export class TmImportDialogHarness extends ComponentHarness {
     import(): Promise<void>;
     importAnyway(): Promise<void>;
     isBackground(): Promise<boolean>;
+    isSavedInParts(): Promise<boolean>;
     isSensitive(): Promise<boolean>;
     setMode(label: string): Promise<void>;
     setRowKey(key: string): Promise<void>;

@@ -423,6 +423,38 @@ describe('the search page’s Export controls', () => {
       expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'background', outcome: 'ok' }]);
     });
 
+    it('starts an export for import in the background on its own remedy', async () => {
+      const { api } = await open();
+      exportingToasts();
+      vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+      api.respond('customers/export-for-import', () => {
+        throw rowLimit('export-for-import/start');
+      });
+      api.respond('customers/export-for-import/start', { jobId: 83, resourceId: null });
+
+      expect(await contexts().invoke('search.export', { kind: 'for-import' })).toEqual({ outcome: 'done', data: { jobId: 83 } });
+      expect(calls(api, 'customers/export-for-import/start')).toHaveLength(1);
+    });
+
+    it.each([
+      ['grid', 'customers/export', 'export-for-import/start'],
+      ['grid', 'customers/export', 'export/split'],
+      ['for-import', 'customers/export-for-import', 'export/start'],
+      ['for-import', 'customers/export-for-import', 'export/split'],
+    ] as const)('presents a row limit of the %s export (%s) whose remedy is %s, which is not its own, and starts nothing', async (kind, route, remedy) => {
+      const { api } = await open();
+      exportingToasts();
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+      api.respond(route, () => {
+        throw rowLimit(remedy);
+      });
+
+      expect(await contexts().invoke('search.export', { kind })).toEqual({ outcome: 'failed', error: expect.any(TmApiError) });
+      await tmSettleUntil(() => presented.mock.calls.length === 1, 'the refusal is presented');
+      expect(api.calls().filter((call) => call.route.endsWith('/start'))).toEqual([]);
+    });
+
     it('presents a row limit the server names no remedy for, a child sheet’s, and starts nothing', async () => {
       const { api, rig } = await open();
       exportingToasts();

@@ -10,6 +10,7 @@ using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud.ExcelRows;
 using Tellma.Core.Excel;
 using Tellma.Core.Tests.Crud.ExcelRows;
 using Tellma.Core.Tests.Excel.Corpus;
@@ -366,6 +367,83 @@ namespace Tellma.Core.Tests.Excel
             ImportError error = Assert.Single(refused.Errors);
             Assert.Equal(ExcelErrorCodes.ImportTooLargeForSynchronous, error.Code);
             Assert.Equal((3L, 2L), (error.Arguments["rows"], error.Arguments["maxRows"]));
+        }
+
+        [Theory]
+        [InlineData(3, 1_000, 20_000, true)]
+        [InlineData(2, 1_000, 20_000, false)]
+        [InlineData(3, 2, 20_000, false)]
+        [InlineData(3, 1_000, 2, false)]
+        public async Task The_refusal_of_a_file_that_declares_fewer_rows_than_it_holds_says_whether_its_true_rows_may_import_in_one_transaction(int maxAtomicRows, int maxSaveCount, int maxRowsPerSave, bool allowed)
+        {
+            using ExportScope scope = new(composition.Services, "en", "en", "ar");
+            byte[] exported = await NodesAsync(scope, Node(code: "A"), Node(code: "B"), Node(code: "C"));
+            byte[] workbook = WorkbookEdits.WithDimension(exported, Nodes, "A1:F2");
+            ExcelOptions options = new() { MaxSynchronousImportRows = 2, MaxAtomicImportRows = maxAtomicRows };
+            StackLimits limits = StackLimits.Default with { MaxSaveCount = maxSaveCount, MaxRowsPerSave = maxRowsPerSave };
+
+            // --- The plan goes by the one row the sheet declares, the refusal by the three it holds ---
+            ImportPlan plan = await _kit.InspectAsync<Node>(workbook, scope.Context, options: options, limits: limits);
+            ImportException refused = await Assert.ThrowsAsync<ImportException>(() => _kit.ParseAsync<Node>(workbook, scope.Context, options: options, limits: limits));
+
+            Assert.Equal((false, true), (plan.RequiresBackground, plan.AtomicAllowed));
+            Assert.Equal(allowed, Assert.Single(refused.Errors).Arguments["atomicAllowed"]);
+
+            // --- The plan of the same rows, declared truly, says the same ---
+            Assert.Equal(allowed, (await _kit.InspectAsync<Node>(exported, scope.Context, options: options, limits: limits)).AtomicAllowed);
+        }
+
+        [Fact]
+        public async Task The_refusal_of_a_file_over_a_byte_limit_does_not_say_whether_its_rows_may_import_in_one_transaction()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en", "ar");
+            byte[] workbook = await NodesAsync(scope, Node(code: "A"));
+
+            foreach (ExcelOptions options in new[] { new ExcelOptions { MaxSynchronousImportFileBytes = 10 }, new ExcelOptions { MaxSynchronousImportUncompressedBytes = 10 } })
+            {
+                ImportException refused = await Assert.ThrowsAsync<ImportException>(() => _kit.ParseAsync<Node>(workbook, scope.Context, options: options));
+
+                ImportError error = Assert.Single(refused.Errors);
+                Assert.Equal(ExcelErrorCodes.ImportTooLargeForSynchronous, error.Code);
+                Assert.False(error.Arguments.ContainsKey("atomicAllowed"));
+            }
+        }
+
+        [Fact]
+        public async Task The_reads_of_the_chunks_left_are_their_lookups_targets_and_the_stack_itself_for_a_row_an_earlier_chunk_committed()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en", "ar");
+            ImportRequest byIdentity = new() { FileId = 1, ColumnMappings = [new ImportColumnMapping(Nodes, "C", "Parent.Id")] };
+
+            // --- No reference holds a value: nothing is read ---
+            ImportSession blank = await SessionAsync(null, Node(code: "A"), Node(code: "B"));
+            LookupReads none = blank.ReadsFrom(0, static from => from);
+            Assert.Equal((false, 0), (none.LooksUp, none.Targets.Count));
+
+            // --- A row named by its code is a row of the chunk when both are in it, and looked up when it is in an earlier one ---
+            ImportSession byCode = await SessionAsync(null, Node(code: "A"), Node(code: "B", parent: "A"), Node(code: "C"));
+            Assert.False(byCode.ReadsFrom(0, static _ => 2).LooksUp);
+            LookupReads looked = byCode.ReadsFrom(0, static from => from);
+            Assert.True(looked.LooksUp);
+            Assert.Equal([("fixture.Node", false)], looked.Targets.Select(static target => (target.Target.Name, target.Open)));
+
+            // --- The chunks already committed are left out ---
+            int after = byCode.SheetRows.ToList().IndexOf(3) + 1;
+            Assert.False(byCode.ReadsFrom(after, static from => from).LooksUp);
+            Assert.Empty(byCode.ReadsFrom(byCode.Order.Count, static from => from).Targets);
+
+            // --- One named by its negative identity is never looked up, but the save reads it as a stored row ---
+            ImportSession committed = await SessionAsync(byIdentity, Node(id: -1, code: "A"), Node(id: -2, code: "B", parent: -1L));
+            LookupReads judged = committed.ReadsFrom(0, static from => from);
+            Assert.False(judged.LooksUp);
+            Assert.Equal([("fixture.Node", false)], judged.Targets.Select(static target => (target.Target.Name, target.Open)));
+            Assert.Empty(committed.ReadsFrom(0, static _ => 1).Targets);
+
+            // The parsed import of some node rows.
+            async Task<ImportSession> SessionAsync(ImportRequest? request, params Dictionary<string, object?>[] rows)
+            {
+                return (await _kit.ParseAsync<Node>(await NodesAsync(scope, rows), scope.Context, request)).Core;
+            }
         }
 
         [Fact]

@@ -34,8 +34,9 @@ import type { TmSearchRequest } from './tm-search-request';
 // sticky Exporting… toast with its progress and Cancel, which leaving the
 // page also does, and saves under the server's file name. A download over
 // the server's row limit starts the same body in the background, once,
-// when the server names the background export as its remedy; a child
-// sheet over its cap, which is the same on both routes, has none.
+// when the server names that export's own background start as its remedy.
+// A child sheet over its cap, which is the same on both routes, has none,
+// and any other remedy is one this export does not know: both are shown.
 
 /** Which file an export writes: the grid as shown, the editable shape for a re-import, or that shape's template with no rows. Internal. */
 export type ɵTmSearchExportKind = 'grid' | 'for-import' | 'template';
@@ -85,7 +86,8 @@ export async function ɵtmSearchExport(
 ): Promise<TmActionResult> {
   const { injector, context, segment } = host;
   const api = injector.get(TmApi);
-  const route = `${segment}/${kind === 'grid' ? 'export' : 'export-for-import'}`;
+  const operation = kind === 'grid' ? 'export' : 'export-for-import';
+  const route = `${segment}/${operation}`;
   const body = bodyOf(host, kind, ids);
   // An export by query over a capped count runs in the background from the start; the template never does.
   let mode: 'sync' | 'background' = ids === null && kind !== 'template' && untracked(context.totalIsLowerBound) ? 'background' : 'sync';
@@ -109,8 +111,8 @@ export async function ɵtmSearchExport(
         onProgress: (bytes) => toast.update({ detail: l10n.ɵtext('tm.searchTransfer.received', { size: ɵtmByteSize(bytes, untracked(l10n.locale)) })() }),
       });
     } catch (error) {
-      // Over the server's row limit, which a stale or unknown count lets through: the same body in the background, once, when the server names it the remedy.
-      if (kind !== 'template' && error instanceof TmApiError && error.kind === 'limit' && remedied(error)) {
+      // Over the server's row limit, which a stale or unknown count lets through: the same body in the background, once, when the server names that start the remedy.
+      if (kind !== 'template' && error instanceof TmApiError && error.kind === 'limit' && remedied(error, `${operation}/start`)) {
         mode = 'background';
         return await start(host, route, body, record);
       }
@@ -194,18 +196,20 @@ function bodyOf(host: ɵTmSearchExportHost, kind: ɵTmSearchExportKind, ids: rea
 }
 
 /**
- * Whether a 413 is the row limit with a remedy: the parent sheet over the
- * tab's cap, which the background export's larger one takes. A child
- * sheet's cap is the same on both routes, so the server names no remedy
- * for it, and the background could only fail the same way.
+ * Whether a 413 is the row limit with the export's own background start as
+ * its remedy: the parent sheet over the tab's cap, which the background
+ * export's larger one takes. A child sheet's cap is the same on both
+ * routes, so the server names no remedy for it, and the background could
+ * only fail the same way.
  *
  * @param error - The refusal.
+ * @param remedy - The operation that takes the same body in the background.
  * @returns Whether the background export may take the same body.
  */
-function remedied(error: TmApiError): boolean {
+function remedied(error: TmApiError, remedy: string): boolean {
   const args = error.problem?.['arguments'];
   const named: TmJsonObject = args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as TmJsonObject) : {};
-  return named['limit'] === ROW_LIMIT && typeof named['remedy'] === 'string';
+  return named['limit'] === ROW_LIMIT && named['remedy'] === remedy;
 }
 
 /**

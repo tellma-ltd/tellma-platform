@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Excel
 
         /// <summary>The rows named by id, inactive rows included.</summary>
         /// <param name="Ids">The rows' ids, as the wire carries them; narrowed to the stack's key type by the row source.</param>
-        /// <param name="OrderBy">The ordering, as query ordering text; null orders by id.</param>
+        /// <param name="OrderBy">The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none.</param>
         /// <exception cref="ArgumentNullException"><paramref name="Ids" /> is null.</exception>
         public sealed record ByIds(IReadOnlyList<long> Ids, string? OrderBy) : ExportSource
         {
@@ -49,7 +49,7 @@ namespace Tellma.Core.Abstractions.Excel
         /// <param name="Filters">The filters, each its own leaf, conjoined; null for none.</param>
         /// <param name="NamedFilters">The stack's named filters by name, conjoined; null for none.</param>
         /// <param name="Search">The search term; null for none.</param>
-        /// <param name="OrderBy">The ordering, as query ordering text; null orders by id.</param>
+        /// <param name="OrderBy">The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none.</param>
         /// <param name="Arguments">The values of the parameters the clauses mention, by name; null for none.</param>
         /// <param name="IncludeInactive">Whether inactive rows of an activatable stack are included.</param>
         public sealed record ByQuery(
@@ -65,7 +65,7 @@ namespace Tellma.Core.Abstractions.Excel
             internal override string Case => "query";
         }
 
-        /// <summary>Every row the caller may read: no clause, no ordering and no activatable conjunct, so the read filter alone applies.</summary>
+        /// <summary>Every row the caller may read: no clause, no ordering and no activatable conjunct, so the read filter alone applies, by id.</summary>
         public sealed record All : ExportSource
         {
             /// <inheritdoc />

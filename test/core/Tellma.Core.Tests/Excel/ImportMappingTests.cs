@@ -10,9 +10,11 @@ using Microsoft.Extensions.Logging.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.IO.Compression;
+using Tellma.Core.Abstractions.Calendars;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Excel;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tests.Excel.Corpus;
@@ -25,7 +27,7 @@ namespace Tellma.Core.Tests.Excel
     ///     The import plan of editable exports and of hand-made workbooks: sheets bound by the
     ///     manifest, by name and by the fallback; columns by the manifest, the header index and the
     ///     overrides; multilingual columns through the target tenant's slots; the same-source gate on
-    ///     identity columns; the faults an override raises; the row keys; the bounds on headers; the
+    ///     identity columns; the faults an override raises; the row keys; the bounds on headers and on the search for them; the
     ///     cancellation; the spill's telemetry; and the sizes against the limits.
     /// </summary>
     /// <param name="composition">The fixture model with its labels, composed once for the class.</param>
@@ -454,6 +456,78 @@ namespace Tellma.Core.Tests.Excel
             Assert.Equal(("Price", ImportColumnStatus.Mapped), (mapped.Sheets[0].Columns[1].Path, mapped.Sheets[0].Columns[1].Status));
         }
 
+        // --- The search for the header row ---
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(ImportMapper.MaxHeaderSearchRows - 1)]
+        public async Task A_header_row_is_found_below_blank_rows_up_to_the_last_row_searched(int blank)
+        {
+            using ExportScope scope = new(composition.Services, "en", "en");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, BlankThen("Data", blank, ["Code"], ["W-1"])).Build();
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(workbook, scope.Context);
+
+            Assert.Equal(("Code", 1L), (Assert.Single(plan.Sheets[0].Columns).Path, plan.Sheets[0].Rows));
+            _ = await _kit.ParseAsync<Widget>(workbook, scope.Context);
+        }
+
+        [Fact]
+        public async Task A_header_row_below_more_blank_rows_than_are_searched_is_refused_at_its_sheet_by_the_inspection_and_both_imports()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en");
+            byte[] parent = new SyntheticWorkbook(Producer.Excel, BlankThen("Data", ImportMapper.MaxHeaderSearchRows, ["Code"], ["W-1"])).Build();
+            byte[] child = new SyntheticWorkbook(
+                Producer.Excel,
+                RawSheet.OfText("Data", ["Id", "Code"], ["1", "W-1"]),
+                BlankThen("Lines", ImportMapper.MaxHeaderSearchRows, ["Widget", "Ordinal"], ["1", "1"])).Build();
+            ImportSheetMapping[] lines = [new("Lines", "Parts")];
+            Func<Task>[] parents =
+            [
+                () => _kit.InspectAsync<Widget>(parent, scope.Context),
+                () => _kit.ParseAsync<Widget>(parent, scope.Context),
+                () => _kit.ParseAsync<Widget>(parent, scope.Context, synchronous: false),
+            ];
+
+            foreach (Func<Task> read in parents)
+            {
+                AssertHeaderNotFound("Data", await Assert.ThrowsAsync<ImportException>(read));
+            }
+
+            // --- A child sheet by the same rule, a column chosen on it raising nothing beside it ---
+            InspectImportRequest chosen = new() { FileId = 1, SheetMappings = lines, ColumnMappings = [new("Lines", "B", "Ordinal")] };
+            AssertHeaderNotFound("Lines", await Assert.ThrowsAsync<ImportException>(() => _kit.InspectAsync<Widget>(child, scope.Context, chosen)));
+            AssertHeaderNotFound("Lines", await Assert.ThrowsAsync<ImportException>(() => _kit.ParseAsync<Widget>(child, scope.Context, new ImportRequest { FileId = 1, SheetMappings = lines })));
+        }
+
+        [Fact]
+        public async Task A_sheet_that_ends_within_the_rows_searched_without_a_header_is_empty_and_one_that_goes_on_is_refused()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en");
+            byte[] ending = new SyntheticWorkbook(Producer.Excel, BlankThen("Data", ImportMapper.MaxHeaderSearchRows)).Build();
+            byte[] longer = new SyntheticWorkbook(Producer.Excel, BlankThen("Data", 5_000)).Build();
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(ending, scope.Context);
+
+            Assert.Equal((ImportSheetStatus.Parent, 0L), (plan.Sheets[0].Status, plan.Sheets[0].Rows));
+            Assert.Empty(plan.Sheets[0].Columns);
+            AssertHeaderNotFound("Data", await Assert.ThrowsAsync<ImportException>(() => _kit.InspectAsync<Widget>(longer, scope.Context)));
+        }
+
+        [Fact]
+        public async Task Rows_a_sheet_never_stored_do_not_count_in_the_search_for_its_header_row()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en");
+            SyntheticWorkbook sparse = new(Producer.Excel, RawSheet.OfText("Data", ["Code"]));
+            sparse.Parts["xl/worksheets/sheet1.xml"] = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>"
+                + "<row r=\"900\"><c r=\"A900\" t=\"inlineStr\"><is><t>Code</t></is></c></row>"
+                + "<row r=\"901\"><c r=\"A901\" t=\"inlineStr\"><is><t>W-1</t></is></c></row></sheetData></worksheet>";
+
+            ImportPlan plan = await _kit.InspectAsync<Widget>(sparse.Build(), scope.Context);
+
+            Assert.Equal(("Code", 1L), (Assert.Single(plan.Sheets[0].Columns).Path, plan.Sheets[0].Rows));
+        }
+
         [Fact]
         public async Task A_manifest_of_another_schema_fingerprint_is_read_but_does_not_match()
         {
@@ -520,6 +594,46 @@ namespace Tellma.Core.Tests.Excel
             _ = Assert.Throws<OperationCanceledException>(() => mapper.Map(reader, [], [], source.Token));
         }
 
+        [Theory]
+        [InlineData(ImportMapper.MaxHeaderSearchRows - 1, true)]
+        [InlineData(0, false)]
+        public void A_mapping_cancelled_while_it_reads_a_sheet_stops_at_the_next_row(int blank, bool dimension)
+        {
+            // The sheet states how many rows it has, or not, so the mapping counts them: the search and the count each stop.
+            using ExportScope scope = new(composition.Services, "en", "en");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, BlankThen("Data", blank, ["Code"], ["W-1"], ["W-2"]) with { Dimension = dimension }).Build();
+            using CancellationTokenSource source = new();
+            using CancellingStream stream = new(workbook, source);
+            using WorkbookReader reader = Open(stream);
+            ImportMapper mapper = new(_kit.Entity<Widget>(), StackLimits.Default, new ExcelOptions(), scope.Context, _kit.HeaderCache());
+            stream.Armed = true;
+
+            _ = Assert.Throws<OperationCanceledException>(() => mapper.Map(reader, [], [], source.Token));
+        }
+
+        [Fact]
+        public void A_parse_cancelled_while_it_reads_a_sheet_stops_at_the_next_row()
+        {
+            using ExportScope scope = new(composition.Services, "en", "en");
+            byte[] workbook = new SyntheticWorkbook(Producer.Excel, RawSheet.OfText("Data", ["Code"], ["W-1"], ["W-2"])).Build();
+            using CancellationTokenSource source = new();
+            using CancellingStream stream = new(workbook, source);
+            using WorkbookReader reader = Open(stream);
+            HeaderIndexCache cache = _kit.HeaderCache();
+            ExcelOptions options = new();
+            ImportMapping mapping = new ImportMapper(_kit.Entity<Widget>(), StackLimits.Default, options, scope.Context, cache).Map(reader, [], [], source.Token);
+            ImportDecoders decoders = new(
+                composition.Services.GetRequiredService<IValueSetRegistry>(),
+                composition.Services.GetRequiredService<ICalendarRegistry>(),
+                cache,
+                scope.Context,
+                mapping.Manifest);
+            ImportParser parser = new(_kit.Entity<Widget>(), StackLimits.Default, options, scope.Context, decoders);
+            stream.Armed = true;
+
+            _ = Assert.Throws<OperationCanceledException>(() => parser.Parse(reader, mapping, new ImportRequest { FileId = 1 }, synchronous: true, source.Token));
+        }
+
         [Fact]
         public async Task A_workbook_whose_shared_strings_spill_is_counted_and_logged_once_and_one_within_the_budget_is_neither()
         {
@@ -579,6 +693,34 @@ namespace Tellma.Core.Tests.Excel
             return stream.ToArray();
         }
 
+        /// <summary>A sheet that stores blank rows, then rows of text.</summary>
+        /// <param name="name">The sheet's name.</param>
+        /// <param name="blank">How many blank rows it stores first.</param>
+        /// <param name="rows">The rows below them, each its texts.</param>
+        /// <returns>The sheet.</returns>
+        private static RawSheet BlankThen(string name, int blank, params string?[][] rows)
+        {
+            return RawSheet.OfText(name, [.. Enumerable.Repeat<string?[]>([], blank), .. rows]);
+        }
+
+        /// <summary>Asserts a refusal is of one sheet's header row alone, naming how many rows were searched.</summary>
+        /// <param name="sheet">The sheet.</param>
+        /// <param name="refused">The refusal.</param>
+        private static void AssertHeaderNotFound(string sheet, ImportException refused)
+        {
+            ImportError error = Assert.Single(refused.Errors);
+            Assert.Equal((ExcelErrorCodes.ImportHeaderNotFound, sheet, null, null), (error.Code, error.Sheet, error.Row, error.Column));
+            Assert.Equal(64, error.Arguments["maxRows"]);
+        }
+
+        /// <summary>Opens a workbook under ample limits.</summary>
+        /// <param name="stream">The workbook.</param>
+        /// <returns>The reader.</returns>
+        private WorkbookReader Open(Stream stream)
+        {
+            return WorkbookReader.Open(stream, new WorkbookLimits(1 << 24, 1 << 26, 1 << 24, 100_000), _kit.Scratch, TestContext.Current.CancellationToken);
+        }
+
         /// <summary>A display export's text column of a path, headed by its path.</summary>
         /// <param name="path">The path's segments.</param>
         /// <returns>The column.</returns>
@@ -591,6 +733,38 @@ namespace Tellma.Core.Tests.Excel
         public void Dispose()
         {
             _kit.Dispose();
+        }
+
+        /// <summary>A workbook's bytes that cancel a source as they are read, once armed.</summary>
+        /// <param name="content">The bytes.</param>
+        /// <param name="source">The source cancelled.</param>
+        private sealed class CancellingStream(byte[] content, CancellationTokenSource source) : MemoryStream(content, writable: false)
+        {
+            /// <summary>Whether the next read cancels the source.</summary>
+            public bool Armed { get; set; }
+
+            /// <inheritdoc />
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                Cancel();
+                return base.Read(buffer, offset, count);
+            }
+
+            /// <inheritdoc />
+            public override int Read(Span<byte> buffer)
+            {
+                Cancel();
+                return base.Read(buffer);
+            }
+
+            /// <summary>Cancels the source when armed.</summary>
+            private void Cancel()
+            {
+                if (Armed)
+                {
+                    source.Cancel();
+                }
+            }
         }
     }
 }

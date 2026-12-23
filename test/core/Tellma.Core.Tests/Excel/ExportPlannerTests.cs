@@ -319,14 +319,14 @@ namespace Tellma.Core.Tests.Excel
         }
 
         [Fact]
-        public void The_parent_query_orders_by_the_request_else_the_key_and_counts_only_a_query_export()
+        public void The_parent_query_orders_by_the_request_else_leaves_the_order_to_the_rows_and_counts_only_a_query_export()
         {
             using ExportScope scope = new(composition.Services, "en", "en");
 
             ExcelQuery byQuery = Plan<Widget>(scope, new ExportForImportRequest { Children = [] }).Sheets[0].Query;
             ExcelQuery byIds = Plan<Widget>(scope, new ExportForImportRequest { Ids = [1], OrderBy = "Code desc", Children = [] }).Sheets[0].Query;
 
-            Assert.Equal(("Id", Cap + 1, Cap), (byQuery.OrderBy, byQuery.Take, byQuery.CountCap));
+            Assert.Equal((null, Cap + 1, Cap), (byQuery.OrderBy, byQuery.Take, byQuery.CountCap));
             Assert.Equal(("Code desc", Cap + 1, null), (byIds.OrderBy, byIds.Take, byIds.CountCap));
         }
 

@@ -7,10 +7,11 @@ using Tellma.Core.Abstractions.Access;
 
 namespace Tellma.Core.Tests.Access
 {
-    /// <summary>The composed securables, the reads of the resources a test names marked sensitive as a distribution marks them.</summary>
+    /// <summary>The composed securables, the reads and the saves of the resources a test names marked sensitive as a distribution marks them.</summary>
     /// <param name="composed">The composed registry.</param>
-    /// <param name="sensitiveReads">The resources.</param>
-    internal sealed class MarkedSecurables(ISecurableRegistry composed, HashSet<string> sensitiveReads) : ISecurableRegistry
+    /// <param name="sensitiveReads">The resources whose read is marked.</param>
+    /// <param name="sensitiveSaves">The resources whose save is marked; none when null.</param>
+    internal sealed class MarkedSecurables(ISecurableRegistry composed, HashSet<string> sensitiveReads, HashSet<string>? sensitiveSaves = null) : ISecurableRegistry
     {
         /// <inheritdoc />
         public IReadOnlyList<SecurableDescriptor> All => [.. composed.All.Select(Marked)];
@@ -39,12 +40,18 @@ namespace Tellma.Core.Tests.Access
             return [.. composed.ForResource(resource).Select(Marked)];
         }
 
-        /// <summary>A securable, marked when it is a read the test names.</summary>
+        /// <summary>A securable, marked when it is a read or a save the test names.</summary>
         /// <param name="securable">The securable as composed.</param>
         /// <returns>The securable.</returns>
         private SecurableDescriptor Marked(SecurableDescriptor securable)
         {
-            return securable.Action == AccessActions.Read && sensitiveReads.Contains(securable.Resource) ? securable with { IsSensitive = true } : securable;
+            HashSet<string>? marked = securable.Action switch
+            {
+                AccessActions.Read => sensitiveReads,
+                AccessActions.Save => sensitiveSaves,
+                _ => null,
+            };
+            return marked?.Contains(securable.Resource) == true ? securable with { IsSensitive = true } : securable;
         }
     }
 }

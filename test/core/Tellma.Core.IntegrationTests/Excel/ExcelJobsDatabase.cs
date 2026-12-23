@@ -71,6 +71,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// </summary>
         public const int NamedId = 341;
 
+        /// <summary>A member who reads widgets and users, so an export may show who created a widget.</summary>
+        public const int DirectoryId = 351;
+
         /// <summary>The parent rows a chunk holds unless a test changes it.</summary>
         public const int ChunkRows = 2;
 
@@ -114,6 +117,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <summary>The resources whose read a test marks sensitive, which <see cref="ResetAsync" /> clears.</summary>
         public HashSet<string> SensitiveReads { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The resources whose save a test marks sensitive, which <see cref="ResetAsync" /> clears.</summary>
+        public HashSet<string> SensitiveSaves { get; } = new(StringComparer.Ordinal);
+
         /// <summary>What each validation of a node save does besides; nothing when null.</summary>
         public NodeSaveHook NodeHook { get; } = new();
 
@@ -138,7 +144,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.Replace(ServiceDescriptor.Scoped<INotifier>(_ => Notices));
                     _ = services.AddFakeLogging();
                     _ = services.Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(
-                        provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads)));
+                        provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), SensitiveReads, SensitiveSaves)));
                     _ = services.Configure<ExcelOptions>(static options => options.ImportChunkRows = ChunkRows);
                     // Arabic is offered, so a tenant whose secondary language it is exports in it.
                     _ = services.Replace(ServiceDescriptor.Singleton(new LanguageDeclaration(["en", "ar"], [])));
@@ -173,12 +179,14 @@ namespace Tellma.Core.IntegrationTests.Excel
                 UserInsert(FilteredId),
                 UserInsert(RevokedId),
                 UserInsert(NamedId),
+                UserInsert(DirectoryId),
                 RoleInsert("Name readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name = 'Widget 9001'"),
                 RoleInsert("Slot readers", [NamedId], "fixture.Widget", [AccessActions.Read], filter: "Name1 = 'Widget 9002'"),
                 RoleInsert("Widget importers", [ImporterId], "fixture.Widget", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Node importers", [ImporterId], "fixture.Node", [AccessActions.Read, AccessActions.Save], filter: null),
                 RoleInsert("Role importers", [ImporterId], CoreResources.Role, [AccessActions.Read, AccessActions.Save], filter: null),
-                RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId], "fixture.Widget", [AccessActions.Read], filter: null),
+                RoleInsert("Widget readers", [ReaderId, FilteredId, RevokedId, DirectoryId], "fixture.Widget", [AccessActions.Read], filter: null),
+                RoleInsert("Directory readers", [DirectoryId], CoreResources.User, [AccessActions.Read], filter: null),
                 RoleInsert("Filtered savers", [FilteredId], "fixture.Widget", [AccessActions.Save], filter: "Code = 'OK-1'"),
                 RoleInsert("Exported report runners", [ImporterId], ExportedReports.Resource, [AccessActions.Read], filter: null));
         }
@@ -197,6 +205,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             Probe.Clear();
             NodeHook.Validating = null;
             SensitiveReads.Clear();
+            SensitiveSaves.Clear();
             Log.Clear();
         }
 

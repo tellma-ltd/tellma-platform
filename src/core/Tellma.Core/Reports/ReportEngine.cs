@@ -32,6 +32,8 @@ namespace Tellma.Core.Reports
     /// <param name="runner">The guarded batch runner.</param>
     /// <param name="database">The tenant's database: its schema and the request's context values.</param>
     /// <param name="traversal">The traversal rule over a statement's paths.</param>
+    /// <param name="reads">Finds what a report's text reads, for a background export's start.</param>
+    /// <param name="unattended">Refuses work a job running as the caller could never finish.</param>
     /// <param name="accessor">The request's context: the tenant, its settings and the content slot.</param>
     /// <param name="dashboards">The read-through into dashboards, through which a viewer may see a stored report.</param>
     /// <param name="collaborators">The report compiler, its plan cache, the documents' validator and the default titles.</param>
@@ -44,6 +46,8 @@ namespace Tellma.Core.Reports
         IGuardedBatchRunner runner,
         ITenantDatabase database,
         QueryTraversalRule traversal,
+        UnattendedReads reads,
+        UnattendedWork unattended,
         IRequestContextAccessor accessor,
         IDashboardReadThrough dashboards,
         ReportEngineCollaborators collaborators,
@@ -68,6 +72,12 @@ namespace Tellma.Core.Reports
 
         /// <summary>The traversal rule.</summary>
         private readonly QueryTraversalRule _traversal = traversal ?? throw new ArgumentNullException(nameof(traversal));
+
+        /// <summary>Finds what a report's text reads, for a background export's start.</summary>
+        private readonly UnattendedReads _reads = reads ?? throw new ArgumentNullException(nameof(reads));
+
+        /// <summary>Refuses work a job running as the caller could never finish.</summary>
+        private readonly UnattendedWork _unattended = unattended ?? throw new ArgumentNullException(nameof(unattended));
 
         /// <summary>The request's context.</summary>
         private readonly IRequestContextAccessor _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));

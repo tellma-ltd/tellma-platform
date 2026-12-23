@@ -63,7 +63,7 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
         // --- The sources ---
 
         [Fact]
-        public async Task A_by_query_source_conjoins_its_filters_its_named_filters_the_active_conjunct_its_search_and_the_access_filter_in_id_order()
+        public async Task A_by_query_source_conjoins_its_filters_its_named_filters_the_active_conjunct_its_search_and_the_access_filter()
         {
             _rig.Grant((QueryModel.Accounts, AccessActions.Read, "Price > 10"));
             _ = _rig.Script.OnRows(static _ => QueryRig.Page(1));
@@ -76,7 +76,7 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
                 ["Code != ''", QmAccountFilters.Priced, QueryPlanner.ActiveOnly, "or(startsWith(Code, @search) | contains(Name1, @search))"],
                 filter.Children.Take(4).Select(QueryRig.Render));
             Assert.Contains("Price > 10", QueryRig.Render(Assert.Single(filter.Children.Skip(4))), StringComparison.Ordinal);
-            Assert.Equal(("Id", 0, MaxTake), (statement.Spec.OrderBy, statement.Spec.Skip, statement.Spec.Take));
+            Assert.Equal(("Code, Id", 0, MaxTake), (statement.Spec.OrderBy, statement.Spec.Skip, statement.Spec.Take));
             Assert.Empty(statement.Spec.Restrictions);
         }
 
@@ -92,6 +92,29 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
 
             Assert.Null(sourceOrdered.Spec.Filter);
             Assert.Equal(("Code desc, Id", "Name1, Id"), (sourceOrdered.Spec.OrderBy, queryOrdered.Spec.OrderBy));
+        }
+
+        [Fact]
+        public async Task A_page_that_names_no_ordering_takes_its_querys_and_every_row_a_dependent_and_a_lookup_the_key()
+        {
+            _rig.Grant((QueryModel.Accounts, AccessActions.Read, null), (QueryModel.Tickets, AccessActions.Read, null));
+            _ = _rig.Script.OnRows(static _ => QueryRig.Page());
+            ExportSource byQuery = new ExportSource.ByQuery(null, null, null, " ", null, IncludeInactive: true);
+            await using AsyncServiceScope scope = _rig.Scope();
+            IChildQueryService children = scope.ServiceProvider.GetRequiredService<IChildQueryService>();
+            ExcelQuery lines = new(QueryModel.Lines, ["Id"], null, null, null, null, null, null);
+
+            // --- The stack's declared ordering, by query and by ids; a child surface's own, the newest first ---
+            _ = await PagesAsync(Accounts(scope).ExcelRowSource(byQuery), Root("Id") with { Dependents = [lines] });
+            _ = await PagesAsync(Accounts(scope).ExcelRowSource(new ExportSource.ByIds([3, 1], null)), Root("Id"));
+            _ = await PagesAsync(children.ExcelRowSource(QueryModel.Lines, byQuery), lines);
+
+            // --- The key ascending, for every row and for a flat read of the same root ---
+            _ = await PagesAsync(Accounts(scope).ExcelRowSource(new ExportSource.All()), Root("Id"));
+            _ = await Accounts(scope).ExcelRowSource(byQuery).ReadAsync([Root("Id")], TestContext.Current.CancellationToken);
+
+            string[] orderings = [.. _rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows)).Select(static read => read.Spec.OrderBy!)];
+            Assert.Equal(["Code, Id", "Id", "Code, Id", "Id desc", "Id", "Id"], orderings);
         }
 
         [Fact]
@@ -134,7 +157,7 @@ namespace Tellma.Core.Tests.Crud.ExcelRows
             KeySetRestriction restriction = Assert.Single(byIds.Spec.Restrictions);
             Assert.Equal("Id", restriction.Path);
             Assert.Equal([3, 1], byIds.KeySet<IdList>().Select(static row => row.Id));
-            Assert.Equal((QueryRig.Render(all.Spec.Filter), "Id"), (QueryRig.Render(byIds.Spec.Filter), byIds.Spec.OrderBy));
+            Assert.Equal((QueryRig.Render(all.Spec.Filter), "Code, Id"), (QueryRig.Render(byIds.Spec.Filter), byIds.Spec.OrderBy));
             Assert.Contains("Price > 10", QueryRig.Render(all.Spec.Filter), StringComparison.Ordinal);
             Assert.DoesNotContain(QueryPlanner.ActiveOnly, QueryRig.Render(byIds.Spec.Filter), StringComparison.Ordinal);
             Assert.Equal("Id", all.Spec.OrderBy);

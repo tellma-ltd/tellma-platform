@@ -238,6 +238,36 @@ function refusal(errors: readonly TmJsonObject[], totalErrors = errors.length): 
   });
 }
 
+/**
+ * An `import` answered as too large to run while the user waits, by a
+ * server that did not count the rows.
+ *
+ * @returns Never: it throws the refusal.
+ */
+function tooLarge(): never {
+  return refuseLarge({});
+}
+
+/**
+ * An `import` answered as too large to run while the user waits.
+ *
+ * @param counted - What the refusal says of the rows it counted; nothing when they were not.
+ * @returns Never: it throws the refusal.
+ */
+function refuseLarge(counted: { readonly atomicAllowed?: boolean }): never {
+  throw refusal([{ code: 'Excel.Import.TooLargeForSynchronous', arguments: { rows: '30000', maxRows: '10000', bytes: '4', maxBytes: '16777216', ...counted } }]);
+}
+
+/**
+ * A customers' securable marked sensitive.
+ *
+ * @param action - Its action.
+ * @returns The securable.
+ */
+function marked(action: 'Read' | 'Save'): TmSecurableMetadata {
+  return { resource: 'acme.Customer', action, isSensitive: true, feature: 'acme', featureLabelKey: 'Feature', resourceLabelKey: 'Acme_Customer_Plural', actionLabelKey: `Action_${action}` };
+}
+
 describe('the search page’s import dialog', () => {
   it('uploads a dropped workbook, shows its plan, imports it and shows the counts', async () => {
     const opened = await open();
@@ -508,12 +538,10 @@ describe('the search page’s import dialog', () => {
     expect(events(opened.rig, 'tm.search.import').at(-1)).toEqual({ stage: 'started', mode: 'insert', rows: '10001+' });
   });
 
-  it('sends a file the tab’s import finds too large to the background once, as it is, and closes', async () => {
-    const opened = await open();
+  it('sends a file the tab’s import finds too large to the background once, all or nothing, and closes', async () => {
+    const opened = await open({ ...PLAN, atomicAllowed: true });
     const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
-    opened.api.respond('customers/import', () => {
-      throw refusal([{ code: 'Excel.Import.TooLargeForSynchronous', arguments: { rows: '30000', maxRows: '10000', bytes: '4', maxBytes: '16777216' } }]);
-    });
+    opened.api.respond('customers/import', tooLarge);
     opened.api.respond('customers/import/start', { jobId: 92, resourceId: 5 });
     const dialog = await openDialog(opened);
     await check(dialog);
@@ -523,9 +551,116 @@ describe('the search page’s import dialog', () => {
     const sent = calls(opened.api, 'customers/import');
     const background = calls(opened.api, 'customers/import/start');
     expect([sent.length, background.length]).toEqual([1, 1]);
-    expect(background[0]!.body).toEqual({ ...(sent[0]!.body as TmJsonObject), atomic: false });
+    expect(background[0]!.body).toEqual({ ...(sent[0]!.body as TmJsonObject), atomic: true });
     expect(started).toHaveBeenCalledWith(92);
     expect(events(opened.rig, 'tm.search.import').at(-1)).toEqual({ stage: 'started', mode: 'insert', rows: '0-100' });
+  });
+
+  it('returns to the check when the tab’s import finds a file too large to run whole, and starts it in parts only as the user asks', async () => {
+    const opened = await open();
+    vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+    opened.api.respond('customers/import', tooLarge);
+    opened.api.respond('customers/import/start', { jobId: 93, resourceId: 6 });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    expect([await dialog.isBackground(), await dialog.isSavedInParts()]).toEqual([false, false]);
+
+    // --- The import is refused: the check says the background saves the file in parts, and nothing started ---
+    await dialog.import();
+    await tmSettleUntil(() => document.querySelector('[data-tm-import-large=parts]') !== null, 'the check says so');
+    expect(await dialog.getStep()).toBe('check');
+    expect([await dialog.isBackground(), await dialog.hasAtomic(), await dialog.getSplit()]).toEqual([true, false, null]);
+    expect(calls(opened.api, 'customers/import/start')).toHaveLength(0);
+
+    // --- Import again starts it, in parts, without trying the tab a second time ---
+    await dialog.import();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(calls(opened.api, 'customers/import')).toHaveLength(1);
+    expect(calls(opened.api, 'customers/import/start').map((call) => (call.body as TmJsonObject)['atomic'])).toEqual([false]);
+  });
+
+  it('goes by what the refusal says of the rows it counted, not by the plan: one too large to run whole returns to the check', async () => {
+    const opened = await open({ ...PLAN, atomicAllowed: true });
+    vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+    opened.api.respond('customers/import', () => refuseLarge({ atomicAllowed: false }));
+    opened.api.respond('customers/import/start', { jobId: 94, resourceId: 7 });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    // --- The plan would have allowed one transaction; nothing starts, and the check says what Import now does ---
+    await dialog.import();
+    await tmSettleUntil(() => document.querySelector('[data-tm-import-large=parts]') !== null, 'the check says so');
+    expect([await dialog.getStep(), await dialog.hasAtomic()]).toEqual(['check', false]);
+    expect(calls(opened.api, 'customers/import/start')).toHaveLength(0);
+
+    await dialog.import();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(calls(opened.api, 'customers/import/start').map((call) => (call.body as TmJsonObject)['atomic'])).toEqual([false]);
+  });
+
+  it('sends a file on whole when the refusal says its rows may import in one transaction, though the plan did not', async () => {
+    const opened = await open();
+    vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+    opened.api.respond('customers/import', () => refuseLarge({ atomicAllowed: true }));
+    opened.api.respond('customers/import/start', { jobId: 95, resourceId: 8 });
+    const dialog = await openDialog(opened);
+    await check(dialog);
+
+    await dialog.import();
+    await tmSettleUntil(() => !dialogOpen(), 'the dialog closes');
+    expect(calls(opened.api, 'customers/import/start').map((call) => (call.body as TmJsonObject)['atomic'])).toEqual([true]);
+  });
+
+  it('describes the lead that takes focus by the note of a large file, so the return to the check is read out', async () => {
+    const opened = await open();
+    opened.api.respond('customers/import', tooLarge);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    const lead = (): HTMLElement => document.querySelector<HTMLElement>('tm-import-check [data-tm-import-lead]')!;
+    expect(lead().getAttribute('aria-describedby')).toBeNull();
+
+    await dialog.import();
+    await tmSettleUntil(() => document.querySelector('[data-tm-import-large=parts]') !== null, 'the check says so');
+    await tmSettleUntil(() => document.activeElement === lead(), 'the lead has focus');
+    const described = document.getElementById(lead().getAttribute('aria-describedby') ?? '');
+    expect(described?.textContent).toBe('This file is large. Nothing is imported yet: Import saves its rows in parts, in the background.');
+  });
+
+  it('asks to split a large file when the save is sensitive, and never starts a background import of it', async () => {
+    // --- The check finds it: the file must be split, and Import is disabled ---
+    const found = await open({ ...PLAN, requiresBackground: true, atomicAllowed: true, totalRows: 25_000 }, [marked('Save')]);
+    const refused = await openDialog(found);
+    await check(refused);
+    expect(await refused.getSplit()).toContain('Split it into smaller files');
+    expect([await refused.isBackground(), await refused.hasAtomic()]).toEqual([false, false]);
+    document.querySelector<HTMLButtonElement>('tm-import-dialog [data-tm-import-run]')!.click();
+    await tmSettle();
+    expect(calls(found.api, 'customers/import/start')).toHaveLength(0);
+    expect(calls(found.api, 'customers/import')).toHaveLength(0);
+  });
+
+  it('asks to split a file the import finds too large when the save is sensitive, starting nothing', async () => {
+    const opened = await open({ ...PLAN, atomicAllowed: true }, [marked('Save')]);
+    opened.api.respond('customers/import', tooLarge);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    expect(await dialog.getSplit()).toBeNull();
+
+    await dialog.import();
+    await tmSettleUntil(() => document.querySelector('[data-tm-import-large=split]') !== null, 'the check says so');
+    expect(await dialog.getStep()).toBe('check');
+    expect(calls(opened.api, 'customers/import/start')).toHaveLength(0);
+  });
+
+  it('asks to split a large file only for the update modes when the read alone is sensitive', async () => {
+    const opened = await open({ ...PLAN, requiresBackground: true, totalRows: 25_000 }, [marked('Read')]);
+    const dialog = await openDialog(opened);
+    await check(dialog);
+    expect([await dialog.isBackground(), await dialog.getSplit()]).toEqual([true, null]);
+    await dialog.setMode('Update existing rows');
+    await tmSettle();
+    expect(await dialog.isBackground()).toBe(false);
+    expect(await dialog.getSplit()).toContain('Split it into smaller files');
   });
 
   it.each([
@@ -742,9 +877,7 @@ describe('the search page’s import dialog', () => {
 
   it('notes on the file step that a sensitive save asks the user to confirm it is them', async () => {
     // The first spec's page, whose save is not sensitive, has no note.
-    const sensitive = await open(PLAN, [
-      { resource: 'acme.Customer', action: 'Save', isSensitive: true, feature: 'acme', featureLabelKey: 'Feature', resourceLabelKey: 'Acme_Customer_Plural', actionLabelKey: 'Action_Save' },
-    ]);
+    const sensitive = await open(PLAN, [marked('Save')]);
     expect(await (await openDialog(sensitive)).isSensitive()).toBe(true);
   });
 
