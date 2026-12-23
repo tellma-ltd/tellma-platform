@@ -21,7 +21,7 @@ namespace Tellma.Core.Crud.ExcelRows
     /// </summary>
     internal sealed class RowsNode
     {
-        /// <summary>The ordering of a query that names none: by key.</summary>
+        /// <summary>The ordering of a dependent, a flat read or a read of every row that names none: by key.</summary>
         public const string KeyOrder = "Id";
 
         /// <summary>Creates a node; through <see cref="Admit" /> only.</summary>
@@ -30,7 +30,8 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <param name="entity">The root's metadata.</param>
         /// <param name="surface">The surface the root plans on.</param>
         /// <param name="select">The select, the columns joined, the key appended when it is read but not asked for.</param>
-        /// <param name="orderBy">The ordering.</param>
+        /// <param name="orderBy">The ordering the query or the source names; null for none.</param>
+        /// <param name="defaultOrderBy">The ordering of a node that names none.</param>
         /// <param name="keyColumn">The select's column the keys are read from; null when nothing needs them.</param>
         /// <param name="parentKey">A dependent's parent key, which restricts it to its owner's rows; null otherwise.</param>
         /// <param name="ownerKeyType">The key type of a dependent's owner, whose keys a follow-up binds; null otherwise.</param>
@@ -40,7 +41,8 @@ namespace Tellma.Core.Crud.ExcelRows
             EntityMetadata entity,
             QuerySurface surface,
             string select,
-            string orderBy,
+            string? orderBy,
+            string defaultOrderBy,
             int? keyColumn,
             string? parentKey,
             Type? ownerKeyType)
@@ -51,6 +53,7 @@ namespace Tellma.Core.Crud.ExcelRows
             Surface = surface;
             Select = select;
             OrderBy = orderBy;
+            DefaultOrderBy = defaultOrderBy;
             KeyColumn = keyColumn;
             ParentKey = parentKey;
             OwnerKeyType = ownerKeyType;
@@ -74,8 +77,11 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <summary>The columns each row answers: the query's, without a key appended for the row source's own use.</summary>
         public int Width => Query.SelectPaths.Count;
 
-        /// <summary>The ordering, ended by the key unless it already ends with it, so it is total.</summary>
-        public string OrderBy { get; }
+        /// <summary>The ordering the query or the source names, ended by the key unless it already ends with it, so it is total; null for none.</summary>
+        public string? OrderBy { get; }
+
+        /// <summary>The platform's ordering of a node that names none, ended by the key the same way.</summary>
+        public string DefaultOrderBy { get; }
 
         /// <summary>The select's column the keys are read from, for the dependents' follow-ups; null when the node has none.</summary>
         public int? KeyColumn { get; }
@@ -138,9 +144,12 @@ namespace Tellma.Core.Crud.ExcelRows
                 throw new ArgumentException("A flat read carries no dependents; a page stream carries them.", nameof(query));
             }
 
-            // --- The ordering: the query's, else on the own root the source's, else by key ---
-            string orderBy = Text(query.OrderBy) ?? (kind == RowsRoot.Own ? Text(SourceOrderBy(source)) : null) ?? KeyOrder;
-            RowsNode node = Shaped(query, kind, entity, kind == RowsRoot.Own ? own : surfaces.Root(entity.Name)!, orderBy, parentKey: null, ownerKeyType: null);
+            // --- The ordering: the query's, else on the own root the source's. One that names none takes
+            // the surface's, so an export runs in the order its list shows (spec 0015 §15); a read of
+            // every row, and a flat read, run by key ---
+            string? orderBy = Text(query.OrderBy) ?? (kind == RowsRoot.Own ? Text(SourceOrderBy(source)) : null);
+            string defaultOrderBy = paged && source is not ExportSource.All ? own.DefaultOrderBy : KeyOrder;
+            RowsNode node = Shaped(query, kind, entity, kind == RowsRoot.Own ? own : surfaces.Root(entity.Name)!, orderBy, defaultOrderBy, parentKey: null, ownerKeyType: null);
             return node.With(AdmitDependents(query, entity, surfaces));
         }
 
@@ -154,7 +163,7 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <exception cref="InvalidQueryException">A named filter the surface does not declare.</exception>
         public QueryShape Shape(ExportSource source, int skip, int take)
         {
-            return QueryShape.AdmitRows(Surface, Select, OrderBy, Kind == RowsRoot.Own ? source as ExportSource.ByQuery : null, skip, take);
+            return QueryShape.AdmitRows(Surface, Select, OrderBy, DefaultOrderBy, Kind == RowsRoot.Own ? source as ExportSource.ByQuery : null, skip, take);
         }
 
         /// <summary>The ordering a source names.</summary>
@@ -200,7 +209,8 @@ namespace Tellma.Core.Crud.ExcelRows
                     RowsRoot.Dependent,
                     collection.Child,
                     surfaces.Root(collection.Child.Name)!,
-                    Text(dependent.OrderBy) ?? KeyOrder,
+                    Text(dependent.OrderBy),
+                    KeyOrder,
                     collection.ParentKey.Name,
                     ownerKeyType);
                 dependents.Add(node.With(AdmitDependents(dependent, collection.Child, surfaces)));
@@ -214,12 +224,13 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <param name="kind">What the root is to the row source.</param>
         /// <param name="entity">The root's metadata.</param>
         /// <param name="surface">The surface the root plans on.</param>
-        /// <param name="orderBy">The ordering.</param>
+        /// <param name="orderBy">The ordering the query or the source names; null for none.</param>
+        /// <param name="defaultOrderBy">The ordering when none is named.</param>
         /// <param name="parentKey">A dependent's parent key; null otherwise.</param>
         /// <param name="ownerKeyType">A dependent owner's key type; null otherwise.</param>
         /// <returns>The node, without dependents.</returns>
         /// <exception cref="ArgumentException">The select is empty or holds a blank column.</exception>
-        private static RowsNode Shaped(ExcelQuery query, RowsRoot kind, EntityMetadata entity, QuerySurface surface, string orderBy, string? parentKey, Type? ownerKeyType)
+        private static RowsNode Shaped(ExcelQuery query, RowsRoot kind, EntityMetadata entity, QuerySurface surface, string? orderBy, string defaultOrderBy, string? parentKey, Type? ownerKeyType)
         {
             if (query.SelectPaths.Count == 0 || query.SelectPaths.Any(string.IsNullOrWhiteSpace))
             {
@@ -241,7 +252,17 @@ namespace Tellma.Core.Crud.ExcelRows
                 keyColumn = index;
             }
 
-            return new RowsNode(query, kind, entity, surface, string.Join(", ", columns), TieBroken(orderBy, entity.Key.Name), keyColumn, parentKey, ownerKeyType);
+            return new RowsNode(
+                query,
+                kind,
+                entity,
+                surface,
+                string.Join(", ", columns),
+                orderBy is null ? null : TieBroken(orderBy, entity.Key.Name),
+                TieBroken(defaultOrderBy, entity.Key.Name),
+                keyColumn,
+                parentKey,
+                ownerKeyType);
         }
 
         // Every page and follow-up is cut by skip and take over the ordering, and the store orders
@@ -300,7 +321,7 @@ namespace Tellma.Core.Crud.ExcelRows
         /// <returns>The node.</returns>
         private RowsNode With(IReadOnlyList<RowsNode> dependents)
         {
-            return new RowsNode(Query, Kind, Entity, Surface, Select, OrderBy, KeyColumn, ParentKey, OwnerKeyType) { Dependents = dependents };
+            return new RowsNode(Query, Kind, Entity, Surface, Select, OrderBy, DefaultOrderBy, KeyColumn, ParentKey, OwnerKeyType) { Dependents = dependents };
         }
     }
 

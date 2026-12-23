@@ -1780,7 +1780,9 @@ a stack's `ExcelRowSource` and, for an exportable child query surface, by
 `ExportSource`: by ids, an id key-set restriction over the distinct ids narrowed to the key type
 (more than `MaxIds` refused), inactive rows included; by query, the clauses as a query's (filters,
 named filters, search, arguments) and the activatable conjunct unless `IncludeInactive`; all, the
-access filter alone. The ordering is the query's, else the source's, else `Id`, and the key ends
+access filter alone. The ordering is the query's, else the source's, else the surface's
+`DefaultOrderBy` (`Id desc` when none is declared), so an export runs in its list's order; `Id` for
+all, a dependent, a lookup and a flat read. The key ends
 every ordering that does not already end with it, so pages cut by skip neither repeat nor drop a
 row that ties on the ordering. The type-level
 check runs once, before the first page.
@@ -3507,7 +3509,8 @@ are SpreadsheetML packages written with `DocumentFormat.OpenXml` (MIT), forward-
   columns of a file from another tenant or deployment, and answers the `ImportPlan`: each sheet's and
   column's status, the row keys, the totals and whether the import must run in the background. The
   header row is the first row with a filled cell among the first 64 the sheet stores; a sheet that
-  goes on without one is refused (`Import.HeaderNotFound`) rather than read to its end. A header past 255 characters is kept cut and maps only by an override.
+  goes on without one is refused (`Import.HeaderNotFound`) rather than read to its end. A header
+  past 255 characters is kept cut and maps only by an override.
 - **The import.** `import` (under the stack's `Save`) runs a file of at most
   `MaxSynchronousImportRows` rows in the request; a larger one is refused whole as
   `Import.TooLargeForSynchronous`. `ImportParser` reads every mapped sheet once, through

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Testing;
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
@@ -21,6 +22,7 @@ using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Blobs;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
+using Tellma.Testing.Entities;
 
 namespace Tellma.Core.IntegrationTests.Excel
 {
@@ -97,7 +99,7 @@ namespace Tellma.Core.IntegrationTests.Excel
         }
 
         [Fact]
-        public async Task A_display_export_by_ids_writes_the_readable_named_rows_once_each_in_id_order_when_unordered()
+        public async Task A_display_export_by_ids_writes_the_readable_named_rows_once_each_newest_first_when_unordered()
         {
             (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, "Price > 4"));
             ExportRequest request = new() { Ids = [9, 3, 6, 9, 5], Columns = [new("Id", null), new("CreatedBy", "Creator")] };
@@ -107,7 +109,7 @@ namespace Tellma.Core.IntegrationTests.Excel
 
             // The third widget is priced below the caller's grant, so it is not read.
             List<Dictionary<string, string>> rows = Sheet(outcome.Workbook, 0);
-            Assert.Equal(["5", "6", "9"], rows.Skip(1).Select(static row => row["A"]));
+            Assert.Equal(["9", "6", "5"], rows.Skip(1).Select(static row => row["A"]));
             Assert.Equal("Creator", rows[0]["B"]);
             Assert.All(rows.Skip(1), static row => Assert.False(string.IsNullOrEmpty(row["B"])));
         }
@@ -128,11 +130,11 @@ namespace Tellma.Core.IntegrationTests.Excel
                 Assert.Equal(1, roundTrips);
                 Assert.Equal(2, outcome.Rows);
 
-                // The parents by id, then each part under its widget, then each note under its part.
+                // The parents newest first, as their list shows them, then each part under its widget, then each note under its part.
                 List<Dictionary<string, string>> widgets = Sheet(outcome.Workbook, 0);
                 Assert.Equal(["Id", "Stamp"], [widgets[0]["A"], widgets[0]["B"]]);
-                Assert.Equal(["3", "6"], widgets.Skip(1).Select(static row => row["A"]));
-                Assert.Equal(["X003", "X006"], widgets.Skip(1).Select(static row => row["C"]));
+                Assert.Equal(["6", "3"], widgets.Skip(1).Select(static row => row["A"]));
+                Assert.Equal(["X006", "X003"], widgets.Skip(1).Select(static row => row["C"]));
                 Assert.All(widgets.Skip(1), static row => Assert.False(string.IsNullOrEmpty(row["B"])));
 
                 List<Dictionary<string, string>> parts = Sheet(outcome.Workbook, 1);
@@ -155,7 +157,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             {
                 // The capped parent count, the parents and their collections ride the first page's read;
                 // the first widget, whose parts overflow the take ceiling, is left out.
-                int[] ids = [.. Enumerable.Range(2, 6).Where(static id => !ExcelRowSourceDatabase.IsInactive(id))];
+                int[] ids = [.. Enumerable.Range(2, 6).Where(static id => !ExcelRowSourceDatabase.IsInactive(id)).Reverse()];
                 Assert.Equal(1, roundTrips);
                 Assert.Equal(ids.Length, outcome.Rows);
                 Assert.Equal(ids.Select(static id => id.ToString(CultureInfo.InvariantCulture)), Sheet(outcome.Workbook, 0).Skip(1).Select(static row => row["A"]));
@@ -176,6 +178,32 @@ namespace Tellma.Core.IntegrationTests.Excel
                 List<Dictionary<string, string>> rows = Sheet(outcome.Workbook, sheet);
                 Assert.Equal("Id", Assert.Single(rows).Values.ElementAt(sheet == 0 ? 0 : 1));
             }
+        }
+
+        // --- The ordering of an export that names none ---
+
+        [Fact]
+        public async Task An_export_that_names_no_ordering_writes_the_rows_in_the_order_its_query_reads_them_across_the_pages()
+        {
+            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null));
+            ExportRequest display = new() { Columns = [new("Id", null)] };
+
+            await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
+            EntityService<Widget, int> widgets = scope.ServiceProvider.GetRequiredService<EntityService<Widget, int>>();
+            IChildQueryService children = scope.ServiceProvider.GetRequiredService<IChildQueryService>();
+            string[] listed = await QueriedAsync(request => widgets.QueryAsync(request, Token));
+            string[] listedParts = await QueriedAsync(request => children.QueryAsync(Parts, request, Token));
+
+            await using ExportOutcome shown = await ExportAsync(scope, display);
+            await using ExportOutcome editable = await ExportForImportAsync(scope, new ExportForImportRequest { Children = [] });
+            await using ExportOutcome parts = await ExportPartsAsync(scope, display);
+
+            // The newest first over more than one page, for the stack and the child surface alike.
+            Assert.True(listed.Length > 50 && listedParts.Length > 50);
+            Assert.Equal("119", listed[0]);
+            Assert.Equal(listed, Sheet(shown.Workbook, 0).Skip(1).Select(static row => row["A"]));
+            Assert.Equal(listed, Sheet(editable.Workbook, 0).Skip(1).Select(static row => row["A"]));
+            Assert.Equal(listedParts, Sheet(parts.Workbook, 0).Skip(1).Select(static row => row["A"]));
         }
 
         // --- A child query surface ---
@@ -322,6 +350,22 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal(
                 events,
                 logged.Select(static record => (record.Id.Name, record.GetStructuredStateValue("Entity"), record.GetStructuredStateValue("Rows"), record.GetStructuredStateValue("Cap"))));
+        }
+
+        /// <summary>Every id a query answers with no ordering named, page after page.</summary>
+        /// <param name="query">The query's operation.</param>
+        /// <returns>The ids, as text.</returns>
+        private static async Task<string[]> QueriedAsync(Func<QueryRequest, Task<RowPage>> query)
+        {
+            const int Take = 50;
+            List<string> ids = [];
+            for (int skip = 0; skip == ids.Count; skip += Take)
+            {
+                RowPage page = await query(new QueryRequest { Select = "Id", Skip = skip, Take = Take });
+                ids.AddRange(((int[])page.Rows.GetBuffer(0)).Select(static id => id.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            return [.. ids];
         }
 
         /// <summary>A measurement's tag as text.</summary>

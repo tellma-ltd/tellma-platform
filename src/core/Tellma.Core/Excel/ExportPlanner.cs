@@ -127,7 +127,7 @@ namespace Tellma.Core.Excel
             ExcelQuery query = new(
                 entity.Name,
                 columns.Selects,
-                request.OrderBy ?? entity.Key.Name,
+                request.OrderBy,
                 Restriction: null,
                 RestrictionValues: null,
                 Take: cap + 1,

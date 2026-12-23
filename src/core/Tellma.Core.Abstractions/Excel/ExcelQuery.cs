@@ -20,7 +20,7 @@ namespace Tellma.Core.Abstractions.Excel
     /// </remarks>
     /// <param name="RootEntity">The root's entity name (<c>gl.Center</c>): the stack's own, a child collection's or a lookup target's.</param>
     /// <param name="SelectPaths">The columns, by path; each row lists its values in this order.</param>
-    /// <param name="OrderBy">The ordering, as query ordering text; null for the source's, else by id.</param>
+    /// <param name="OrderBy">The ordering, as query ordering text; null for the source's, else the default ordering on the root of a page stream by ids or by query, and the id everywhere else.</param>
     /// <param name="Restriction">A path and a table source the row source binds from <paramref name="RestrictionValues" />; null for none.</param>
     /// <param name="RestrictionValues">The key values the restriction binds; null with no restriction.</param>
     /// <param name="Take">The most rows in total; null for no cap of the query's own.</param>
