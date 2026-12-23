@@ -11,7 +11,6 @@ import {
   TmApiError,
   type TmContextError,
   type TmDecimal,
-  TmDecimals,
   TmDisplayName,
   type TmDisplayNameParts,
   TmDisplayNames,
@@ -123,6 +122,28 @@ interface AcmeCreditReview {
   readonly threshold: number;
   /** The report's answer. */
   readonly result: TmReportResult;
+}
+
+/**
+ * The share of a credit limit in use, rounded down to the tenth of a percent
+ * the queue shows, so a customer just under their limit never reads as at it.
+ * It divides whole units of the two amounts, as the server compares them:
+ * through binary numbers, a customer exactly at a limit of 1048.63 would
+ * read as 99.9%.
+ *
+ * @param outstanding - The amount in use.
+ * @param limit - The limit, which the report lists only above zero.
+ * @returns The share, as a fraction.
+ */
+function shareOf(outstanding: TmDecimal, limit: TmDecimal): number {
+  // --- Both amounts as counts of the smaller of their two units ---
+  const digits = (value: TmDecimal): number => value.split('.')[1]?.length ?? 0;
+  const scale = Math.max(digits(outstanding), digits(limit));
+  const units = (value: TmDecimal): bigint => BigInt(value.replace('.', '')) * 10n ** BigInt(scale - digits(value));
+  // --- The tenths of a percent, in whole numbers; the division drops the rest, which below zero is up ---
+  const [used, whole] = [units(outstanding) * 1000n, units(limit)];
+  const tenths = used / whole;
+  return Number(used < 0n && used % whole !== 0n ? tenths - 1n : tenths) / 1000;
 }
 
 /** The credit-review page: its title, the threshold its queue starts at, Run review, and the customers the last run listed. */
@@ -430,8 +451,7 @@ export default class AcmeCreditReviewPage {
     return (result.table?.rows.rows ?? []).map((row) => {
       const id = row[nameAt[0]!] as TmId;
       const [limit, outstanding, headroom] = [row[limitAt], row[outstandingAt], row[headroomAt]] as [TmDecimal, TmDecimal, TmDecimal];
-      // Rounded down to the tenth of a percent shown, so a customer just under their limit never reads as at it.
-      const utilization = Math.floor((TmDecimals.toNumber(outstanding) * 1000) / TmDecimals.toNumber(limit)) / 1000;
+      const utilization = shareOf(outstanding, limit);
       const url = opens ? this.#urls.details(CUSTOMER, id) : null;
       return { id, url, name: nameOf(row), limit, outstanding, utilization, headroom };
     });

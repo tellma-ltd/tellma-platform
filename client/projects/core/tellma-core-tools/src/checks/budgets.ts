@@ -11,7 +11,7 @@ import ts from 'typescript';
 import { tmCompressedSize, type TmCompressedSize } from '../common/files.js';
 import { TmBuildFailure, type TmBuildProblem } from '../common/problems.js';
 import { tmCodeFromSources, tmReadSourceMap } from '../output/source-attribution.js';
-import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointChunk, tmEntryPointModule, tmEntryPointRoot, type TmBuildGraph } from '../output/stats.js';
+import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointChunk, tmEntryPointModule, tmEntryPointRoot, tmHeldModules, tmPackageFileNames, type TmBuildGraph } from '../output/stats.js';
 
 // The application's budgets (spec 0024 §12), measured gzip level 9 on the
 // output, with Brotli reported beside. A distribution raises one in its
@@ -36,7 +36,11 @@ import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointChunk, tmEntryPointM
 // initial set and the page's own. Both are the platform's, stated in
 // INTERACTIONS: a distribution's layouts on the page are left out, so a
 // layout that loads a part itself can't hide the interaction's growth. A
-// failure names the files that grew since the level was set.
+// failure names the files that grew since the level was set. Every chunk of
+// the platform's that an interaction's files load with import() is stated
+// there too, as one it loads or as one that waits for a later action; one
+// that is neither fails the build, since code moved behind a new import()
+// would else leave the figure without a word.
 //
 // The `@tellma/core` primary on the first frame: the code its modules
 // contributed to the initial JavaScript, which it shares with the app and
@@ -79,8 +83,8 @@ export interface TmBudgetDefinition extends TmBudgetLevels {
   readonly label: string;
   /**
    * What each file of an interaction weighed when its level was set, in KB
-   * at gzip level 9, by the name {@link TmBudgetFile} gives the file; files
-   * under half a KB are left out. A failure compares with them to say which
+   * at gzip level 9, by the name {@link TmBudgetFile} gives it; names under
+   * half a KB are left out. A failure compares with them to say which
    * file grew, so a changed level comes with new weights.
    */
   readonly baseline?: Readonly<Record<string, number>>;
@@ -102,6 +106,8 @@ interface TmInteraction {
   readonly from: readonly TmInteractionChunk[];
   /** The chunks it loads, its own first. */
   readonly opens: readonly TmInteractionChunk[];
+  /** The chunks its files load with `import()` only on a later action, such as a dialog's; the figure leaves them out. */
+  readonly later: readonly TmInteractionChunk[];
 }
 
 /**
@@ -130,6 +136,14 @@ const INTERACTIONS: readonly TmInteraction[] = [
       chunkOf('tellma-core-ui', 'grid-editing'),
       chunkOf('tellma-core-ui', 'grid', 'grid-deferred'),
     ],
+    // A calendar opened, a picture edited, a paste of entities, the picker's search dialog, and a grid that failed.
+    later: [
+      chunkOf('tellma-core-ui', 'date-picker', 'tm-date-popup'),
+      chunkOf('tellma-core-ui', 'image', 'tm-image-edit-pane'),
+      chunkOf('tellma-core-ui', 'grid', 'grid-recovery'),
+      chunkOf('tellma-core', 'entity-editing', 'tm-entity-paste'),
+      chunkOf('tellma-core', 'search'),
+    ],
   },
   {
     // The reports' own page to the studio with every part it draws unasked: the definition, the preview and the checks.
@@ -143,18 +157,27 @@ const INTERACTIONS: readonly TmInteraction[] = [
       chunkOf('tellma-core', 'report-studio', 'tm-studio-checks'),
       chunkOf('tellma-core', 'details'),
     ],
+    // One item of the definition opened.
+    later: [chunkOf('tellma-core', 'report-studio', 'tm-studio-item-editor')],
   },
   {
     // A report shown as a table to one shown as a chart: the chart renderer and the engine.
     name: 'firstChart',
     from: [chunkOf('tellma-core', 'reports', 'tm-report-page-body'), chunkOf('tellma-core', 'reports')],
     opens: [chunkOf('tellma-core', 'reports', 'tm-report-chart'), chunkOf('tellma-core-ui', 'chart', 'chart-engine')],
+    later: [],
   },
   {
     // A dashboard's page, which the details host holds, to its editor.
     name: 'dashboardEditor',
     from: [chunkOf('tellma-core', 'dashboards', 'tm-dashboard-page'), chunkOf('tellma-core', 'dashboards'), chunkOf('tellma-core', 'details')],
     opens: [chunkOf('tellma-core', 'dashboards', 'tm-dashboard-editor')],
+    // The gallery of widgets and the two dialogs.
+    later: [
+      chunkOf('tellma-core', 'dashboards', 'tm-dashboard-gallery'),
+      chunkOf('tellma-core', 'dashboards', 'tm-widget-dialog'),
+      chunkOf('tellma-core', 'dashboards', 'tm-dashboard-settings'),
+    ],
   },
 ];
 
@@ -399,36 +422,37 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
   // The four interactions' levels, new on 2026-12-23. In the order below, a
   // local Release build of Acme measured 164.82, 105.48, 208.86 and 18.78 KB,
   // and the fixture's build 165.05, 105.68, 208.88 and 18.79. Each level is the
-  // larger rounded up to the next 0.5 KB; the weights are Acme's.
+  // larger rounded up to the next 0.5 KB; the weights are Acme's, by names an
+  // app built on the published packages gives the same code.
   {
     name: 'editableGrid',
     label: 'Opening an editable grid, from the details route',
     warn: null,
     error: 165.5,
     baseline: {
-      'tellma-core-ui/grid/internal/grid-core.ts': 56.12,
-      'tellma-core-ui/entity-picker/tm-entity-picker.ts': 13.83,
-      'tellma-core/entity-editing/src/tm-value-editor.ts': 13.3,
-      'tellma-core-ui/select/tm-select.ts': 9.57,
-      'tellma-core-ui/grid-editing/public-api.ts': 7.88,
-      'tellma-core-ui/menu/internal/tm-menu-rows.ts': 7.52,
-      'tellma-core-ui/image/public-api.ts': 6.99,
+      'tellma-core-ui/grid': 56.12,
+      'tellma-core-ui/entity-picker': 13.83,
+      'tellma-core/entity-editing': 13.3,
+      'tellma-core-ui/select': 9.57,
+      'tellma-core-ui/grid-editing': 7.88,
+      'tellma-core-ui/menu': 7.53,
+      'tellma-core-ui/image': 6.99,
       '@angular/cdk/fesm2022/dialog.mjs': 6.45,
-      'tellma-core-ui/chip/tm-chip-set.ts': 5.03,
-      'tellma-core-ui/date-picker/tm-date-picker.ts': 4.77,
-      'tellma-core-ui/multi-select/tm-multi-select.ts': 3.79,
-      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
-      'tellma-core-ui/form-field/tm-form-field.ts': 3.41,
-      'tellma-core/details/src/tm-child-grid-view.ts': 3.36,
-      'tellma-core-ui/files/tm-dropzone.ts': 3.13,
-      'tellma-core-ui/grid/internal/grid-deferred.ts': 3.12,
+      'tellma-core-ui/chip': 5.03,
+      'tellma-core-ui/date-picker': 4.77,
+      'tellma-core-ui/multi-select': 3.79,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.52,
+      'tellma-core-ui/form-field': 3.41,
+      'tellma-core/details/tm-child-grid-view': 3.36,
+      'tellma-core-ui/files': 3.13,
+      'tellma-core-ui/grid/grid-deferred': 3.12,
       '@angular/aria/fesm2022/_tree-chunk.mjs': 2.56,
-      'tellma-core-ui/checkbox/tm-checkbox.ts': 2.39,
-      'tellma-core-ui/number/tm-number.ts': 1.97,
-      'tellma-core-ui/private/tm-error-popover.ts': 1.52,
-      'tellma-core-ui/input/tm-input.ts': 1.31,
-      'tellma-core-ui/kbd/tm-kbd.ts': 0.71,
-      'tellma-core-ui/contracts/tm-grid-keys.ts': 0.54,
+      'tellma-core-ui/checkbox': 2.39,
+      'tellma-core-ui/number': 1.97,
+      'tellma-core-ui/private': 1.52,
+      'tellma-core-ui/input': 1.31,
+      'tellma-core-ui/kbd': 0.71,
+      'tellma-core-ui/contracts': 0.54,
     },
   },
   {
@@ -437,27 +461,26 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 106,
     baseline: {
-      'tellma-core/report-studio/src/tm-report-studio.ts': 15.92,
-      'tellma-core/report-studio/src/tm-studio-definition.ts': 10.91,
-      'tellma-core-ui/tree/tm-tree.ts': 9.9,
-      'tellma-core-ui/select/tm-select.ts': 9.57,
-      'tellma-core/report-studio/src/tm-studio-checks.ts': 8.51,
-      'tellma-core/expression-editor/src/tm-expression-editor.ts': 7.89,
-      'tellma-core-ui/menu/internal/tm-menu-rows.ts': 7.52,
-      'tellma-core-ui/reorder-list/tm-reorder-list.ts': 4.7,
-      'tellma-core-ui/popover/tm-popover.ts': 3.54,
-      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
-      'tellma-core-ui/segmented/public-api.ts': 3.43,
-      'tellma-core-ui/form-field/tm-form-field.ts': 3.41,
-      'tellma-core-ui/switch/tm-switch.ts': 2.71,
+      'tellma-core/report-studio': 15.92,
+      'tellma-core/report-studio/tm-studio-definition': 10.92,
+      'tellma-core-ui/tree': 9.9,
+      'tellma-core-ui/select': 9.57,
+      'tellma-core/report-studio/tm-studio-checks': 8.52,
+      'tellma-core-ui/menu': 8.19,
+      'tellma-core/expression-editor': 7.89,
+      'tellma-core-ui/reorder-list': 4.7,
+      'tellma-core-ui/popover': 3.54,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.52,
+      'tellma-core-ui/segmented': 3.43,
+      'tellma-core-ui/form-field': 3.41,
+      'tellma-core-ui/switch': 2.71,
       '@angular/aria/fesm2022/_tree-chunk.mjs': 2.56,
-      'tellma-core/report-studio/src/tm-studio-preview.ts': 2.03,
-      'tellma-core-ui/number/tm-number.ts': 1.97,
-      'tellma-core-ui/drag-drop/tm-drop-target.ts': 1.62,
-      'tellma-core-ui/search-field/tm-search-field.ts': 1.55,
-      'tellma-core-ui/input/tm-input.ts': 1.31,
-      'tellma-core-ui/kbd/tm-kbd.ts': 0.71,
-      'tellma-core-ui/menu/tm-menu-trigger.ts': 0.67,
+      'tellma-core/report-studio/tm-studio-preview': 2.03,
+      'tellma-core-ui/number': 1.97,
+      'tellma-core-ui/drag-drop': 1.62,
+      'tellma-core-ui/search-field': 1.55,
+      'tellma-core-ui/input': 1.31,
+      'tellma-core-ui/kbd': 0.71,
     },
   },
   {
@@ -466,9 +489,9 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 209,
     baseline: {
-      'tellma-core-ui/chart/internal/chart-engine.ts': 199.83,
-      'tellma-core/reports/src/tm-report-chart.ts': 6.37,
-      'tellma-core/reports/src/tm-report-drill.ts': 2.45,
+      'tellma-core-ui/chart/chart-engine': 199.83,
+      'tellma-core/reports/tm-report-chart': 6.37,
+      'tellma-core/reports/tm-report-drill': 2.44,
     },
   },
   {
@@ -477,7 +500,7 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 19,
     baseline: {
-      'tellma-core/dashboards/src/tm-dashboard-editor.ts': 12.07,
+      'tellma-core/dashboards/tm-dashboard-editor': 12.07,
       '@angular/cdk/fesm2022/dialog.mjs': 6.45,
     },
   },
@@ -709,15 +732,21 @@ export interface TmBudgetFigure extends TmCompressedSize {
   readonly files: number;
   /** Why the output does not let the build measure the figure, when it does not; the figure then counts nothing. */
   readonly unmeasurable?: string;
-  /** The files an interaction loads, largest first; absent on every other figure. */
+  /** What an interaction loads, by name, largest first; absent on every other figure. */
   readonly parts?: readonly TmBudgetFile[];
 }
 
-/** One file an interaction loads. */
+/** What an interaction loads under one name: a file, or the files an app built on the packages' sources splits an entry point's code into. */
 export interface TmBudgetFile {
-  /** The module it starts at, or the largest it holds when it only shares code: a path from its package's folder, such as `tellma-core-ui/select/tm-select.ts`. */
+  /**
+   * The Tellma entry point whose code it is, such as `tellma-core-ui/select`,
+   * with the chunk's module when the entry point loads it with `import()`,
+   * such as `tellma-core/details/tm-child-grid-view`; another package's
+   * module, such as `@angular/cdk/fesm2022/dialog.mjs`. The same whether the
+   * app is built on the published packages or on their sources.
+   */
   readonly name: string;
-  /** Its size at gzip level 9, in bytes. */
+  /** Its size at gzip level 9, in bytes; its files' together when it has more than one. */
   readonly gzip: number;
 }
 
@@ -801,7 +830,8 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     return beyondInitial(graph.staticClosure([...hosts, ...layouts]));
   };
   // --- An interaction's figure: what it loads beyond the initial set and the page it starts from ---
-  const interaction = ({ name, from, opens }: TmInteraction): TmBudgetFigure => {
+  const nameOf = tmPackageFileNames(graph);
+  const interaction = ({ name, from, opens, later }: TmInteraction): TmBudgetFigure => {
     // The files holding each chunk's starting module, one it starts at before one that only holds it.
     const filesOf = ({ test }: TmInteractionChunk): string[] => {
       const starting = [...graph.outputs.values()].filter((output) => output.entryPoint !== undefined && test(output.entryPoint));
@@ -817,7 +847,27 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     }
     const loaded = graph.staticClosure(from.flatMap(filesOf));
     const files = beyondInitial(graph.staticClosure(opens.flatMap(filesOf))).filter((file) => !loaded.has(file));
-    const parts = files.map((file) => ({ name: fileName(graph, file), gzip: sizeOf(file).gzip })).sort((a, b) => b.gzip - a.gzip);
+    // --- Every platform chunk those files import() is accounted for: loaded already, or one of a later action ---
+    const known = new Set([...inputs.initialJs, ...loaded, ...files, ...later.flatMap(filesOf)]);
+    const reached = files.flatMap((file) => (graph.outputs.get(file)?.imports ?? []).filter((edge) => edge.kind === 'dynamic' && graph.outputs.has(edge.path)).map((edge) => edge.path));
+    const unlisted = [...new Set(reached.filter((file) => !known.has(file)).map(nameOf))].filter((chunk) => /^tellma-/.test(chunk)).sort();
+    if (unlisted.length > 0) {
+      return {
+        name,
+        gzip: 0,
+        brotli: 0,
+        files: 0,
+        unmeasurable:
+          `The interaction's files load ${unlisted.join(', ')} with import(), and the budget doesn't say when. In INTERACTIONS of @tellma/core-tools (src/checks/budgets.ts), ` +
+          `add each to the interaction's "opens" when it loads without another action of the user's, or to its "later" when it waits for one.`,
+      };
+    }
+    // --- What it loads, by name: a workspace build may split an entry point's code over several files ---
+    const weights = new Map<string, number>();
+    for (const file of files) {
+      weights.set(nameOf(file), (weights.get(nameOf(file)) ?? 0) + sizeOf(file).gzip);
+    }
+    const parts = [...weights].map(([part, gzip]) => ({ name: part, gzip })).sort((a, b) => b.gzip - a.gzip);
     return { ...sum(name, files), parts };
   };
   const reports = inputs.codedReports === undefined ? [] : [inputs.codedReports];
@@ -847,6 +897,8 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
 /**
  * Names a file of the build by a module, which outlives the content hash in
  * the file's own name: the module it starts at, else the largest it holds.
+ * A published package's lazy chunk is a module whose name has the package
+ * build's hash.
  *
  * @param graph - The build's graph.
  * @param file - The file's path.
@@ -854,13 +906,12 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
  */
 function fileName(graph: TmBuildGraph, file: string): string {
   const output = graph.outputs.get(file);
-  const bytes = Object.entries(output?.bytes ?? {}).sort(([a, held], [b, other]) => other - held || (a < b ? -1 : 1));
-  const module = output?.entryPoint ?? bytes[0]?.[0] ?? output?.inputs[0];
+  const module = output?.entryPoint ?? tmHeldModules(output)[0];
   // From the last package folder on: node_modules', or a Tellma package's sources in a workspace.
   return module === undefined ? file : module.replace(/^(?:.*\/)?node_modules\//, '').replace(/^(?:.*\/)?(?=tellma-(?:core|locale|module)[a-z-]*\/)/, '');
 }
 
-/** The least a file must have grown for a failure to name it, in KB. */
+/** The least a name must have grown for a failure to list it, in KB. */
 const GROWTH = 0.05;
 
 /**
@@ -888,7 +939,7 @@ function growthOf(figure: TmBudgetFigure): string {
   return ` Grown since the platform's level was set: ${listed.join(', ')}.`;
 }
 
-/** The weight from which a file belongs in a budget's baseline, in KB. */
+/** The weight from which a name belongs in a budget's baseline, in KB. */
 const UNLISTED = 0.5;
 
 // How far a file's code attributed to the primary through its source map

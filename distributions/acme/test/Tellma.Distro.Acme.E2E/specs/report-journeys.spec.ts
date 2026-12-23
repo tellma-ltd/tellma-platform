@@ -275,8 +275,8 @@ test.describe('report journeys', () => {
   }) => {
     const text = REPORT_TEXT[lang];
     const sent = await recordTelemetry(page.context());
-    // Another flow may post an invoice meanwhile, and none unposts one, so the open run's
-    // customers lie between the counts read before and after it.
+    // Another flow may post an invoice in this tenant meanwhile, and none unposts, closes or
+    // deletes one here, so the open run's customers lie between the counts read before and after it.
     const before = await exposedCustomers(page);
 
     // --- The launcher finds the coded report Acme's patch places, and Enter opens it ---

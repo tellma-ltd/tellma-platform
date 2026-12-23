@@ -303,16 +303,22 @@ chunks it loads, beyond the initial set and what the page has loaded.
 
 The pages are the platform's own: a distribution's layouts on the details route are left out, so a
 layout that loads a grid itself doesn't hide the grid's growth. A string table of another language
-is left out too. A failure names the interaction and each file that grew since the platform's level
-was set, by the module the file starts at or the largest it holds:
+is left out too. A failure names the interaction and what grew since the platform's level was set:
+an entry point's code, a chunk the entry point loads with `import()`, or another package's module.
+The names are the same in an app built on the published packages and in this workspace, and carry no
+hash:
 
 ```
-budget-exceeded budget:dashboardEditor acme - 19.80 KB gzip is over the budget's error level of 19 KB. Grown since the platform's level was set: tellma-core/dashboards/src/tm-dashboard-editor.ts 13.09 KB (+1.02).
+budget-exceeded budget:dashboardEditor acme - 19.80 KB gzip is over the budget's error level of 19 KB. Grown since the platform's level was set: tellma-core/dashboards/tm-dashboard-editor 13.09 KB (+1.02).
 ```
 
 Those weights are each budget's `baseline` in `src/checks/budgets.ts`, taken from Acme's Release
 build; a level that changes takes new ones. A build that lacks one of an interaction's chunks,
-because it was renamed or no longer loads on its own, reports `budget-unmeasurable`.
+because it was renamed or no longer loads on its own, reports `budget-unmeasurable`. So does one in
+which an interaction's files load a platform chunk with `import()` that `INTERACTIONS` doesn't list
+for it: code moved behind a new `import()` would otherwise leave the figure while the user still
+downloads it. The message says to add the chunk to the interaction's `opens`, when it loads without
+another action of the user's, or to its `later`, when it waits for one.
 
 `corePrimaryFirstFrame` is the `@tellma/core` primary entry point's code on this app's first frame:
 what its modules (the module it starts at and every module reached from it through relative

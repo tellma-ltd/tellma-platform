@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { ACME_TENANTS, type AcmeLanguage, expect, test } from '../support/acme';
 import { DASHBOARD_TEXT } from '../support/dashboards';
 import { deleteIds, holdUserWrites, queryIds, releaseUserWrites } from '../support/entity';
 import { call, clientHeader, queryRows, readNumber } from '../support/reports';
@@ -18,9 +18,13 @@ import { expectReviewed, openCreditReview } from '../support/support';
 // their limit is listed at 100% and one at four fifths of it only at 75%; a
 // row opens its customer; and a user without the report's grant meets the
 // refusal in the page's place, and finds no such page in the launcher. The
-// customers and invoices are the flow's own by language: no other flow reads
-// those customers' exposure, and the invoices, dated years back so they
-// stand last wherever invoices list by date, are deleted when the flow ends.
+// flow invoices its customers in the sandbox, whose invoices and exposure no
+// other flow reads: in tenant 1, one that counts the customers with open
+// invoices would see its own come and go. The customers and invoices are the
+// flow's own by language, and the invoices are deleted when the flow ends.
+
+/** The tenant the flow invoices in. */
+const TENANT = ACME_TENANTS.sandbox;
 
 /** The two customers each project's flow invoices, by code: the first up to its limit, the second to four fifths of it. */
 const CUSTOMERS: Readonly<Record<AcmeLanguage, readonly [string, string]>> = {
@@ -63,9 +67,14 @@ async function customersOf(
 ): Promise<InvoicedCustomer[]> {
   const customers: InvoicedCustomer[] = [];
   for (const code of CUSTOMERS[lang]) {
-    const [row] = await queryRows(page, client, 'customers', 'Id, CreditLimit', [
-      `Code = '${code}'`,
-    ]);
+    const [row] = await queryRows(
+      page,
+      client,
+      'customers',
+      'Id, CreditLimit',
+      [`Code = '${code}'`],
+      TENANT,
+    );
     customers.push({ id: Number(row![0]), limit: Number(row![1]) });
   }
   return customers;
@@ -85,9 +94,10 @@ async function deleteInvoices(page: Page, client: string, lang: AcmeLanguage): P
     client,
     'sales-invoices',
     `SerialNumber >= ${first} and SerialNumber <= ${last}`,
+    TENANT,
   );
   if (ids.length > 0) {
-    expect(await deleteIds(page, client, 'sales-invoices', ids)).toBe(200);
+    expect(await deleteIds(page, client, 'sales-invoices', ids, TENANT)).toBe(200);
   }
 }
 
@@ -98,10 +108,10 @@ test.describe('the credit review', () => {
     lang,
   }) => {
     await signInAs(page, cast.admin);
-    await warmUp(page, '/1');
+    await warmUp(page, `/${TENANT}`);
     // The threshold is the user's stored preference, which other flows read.
-    await holdUserWrites(page.context());
-    const client = await clientHeader(page);
+    await holdUserWrites(page.context(), TENANT);
+    const client = await clientHeader(page, TENANT);
     await deleteInvoices(page, client, lang);
     try {
       // --- One customer invoiced up to its limit exactly, one to four fifths of it ---
@@ -110,9 +120,14 @@ test.describe('the credit review', () => {
         InvoicedCustomer,
       ];
       expect(Math.min(full.limit, most.limit), 'both customers have a limit').toBeGreaterThan(0);
-      const [[center]] = (await queryRows(page, client, 'sales-invoice-lines', 'CenterId', [])) as [
-        [number],
-      ];
+      const [[center]] = (await queryRows(
+        page,
+        client,
+        'sales-invoice-lines',
+        'CenterId',
+        [],
+        TENANT,
+      )) as [[number]];
       const [first, second] = SERIALS[lang];
       const invoice = (serialNumber: number, customer: InvoicedCustomer, amount: number) => ({
         serialNumber,
@@ -120,30 +135,38 @@ test.describe('the credit review', () => {
         customerId: customer.id,
         lines: [{ centerId: center, amount: amount.toFixed(4) }],
       });
-      const saved = await call(page, client, 'sales-invoices/save', {
-        entities: [invoice(first, full, full.limit), invoice(second, most, most.limit * 0.8)],
-      });
+      const saved = await call(
+        page,
+        client,
+        'sales-invoices/save',
+        { entities: [invoice(first, full, full.limit), invoice(second, most, most.limit * 0.8)] },
+        TENANT,
+      );
       expect(saved.status, saved.text.slice(0, 600)).toBe(200);
       const ids = await queryIds(
         page,
         client,
         'sales-invoices',
         `SerialNumber >= ${first} and SerialNumber <= ${second}`,
+        TENANT,
       );
-      const posted = await call(page, client, 'sales-invoices/post', {
-        ids,
-        returnEntities: false,
-      });
+      const posted = await call(
+        page,
+        client,
+        'sales-invoices/post',
+        { ids, returnEntities: false },
+        TENANT,
+      );
       expect(posted.status, posted.text.slice(0, 600)).toBe(200);
 
       // --- At 100%: the one exactly at its limit, with nothing left of it ---
-      const run = await openCreditReview(page, lang, 1);
+      const run = await openCreditReview(page, lang, TENANT);
       await page.getByRole('radio', { name: /^(100|١٠٠)/u }).click();
       await run.click();
       await expectReviewed(page);
       const row = (customer: InvoicedCustomer) =>
         page.locator(ROWS, {
-          has: page.locator(`a[href="/1/customers/${customer.id}"]`),
+          has: page.locator(`a[href="/${TENANT}/customers/${customer.id}"]`),
         });
       await expect(row(full)).toHaveCount(1);
       await expect(row(most)).toHaveCount(0);
@@ -162,7 +185,7 @@ test.describe('the credit review', () => {
 
       // --- The row opens its customer ---
       await row(full).locator(NUMBERS).first().click();
-      await expect(page).toHaveURL(new RegExp(`/1/customers/${full.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/${TENANT}/customers/${full.id}$`));
     } finally {
       await deleteInvoices(page, client, lang);
       await releaseUserWrites(page);

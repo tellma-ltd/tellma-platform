@@ -204,6 +204,25 @@ describe("Acme's credit-review page", () => {
     expect(TestBed.inject(TmPageContexts).current()!.state()).toEqual({ threshold: 90, reviewed: 3 });
   });
 
+  it.each([
+    // Exactly at the limit, or at a share of it, where the binary quotient falls just short.
+    ['1048.6300', '1048.6300', '100.0%'],
+    ['143.0000', '128.7000', '90.0%'],
+    ['1.10', '0.9900', '90.0%'],
+    // Just under a share, in amounts a binary number can't tell apart.
+    ['99999999999999.9999', '99999999999999.9999', '100.0%'],
+    ['99999999999999.9999', '99999999999999.9998', '99.9%'],
+    // More was paid than invoiced: down is away from zero.
+    ['1000.0000', '-250.0000', '-25.0%'],
+    ['1000.0000', '-0.0001', '-0.1%'],
+  ])('reads a customer with a limit of %s and %s outstanding as at %s of it', async (limit, outstanding, share) => {
+    api.respond(REPORT, exposure([[31, 'Gulf Trading', 'C-031', limit, outstanding, '0.0000', false]]));
+    runButton().click();
+    await settleUntil(() => queue().length === 1, 'the queue shows');
+
+    expect(queue()[0]![3]).toBe(share);
+  });
+
   it('opens the customer of the row the user opens, and links each customer to its page', async () => {
     api.respond(REPORT, QUEUE);
     runButton().click();

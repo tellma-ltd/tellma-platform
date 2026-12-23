@@ -39,6 +39,8 @@ export interface TmModuleImport {
   readonly path: string;
   /** Whether the importing module named it by a relative path (`.`, `..`, `./x`, `../x`) rather than by a package name. */
   readonly relative: boolean;
+  /** Whether it is an `import()`; absent for a static import. */
+  readonly dynamic?: boolean;
 }
 
 /** One source module of the build. */
@@ -59,8 +61,8 @@ interface Metafile {
 
 /** One source module in the metafile. */
 interface MetafileInput {
-  /** The modules it imports: the resolved path, whether it is outside the build, and the specifier as written. */
-  readonly imports?: readonly { readonly path: string; readonly external?: boolean; readonly original?: string }[];
+  /** The modules it imports: the resolved path, how, whether it is outside the build, and the specifier as written. */
+  readonly imports?: readonly { readonly path: string; readonly kind?: string; readonly external?: boolean; readonly original?: string }[];
 }
 
 /** One output file in the metafile. */
@@ -133,7 +135,11 @@ export class TmBuildGraph {
         path: path.replace(/\\/g, '/'),
         imports: (input.imports ?? [])
           .filter((edge) => edge.external !== true)
-          .map((edge) => ({ path: edge.path.replace(/\\/g, '/'), relative: /^\.\.?(?:[\\/]|$)/.test(edge.original ?? '') })),
+                    .map((edge) => ({
+            path: edge.path.replace(/\\/g, '/'),
+            relative: /^\.\.?(?:[\\/]|$)/.test(edge.original ?? ''),
+            ...(edge.kind === 'dynamic-import' && { dynamic: true }),
+          })),
       });
     }
     return new TmBuildGraph(outputs, modules);
@@ -202,6 +208,23 @@ function escape(text: string): string {
 }
 
 /**
+ * The pattern of an entry point's own bundle in a published package: the
+ * module its name exports (`fesm2022/tellma-core-shell.mjs`), and, when the
+ * entry point loads chunks of its own, the one that module takes its code
+ * from (`fesm2022/tellma-core-shell-tellma-core-shell-<hash>.mjs`). A build
+ * keeps no trace of the first in its files when all it does is export the
+ * second.
+ *
+ * @param folder - The package's folder name, such as `tellma-core`.
+ * @param entryPoint - The secondary entry point, such as `shell`.
+ * @returns The pattern, tested against a module's path.
+ */
+function entryPointBundle(folder: string, entryPoint: string): RegExp {
+  const name = `${escape(folder)}-${escape(entryPoint)}`;
+  return new RegExp(`(?:^|/)${name}(?:-${name}-[A-Za-z0-9_-]{8})?\\.mjs$`);
+}
+
+/**
  * A test of a module path for an entry point of a Tellma package, matching
  * both its built bundle (`fesm2022/tellma-core-shell.mjs`) and its sources
  * in a workspace (`tellma-core/shell/…`).
@@ -211,7 +234,7 @@ function escape(text: string): string {
  * @returns The test.
  */
 export function tmEntryPointModule(folder: string, entryPoint: string): (input: string) => boolean {
-  const bundle = new RegExp(`(?:^|/)${escape(folder)}-${escape(entryPoint)}\\.mjs$`);
+  const bundle = entryPointBundle(folder, entryPoint);
   const source = new RegExp(`(?:^|/)${escape(folder)}/${escape(entryPoint)}/`);
   return (input) => bundle.test(input) || source.test(input);
 }
@@ -246,9 +269,107 @@ export function tmEntryPointChunk(folder: string, entryPoint: string, chunk: str
  * @returns The test.
  */
 export function tmEntryPointRoot(folder: string, entryPoint: string): (input: string) => boolean {
-  const bundle = new RegExp(`(?:^|/)${escape(folder)}-${escape(entryPoint)}\\.mjs$`);
+  const bundle = entryPointBundle(folder, entryPoint);
   const source = new RegExp(`(?:^|/)${escape(folder)}/${escape(entryPoint)}/public-api\\.ts$`);
   return (input) => bundle.test(input) || source.test(input);
+}
+
+/** A module of a published Tellma package: the package's name after `@tellma/`, then the module's file name. */
+const PACKAGE_MODULE = /(?:^|\/)@tellma\/([a-z0-9-]+)\/fesm2022\/([^/]+)\.mjs$/;
+
+/** A module of a Tellma package's sources in a workspace: the package's folder, then its path from there. */
+const SOURCE_MODULE = /(?:^|\/)(tellma-(?:core|locale|module)(?:-[a-z0-9]+)*)\/(.+)\.[cm]?tsx?$/;
+
+/** The hash that ends a published package's chunk's name: a dash and eight characters. */
+const PACKAGE_CHUNK_HASH = /-[A-Za-z0-9_-]{8}$/;
+
+/** Where a module of a Tellma package belongs. */
+interface PackagePlace {
+  /** The package's folder name, such as `tellma-core`. */
+  readonly folder: string;
+  /** The entry point; empty for the primary. */
+  readonly entryPoint: string;
+  /** The module the entry point loads with `import()` that this one is, without its extension or hash; empty for the entry point's own code. */
+  readonly chunk: string;
+  /** Whether it is the module the entry point itself starts at. */
+  readonly root: boolean;
+}
+
+/**
+ * Names the files of a build by what they are in the Tellma packages, alike
+ * in an app built on the published packages and in one built on their
+ * sources: an entry point's own code by the entry point, such as
+ * `tellma-core/details`, and code it loads with `import()` by the entry
+ * point and the module that code starts at, such as
+ * `tellma-core/details/tm-child-grid-view`. No name carries a hash, so one
+ * outlives a build of the app and of the packages. A file of other packages
+ * is named by its module, from `node_modules` on.
+ *
+ * @param graph - The build's graph, with its source modules.
+ * @returns The name of a file of the build, by the file's path; the path itself when the file holds no module.
+ */
+export function tmPackageFileNames(graph: TmBuildGraph): (file: string) => string {
+  // --- What an entry point loads of its own, by relative path; all else is imported by package name ---
+  const relative = [...graph.modules.values()].flatMap((module) => module.imports.filter((edge) => edge.relative));
+  const lazy = new Set(relative.filter((edge) => edge.dynamic === true).map((edge) => edge.path));
+  const pieces = new Set(relative.map((edge) => edge.path).filter((path) => PACKAGE_MODULE.test(path)));
+  // The entry points of the published packages in the build, longest first: `grid-editing` before `grid`.
+  const entryPoints = [...graph.modules.keys()]
+    .filter((path) => !pieces.has(path))
+    .flatMap((path) => PACKAGE_MODULE.exec(path)?.[2] ?? [])
+    .sort((a, b) => b.length - a.length);
+
+  const placeOf = (module: string): PackagePlace | null => {
+    // --- A published package's module, whose file name joins the names of its place with dashes ---
+    const [, packageName, name] = PACKAGE_MODULE.exec(module) ?? [];
+    if (packageName !== undefined && name !== undefined) {
+      const folder = `tellma-${packageName}`;
+      const body = pieces.has(module) ? name.replace(PACKAGE_CHUNK_HASH, '') : name;
+      const owner = (pieces.has(module) ? entryPoints.find((entryPoint) => body.startsWith(`${entryPoint}-`)) : name) ?? folder;
+      // An entry point with pieces keeps its own code in one named after itself twice.
+      const piece = body.slice(owner.length + 1);
+      const own = piece === '' || piece === owner;
+      return { folder, entryPoint: owner.slice(folder.length + 1), chunk: own ? '' : piece, root: own };
+    }
+    // --- A module of a package's sources, any of which may be the entry point's own code ---
+    const [, folder, path] = /(?:^|\/)node_modules\//.test(module) ? [] : (SOURCE_MODULE.exec(module) ?? []);
+    if (folder === undefined || path === undefined) {
+      return null;
+    }
+    const [first, ...rest] = path.split('/');
+    const base = path.slice(path.lastIndexOf('/') + 1);
+    return { folder, entryPoint: rest.length === 0 || first === 'src' ? '' : first!, chunk: lazy.has(module) ? base : '', root: base === 'public-api' };
+  };
+
+  return (file) => {
+    const output = graph.outputs.get(file);
+    const held = tmHeldModules(output);
+    // The build doesn't always say that a file starts at a module loaded with import(): the file
+    // then holds the module without the entry point's own code, which would load it at once.
+    const start = held.find((module) => {
+      const place = lazy.has(module) ? placeOf(module) : null;
+      return place !== null && !held.map(placeOf).some((other) => other?.root === true && other.folder === place.folder && other.entryPoint === place.entryPoint);
+    });
+    const module = output?.entryPoint ?? start ?? held[0];
+    if (module === undefined) {
+      return file;
+    }
+    const place = placeOf(module);
+    return place === null
+      ? module.replace(/^(?:.*\/)?node_modules\//, '')
+      : [place.folder, place.entryPoint, place.chunk].filter((part) => part !== '').join('/');
+  };
+}
+
+/**
+ * The modules a file of the build holds, largest first.
+ *
+ * @param output - The file; undefined when the build has none.
+ * @returns The modules' paths.
+ */
+export function tmHeldModules(output: TmBuildOutput | undefined): string[] {
+  const bytes = output?.bytes ?? {};
+  return [...(output?.inputs ?? [])].sort((a, b) => (bytes[b] ?? 0) - (bytes[a] ?? 0) || (a < b ? -1 : 1));
 }
 
 /** A test of a module path for the ECharts engine: ECharts itself and its renderer, ZRender. */
