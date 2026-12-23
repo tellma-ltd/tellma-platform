@@ -474,3 +474,7 @@ Three e2e failures, none from this batch's product changes.
   first took the lead back; the flow now waits for the queued request. `:629` read the order of two requests from Playwright's
   request events, which can come swapped while a route is held: the browser's own times had both telemetry batches 1 to 2 ms
   before the logout. It and `session.spec.ts:241` now record the sends in the page (`recordSends`).
+- **PC-F358, product, found by repeating the fixed tests here.** `session.spec.ts:219` failed 3 of 16 repeats on a loaded machine:
+  a preference write was still running at the click, so the sign-out waited for it, as it should, and the overlay then kept "Waiting
+  for a save to finish…" while the server ended the session. The wait now takes its text back when it ends. The unit test of that
+  wait fails without the change.
