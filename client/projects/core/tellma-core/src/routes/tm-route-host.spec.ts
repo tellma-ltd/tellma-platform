@@ -441,6 +441,16 @@ describe('the route host', () => {
     expect(harness.fixture.debugElement.query(By.directive(TmRouteError))).toBeNull();
   });
 
+  it("loads the Entities chunk before the report studio's page, whose read asks for the extras it names", async () => {
+    rig = await tmAppRig({ update: 'none' });
+    const load = vi.spyOn(TestBed.inject(TmEntities), 'load').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const harness = await tmNavigate('/17/reports/5/studio');
+    // The chunk's failure is the route's, and no studio opens without the metadata.
+    await tmSettleUntil(() => harness.fixture.debugElement.query(By.directive(TmRouteError)) !== null, 'the route says the load failed');
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(harness.fixture.debugElement.query(By.css('tm-report-studio-page'))).toBeNull();
+  });
+
   it('titles the document after the page and moves focus to its title on a path change', async () => {
     rig = await tmAppRig();
     await tmNavigate('/17');

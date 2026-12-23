@@ -8727,6 +8727,73 @@
           "result": "entities"
         },
         {
+          "name": "confirm-filters",
+          "kind": "entity",
+          "builtIn": false,
+          "action": "Save",
+          "labelKey": "Core_Role_Action_ConfirmFilters",
+          "mutation": true,
+          "idempotent": false,
+          "destructive": false,
+          "singleTarget": false,
+          "supportsFilter": true,
+          "result": "entities",
+          "arguments": {
+            "type": "object",
+            "properties": {
+              "filters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "permissionId": {
+                      "type": "integer"
+                    },
+                    "isPublic": {
+                      "type": "boolean"
+                    },
+                    "modifiedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resource": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "filter": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "permissionId",
+                    "isPublic",
+                    "modifiedAt",
+                    "resource",
+                    "action",
+                    "filter"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "filters"
+            ]
+          },
+          "fields": [
+            {
+              "name": "filters",
+              "labelKey": "Filters",
+              "required": true,
+              "value": {
+                "type": "json",
+                "nullable": false
+              }
+            }
+          ]
+        },
+        {
           "name": "export",
           "kind": "api",
           "builtIn": false,

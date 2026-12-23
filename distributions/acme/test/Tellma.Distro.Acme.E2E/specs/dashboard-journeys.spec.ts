@@ -86,6 +86,18 @@ async function save(page: Page): Promise<void> {
   await expect(page.locator(DASHBOARD.grid)).toBeVisible();
 }
 
+/**
+ * Closes the widget dialog with Done, which keeps its edits.
+ *
+ * @param page - The page, its widget dialog open.
+ * @param lang - The project's language.
+ */
+async function closeWidgetDialog(page: Page, lang: AcmeLanguage): Promise<void> {
+  const dialog = page.getByRole('dialog').filter({ has: page.locator('tm-widget-dialog') });
+  await dialog.getByRole('button', { name: DASHBOARD_TEXT[lang].done, exact: true }).click();
+  await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+}
+
 /** A parameter the creation flow declares in Dashboard settings. */
 interface Declared {
   /** Its key. */
@@ -120,7 +132,7 @@ async function declare(page: Page, lang: AcmeLanguage, parameter: Declared): Pro
   await names.nth(1).blur();
   await expect(item).toHaveAttribute('data-parameter', parameter.key);
   // The second row: the type, then, for a number, its entity; then Required.
-  await item.locator('.tm-dashboard-settings__type [role="combobox"]').click();
+  await item.locator('[data-member="type"] [role="combobox"]').click();
   await page.getByRole('option', { name: DASHBOARD_TEXT[lang].number, exact: true }).click();
   const second = item.locator('.tm-dashboard-settings__row').nth(1);
   const selects = second.locator('[role="combobox"]');
@@ -225,8 +237,19 @@ test.describe('the Sales overview journeys', () => {
       .getByRole('option', { name: DASHBOARD_TEXT[lang].reportDefault, exact: true })
       .click();
     await expect(binding).toHaveText(DASHBOARD_TEXT[lang].reportDefault);
+    // Escape puts the binding back: opened again, the dialog shows it as it was, and Done keeps the pick.
     await page.keyboard.press('Escape');
     await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+    await cell(page, exposure).locator(DASHBOARD.cellOptions).click();
+    await page.getByRole('menuitem').first().click();
+    await expect(binding).toBeVisible();
+    await expect(binding).not.toHaveText(DASHBOARD_TEXT[lang].reportDefault);
+    await binding.click();
+    await page
+      .getByRole('option', { name: DASHBOARD_TEXT[lang].reportDefault, exact: true })
+      .click();
+    await expect(binding).toHaveText(DASHBOARD_TEXT[lang].reportDefault);
+    await closeWidgetDialog(page, lang);
 
     // --- Save: view mode, then the stored dashboard holds the layout and the binding ---
     await save(page);
@@ -301,7 +324,7 @@ test.describe('the Sales overview journeys', () => {
     // Customer again, so the stored binding is the second select's own last write.
     await expect(binding).toHaveCount(2);
     await expect(binding.nth(1)).toHaveText('Customer');
-    // A last pick re-picks Customer, the value the select holds, before Escape closes the dialog.
+    // A last pick re-picks Customer, the value the select holds, before Done closes the dialog.
     for (const key of ['Year', 'Customer', 'Customer']) {
       await binding.nth(1).click();
       await expect(page.getByRole('listbox')).toBeVisible();
@@ -312,8 +335,7 @@ test.describe('the Sales overview journeys', () => {
       await expect(page.getByRole('listbox')).toHaveCount(0);
       await expect(binding.nth(1)).toBeFocused();
     }
-    await page.keyboard.press('Escape');
-    await expect(page.locator('tm-widget-dialog')).toHaveCount(0);
+    await closeWidgetDialog(page, lang);
 
     // --- Save: the new dashboard's page, its three tiles ---
     await save(page);

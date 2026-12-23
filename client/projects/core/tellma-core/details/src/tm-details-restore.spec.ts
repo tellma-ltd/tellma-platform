@@ -622,6 +622,28 @@ describe('the details restore', () => {
     expect(telemetry('tm.details.draft-restored')).toEqual([{ mode: 'edit', stale: false, saving: false, reconciled: true }]);
   });
 
+  it("moves the draft's stamp with a new base of the edit, so a reload restores with no conflict", async () => {
+    const moved = '2026-11-20T09:00:00.0000000+00:00';
+    await start();
+    const key = await editCustomer();
+    // A write of the record's own, such as an action on one row, returned it with a later stamp; nothing is typed after it.
+    layout().record.ɵrebase({ ...(layout().details.entity() as TmJsonObject), modifiedAt: moved });
+    await tmSettleUntil(() => stored()?.['baseModifiedAt'] === moved, "the draft takes the new base's stamp");
+    const draft = stored();
+    expect((draft?.['model'] as TmJsonObject)['name1']).toBe('Renamed');
+
+    await reload(key, draft as TmJson, () =>
+      rig.api.respond('customers/get', () => {
+        const read = customer(5);
+        return { ...read, entities: [{ ...(read['entities'] as TmJsonObject[])[0]!, modifiedAt: moved }] };
+      }),
+    );
+    const harness = await resume();
+
+    expect(await harness.getNotice()).toBe('Your unsaved changes were restored.');
+    expect([layout().details.model()['name1'], layout().record.base()?.['modifiedAt']]).toEqual(['Renamed', moved]);
+  });
+
   it("keeps the draft's stamp over a record the server changed since, saying Save will ask", async () => {
     await start();
     const key = await editCustomer();

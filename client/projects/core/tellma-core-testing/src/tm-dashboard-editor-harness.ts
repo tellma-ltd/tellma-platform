@@ -376,7 +376,9 @@ export class TmWidgetDialogHarness extends ComponentHarness {
   static hostSelector = 'tm-widget-dialog';
 
   /** Done. */
-  readonly #done = this.locatorFor('[tmModalFooter] button');
+  readonly #done = this.locatorFor('[tmModalFooter] button:last-child');
+  /** Cancel. */
+  readonly #cancel = this.locatorFor('[tmModalFooter] button:first-child');
 
   /**
    * The report's parameters, by their rows' keys.
@@ -444,9 +446,14 @@ export class TmWidgetDialogHarness extends ComponentHarness {
     return Promise.all(errors.map(async (error) => (await error.text()).trim()));
   }
 
-  /** Closes the dialog with Done; the edits have landed already. */
+  /** Closes the dialog with Done, which keeps its edits. */
   async done(): Promise<void> {
     await (await this.#done()).click();
+  }
+
+  /** Closes the dialog with Cancel, which puts back what its edits changed. */
+  async cancel(): Promise<void> {
+    await (await this.#cancel()).click();
   }
 
   /**
@@ -477,7 +484,9 @@ export class TmDashboardSettingsHarness extends ComponentHarness {
   static hostSelector = 'tm-dashboard-settings';
 
   /** Done. */
-  readonly #done = this.locatorFor('[tmModalFooter] button');
+  readonly #done = this.locatorFor('[tmModalFooter] button:last-child');
+  /** Cancel. */
+  readonly #cancel = this.locatorFor('[tmModalFooter] button:first-child');
 
   /**
    * The parameters' keys, in the bar's order.
@@ -547,11 +556,16 @@ export class TmDashboardSettingsHarness extends ComponentHarness {
    * @returns The type's label.
    */
   async getType(key: string): Promise<string> {
-    return (await this.locatorFor(new HarnessPredicate(TmSelectHarness, { ancestor: `[data-parameter="${key}"] .tm-dashboard-settings__type` }))()).getTriggerText();
+    return (await this.locatorFor(new HarnessPredicate(TmSelectHarness, { ancestor: `[data-parameter="${key}"] [data-member="type"]` }))()).getTriggerText();
   }
 
-  /** Closes the dialog with Done; the edits have landed already. */
+  /** Closes the dialog with Done, which keeps its edits. */
   async done(): Promise<void> {
     await (await this.#done()).click();
+  }
+
+  /** Closes the dialog with Cancel, which puts back what its edits changed. */
+  async cancel(): Promise<void> {
+    await (await this.#cancel()).click();
   }
 }

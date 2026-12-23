@@ -7,7 +7,7 @@
 
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, type Signal, viewChild } from '@angular/core';
-import { TmLocalization, type TmReportChart, type TmReportChartOptions, type TmReportKind, type TmReportOrder, type TmReportThreshold } from '@tellma/core';
+import { TmLocalization, type TmReportChart, type TmReportKind, type TmReportOrder, type TmReportThreshold } from '@tellma/core';
 import { TmExpressionEditor } from '@tellma/core/expression-editor';
 import { TmPathPicker } from '@tellma/core/path-picker';
 import { ɵtmSlotName } from '@tellma/core/private';
@@ -44,6 +44,22 @@ import { TmStudioTerms } from './tm-studio-terms';
 
 /** A block's members the definition edits beside its terms. */
 type TmBlockMembers = Readonly<Record<string, unknown>>;
+
+/**
+ * A block, its options or an order item with one member written.
+ *
+ * @param target - The object.
+ * @param name - The member.
+ * @param value - Its value; `undefined` removes it.
+ * @returns The object.
+ */
+function withMember(target: TmBlockMembers | undefined, name: string, value: unknown): TmBlockMembers {
+  const next: Record<string, unknown> = { ...target, [name]: value };
+  if (value === undefined) {
+    delete next[name];
+  }
+  return next;
+}
 
 /** The next id suffix of the column's headings. */
 let nextId = 0;
@@ -83,7 +99,7 @@ let nextId = 0;
 
     <!-- General: the title and the description in each content slot, and the code under More. -->
     <section class="tm-studio-definition__section" data-section="general" [attr.aria-labelledby]="id + '-general'">
-      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general', heading: text('section.general') }" />
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'general' }" />
       @for (slot of state.slots(); track slot.slot) {
         <tm-form-field [label]="slotted('general.title', slot.symbol)" size="sm">
           <input tmInput [attr.data-member]="slotName('title', slot.slot)" [value]="member(slotName('title', slot.slot))" [placeholder]="state.defaultTitle()" [readonly]="!state.editable()" (valueChange)="state.setMember(slotName('title', slot.slot), $event)" />
@@ -104,8 +120,10 @@ let nextId = 0;
 
     <!-- Parameters: a card per name the expressions hold, in order of appearance. -->
     <section class="tm-studio-definition__section" data-section="parameters" [attr.aria-labelledby]="id + '-parameters'">
-      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'parameters', heading: text('section.parameters') }" />
-      @if ((state.checks()?.cards() ?? []).length === 0) {
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'parameters' }" />
+      <!-- How to add one, to a user who can. It shows until the checks find a parameter, not once they find none: they
+      land after the panel has drawn, and a hint that came with them would push down everything under it. -->
+      @if ((state.details.mode() !== 'view' || state.details.can.edit()) && (state.checks()?.cards() ?? []).length === 0) {
         <p class="tm-studio-definition__hint">{{ text('parameters.none') }}</p>
       }
       <tm-studio-parameters />
@@ -113,7 +131,7 @@ let nextId = 0;
 
     <!-- Filter: the rows to keep. -->
     <section class="tm-studio-definition__section" data-section="filter" [attr.aria-labelledby]="id + '-filter'">
-      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'filter', heading: text('section.filter') }" />
+      <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'filter' }" />
       <tm-expression-editor
         #filter
         clause="filter"
@@ -131,60 +149,61 @@ let nextId = 0;
     <!-- The type's own sections. -->
     @switch (state.kind()) {
       @case ('List') {
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'columns', heading: text('section.columns') }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'columns' }" />
         <ng-container *ngTemplateOutlet="orderBy" />
         <ng-container *ngTemplateOutlet="topTemplate" />
       }
       @case ('Summary') {
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'columns', heading: text('section.columns') }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'columns' }" />
         <ng-container *ngTemplateOutlet="havingTemplate" />
         <ng-container *ngTemplateOutlet="orderBy" />
         <ng-container *ngTemplateOutlet="topTemplate" />
         <!-- Spec 0034 §12.3: visible, but unavailable with its reason while the summary has no measure. -->
-        <tm-switch [checked]="block()['totals'] === true" [disabledReason]="totalsReason()" (checkedChange)="setBlock({ totals: $event || undefined })">
+        <tm-switch [checked]="block()['totals'] === true" [disabledReason]="totalsReason()" [readonly]="!state.editable()" (checkedChange)="setBlock('totals', $event || undefined)">
           {{ text('totals') }}
         </tm-switch>
       }
       @case ('Pivot') {
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'rows', heading: text('section.rows') }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'rows' }" />
         @if (state.terms('rows').length === 1) {
-          <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'attributes', heading: text('section.attributes') }" />
+          <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'attributes' }" />
         }
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'pivotColumns', heading: text('section.pivotColumns') }" />
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'measures', heading: text('section.measures') }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'pivotColumns' }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'measures' }" />
         <ng-container *ngTemplateOutlet="havingTemplate" />
-        <tm-switch [checked]="block()['rowTotals'] === true" (checkedChange)="setBlock({ rowTotals: $event || undefined })">{{ text('rowTotals') }}</tm-switch>
-        <tm-switch [checked]="block()['columnTotals'] === true" (checkedChange)="setBlock({ columnTotals: $event || undefined })">{{ text('columnTotals') }}</tm-switch>
+        @for (totals of ['rowTotals', 'columnTotals']; track totals) {
+          <tm-switch [checked]="block()[totals] === true" [readonly]="!state.editable()" (checkedChange)="setBlock(totals, $event || undefined)">{{ text(totals) }}</tm-switch>
+        }
       }
       @case ('Chart') {
         <section class="tm-studio-definition__section" data-section="chartType" [attr.aria-labelledby]="id + '-chartType'">
-          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'chartType', heading: text('section.chartType') }" />
-          <tm-select size="sm" [value]="chart().type" (valueChange)="setChart({ type: $event })" [aria-label]="text('section.chartType')" [readonly]="!state.editable()">
+          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'chartType' }" />
+          <tm-select size="sm" [value]="chart().type" (valueChange)="setBlock('type', $event)" [aria-label]="text('section.chartType')" [readonly]="!state.editable()">
             @for (group of chartGroups; track group.key) {
               <tm-option-group [label]="text('chartGroup.' + group.key)">
                 @for (type of group.types; track type) {
-                  <tm-option [value]="type" [label]="text('chartType.' + type)">{{ text('chartType.' + type) }}</tm-option>
+                  <tm-option [value]="type" [label]="text('chartType.' + type)" />
                 }
               </tm-option-group>
             }
           </tm-select>
         </section>
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'dimensions', heading: text('section.dimensions') }" />
-        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'measure', heading: text('section.measure') }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'dimensions' }" />
+        <ng-container *ngTemplateOutlet="termsTemplate; context: { list: 'measure' }" />
         <ng-container *ngTemplateOutlet="chartOptionsTemplate" />
         <ng-container *ngTemplateOutlet="havingTemplate" />
         <ng-container *ngTemplateOutlet="topTemplate" />
         <section class="tm-studio-definition__section" data-section="orderBy" [attr.aria-labelledby]="id + '-orderBy'">
-          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy', heading: text('section.orderBy') }" />
+          <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy' }" />
           <div class="tm-studio-definition__row">
-            <tm-select size="sm" [value]="chart().orderBy ?? ''" (valueChange)="setChart({ orderBy: $event || undefined })" [aria-label]="text('order.by')">
-              <tm-option value="" [label]="text('order.none')">{{ text('order.none') }}</tm-option>
-              <tm-option value="dimension" [label]="text('order.dimension')">{{ text('order.dimension') }}</tm-option>
-              <tm-option value="measure" [label]="text('order.measure')">{{ text('order.measure') }}</tm-option>
+            <tm-select size="sm" [value]="chart().orderBy ?? ''" [readonly]="!state.editable()" (valueChange)="setBlock('orderBy', $event || undefined)" [aria-label]="text('order.by')">
+              <tm-option value="" [label]="text('order.none')" />
+              <tm-option value="dimension" [label]="text('order.dimension')" />
+              <tm-option value="measure" [label]="text('order.measure')" />
             </tm-select>
-            <tm-select size="sm" [value]="chart().order ?? 'asc'" (valueChange)="setChart({ order: $event === 'desc' ? 'desc' : undefined })" [aria-label]="text('order.direction')">
-              <tm-option value="asc" [label]="text('order.ascending')">{{ text('order.ascending') }}</tm-option>
-              <tm-option value="desc" [label]="text('order.descending')">{{ text('order.descending') }}</tm-option>
+            <tm-select size="sm" [value]="chart().order ?? 'asc'" [readonly]="!state.editable()" (valueChange)="setBlock('order', $event === 'desc' ? 'desc' : undefined)" [aria-label]="text('order.direction')">
+              <tm-option value="asc" [label]="text('order.ascending')" />
+              <tm-option value="desc" [label]="text('order.descending')" />
             </tm-select>
           </div>
         </section>
@@ -194,25 +213,30 @@ let nextId = 0;
     <!-- Drill-through columns: empty shows the root's default columns. -->
     @if (state.kind() !== 'List' && state.root() !== '') {
       <section class="tm-studio-definition__section" data-section="drillColumns" [attr.aria-labelledby]="id + '-drillColumns'">
-        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'drillColumns', heading: text('section.drillColumns') }" />
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'drillColumns' }" />
         <p class="tm-studio-definition__hint">{{ text('drillHint') }}</p>
-        <tm-path-picker
-          class="tm-studio-definition__drill"
-          size="sm"
-          [root]="state.root()"
-          mode="columns"
-          selection="multiple"
-          [selected]="drill()"
-          (selectedChange)="setDrill($event)"
-          [ariaLabel]="text('section.drillColumns')"
-        />
+        <!-- A report the user may only view names its columns as text: the picker is the way to choose them. -->
+        @if (state.readOnly()) {
+          <textarea tmInput readonly [value]="drillText()" [aria-label]="text('section.drillColumns')"></textarea>
+        } @else {
+          <tm-path-picker
+            class="tm-studio-definition__drill"
+            size="sm"
+            [root]="state.root()"
+            mode="columns"
+            selection="multiple"
+            [selected]="drill()"
+            (selectedChange)="setDrill($event)"
+            [ariaLabel]="text('section.drillColumns')"
+          />
+        }
       </section>
     }
 
     <!-- A section's heading, with how many problems the section holds. -->
-    <ng-template #headingTemplate let-section="section" let-heading="heading">
+    <ng-template #headingTemplate let-section="section">
       <h3 class="tm-studio-definition__heading" [id]="id + '-' + section">
-        {{ heading }}
+        {{ text('section.' + section) }}
         @if (state.checks()?.count(section); as count) {
           <span class="tm-studio-definition__count">{{ problems(count) }}</span>
         }
@@ -220,20 +244,20 @@ let nextId = 0;
     </ng-template>
 
     <!-- A term list's section. -->
-    <ng-template #termsTemplate let-list="list" let-heading="heading">
+    <ng-template #termsTemplate let-list="list">
       <section class="tm-studio-definition__section" [attr.data-section]="list" [attr.aria-labelledby]="id + '-' + list">
-        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: list, heading: heading }" />
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: list }" />
         @if (list === 'attributes') {
           <p class="tm-studio-definition__hint">{{ text('attributesHint') }}</p>
         }
-        <tm-studio-terms [list]="list" [heading]="heading" />
+        <tm-studio-terms [list]="list" [heading]="text('section.' + list)" />
       </section>
     </ng-template>
 
     <!-- Having: the groups to keep. -->
     <ng-template #havingTemplate>
       <section class="tm-studio-definition__section" data-section="having" [attr.aria-labelledby]="id + '-having'">
-        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'having', heading: text('section.having') }" />
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'having' }" />
         <tm-expression-editor
           #havingEditor
           clause="having"
@@ -244,7 +268,7 @@ let nextId = 0;
           [ariaLabel]="text('section.having')"
           [placeholder]="text('havingPlaceholder')"
           [value]="havingText()"
-          (valueChange)="setBlock({ having: $event === '' ? undefined : $event })"
+          (valueChange)="setBlock('having', $event || undefined)"
         />
       </section>
     </ng-template>
@@ -252,28 +276,28 @@ let nextId = 0;
     <!-- Top: a list's or a summary's or a chart's row cap. -->
     <ng-template #topTemplate>
       <tm-form-field data-section="top" [label]="text('section.top')" [hint]="text('topHint', { max: topMax() })" size="sm">
-        <input tmNumber [value]="topValue()" (valueChange)="setBlock({ top: $event ?? undefined })" [min]="1" [max]="topMax()" [readonly]="!state.editable()" />
+        <input tmNumber [value]="topValue()" (valueChange)="setBlock('top', $event ?? undefined)" [min]="1" [max]="topMax()" [readonly]="!state.editable()" />
       </tm-form-field>
     </ng-template>
 
     <!-- Order by: a list's or a summary's order items, each a column or an expression, ascending or descending. -->
     <ng-template #orderBy>
       <section class="tm-studio-definition__section" data-section="orderBy" [attr.aria-labelledby]="id + '-orderBy'">
-        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy', heading: text('section.orderBy') }" />
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'orderBy' }" />
         @for (order of orders(); track $index; let index = $index) {
           <div class="tm-studio-definition__order" role="group" [attr.data-order]="index" [attr.aria-label]="text('order.item', { n: index + 1 })">
             <div class="tm-studio-definition__row">
-              <tm-select size="sm" [value]="orderKey(order)" (valueChange)="setOrderKey(index, $event)" [aria-label]="text('order.by')">
+              <tm-select size="sm" [value]="orderKey(order)" [readonly]="!state.editable()" (valueChange)="setOrderKey(index, $event)" [aria-label]="text('order.by')">
                 @for (column of state.terms('columns'); track $index; let at = $index) {
-                  <tm-option [value]="'t' + at" [label]="state.labelOf(column)">{{ state.labelOf(column) }}</tm-option>
+                  <tm-option [value]="'t' + at" [label]="state.labelOf(column)" />
                 }
-                <tm-option value="expr" [label]="text('order.expression')">{{ text('order.expression') }}</tm-option>
+                <tm-option value="expr" [label]="text('order.expression')" />
               </tm-select>
-              <tm-select size="sm" [value]="order.desc === true ? 'desc' : 'asc'" (valueChange)="setOrder(index, { desc: $event === 'desc' || undefined })" [aria-label]="text('order.direction')">
-                <tm-option value="asc" [label]="text('order.ascending')">{{ text('order.ascending') }}</tm-option>
-                <tm-option value="desc" [label]="text('order.descending')">{{ text('order.descending') }}</tm-option>
+              <tm-select size="sm" [value]="order.desc === true ? 'desc' : 'asc'" [readonly]="!state.editable()" (valueChange)="setOrder(index, 'desc', $event === 'desc' || undefined)" [aria-label]="text('order.direction')">
+                <tm-option value="asc" [label]="text('order.ascending')" />
+                <tm-option value="desc" [label]="text('order.descending')" />
               </tm-select>
-              <button type="button" tmButton variant="ghost" size="sm" [attr.aria-label]="text('order.remove', { n: index + 1 })" (click)="removeOrder(index)">
+              <button type="button" tmButton variant="ghost" size="sm" [attr.aria-label]="text('order.remove', { n: index + 1 })" [disabled]="state.readOnly()" (click)="removeOrder(index)">
                 <tm-icon [svg]="removeGlyph" />
               </button>
             </div>
@@ -285,9 +309,10 @@ let nextId = 0;
                 [draft]="state.checks()?.draftOf(orderPointer(index))"
                 [root]="state.root()"
                 [rows]="1"
+                [readonly]="!state.editable()"
                 [ariaLabel]="text('order.expression')"
                 [value]="order.expr ?? ''"
-                (valueChange)="setOrder(index, { expr: $event })"
+                (valueChange)="setOrder(index, 'expr', $event)"
               />
             }
           </div>
@@ -302,62 +327,55 @@ let nextId = 0;
     <!-- A chart's options: legend, stacking, markers, labels, palette, the axis range and the thresholds. -->
     <ng-template #chartOptionsTemplate>
       <section class="tm-studio-definition__section" data-section="options" [attr.aria-labelledby]="id + '-options'">
-        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'options', heading: text('section.options') }" />
-        <tm-form-field [label]="text('options.legend')" size="sm">
-          <tm-select size="sm" [value]="chartOptions().legend ?? 'auto'" (valueChange)="setOptions({ legend: $event === 'auto' ? undefined : $event })">
-            @for (value of legends; track value) {
-              <tm-option [value]="value" [label]="text('options.legendValue.' + value)">{{ text('options.legendValue.' + value) }}</tm-option>
-            }
-          </tm-select>
-        </tm-form-field>
-        <tm-form-field [label]="text('options.stack')" size="sm">
-          <tm-select size="sm" [value]="chartOptions().stack ?? 'none'" (valueChange)="setOptions({ stack: $event === 'none' ? undefined : $event })">
-            @for (value of stacks; track value) {
-              <tm-option [value]="value" [label]="text('options.stackValue.' + value)">{{ text('options.stackValue.' + value) }}</tm-option>
-            }
-          </tm-select>
-        </tm-form-field>
-        <tm-switch [checked]="chartOptions().markers === true" (checkedChange)="setOptions({ markers: $event || undefined })">{{ text('options.markers') }}</tm-switch>
-        <tm-switch [checked]="chartOptions().labels === true" (checkedChange)="setOptions({ labels: $event || undefined })">{{ text('options.labels') }}</tm-switch>
-        <tm-form-field [label]="text('options.palette')" size="sm">
-          <tm-select size="sm" [value]="chartOptions().palette ?? 'categorical'" (valueChange)="setOptions({ palette: $event === 'categorical' ? undefined : $event })">
-            @for (value of palettes; track value) {
-              <tm-option [value]="value" [label]="text('options.paletteValue.' + value)">{{ text('options.paletteValue.' + value) }}</tm-option>
-            }
-          </tm-select>
-        </tm-form-field>
+        <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'options' }" />
+        <ng-container *ngTemplateOutlet="choiceTemplate; context: { option: 'legend', values: legends }" />
+        <ng-container *ngTemplateOutlet="choiceTemplate; context: { option: 'stack', values: stacks }" />
+        @for (option of ['markers', 'labels']; track option) {
+          <tm-switch [checked]="chartOptions()[option] === true" [readonly]="!state.editable()" (checkedChange)="setOption(option, $event || undefined)">{{ text('options.' + option) }}</tm-switch>
+        }
+        <ng-container *ngTemplateOutlet="choiceTemplate; context: { option: 'palette', values: palettes }" />
         <div class="tm-studio-definition__row">
-          <tm-form-field [label]="text('options.min')" size="sm">
-            <input tmNumber [value]="chartOptions().min ?? null" (valueChange)="setOptions({ min: $event ?? undefined })" [placeholder]="text('options.automatic')" />
-          </tm-form-field>
-          <tm-form-field [label]="text('options.max')" size="sm">
-            <input tmNumber [value]="chartOptions().max ?? null" (valueChange)="setOptions({ max: $event ?? undefined })" [placeholder]="text('options.automatic')" />
-          </tm-form-field>
+          @for (option of ['min', 'max']; track option) {
+            <tm-form-field [label]="text('options.' + option)" size="sm">
+              <input tmNumber [value]="$any(chartOptions()[option] ?? null)" [readonly]="!state.editable()" (valueChange)="setOption(option, $event ?? undefined)" [placeholder]="text('options.automatic')" />
+            </tm-form-field>
+          }
         </div>
         <div class="tm-studio-definition__thresholds" role="group" [attr.aria-label]="text('options.thresholds')">
-          @for (threshold of chartOptions().thresholds ?? []; track $index; let index = $index) {
+          @for (threshold of thresholds(); track $index; let index = $index) {
             <div class="tm-studio-definition__row" role="group" [attr.aria-label]="text('options.threshold', { n: index + 1 })">
               <tm-form-field [label]="text('options.value')" size="sm">
-                <input tmNumber [value]="threshold.value" (valueChange)="setThreshold(index, { value: $event ?? 0 })" />
+                <input tmNumber [value]="threshold.value" [readonly]="!state.editable()" (valueChange)="setThreshold(index, { value: $event ?? 0 })" />
               </tm-form-field>
               <tm-form-field [label]="text('options.tone')" size="sm">
-                <tm-select size="sm" [value]="threshold.tone" (valueChange)="setThreshold(index, { tone: $event })">
+                <tm-select size="sm" [value]="threshold.tone" [readonly]="!state.editable()" (valueChange)="setThreshold(index, { tone: $event })">
                   @for (tone of tones; track tone) {
-                    <tm-option [value]="tone" [label]="text('options.toneValue.' + tone)">{{ text('options.toneValue.' + tone) }}</tm-option>
+                    <tm-option [value]="tone" [label]="text('options.toneValue.' + tone)" />
                   }
                 </tm-select>
               </tm-form-field>
-              <button type="button" tmButton variant="ghost" size="sm" [attr.aria-label]="text('options.removeThreshold', { n: index + 1 })" (click)="removeThreshold(index)">
+              <button type="button" tmButton variant="ghost" size="sm" [attr.aria-label]="text('options.removeThreshold', { n: index + 1 })" [disabled]="state.readOnly()" (click)="removeThreshold(index)">
                 <tm-icon [svg]="removeGlyph" />
               </button>
             </div>
           }
-          <button type="button" tmButton variant="ghost" size="sm" class="tm-studio-definition__add" (click)="addThreshold()">
+          <button type="button" tmButton variant="ghost" size="sm" class="tm-studio-definition__add" [disabled]="state.readOnly()" (click)="addThreshold()">
             <tm-icon [svg]="addGlyph" />
             {{ text('options.addThreshold') }}
           </button>
         </div>
       </section>
+    </ng-template>
+
+    <!-- A chart option chosen from a list, whose first value is the default and is not written. -->
+    <ng-template #choiceTemplate let-option="option" let-values="values">
+      <tm-form-field [label]="text('options.' + option)" size="sm">
+        <tm-select size="sm" [value]="chartOptions()[option] ?? values[0]" [readonly]="!state.editable()" (valueChange)="setOption(option, $event === values[0] ? undefined : $event)">
+          @for (value of values; track value) {
+            <tm-option [value]="value" [label]="text('options.' + option + 'Value.' + value)" />
+          }
+        </tm-select>
+      </tm-form-field>
     </ng-template>
   `,
   styles: `
@@ -480,7 +498,10 @@ export class TmStudioDefinition {
   protected readonly chart: Signal<TmReportChart> = computed(() => this.document().chart ?? ({ type: 'column', dimensions: [] } as unknown as TmReportChart));
 
   /** The chart's options. */
-  protected readonly chartOptions: Signal<TmReportChartOptions> = computed(() => this.chart().options ?? {});
+  protected readonly chartOptions: Signal<TmBlockMembers> = computed(() => (this.chart().options ?? {}) as TmBlockMembers);
+
+  /** The chart's thresholds. */
+  protected readonly thresholds = computed(() => this.chart().options?.thresholds ?? []);
 
   /** The having's text. */
   protected readonly havingText = computed(() => (typeof this.block()['having'] === 'string' ? (this.block()['having'] as string) : ''));
@@ -496,6 +517,9 @@ export class TmStudioDefinition {
 
   /** The drill-through columns, as a set for the picker. */
   protected readonly drill = computed(() => new Set(this.document().drillColumns ?? []));
+
+  /** The drill-through columns' labels, one to a line, as a report the user may only view shows them. */
+  protected readonly drillText = computed(() => (this.document().drillColumns ?? []).map((path) => this.state.labelOf({ path })).join('\n'));
 
   // Spec 0033 §3.4 rule 6: totals need a measure.
   /** Why the totals switch is unavailable: the summary has no measure; `null` when it has one. */
@@ -593,45 +617,25 @@ export class TmStudioDefinition {
   }
 
   /**
-   * Writes members of the active type's block; an `undefined` member is removed.
+   * Writes a member of the active type's block.
    *
-   * @param patch - The members.
+   * @param name - The member.
+   * @param value - Its value; `undefined` removes it.
    */
-  protected setBlock(patch: TmBlockMembers): void {
+  protected setBlock(name: string, value: unknown): void {
     const block = ɵTM_STUDIO_BLOCKS[this.state.kind()];
-    this.state.edit((document) => {
-      const next = { ...(document[block] as TmBlockMembers | undefined), ...patch } as Record<string, unknown>;
-      for (const name of Object.keys(patch)) {
-        if (next[name] === undefined) {
-          delete next[name];
-        }
-      }
-      return { ...document, [block]: next };
-    });
+    this.state.edit((document) => ({ ...document, [block]: withMember(document[block] as TmBlockMembers | undefined, name, value) }));
   }
 
   /**
-   * Writes members of the chart.
+   * Writes one of the chart's options; empty options go.
    *
-   * @param patch - The members.
+   * @param name - The option.
+   * @param value - Its value; `undefined` removes it.
    */
-  protected setChart(patch: Partial<Record<keyof TmReportChart, unknown>>): void {
-    this.setBlock(patch);
-  }
-
-  /**
-   * Writes members of the chart's options; an `undefined` member is removed, and empty options go.
-   *
-   * @param patch - The members.
-   */
-  protected setOptions(patch: Partial<Record<keyof TmReportChartOptions, unknown>>): void {
-    const next = { ...this.chartOptions(), ...patch } as Record<string, unknown>;
-    for (const name of Object.keys(patch)) {
-      if (next[name] === undefined) {
-        delete next[name];
-      }
-    }
-    this.setChart({ options: Object.keys(next).length === 0 ? undefined : next });
+  protected setOption(name: string, value: unknown): void {
+    const next = withMember(this.chartOptions(), name, value);
+    this.setBlock('options', Object.keys(next).length === 0 ? undefined : next);
   }
 
   /**
@@ -641,13 +645,15 @@ export class TmStudioDefinition {
    * @param patch - Its members.
    */
   protected setThreshold(index: number, patch: Partial<TmReportThreshold>): void {
-    const thresholds = (this.chartOptions().thresholds ?? []).map((threshold, at) => (at === index ? { ...threshold, ...patch } : threshold));
-    this.setOptions({ thresholds });
+    this.setOption(
+      'thresholds',
+      this.thresholds().map((threshold, at) => (at === index ? { ...threshold, ...patch } : threshold)),
+    );
   }
 
   /** Adds a threshold at zero, positive. */
   protected addThreshold(): void {
-    this.setOptions({ thresholds: [...(this.chartOptions().thresholds ?? []), { value: 0, tone: 'positive' }] });
+    this.setOption('thresholds', [...this.thresholds(), { value: 0, tone: 'positive' }]);
   }
 
   /**
@@ -656,8 +662,8 @@ export class TmStudioDefinition {
    * @param index - The threshold.
    */
   protected removeThreshold(index: number): void {
-    const thresholds = (this.chartOptions().thresholds ?? []).filter((_, at) => at !== index);
-    this.setOptions({ thresholds: thresholds.length === 0 ? undefined : thresholds });
+    const thresholds = this.thresholds().filter((_, at) => at !== index);
+    this.setOption('thresholds', thresholds.length === 0 ? undefined : thresholds);
   }
 
   /**
@@ -686,26 +692,14 @@ export class TmStudioDefinition {
   }
 
   /**
-   * Changes an order item; an `undefined` member is removed.
+   * Writes a member of an order item.
    *
    * @param index - The item.
-   * @param patch - Its members.
+   * @param name - The member.
+   * @param value - Its value; `undefined` removes it.
    */
-  protected setOrder(index: number, patch: Partial<Record<keyof TmReportOrder, unknown>>): void {
-    this.#setOrders(
-      this.orders().map((item, at) => {
-        if (at !== index) {
-          return item;
-        }
-        const next = { ...item, ...patch } as Record<string, unknown>;
-        for (const name of Object.keys(patch)) {
-          if (next[name] === undefined) {
-            delete next[name];
-          }
-        }
-        return next as TmReportOrder;
-      }),
-    );
+  protected setOrder(index: number, name: keyof TmReportOrder, value: unknown): void {
+    this.#setOrders(this.orders().map((item, at) => (at === index ? withMember(item as TmBlockMembers, name, value) : item) as TmReportOrder));
   }
 
   /** Adds an order item on the first column, else on an expression. */
@@ -740,6 +734,6 @@ export class TmStudioDefinition {
    * @param orders - The items.
    */
   #setOrders(orders: readonly TmReportOrder[]): void {
-    this.setBlock({ orderBy: orders.length === 0 ? undefined : orders });
+    this.setBlock('orderBy', orders.length === 0 ? undefined : orders);
   }
 }

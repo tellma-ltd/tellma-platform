@@ -121,6 +121,8 @@ export const tmRolesPart: TmEntityDeclaration = tmEntity('core.Role', {
   orderBy: 'Name',
   // The members list shows each member's name, state and Active: a user's write makes a remembered role read again.
   embeds: ['core.User'],
+  // The permissions grid's Review and confirm runs it on one filter; it is no command of its own.
+  actions: [{ name: 'confirm-filters', visible: () => false, bulk: false }],
 });
 
 /**

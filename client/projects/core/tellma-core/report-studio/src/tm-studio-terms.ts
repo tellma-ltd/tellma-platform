@@ -55,6 +55,7 @@ let nextId = 0;
       [itemLabel]="labelOf"
       [accepts]="accepts()"
       [ariaLabel]="heading()"
+      [readonly]="state.readOnly()"
       (received)="onReceived($event.payload, $event.index)"
     >
       <ng-template tmReorderItem [tmReorderItemOf]="terms()" let-term>
@@ -68,8 +69,8 @@ let nextId = 0;
             [attr.aria-labelledby]="labelledBy(term)"
             (click)="toggle(term)"
           >
-            <!-- The name: "Edit" with the label, then the expression and the tags as shown. -->
-            <span class="tm-studio-terms__hidden" [id]="partId(term, 'name')">{{ state.text('item.open', { label: labelOf(term) }) }}</span>
+            <!-- The name: "Edit" with the label, or the label alone when nothing can be edited, then the expression and the tags as shown. -->
+            <span class="tm-studio-terms__hidden" [id]="partId(term, 'name')">{{ state.readOnly() ? labelOf(term) : state.text('item.open', { label: labelOf(term) }) }}</span>
             <span class="tm-studio-terms__label" aria-hidden="true">{{ labelOf(term) }}</span>
             <span class="tm-studio-terms__expr" dir="ltr" [id]="partId(term, 'expr')">{{ textOf(term) }}</span>
             @if (tagsOf(term); as tags) {
@@ -97,12 +98,14 @@ let nextId = 0;
         </div>
       </ng-template>
       <ng-template tmReorderEmpty>
-        <p class="tm-studio-terms__empty">{{ state.text('empty') }}</p>
+        @if (!state.readOnly()) {
+          <p class="tm-studio-terms__empty">{{ state.text('empty') }}</p>
+        }
       </ng-template>
     </tm-reorder-list>
 
     <!-- A summary's columns end in a zone that adds a dropped field's sum, or its count. -->
-    @if (list() === 'columns' && state.kind() === 'Summary') {
+    @if (list() === 'columns' && state.kind() === 'Summary' && !state.readOnly()) {
       <div class="tm-studio-terms__sum" tmDropTarget [accepts]="sumAccepts()" (dropped)="onSum($event)">
         {{ state.text('dropSum') }}
       </div>
@@ -161,6 +164,7 @@ let nextId = 0;
       font: inherit;
       text-align: start;
       cursor: pointer;
+      user-select: text;
     }
 
     .tm-studio-terms__open:hover {

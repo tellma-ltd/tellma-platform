@@ -2758,7 +2758,8 @@ built-in actions as well as saves.
 | `Permissions.UnknownSecurable` | a pair no securable registers; `(*, A)` when no resource registers `A` (`resource`, `action`) |
 | `Permissions.FilterNotSupported` | a filter on `*` or on a securable without a filter root |
 | `Permissions.FilterTooLong` | a filter beyond `MaxFilterLength` (`maxLength`) |
-| `Permissions.FilterVersionUnsupported` | an unchanged filter whose stored stamp this engine does not compile (`version`, `minimum`) |
+| `Permissions.FilterVersionUnsupported` | an unchanged filter whose stored stamp this engine does not compile, or the confirmation of one stamped by a newer engine (`version`, `minimum`) |
+| `Permissions.FilterChanged` | the confirmation of a filter that is not what its reviewer read: its text, its permission's resource or action, or its role differs |
 | `Permissions.FilterLocalized` | a filter that reads a localized field, such as `Name`, in any tenant: what the role grants would follow each user's language (`field`, and `slots`, the numbered fields to name instead) |
 | `Permissions.FilterInvalid` | a blank filter, or one the engine does not validate against the tenant's current schema as a predicate over the root: one error per diagnostic, each with its `code` and arguments |
 | `Permissions.WildcardResourceOnPublicRole` | a permission on `*` of a public role |
@@ -2766,11 +2767,21 @@ built-in actions as well as saves.
 | `Roles.AdministratorImmutable` | the administrator role made public, deactivated, deleted or stripped of its `*` × `*` grant |
 | `Roles.HasMembers` | a delete of a role that has members |
 | `Roles.TooManyPermissions` | more permissions than `MaxPermissionsPerRole` (`max`) |
-| `Permissions.EscalationBeyondSelf` | a new or changed permission the caller does not hold unrestricted; every permission of a role the save makes public |
+| `Permissions.EscalationBeyondSelf` | a new or changed permission the caller does not hold unrestricted; every permission of a role the save makes public; a permission whose filter is confirmed |
 
 A filter's stamp follows its text: a new row, a changed text or a missing stamp takes the running
 language version, and unchanged text keeps the stamp it was affirmed under. The filter-root rule is
 the drift classifier's, so a permission the rules accept never drifts on the deployment that saved it.
+
+A save never moves the stamp of an unchanged text, so a filter whose version this engine no longer
+compiles is affirmed by a person: `POST …/roles/confirm-filters` takes the roles' ids and the
+`filters`, each `{ "permissionId", "resource", "action", "isPublic", "filter", "modifiedAt" }`: the
+permission's pair and text, and its role's public switch and modification time, as the person read
+them. A permission is listed once. It asks for the role save's grant and recent sign-in and runs
+the escalation test on every filter. It validates the stored text under the running version, and
+only then moves the stamp, stamps the role as modified by the caller and moves the permissions tag.
+Anything that differs from what is stored is refused, and so is any change to the role that commits
+while the confirmation runs. A refusal leaves every stamp as it was. Agents cannot call it.
 
 The escalation test (`AccessDelegation`) lets a caller hand out a pair only when their own set holds
 an unrestricted grant, current now, that covers it: the pair itself, the resource's `*` action, the

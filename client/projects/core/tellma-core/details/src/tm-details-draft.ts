@@ -336,6 +336,7 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
       record.view.tabs();
       const cells = held();
       const staged = uploads(model);
+      // A new base writes the draft again: it has its own stamp, or the draft's restore would meet a conflict with it.
       if (record.mode() !== 'view' && (model !== record.base() || cells.length > 0)) {
         written = true;
         untracked(() => write(staged));

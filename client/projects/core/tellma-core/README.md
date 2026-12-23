@@ -275,8 +275,10 @@ goes back to the report's own page (`tm-details-page`'s `cancelUrl`), as leaving
 any details page: through Back when the studio opened from that page, so no second entry of it is
 left in history, else in place of the studio's entry; should the way be refused, the report stays
 in the studio in view mode; a
-report the user may not edit shows read-only, its panel inert, with a "Save a copy" link to the
-create hatch with `?clone=` when the user may create a report.
+report the user may not edit shows read-only: the same panel, whose terms, expressions, parameters
+and settings are there to read, reach by keyboard, search and copy, with every control read-only or
+disabled and nothing to drag, under a notice that says why and a "Save a copy" link to the create
+hatch with `?clone=` when the user may create a report.
 
 From `md` the panel and the preview sit side by side across a `tm-splitter`; below, a segmented
 control switches between them. The panel's two columns, the fields and the definition, each
@@ -302,7 +304,8 @@ or its property's named enum (shown by default for a path to an enum property), 
 turned off); a change of the display or the expression drops the format members it no longer
 shows. The preview is a `tm-report-host` over an unnamed inline report.
 
-The checks load in a chunk of their own once the browser is idle. On every keystroke they run the
+The checks load in a chunk of their own once the browser is idle, or at the first edit when that
+comes first. On every keystroke they run the
 lexer and the structural rules the save's validator applies (the term counts, paths, trees, Top,
 a chart's dimensions and measure, the order items' columns, and the parameters' keys and count),
 under the validator's own codes and pointers. One Queryex draft checks every expression of the
@@ -1380,7 +1383,7 @@ it). Its columns:
 | (status) | a marker whose text says what is wrong with the row (its first error) or why its stored grant does nothing (the read's `problems` extra) |
 | Resource | the securables by feature, "All resources" first; a public role cannot pick it. A change to a resource that lacks the row's action, picked, pasted, filled down or deleted, clears the action in the same undo step (the grid's `dependentEdits`). A picker closed without a pick on the placeholder row adds no row |
 | Action | the resource's actions in the registry's order, then "All actions"; a pair that needs identity confirmation shows a shield |
-| Filter | the filter, mono and left to right; its pane holds `tm-expression-editor`, which checks the filter as a role's save would as the user types, under a hint that names the records it covers. A pair that takes no filter reads "All records", read-only; F2 opens a read-only cell's pane read-only |
+| Filter | the filter, mono and left to right; its pane holds `tm-expression-editor`, which checks the filter as a role's save would as the user types, under a hint that names the records it covers. A pair that takes no filter reads "All records", read-only; F2 opens a read-only cell's pane read-only. A filter written in an older version of the expression language shows a Review and confirm button to a user who may edit the role, in view mode too: the pane then says so under the text, and Confirm sends the text, pair and public switch the user read, which the server compares with what it stores and validates before it alone moves the version. While an unsaved edit shows another pair or public switch, Confirm is disabled and the pane says what to put back. Unsaved edits stay |
 | Notes | the notes |
 
 A row whose pair names no wildcard links to the access page's holders of the pair: an icon link at
@@ -2168,8 +2171,10 @@ refresh interval, its type's settings editor (whose inputs are `TmWidgetSettings
 the source of each report parameter: the same-key dashboard parameter, another one, a fixed value or
 the report's default, which it refuses for a required parameter with no default. The dashboard's
 settings dialog edits the titles, code, refresh interval and the parameters, and names the tiles a
-parameter feeds before removing it. Both dialogs edit the working copy as the user types, and Done
-closes them. A refused Save's problems land on the tiles (a row's problem marks its tile, and its
+parameter feeds before removing it. Both dialogs edit the working copy as the user types. Done keeps
+what they changed; Cancel, Escape and any other way out put the working copy back as it was when the
+dialog opened, the bindings a parameter's rename or removal rewrote included, and a settings editor
+that writes after its dialog closed changes nothing. A refused Save's problems land on the tiles (a row's problem marks its tile, and its
 summary item focuses the tile's grip), on the dialogs' fields, and in the summary, which words a
 stored report the saver cannot read as `Dashboard_ReportInvisible`; the editor reports
 `tm.dashboard.edited` once per operation and way, and `tm.dashboard.saved` with each Save's outcome.

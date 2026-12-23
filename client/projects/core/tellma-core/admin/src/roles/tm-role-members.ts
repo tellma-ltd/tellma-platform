@@ -18,7 +18,6 @@ import { tmRegisterAdminStrings } from '../tm-admin-strings';
 import { tmMembershipWindowAt, tmMembershipWindowText, tmNextWindowBoundary } from '../users/tm-membership-window';
 import { ɵinjectTmMembershipWindowWords } from '../users/tm-membership-window-words';
 import { TM_USER_STATE_TONES } from '../users/tm-user-state';
-import { tmRegisterRoleStrings } from './tm-role-strings';
 
 // A role's members (spec 0032 §5.4): the record's `members` extra, the
 // memberships that have not ended, current or scheduled, of users the
@@ -29,6 +28,19 @@ import { tmRegisterRoleStrings } from './tm-role-strings';
 // once there are more than 20; a line says when the list is cut at the
 // cap. A public role lists no one, since it applies to every active user;
 // a reader who may not read users sees a line saying so.
+
+/** The members list's English strings, under `tm.admin.roles.memberList`: this chunk registers them, so no other carries them. */
+export const TM_ROLE_MEMBERS_STRINGS_EN = {
+  capped: 'Showing the first {n} members.',
+  search: 'Search members',
+  add: "Add a role to a user from the user's page.",
+  hidden: "You can't see this role's members.",
+  // A reader who may read some users alone: the line over the members they may see, and the text with none of them.
+  partial: 'You can only see members you have permission to view.',
+  noneVisible: 'No members are visible to you.',
+  none: 'This role has no members.',
+  noMatch: 'No members match.',
+};
 
 /** The extra the list reads. */
 const MEMBERS = 'members';
@@ -240,11 +252,11 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
     } @else {
       @if (partial() && members().length > 0) {
         <!-- A reader who may read some users alone: said whether or not the role has members beyond the ones listed -->
-        <p class="tm-role-members__line">{{ text('membersPartial') }}</p>
+        <p class="tm-role-members__line">{{ text('memberList.partial') }}</p>
       }
       @if (members().length >= searchFrom) {
         <!-- A long list's search, by name or email -->
-        <tm-search-field class="tm-role-members__search" [ariaLabel]="text('searchMembers')" [placeholder]="text('searchMembers')" [(value)]="query" />
+        <tm-search-field class="tm-role-members__search" [ariaLabel]="text('memberList.search')" [placeholder]="text('memberList.search')" [(value)]="query" />
       }
 
       <!-- The frame keeps its height -->
@@ -289,17 +301,17 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
           <tm-grid-column key="notes" [header]="notesHeader()" [width]="280" />
 
           <!-- No members, or none the search matches -->
-          <span *tmGridEmpty>{{ text(members().length > 0 ? 'noMatch' : partial() ? 'noneVisible' : 'noMembers') }}</span>
+          <span *tmGridEmpty>{{ text('memberList.' + (members().length > 0 ? 'noMatch' : partial() ? 'noneVisible' : 'none')) }}</span>
         </tm-grid>
       </div>
 
       @if (members().length >= cap) {
         <!-- The server returns the first 500 by name -->
-        <p class="tm-role-members__line">{{ text('membersCapped', { n: cap }) }}</p>
+        <p class="tm-role-members__line">{{ text('memberList.capped', { n: cap }) }}</p>
       }
       <!-- Memberships are edited on the user's page -->
       <p class="tm-role-members__line">
-        <a [routerLink]="usersPage()">{{ text('addMembers') }}</a>
+        <a [routerLink]="usersPage()">{{ text('memberList.add') }}</a>
       </p>
     }
   `,
@@ -367,7 +379,7 @@ export class TmRoleMembers {
       return 'publicHint';
     }
     // A stored role read without the extra: the server left it out, as it does for a reader who may read no user.
-    return entity !== undefined && this.#details.id() !== null && !Object.hasOwn(this.#details.extras(), MEMBERS) ? 'membersHidden' : null;
+    return entity !== undefined && this.#details.id() !== null && !Object.hasOwn(this.#details.extras(), MEMBERS) ? 'memberList.hidden' : null;
   });
 
   /** Whether the reader may read some users alone, themselves included, so the server lists those members alone. */
@@ -439,7 +451,7 @@ export class TmRoleMembers {
   /** Registers the strings, and re-renders the Period at the next boundary among the rows. */
   constructor() {
     tmRegisterAdminStrings(this.#l10n);
-    tmRegisterRoleStrings(this.#l10n);
+    this.#l10n.ɵregisterStrings('admin.roles.memberList', TM_ROLE_MEMBERS_STRINGS_EN);
 
     // --- The Period re-renders at the next boundary among the rows ---
     effect((onCleanup) => {

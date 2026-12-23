@@ -3,10 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Collections.Frozen;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
@@ -18,11 +21,13 @@ namespace Tellma.Core.Users
     // The service is spec 0018 §4's RoleService: spec 0014 §3.7's duplicate-permission collapse and
     // §4.3's two details extras, which the role page reads in the details read's one round trip. The
     // access rules of spec 0014 §8.4 are a separate component, so a distribution leaf cannot drop them.
+    // They judge the confirmation of filters too (§3.7 rule 4); its method here only writes the stamps.
     /// <summary>
     ///     The roles' stack service: the standard operations over the tenant's roles and their
-    ///     permissions, closed over the distribution's role leaf, and two details extras for the
-    ///     role's page: its members and its drifted permissions. The access rules that keep the
-    ///     roles' writes safe run beside it as a component of the stack.
+    ///     permissions, closed over the distribution's role leaf, the action that confirms filters
+    ///     written in an older version of the query language, and two details extras for the role's
+    ///     page: its members and its drifted permissions. The access rules that keep the roles'
+    ///     writes safe run beside it as a component of the stack.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -48,6 +53,9 @@ namespace Tellma.Core.Users
     public class RoleService<TRole>(IEntityPipelineFactory factory, RoleServiceDependencies dependencies) : EntityService<TRole>(factory)
         where TRole : Role
     {
+        /// <summary>The action that affirms reviewed filters under the current version of the query language.</summary>
+        public const string ConfirmFiltersAction = "confirm-filters";
+
         /// <summary>The name of the details extra that lists the roles' members.</summary>
         public const string MembersExtra = "members";
 
@@ -56,6 +64,9 @@ namespace Tellma.Core.Users
 
         /// <summary>The most rows the members extra carries.</summary>
         public const int MaxMembers = 500;
+
+        /// <summary>The tables a confirmation of filters writes.</summary>
+        private static readonly FrozenSet<TableName> ConfirmationWrites = new TableName[] { new("core", "Roles"), new("core", "Permissions") }.ToFrozenSet();
 
         /// <summary>The membership's navigation to its user.</summary>
         private const string MembershipUser = "User";
@@ -84,6 +95,65 @@ namespace Tellma.Core.Users
 
         /// <summary>What the service needs from the platform beyond its pipeline.</summary>
         private readonly RoleServiceDependencies _dependencies = dependencies ?? throw new ArgumentNullException(nameof(dependencies));
+
+        /// <summary>
+        ///     Affirms filters under the current version of the query language, their text unchanged:
+        ///     each permission's stamp moves to it, and its role is stamped as modified by the caller.
+        ///     Nothing is written unless every filter is still the text the caller reviewed and
+        ///     validates under that version.
+        /// </summary>
+        /// <remarks>
+        ///     It takes the role save's permission and sign-in, and the caller must hold each permission
+        ///     they confirm, as if they were adding it. It is a person's review, so it is kept off the
+        ///     agent tools.
+        /// </remarks>
+        /// <param name="context">The action's context.</param>
+        /// <param name="arguments">The filters, each with the text the caller reviewed.</param>
+        /// <returns>A task that completes when the statements are composed.</returns>
+        [EntityAction(
+            ConfirmFiltersAction,
+            Action = AccessActions.Save,
+            LoadChildren = true,
+            Mcp = McpExposure.Hidden,
+            Description = "Confirms filters written in an older version of the expression language, under the current one.")]
+        public async Task ConfirmFiltersAsync(ActionContext<TRole, int> context, ConfirmFiltersArguments arguments)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(arguments);
+            await context.Loader.LoadAsync().ConfigureAwait(false);
+
+            // --- The access rules judge the filters beside this; an error of theirs keeps the persist from running ---
+            HashSet<int> confirmed = [.. arguments.Filters.Select(static filter => filter.PermissionId)];
+            foreach (TRole role in context.Entities)
+            {
+                List<IdList> permissions = [.. (role.Permissions ?? []).Where(permission => confirmed.Contains(permission.Id)).Select(static permission => new IdList { Id = permission.Id })];
+                if (permissions.Count > 0)
+                {
+                    ComposeConfirmation(context.Batch, role, permissions);
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Appends the statement that stamps a role and its confirmed permissions, only while the
+        ///     role is as it was loaded: any save of the role or its permissions moves its modification
+        ///     time, so the text, the resource and the action judged are the ones stamped.
+        /// </summary>
+        /// <param name="batch">The action's batch.</param>
+        /// <param name="role">The role as loaded.</param>
+        /// <param name="permissions">The ids of its confirmed permissions.</param>
+        private static void ComposeConfirmation(IDataBatch batch, TRole role, List<IdList> permissions)
+        {
+            // The code is AccessCodes.FilterChanged; a THROW's message is a literal.
+            _ = batch.Sql(
+                $"""
+                UPDATE [core].[Roles] SET [ModifiedAt] = SYSUTCDATETIME(), [ModifiedById] = @tm_UserId WHERE [Id] = {role.Id} AND [ModifiedAt] = {role.ModifiedAt};
+                IF @@ROWCOUNT <> 1 THROW 50422, N'Permissions.FilterChanged', 1;
+                UPDATE [core].[Permissions] SET [FilterQueryexVersion] = {QueryexLanguage.Version}
+                WHERE [RoleId] = {role.Id} AND [Id] IN (SELECT K.[Id] FROM {permissions} AS K);
+                """,
+                new SqlOptions(writes: ConfirmationWrites));
+        }
 
         /// <summary>Preprocesses a save: the base's preprocessing, then each role's exact duplicate permissions collapsed to one row.</summary>
         /// <param name="context">The save's context; its rows have no final ids yet.</param>

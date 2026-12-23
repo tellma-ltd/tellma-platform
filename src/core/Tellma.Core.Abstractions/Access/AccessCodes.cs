@@ -178,11 +178,17 @@ namespace Tellma.Core.Abstractions.Access
         public const string FilterTooLong = "Permissions.FilterTooLong";
 
         /// <summary>
-        ///     An unchanged filter's stored query-language version is below the oldest this
-        ///     deployment compiles; re-entering the text affirms it. Arguments: <c>version</c>,
-        ///     <c>minimum</c>.
+        ///     An unchanged filter's stored query-language version is one this deployment does not
+        ///     compile; the <c>confirm-filters</c> action of the roles affirms the text under the
+        ///     current version. Arguments: <c>version</c>, <c>minimum</c>.
         /// </summary>
         public const string FilterVersionUnsupported = "Permissions.FilterVersionUnsupported";
+
+        /// <summary>
+        ///     A filter to confirm is not what the caller reviewed: its text, the permission's resource or
+        ///     action, or the role differs from what is stored, or the permission is gone.
+        /// </summary>
+        public const string FilterChanged = "Permissions.FilterChanged";
 
         /// <summary>A public role holds a permission on the wildcard resource.</summary>
         public const string WildcardResourceOnPublicRole = "Permissions.WildcardResourceOnPublicRole";

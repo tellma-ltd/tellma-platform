@@ -396,7 +396,7 @@
     <value>This permission can’t have a filter.</value>
   </data>
   <data name="Access_Problem_VersionUnsupported" xml:space="preserve">
-    <value>Re-enter the filter to confirm it.</value>
+    <value>This filter was written using an older version of the expression language. Review and confirm it.</value>
   </data>
   <data name="Access_Problem_FilterInvalid" xml:space="preserve">
     <value>The filter isn’t valid: {diagnostic}</value>
@@ -622,6 +622,9 @@
   </data>
   <data name="Core_Role_IsPublic" xml:space="preserve">
     <value>Public</value>
+  </data>
+  <data name="Core_Role_Action_ConfirmFilters" xml:space="preserve">
+    <value>Confirm filters</value>
   </data>
   <data name="Core_RoleMembership" xml:space="preserve">
     <value>Role membership</value>
@@ -1393,7 +1396,10 @@
     <value>Enter at most {maxLength, plural, one {# character} other {# characters}}.</value>
   </data>
   <data name="Permissions_FilterVersionUnsupported" xml:space="preserve">
-    <value>Re-enter this filter to confirm it under the current rules.</value>
+    <value>This filter was written using an older version of the expression language. Review and confirm it.</value>
+  </data>
+  <data name="Permissions_FilterChanged" xml:space="preserve">
+    <value>The role has changed since you opened this filter. Reload the role, then review the filter again.</value>
   </data>
   <data name="Permissions_WildcardResourceOnPublicRole" xml:space="preserve">
     <value>A public role can’t have a permission on everything.</value>

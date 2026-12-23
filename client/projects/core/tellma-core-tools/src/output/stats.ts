@@ -135,7 +135,7 @@ export class TmBuildGraph {
         path: path.replace(/\\/g, '/'),
         imports: (input.imports ?? [])
           .filter((edge) => edge.external !== true)
-                    .map((edge) => ({
+          .map((edge) => ({
             path: edge.path.replace(/\\/g, '/'),
             relative: /^\.\.?(?:[\\/]|$)/.test(edge.original ?? ''),
             ...(edge.kind === 'dynamic-import' && { dynamic: true }),
