@@ -590,7 +590,7 @@ describe('the report pages', () => {
     });
 
     it('leaves "Who has this" out of About for a user who may not query roles', async () => {
-      await start({ access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      await start({ access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
       document.querySelector<HTMLButtonElement>('tm-report-page-body [data-tm-about]')!.click();
       await tmSettleUntil(() => document.querySelector('[data-tm-about-panel]') !== null, 'About opens');

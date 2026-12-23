@@ -168,6 +168,7 @@ The provider's support team reads a tenant's support requests over the admin sur
 | Route | Answer |
 |---|---|
 | `GET tenants/{id}/support-requests?before=&take=` | A page of `AdminSupportRequest`, newest first by when each was sent (the higher number first between two sent at once): each request after the request `before` in that order, the last of the previous page (from the newest when absent), at most `take` (1 to 100, default 50), with its sender's name and email, the trace ids as a list, whether it has a screenshot and the document's size. A `take` or `before` out of range answers `400 bad-request`, and a `before` the tenant holds no request of answers `404 not-found`. Numbers are not issued in the order requests are sent, so the page is by time, not below a number. |
+| `GET tenants/{id}/support-requests/{requestId}` | One `AdminSupportRequest` by its number, as the list shows it. The page is for browsing; this answers "request 1042, tenant 17", and a link to one request. |
 | `GET tenants/{id}/support-requests/{requestId}/dump` | The diagnostic document exactly as stored, `application/json`, as the attachment `support-request-{id}-{requestId}.json`. |
 | `GET tenants/{id}/support-requests/{requestId}/screenshot` | The screenshot under its own type, as the attachment `support-request-{id}-{requestId}.{png,jpg,webp}`. |
 
@@ -177,8 +178,8 @@ and a `Suspended` one `403 tenant-suspended`, as the rest of the admin surface d
 request, or a request without a screenshot, answers `404 not-found`. Every answer carries
 `Cache-Control: no-store`, and the two files the blob downloads' guards (`nosniff`, `frame-ancestors
 'self'`). Each read logs `SupportRequestRead` with the tenant, the request ids it returned and the
-control plane's client, so the support team's reads are audited; a list refused for an unknown
-`before` logs that id, since the refusal tells whether it exists.
+control plane's client, so the support team's reads are audited; a read of an unknown request, and a
+list refused for an unknown `before`, log that id, since the refusal tells whether it exists.
 
 ### The web API
 

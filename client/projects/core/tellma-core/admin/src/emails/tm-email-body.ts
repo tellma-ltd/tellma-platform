@@ -61,12 +61,13 @@ import { tmRegisterEmailStrings } from './tm-email-strings';
 //   and links that open a new tab outside the sandbox. The URL is revoked
 //   when it is replaced and when the viewer goes.
 // - Navigation. A link the email aims at its own frame (`target="_self"`)
-//   overrides the base; the frame reports each load, and any load after the
-//   document's own means it left the document, so the viewer shows the
-//   document again, replacing the frame's history entry rather than adding
-//   one, so Back still leaves the page. Loads are counted per frame element:
-//   the HTML / Text switch makes a new one, whose first load is the
-//   document's own. A remote page whose load never completes stays shown.
+//   overrides the base, and does nothing: the app's Content-Security-Policy
+//   refuses the navigation, so nothing remote is requested. The frame reports
+//   each load, the refusal's too, and any load after the document's own means
+//   it left the document, so the viewer shows the document again, replacing
+//   the frame's history entry rather than adding one, so Back still leaves
+//   the page. Loads are counted per frame element: the HTML / Text switch
+//   makes a new one, whose first load is the document's own.
 // - Geometry. The frame and the text share one fixed height, 480 px (320 px
 //   below sm), and scroll inside; an HTML / Text control sits above when the
 //   email has HTML, and the line on remote content always sits below. Until

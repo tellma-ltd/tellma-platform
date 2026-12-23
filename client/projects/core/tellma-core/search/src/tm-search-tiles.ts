@@ -51,7 +51,7 @@ import {
   type TmSearchSetting,
   type TmSearchTarget,
 } from './tm-search-model';
-import { TmSearchState as TmSearchStateView, type TmSearchRegionState } from './tm-search-state';
+import { TmSearchState as TmSearchStateView, type TmSearchRegionState, type TmSearchStateClear } from './tm-search-state';
 import { ɵTM_SEARCH_TILES_STRINGS_EN } from './tm-search-tiles-strings';
 import { ɵTmSearchTreeTiles } from './tm-search-tree-tiles';
 
@@ -217,8 +217,8 @@ export class ɵTmSearchTiles {
   /** Emits when a tile opens: a click, Enter, or a press on its title. */
   readonly rowActivate: OutputEmitterRef<TmGridRowActivation<TmPlanRow>> = output<TmGridRowActivation<TmPlanRow>>();
 
-  /** Emits when a state asks to clear the filters or the search text. */
-  readonly clear: OutputEmitterRef<'filters' | 'search'> = output<'filters' | 'search'>();
+  /** Emits when a state asks to clear the filters or the search text, or to leave the tree for the list. */
+  readonly clear: OutputEmitterRef<TmSearchStateClear> = output<TmSearchStateClear>();
 
   /** Emits when the error view asks to try again. */
   readonly retry: OutputEmitterRef<void> = output<void>();

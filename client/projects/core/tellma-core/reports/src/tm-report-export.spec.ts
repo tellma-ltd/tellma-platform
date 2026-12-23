@@ -108,6 +108,8 @@ interface TmMounted {
   readonly toasts: { readonly details: string[]; closed: boolean; readonly cancel: () => void }[];
   /** The background jobs started, by id. */
   readonly jobs: number[];
+  /** Takes the page down, as leaving it does. */
+  readonly leave: () => void;
 }
 
 /**
@@ -146,7 +148,7 @@ async function mount(held: TmReportResult, report?: TmReportRef, options: TmEnti
     jobs.push(jobId);
     return undefined as never;
   });
-  return { test: fixture.componentInstance, rig, saved, toasts, jobs };
+  return { test: fixture.componentInstance, rig, saved, toasts, jobs, leave: () => fixture.destroy() };
 }
 
 /**
@@ -277,6 +279,18 @@ describe('a report export', () => {
       { kind: 'list', mode: 'sync', outcome: 'error' },
     ]);
   });
+
+  for (const capped of [false, true]) {
+    it(`exports nothing${capped ? ' in the background' : ''} once the user left while the export's code loaded`, async () => {
+      const mounted = await mount(result('List', capped));
+      const exported = mounted.test.host().export();
+      mounted.leave();
+      await exported;
+      expect(calls(mounted.rig)).toEqual([]);
+      expect(mounted.toasts).toEqual([]);
+      expect(exports(mounted.rig)).toEqual([]);
+    });
+  }
 
   it('exports nothing for a coded report that exports nothing, nor while a run returned too much data', async () => {
     const none = await mount(result('List'), { key: 'acme-aging' }, coded('None'));

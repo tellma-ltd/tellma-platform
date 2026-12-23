@@ -51,10 +51,12 @@ frame, which the hub and the route host's `me` skeleton both draw with, `styles/
 the route skeletons' boxes, and `styles/tm-boot-page.css`, the boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
 
 The platform's icon names live in `src/icons/platform-icons.ts`, which `provideTellma` registers
-before each feature's `icons`: a platform surface that draws a new name adds it there. A lazy
-entry point whose names the first frame never draws registers them from its own chunk instead,
-each name only when the app has not registered it, so a feature's own icon wins: the launcher's
-in `/shell`, and the tiles' states and the recent pages' launcher icons in `/dashboards`.
+before each feature's `icons`: the names the first frame draws, and no others. A lazy entry point
+registers the names it draws from its own chunk instead, before it renders, each name only when the
+app has not registered it, so a feature's own icon wins: the launcher's in `/shell`, the tray's
+`inbox` in `/attention`, and the tiles' states and the recent pages' launcher icons in
+`/dashboards`. A distribution that draws another of Lucide's names registers it in its feature's
+`icons`.
 
 The brand files are the Tellma logo: the wordmark, and the mark (the wordmark's round "a" with its
 teal dot), each in ink for light backgrounds and in white for dark ones. They are cleaned from the
@@ -524,7 +526,9 @@ drafts.
   session partition with the others, so a tree's first load finds them.
 - **`TmDrafts`** (in `@tellma/core/drafts`) keeps unsaved form copies in session storage under
   `tm.draft:<sub>:<t>:<entity>:<id>`, as `{ v: 1, at, data }`: written 300 ms after the last save and
-  at once when the page hides, refused for another user's key, and counted in `dirtyCount`. A full
+  at once when the page hides, refused for another user's key, and counted in `dirtyCount`. With no
+  draft held, it still answers a sign-out's question as unsaved while the page or an open dialog says
+  it is `dirty`, as while a picked file uploads. A full
   storage moves this tab's oldest other drafts into memory and retries once; failing that, the draft
   lives in memory (`tm.drafts.quota-exceeded`).
 
@@ -556,6 +560,24 @@ by name (`events(name)`), whichever tab received them. The election itself is
 `@tellma/core/leader`'s, which the startup loads with `import()` after the first render;
 `provideTellmaStateTesting()` replaces the loader, so a test app has no election and every tab
 follows.
+
+A load that no press asks for recovers by itself: the entry points the startup loads after the first
+render (`/leader`, `/updates` and `/recents`) and the leader's `/realtime`. One attempt at a time, it
+is tried again after 2 s, then after waits that double to 5 minutes, each ±20 %, and at once when the
+server becomes reachable, when a navigation ends (the startup's entry points) or when a follower
+probes (`/realtime`). With no server in reach nothing is tried again until it is back; only the first
+load runs then, since the service worker may hold the file. A failure that repeats is reported once,
+until one of another kind follows it, and nothing is reported once the app or the leadership ends. Until `/leader` loads, the tab holds no lock and does
+not poll, and its `hubStatus` stays `connecting`; while `/realtime` recovers, the hub counts as down,
+so the status line says that live updates are paused, and the leader polls after a minute.
+
+A retry can recover a lost entry point, but not everything. Browsers keep a module that failed to
+load as failed at its address for the life of the document (Chromium, Firefox and WebKit alike), so
+the retry imports the same file under an address with a fragment, which reaches the network, the HTTP
+cache and the service worker as the file's own. A lost file that the entry point itself imports
+cannot be recovered, since the entry point names it by the address that failed: only a new document
+helps, and the attempts go on failing until then. A page's own chunk is not retried in place: its
+Try again loads the document again (see "Bootstrap, routes and URLs").
 
 - **Election.** While a tab shows tenant `t` to an active session, it queues on the exclusive Web
   Lock `tm:<slug>:<sub>:<t>:hub`, and the holder leads (`tm.realtime.leader-acquired { how }`).
@@ -1033,7 +1055,10 @@ a chunk with the first copy handed on.
 with no request: a notification's title and detail from its type's keys, a job's label (its own key,
 then its handler's, then the handler's fallback, an `entity` argument naming an entity rendering as
 its plural label), a job's message, and an assignment's caption (the title with its code split out
-for an isolate, the detail, and the amount at its own scale with its currency's code).
+for an isolate, the detail, and the amount at its own scale with its currency's code). A
+distribution that rewords that title overrides `tm.attentionRows.assignment.title`; the key was
+`tm.attention.assignment.title` before the rows had an entry point of their own, and an override
+under the old name changes nothing.
 `TmOutcomeToasts` raises the outcomes the platform's own pages toast: "Started in the background."
 with Track, and the sticky "Exporting…" with Cancel. Each method returns the toast's handle at once,
 while the toasts load as a chunk of their own with the first outcome: an update made meanwhile
@@ -1050,7 +1075,10 @@ chunk in turn, so the first panel's verbs apply in their click's frame. The pane
 popover from lg and in the end drawer below it, which gives focus back to its button however it
 opened, renders from the stored document with the tab's overlays in the frame it opens, focuses its first row, and publishes an overlay page context, `panel:bell` or `panel:tray`,
 with its `attention.*` actions. Each list is one tab stop with roving rows (the arrows, Home and End;
-Delete clears a notification).
+Delete clears a notification). An update that lands while a list shows leaves focus on the row that
+holds it, wherever that row moves, and a click opens a row only when that row was pressed: one whose
+press began on another row or outside the list, as when an update slides a row under a lifted finger,
+opens nothing, while one that comes with no press, as some assistive technologies send it, is taken.
 
 The bell's panel holds Mark all as read and More options (the settings and a confirmed Clear read),
 the newest three running jobs with a row by status (a progress bar, Held, Awaiting confirmation
@@ -1066,7 +1094,7 @@ its own control keeps focus in the panel: Mark all as read moves it to More opti
 row to its title, a row that leaves to the row in its place, and a list that empties to the heading,
 so the popover stays open. The tray's panel lists the open assignments through `tm-assignment-list`,
 marking those assigned since the tray was last opened "New", every one for a user who never opened
-it. The panels' chunk also registers the support dump's `attention` section: the open
+it; it applies each update at once, however far it is scrolled. The panels' chunk also registers the support dump's `attention` section: the open
 panel, the badges and the shown banners.
 
 The toast policy's durations are `TM_TOAST_FEEDBACK_MS` (4 s, an outcome the acting tab raises) and
@@ -1341,7 +1369,7 @@ card. Its parts have no card of their own, so a distribution's layout reuses the
 | Part | Shows |
 |---|---|
 | `tm-role-fields` | Name, Code and IsPublic, with its hint; the Administrator role's IsPublic is read-only |
-| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members, read again after a language switch, since the server orders and cuts them by name |
+| `tm-role-tabs` | Permissions, which holds the collection's count and errors, and Members, read again after a language switch, since the server orders and cuts them by name; a reader who may read some users alone sees the members among those, and a line that says so, never whether there are others |
 
 The Permissions tab is an editable grid, between 4 and 12 rows tall, loaded in a chunk of its own
 as the tab first renders (the tab's place registers at once, so a failed save's summary can open
@@ -1488,12 +1516,11 @@ English fallback, else the key) and the emails that need attention through a fil
   the way the tokenizer reads those tokens, never parsed. Its `cid:` images resolve from the
   attachments that carry their Content-IDs, as `data:` URLs, images of up to 2 MiB only; the view
   shows busy while they load, for 5 seconds at most, then shows the email with those still to come
-  unresolved. Remote images and their links never load, which the viewer says. A link the email
-  aims at its own frame loads the remote page, with everything that page loads, when clicked; once
-  that page finishes loading, the frame's load tells the viewer it left the document, which it
-  then shows again, replacing the frame's history entry, so Back still leaves the page (a page
-  that never finishes loading stays shown). Switching to Text and back shows the same document
-  again. An HTML / Text
+  unresolved. No remote content loads in it, which the viewer says. A link the email aims at its
+  own frame does nothing: the app's Content-Security-Policy refuses the navigation, so nothing
+  remote is requested, and the frame's load tells the viewer it left the document, which it then
+  shows again, replacing the frame's history entry, so Back still leaves the page. Switching to
+  Text and back shows the same document again. An HTML / Text
   control switches to the plain text, wrapped in its own direction; a plain-text email shows its
   text alone. The frame is 480 px tall, 320 px below sm; until the email lands, a placeholder holds
   the control's row and the frame's height, and the view is reported once it does
@@ -1842,10 +1869,11 @@ export default class CustomerDetails {
 - **The record.** One Signal Forms form over the working copy, per record. Edit sends nothing: it
   keeps the server copy as the base, makes it the working copy and focuses the first registered
   field. A write through the form or `update(recipe)` copies the objects on its path, so the
-  record is dirty exactly when the working copy is another object than the base. Cancel asks
-  "Discard changes?" when dirty, from the dialogs' chunk, which loads as the edit starts, then
-  puts the base back and sends nothing; if that chunk cannot load, the edit stays and
-  `TmErrorPresenter` says why.
+  record is dirty when the working copy is another object than the base, while a grid's cell holds
+  text that is not in the copy yet, or while a picked file is held that no field has yet: one that
+  still uploads, or whose upload failed and waits for a retry. Cancel asks "Discard changes?" when
+  dirty, from the dialogs' chunk, which loads as the edit starts, then puts the base back and sends
+  nothing; if that chunk cannot load, the edit stays and `TmErrorPresenter` says why.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page
@@ -1856,7 +1884,8 @@ export default class CustomerDetails {
   `() => import('./customer-rules')`, of a Signal Forms schema function. The page loads it beside
   the layout and renders the layout once both are in hand; the form applies it after the
   platform's rules, so it adds rules and never weakens one, and its imports of
-  `@angular/forms/signals` stay out of the first load. A failed load is the layout's failure.
+  `@angular/forms/signals` stay out of the first load. A load that fails, or that resolves
+  without rules, is the layout's failure: the error state shows, and Try again loads both.
 - **Images and files.** A `tm-field` over an image or a file edits it through the value editor:
   the file is checked against its kind when picked, a cover-square image is cropped, and the file
   uploads at once with a progress ring through the record's `TmUploads`, so Save waits until it
@@ -1969,7 +1998,7 @@ export default class CustomerDetails {
   primary actions stay usable as plain buttons and the trigger says the page is offline.
 - **Paging through search results.** A record the search page opened carries the page's state key
   and its list page in its navigation's state (`tmFrom`, `tmPage`); the host then loads the pager
-  in its own chunk and shows the record's position in the results ("52 / 293", "52 / 10,000+")
+  in its own chunk, which the search page starts loading as it opens the row, and shows the record's position in the results ("52 / 293", "52 / 10,000+")
   with Previous and Next, the page actions `details.previous` and `details.next` (Alt+PageUp,
   Alt+PageDown) in view mode. A step within the page pushes one history entry per record and
   remembers the search snapshot with the record highlighted; a step across an edge reads the
@@ -2211,7 +2240,8 @@ one the tenant last handled on this device. A first run, a zone that already is 
 a frozen tenant and a zone at the display zone's offset now are recorded silently. Any other change
 either updates the user's zone in the background, with a toast, when the per-device option is on,
 or asks once in a small dialog, once the user's hands are off the keyboard and pointer (two
-seconds without input) and no other modal is open. Only one tab of the user asks or updates: each
+seconds without input, counted afresh each time the tab comes into view, however long the page was
+idle before) and no other modal is open. Only one tab of the user asks or updates: each
 takes the user's `zone-prompt` lock only if no tab holds it, and a tab that finds it taken checks
 again once it frees, in case the holder gave up without asking.
 

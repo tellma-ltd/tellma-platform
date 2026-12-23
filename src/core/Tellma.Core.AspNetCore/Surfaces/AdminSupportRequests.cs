@@ -23,9 +23,10 @@ namespace Tellma.Core.AspNetCore.Surfaces
     // Spec 0026 §12.7: the provider's support team reads a tenant's support requests as the tenant's
     // system user, in a scope that admits a frozen or read-only tenant, so a tenant that cannot write
     // still shows what it sent. A suspended tenant is refused as every scope refuses it; a retired,
-    // unknown or still provisioning one is absent. The list is one read statement; the document and
-    // the screenshot go through the stack's details read and the blob service's resolution, whose
-    // checks the system user passes unrestricted. Every read the tenant's state admits is logged.
+    // unknown or still provisioning one is absent. The list is one read statement, and so is the read
+    // of one request by its number; the document and the screenshot go through the stack's details
+    // read and the blob service's resolution, whose checks the system user passes unrestricted. Every
+    // read the tenant's state admits is logged.
     /// <summary>The reads of the admin surface's support routes, each in a system scope of the tenant it names.</summary>
     internal static class AdminSupportRequests
     {
@@ -107,7 +108,7 @@ namespace Tellma.Core.AspNetCore.Surfaces
                         // retention or an administrator since the previous page, or never sent.
                         IReadOnlyList<QueryRowSet> sets = page!.Value.ResultSets;
                         return before is int cursor && ((int[])sets[1].GetBuffer(0))[0] == 0
-                            ? throw new NotFoundException(CoreResources.SupportRequest, [cursor.ToString(CultureInfo.InvariantCulture)])
+                            ? throw Absent(cursor)
                             : Rows(sets[0]);
                     },
                     cancellationToken).ConfigureAwait(false);
@@ -122,6 +123,45 @@ namespace Tellma.Core.AspNetCore.Surfaces
 
             Audit(services, tenantId, requests.Select(static request => request.Id), clientId);
             return requests;
+        }
+
+        /// <summary>One of a tenant's support requests, by its number.</summary>
+        /// <param name="services">The application's services.</param>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="requestId">The request.</param>
+        /// <param name="clientId">The control plane's client that reads, for the audit log.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        /// <returns>The request, as the list shows it.</returns>
+        /// <exception cref="TenantUnavailableException">The tenant is suspended, retired, unknown or still provisioning.</exception>
+        /// <exception cref="NotFoundException">The tenant holds no such request.</exception>
+        public static async Task<AdminSupportRequest> GetAsync(IServiceProvider services, int tenantId, int requestId, string clientId, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            await using TenantScope scope = await OpenAsync(services, tenantId, cancellationToken).ConfigureAwait(false);
+
+            // Audited before the read, so a request the tenant does not hold is logged too: the
+            // refusal tells the caller that it does not exist.
+            Audit(services, tenantId, [requestId], clientId);
+
+            // --- One read statement, a seek on the request's key ---
+            BatchResult<RawResult>? found = null;
+            return await scope.Services.GetRequiredService<IGuardedBatchRunner>().RunAsync(
+                BatchPurpose.Read,
+                (_, batch) =>
+                {
+                    found = batch.Sql(
+                        $"""
+                        SELECT R.[Id], R.[CreatedAt], U.[Name1], U.[Email], R.[Message], R.[UiVersion], R.[ServerVersion],
+                            R.[RouteTemplate], R.[PageUrl], R.[TraceIds], R.[UserAgent], R.[IncludesPageData],
+                            CAST(IIF(R.[ScreenshotId] IS NULL, 0, 1) AS bit), CAST(DATALENGTH(R.[DumpJson]) AS bigint), R.[ExpiresAt]
+                        FROM [core].[SupportRequests] AS R INNER JOIN [core].[Users] AS U ON U.[Id] = R.[CreatedById]
+                        WHERE R.[Id] = {requestId};
+                        """,
+                        new SqlOptions(resultSets: 1));
+                    return ValueTask.CompletedTask;
+                },
+                (_, _) => Rows(found!.Value.ResultSets[0]) is [AdminSupportRequest request] ? request : throw Absent(requestId),
+                cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>A support request's diagnostic document, as the sender's client sent it.</summary>
@@ -167,13 +207,13 @@ namespace Tellma.Core.AspNetCore.Surfaces
                 resolved = request.ScreenshotId is int screenshotId
                     ? await scope.Services.GetRequiredService<IBlobService>()
                         .ResolveAsync(SupportRequest.ScreenshotKind, screenshotId, variant: null, cancellationToken).ConfigureAwait(false)
-                        ?? throw NoScreenshot(requestId)
-                    : throw NoScreenshot(requestId);
+                        ?? throw Absent(requestId)
+                    : throw Absent(requestId);
             }
 
             // --- The object, from the process's store under the tenant the route names ---
             BlobContent content = await services.GetRequiredService<IBlobStore>().OpenReadAsync(tenantId, resolved.StorageName, cancellationToken).ConfigureAwait(false)
-                ?? throw NoScreenshot(requestId);
+                ?? throw Absent(requestId);
             return (resolved, content);
         }
 
@@ -207,10 +247,10 @@ namespace Tellma.Core.AspNetCore.Surfaces
             return read.Entities[0];
         }
 
-        /// <summary>The refusal of a screenshot the route cannot serve: no request, no screenshot, or no object.</summary>
+        /// <summary>The refusal of what a route cannot serve: no such request, no screenshot, or no object.</summary>
         /// <param name="requestId">The request.</param>
         /// <returns>The refusal, a plain 404.</returns>
-        private static NotFoundException NoScreenshot(int requestId)
+        private static NotFoundException Absent(int requestId)
         {
             return new NotFoundException(CoreResources.SupportRequest, [requestId.ToString(CultureInfo.InvariantCulture)]);
         }
@@ -227,12 +267,12 @@ namespace Tellma.Core.AspNetCore.Surfaces
             SupportLog.SupportRequestRead(logger, tenantId, ids, clientId);
         }
 
-        /// <summary>The requests of the list's one result set, in its order.</summary>
+        /// <summary>The requests of a statement's result set, in its order.</summary>
         /// <param name="set">The result set.</param>
         /// <returns>The requests.</returns>
         private static AdminSupportRequest[] Rows(QueryRowSet set)
         {
-            // The columns in the statement's order; a nullable column's buffer holds a default where its value is null.
+            // The columns in the order every statement above selects them; a nullable column's buffer holds a default where its value is null.
             int[] ids = (int[])set.GetBuffer(0);
             var createdAt = (DateTimeOffset[])set.GetBuffer(1);
             string[] names = (string[])set.GetBuffer(2);

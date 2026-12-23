@@ -67,8 +67,9 @@ export interface TmStateParts {
   pageState?: () => readonly string[];
   /**
    * The drafts service, which the session's paths count and clear through
-   * once it exists: its count of the user's drafts, and its delete of a
-   * user's drafts, pending saves included.
+   * once it exists: its count of the user's drafts, or 1 when there is none
+   * but the page or an open dialog says it holds unsaved work, and its
+   * delete of a user's drafts, pending saves included.
    */
   draftsService?: { readonly dirtyCount: () => number; clearAll(sub: string): void };
   /** Sends, at once, every preference key this tab holds unsaved, as writes a sign-out waits for. */

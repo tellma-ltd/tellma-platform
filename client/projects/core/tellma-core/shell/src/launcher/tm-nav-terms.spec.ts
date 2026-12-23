@@ -25,7 +25,7 @@ import { TmNavTermsReader } from './tm-nav-terms';
 // an entity, a feature entry with English synonyms and the platform's My
 // profile entry, with Arabic synonyms split on the Arabic comma; the reader
 // brings the platform entries' English synonyms when it is created. Then the
-// work the first open's index takes over 300 such entries: each entry's
+// work the page index takes over 300 such entries: each entry's
 // terms read once in each language, and one collator. The wall-clock budget
 // is the nightly tier's, in the launcher's perf spec.
 
@@ -53,7 +53,7 @@ interface TmExtraEntries {
 /** Starts the app in Arabic, enters tenant 17, loads English too and returns the registry; the test creates the reader. */
 async function rig(extra: TmExtraEntries = { entries: [], en: {}, ar: {} }): Promise<{ readonly navigation: TmNavigation }> {
   const { me, settings } = TM_T17_DOCS;
-  const grants = ['acme.Customer', 'acme.Currency'].map((resource) => ({ resource, action: 'Read', hasFilter: false }));
+  const grants = ['acme.Customer', 'acme.Currency'].map((resource) => ({ resource, action: 'Read', hasFilter: false, hasDirectGrant: true }));
   await tmAppRig({
     docs: {
       ...TM_T17_DOCS,
@@ -115,7 +115,7 @@ describe('TmNavTermsReader', () => {
     expect(reader.read(item(navigation, 'acme.Currency'), 'en')).toEqual({ label: 'acme.Currency', synonyms: [] });
   });
 
-  it("builds the first open's index over 300 entries with one read of each entry's terms in each language, and one collator", async () => {
+  it("builds the page index over 300 entries with one read of each entry's terms in each language, and one collator", async () => {
     // 300 entries, each with a label and a synonym in Arabic and in English.
     const words = ['Sales', 'Purchase', 'Invoices', 'Receipts', 'Centers', 'Accounts', 'Journal', 'Assets', 'Stock', 'Payroll', 'Budgets', 'Taxes'];
     const arabic = ['المبيعات', 'المشتريات', 'الفواتير', 'الإيصالات', 'المراكز', 'الحسابات', 'اليومية', 'الأصول', 'المخزون', 'الرواتب', 'الموازنات', 'الضرائب'];

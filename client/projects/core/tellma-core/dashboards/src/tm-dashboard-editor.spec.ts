@@ -23,6 +23,7 @@ import {
   TmWidgetDialogHarness,
   type TmFakeApiCall,
 } from '@tellma/core-testing';
+import { TmModal } from '@tellma/core-ui/modal';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
@@ -1120,6 +1121,36 @@ describe('the dashboard editor', () => {
     await dialog.done();
     await tmSettle();
     expect(await (await canvas()).getTitles()).toEqual(['Sales by center', 'Credit exposure']);
+  });
+
+  it('opens no dialog over the page the user went to while its code or its reports loaded', async () => {
+    galleryReport();
+    await edit();
+    const open = vi.spyOn(TestBed.inject(TmModal), 'open');
+    void editor().addWidget();
+    void editor().editWidget('w41');
+    void editor().openSettings();
+    rig.router.fixture.destroy();
+    await Promise.all([import('./tm-dashboard-gallery'), import('./tm-widget-dialog'), import('./tm-dashboard-settings')]);
+    await tmSettle();
+    expect(open).not.toHaveBeenCalled();
+    TestBed.resetTestingModule();
+
+    // --- A dialog whose code has landed and whose reports are still read ---
+    await start();
+    galleryReport();
+    const release: (() => void)[] = [];
+    rig.api.respond('reports/get', () => new Promise((resolve) => release.push(() => resolve({ entities: [] }))));
+    await rig.router.navigateByUrl('/17/dashboards/new?clone=3');
+    await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-editor .tm-dashboard-editor__grip').length === 2 && release.length === 2, "the copy's reports are being read");
+    const later = vi.spyOn(TestBed.inject(TmModal), 'open');
+    void editor().openSettings();
+    await tmSettle();
+    expect(later).not.toHaveBeenCalled();
+    rig.router.fixture.destroy();
+    release.forEach((answer) => answer());
+    await tmSettle();
+    expect(later).not.toHaveBeenCalled();
   });
 
   it('lists the tiles in the page context while editing, and holds their results when the page is left from edit mode', async () => {

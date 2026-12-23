@@ -110,11 +110,8 @@ export class TmDetailsPickerPage {
   /** The host's state. */
   protected readonly controller: TmDetailsController<TmJsonObject> = inject(TmDetailsController);
 
-  /** Whether Save may run: in edit or create mode, over a record that has landed, with no write in flight. */
-  protected readonly saveEnabled = computed(() => {
-    const record = this.controller.record();
-    return record !== null && record.mode() !== 'view' && record.landed() && !this.controller.busy();
-  });
+  /** Whether Save may run now. */
+  protected readonly saveEnabled = this.controller.ɵsavable;
 
   /** Whether Save runs. */
   protected readonly saving = computed(() => this.#actions.running().has('details.save'));

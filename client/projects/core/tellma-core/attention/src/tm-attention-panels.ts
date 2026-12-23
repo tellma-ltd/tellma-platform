@@ -3,8 +3,6 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-/// <reference types="@tellma/core-tools/lucide-icons" />
-
 import {
   ChangeDetectionStrategy,
   Component,
@@ -20,10 +18,8 @@ import {
 } from '@angular/core';
 import { TmBanners, TmLocalization, TmSupport } from '@tellma/core';
 import { TmBreakpoints } from '@tellma/core-ui';
-import { TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
 import { TmPopover, TmPopoverContent } from '@tellma/core-ui/popover';
-import CheckCheck from 'lucide/dist/esm/icons/check-check.mjs';
 
 import { TmAttention, type TmPanel } from './tm-attention';
 import type { TmAttentionPanelData } from './tm-attention-panel-data';
@@ -280,8 +276,6 @@ export class TmAttentionPanelHost {
   constructor() {
     tmRegisterAttentionPanelsStrings(this.#l10n);
     inject(TmAttentionDump);
-    // The empty states draw their icons by name; the attention buttons registered the tray's.
-    inject(TmIconRegistry).register({ 'check-check': CheckCheck });
     effect(() => {
       const open = this.#attention.open() === this.panel();
       untracked(() => (open ? this.#show() : this.#hide()));

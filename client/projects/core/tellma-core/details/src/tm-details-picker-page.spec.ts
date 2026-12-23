@@ -381,6 +381,33 @@ describe('the details picker page', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('keeps Save off, and the typed text, until its layout has loaded', async () => {
+    await openCustomer();
+    let land!: () => void;
+    tmLoadTestPage.mockImplementation(() => new Promise((resolve) => (land = () => resolve(TmTestPickerLayout))));
+    const picker = await parentPicker();
+    await picker.typeQuery('Zed');
+    await tmSettle();
+    await picker.open();
+    await tmSettle();
+    await footerRow(picker, 'New customer…');
+    const save = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.tm-details-picker-page__save');
+    await tmSettleUntil(() => save() !== null, 'the picker page opens');
+    await tmSettle();
+    expect([picked(), save()!.disabled]).toEqual([undefined, true]);
+    save()!.click();
+    await tmSettle();
+    expect(saves()).toEqual([]);
+
+    land();
+    await tmSettleUntil(() => picked() !== undefined && !save()!.disabled, 'the layout renders');
+    picked()!.details.update((model) => ({ ...model, code: 'C-900', customerType: 'Retail', creditLimit: '0' }));
+    await tmSettle();
+    save()!.click();
+    await tmSettleUntil(() => !modalOpen(), 'the modal closes');
+    expect(saves()).toEqual([expect.objectContaining({ entities: [expect.objectContaining({ name1: 'Zed' })] })]);
+  });
+
   it('opens Edit… in edit mode at once, titled with the record’s name, and saves it into the field', async () => {
     await openCustomer();
     await edit(7);

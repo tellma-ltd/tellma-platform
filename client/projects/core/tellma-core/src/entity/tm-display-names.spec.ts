@@ -90,7 +90,7 @@ function goldenPlan(rule: GoldenRule, shape: keyof typeof SLOTS, loaded = true):
 
 /** One listed securable. */
 function grant(resource: string, action: string): TmAccessSummary['securables'][number] {
-  return { resource, action, hasFilter: false };
+  return { resource, action, hasFilter: false, hasDirectGrant: true };
 }
 
 /** A customer row as the wire carries it. */

@@ -590,7 +590,7 @@ public interface IEntityPipeline<TEntity, TKey>
         string action, IReadOnlyList<TKey> ids, object? arguments, ActionOptions options);
     Task<TResult> ExecuteActionAsync<TResult>(
         string action, IReadOnlyList<TKey> ids, object? arguments, ActionOptions options);
-    Task<QueryRowSet> GetByParentIdsAsync(ParentIdsRequest request);                        // tree stacks
+    Task<RowPage> GetByParentIdsAsync(ParentIdsRequest request);                            // tree stacks
     Task<AffectedResult> DeleteWithDescendantsAsync(IReadOnlyList<TKey> ids);               // tree stacks
     IExcelRowSource CreateExcelRowSource(ExportSource source);
     StackDescriptor Descriptor { get; }
@@ -627,7 +627,7 @@ public static class EntityServiceExtensions
     public static Task<EntitiesResult<TEntity>> DeactivateAsync<TEntity, TKey>(
         this EntityService<TEntity, TKey> service, IReadOnlyList<TKey> ids, ActionOptions? options = null)
         where TEntity : IActivatable;
-    public static Task<QueryRowSet> GetByParentIdsAsync<TEntity, TKey>(
+    public static Task<RowPage> GetByParentIdsAsync<TEntity, TKey>(
         this EntityService<TEntity, TKey> service, ParentIdsRequest request)
         where TEntity : TreeEntity<TKey>;
     public static Task<AffectedResult> DeleteWithDescendantsAsync<TEntity, TKey>(
@@ -864,8 +864,8 @@ states who narrows them with `WireIds`, the pipeline doing so for `ParentIdsRequ
 `ExportSource.ByIds`. `EntitiesResult.Ids` is in input order for a save and in request order for a
 get-by-ids; `Entities` is parallel to it. `Related` is spec 0012's `RelatedEntities` restricted to
 each entity's `RelatedSelect` projection. `QueryAsync` returns spec 0012's `RowPage` (the page's
-`Rows`, the capped `Count` when requested and the `Ancestors` set), which spec 0016 §3.5 serialises;
-`GetByParentIdsAsync` returns a bare `QueryRowSet`.
+`Rows`, the capped `Count` when requested, the `Ancestors` set and `Localized`), which spec 0016 §3.5
+serialises; `GetByParentIdsAsync` returns one with `Rows` and `Localized` alone.
 
 ### 4.3 Arguments
 
@@ -1048,9 +1048,10 @@ attribute round trips per operation. Reads run on `BatchPurpose.Read`; validatio
      ignored.
 6. **Returns the `RowPage`**: the page's `Rows`, `Count` when requested, and `Ancestors` as a
    separate `QueryRowSet` in the same column shape, so the client distinguishes matches from
-   context. When a text the caller wrote read a localized field (`ValidatedExpression.ContainsLocalized`,
-   spec 0010 §F.24), the answer depends on the reader's language, and the envelope says so (`localized`,
-   spec 0016 §3.5).
+   context. When any clause of the query read a localized field (`CompiledQuery.ContainsLocalized`,
+   spec 0010 §F.24), the default order, a named filter and a service's search included, the answer depends
+   on the reader's language, and `Localized` says so (spec 0016 §3.5). An access filter cannot set it, since
+   it reads no such field (spec 0014 §3.7).
 
 **The traversal rule.** One service applies step 4 for every caller that compiles user text:
 
@@ -1227,8 +1228,8 @@ public sealed class DetailsPlan<TEntity, TKey> : DetailsPlan<TEntity>
 
 ### 5.4 Get by parent ids
 
-`GetByParentIdsAsync(request)` on tree stacks is one `Read` round trip returning a `QueryRowSet`:
-the `Rows` of the `RowPage` that `IDataBatch.Rows` yields for one `QuerySpec`.
+`GetByParentIdsAsync(request)` on tree stacks is one `Read` round trip for one `QuerySpec`. It returns a
+`RowPage` of the rows and `Localized` (§5.2), with no count and no ancestors.
 
 - **Clauses.** `Root`; `Select = request.Select ?? DefaultSelect`; `Filter` = the `And` of one
   `Leaf` per `request.Filters` entry and the named filters (as §5.2), the activatable conjunct
@@ -1597,6 +1598,8 @@ public interface IContextLoader
     ContextRef<IReadOnlyList<T>> Query<T>(FilterTree filter, QueryArguments? arguments = null, string? select = null);
     ContextRef<IReadOnlyList<T>> Visible<T>(
         FilterTree filter, QueryArguments? arguments = null, string? select = null);      // read grant conjoined
+    ContextRef<IReadOnlyList<T>> Visible<T, TReferring>(                                  // for the value of one reference (§7.4)
+        string reference, FilterTree filter, QueryArguments? arguments = null, string? select = null);
     ContextRef<QueryRowSet> Rows(QuerySpec spec, QueryArguments? arguments = null);
     ContextRef<bool> Exists(string root, FilterTree filter, QueryArguments? arguments = null);
     ContextRef<int> Count(string root, FilterTree filter, int cap, QueryArguments? arguments = null);
@@ -1616,7 +1619,8 @@ public sealed class ContextRef<T>
 | Member | Meaning |
 |---|---|
 | `ByIds`, `ByKey`, `ByParentIds` | Keyed loads: model-emitted, TVP-restricted `Query<T>` statements on the round's batch (`KeySetRestriction` over `Id`, the unique property, or the parent key); missing keys are explicit absences. Not row-level filtered — a uniqueness rule is global by definition. |
-| `Query`, `Rows`, `Exists`, `Count` | User- or rule-authored `FilterTree`s compiled through the engine; `Visible` conjoins the caller's `Read` grant for rules that must respect visibility. It returns no row when that grant is `Denied`, or when no securable guards the target, no owner holds it and no lookup declaration covers the use (§7.4); when the target's `Read` is sensitive it requires that `Read`'s assurance. |
+| `Query`, `Rows`, `Exists`, `Count` | User- or rule-authored `FilterTree`s compiled through the engine; `Visible` conjoins the caller's `Read` grant for rules that must respect visibility. It returns no row when that grant is `Denied`, and none when nobody guards the target (§7.4), which logs a warning once per entity type; when the target's `Read` is sensitive it requires that `Read`'s assurance. |
+| `Visible<T, TReferring>` | `Visible` for the value of one reference, the property named `reference` on `TReferring`. It reads an unguarded target when that property is `[OpenLookup]` (§7.4). The property is on an entity the validator's own stack writes, at any depth, and refers to `T`; anything else throws. |
 | `Ancestors` | Tree stacks: the ancestor chain per id, from the loaded `(Id, ParentId)` set. |
 | `Sql` | The escape hatch: raw text with `SqlOptions.Writes = []` (a `Validate` batch never writes; the analyzer refuses DML here); no `@qx`, `@tb`, `@tm` names. |
 | `Prime` | Registers an in-memory row (a payload entity) so a later `ByIds` for it costs nothing. |
@@ -1781,10 +1785,12 @@ target is `Fk.NotFound` at the property path, carrying `entity` (the target's en
 - **A sensitive target.** When the target's `Read` is sensitive (spec 0014 §4.3), a reference check and a
   validator's `Visible` load require that `Read`'s assurance (§9.1).
 - **A target nobody guards** — no securable, and no owner whose `Read` reaches it — is denied, like a
-  target on which the caller holds no `Read`. Unrestricted lookup needs an explicit declaration scoped to
-  the use: it names the referring property, and it opens the target to nothing else. References, Excel
-  lookups (spec 0019 §10.1) and validators' `Visible` loads share the rule. A client-written reference
-  whose target has no securable, owner or declaration fails startup (spec 0014 §4.5).
+  target on which the caller holds no `Read`, for the platform's own work too. Unrestricted lookup needs an
+  explicit declaration scoped to the use, `[OpenLookup]` on the referring property, and it opens the target
+  to nothing else. A guard always wins over it. References, Excel lookups (spec 0019 §10.1) and validators'
+  loads share the rule; a load is such a use when it names the property, as
+  `Visible<T, TReferring>(reference, …)`. A client-written reference whose target has no securable, owner or
+  declaration fails startup (spec 0014 §4.5).
 
 The database check remains the guarantee: 547 on `FK_<Table>_<Column>` maps to
 `Fk.NotFound` at the property on save and to `Fk.InUse` at `Ids[i]` on delete, the latter carrying
@@ -1866,8 +1872,9 @@ public interface IConfirmations
   - otherwise → `ConcurrencyException("concurrency-conflict", conflicts)`, with `IsMissing` per id
     and, for existing rows, `ModifiedAt`, `ModifiedById` and `ModifiedByName`. The name is
     resolved for the reader by spec 0013 §7.5's slot rule, falling back to slot 1 when the reader's slot
-    is null; the wire carries one string. `ModifiedByName` is null when `core.User` × `Read` is sensitive
-    and the caller's assurance is below its bar; `ModifiedById` stays.
+    is null; the wire carries one string. `ModifiedByName` is null when the caller's read of `core.User` is
+    not unrestricted, or is sensitive and the caller's assurance is below its bar; `ModifiedById` stays. A
+    caller is always named to themselves, and the platform's own work sees every name.
 - **`Override`** skips the comparison only: missing rows still conflict, permissions still apply,
   U locks are still taken. Overrides are metered (`tellma.crud.concurrency.overrides`).
 - **`Check` with no stamp.** A default `ModifiedAt` on an update is `Concurrency.StampRequired`
@@ -1907,7 +1914,8 @@ for the resource supply (spec 0014 §5.1); the service never composes the final 
   a job or a test.
 - **A save's reads.** When the stack's `Read` is sensitive, a save with update rows, or one that returns
   entities, requires `Read`'s assurance as well as `Save`'s, before its first round trip. A create that
-  returns no entities requires `Save`'s alone.
+  returns no entities requires `Save`'s alone. A delete, and an entity action that names a row, require
+  `Read`'s assurance beside their own too.
 - **A change during the operation.** An operation in flight may finish under the permissions it started
   with. A permission change is not an instantaneous revocation, and no extra round trip, lock or recheck
   is made for it.
@@ -2141,10 +2149,15 @@ awaiting it is answered as returned.
   quiet. It answers `false` when the action will be refused: an error, an unconfirmed warning, or the
   tenant's state. The method then returns without calling out.
 - **A bounded finish.** The method calls `context.BeginExternalOperation()` immediately before the call.
-  From the call's answer on, the action's remaining rounds, enlistments and persist run under a bounded
-  server timeout and no longer observe the request's cancellation, so what the other system already did
-  is recorded. Before the call, cancellation, authorization and the transaction's checks are as in any
-  action.
+  From the call's answer on, the action's remaining rounds, enlistments and persist no longer observe the
+  request's cancellation, so what the other system already did is recorded. They run under a limit of the
+  server's own, `Tellma:Data:WriteBackTimeout` (30 s, at most one hour; spec 0012 §6.1). Before the call,
+  cancellation, authorization and the transaction's checks are as in any action.
+  - **The clock** starts at the next round, or when the rounds end, since the pipeline cannot see the
+    call's answer.
+  - **Past the limit** the action is `DependencyUnavailableException("database")` with nothing written.
+  - **A persist already sent is never cancelled,** so the longest finish is the limit plus one
+    `CommandTimeout`.
 
 **Partial failure.** A method that calls an external system per id (spec 0018's `invite`) may throw
 `PartialFailureException(Code, Results, Failed)` after composing — marking rows through
@@ -2729,7 +2742,11 @@ public sealed class BadRequestException(string? Detail)
 public sealed class IndividualRequiredException()
     : TellmaException;                                  // 403 individual-required
 public sealed class DependencyUnavailableException(string Dependency, TimeSpan? RetryAfter, Exception? Inner)
-    : TellmaException;                                  // 503 dependency-unavailable, or commit-unknown for a write whose commit is neither proven nor ruled out
+    : TellmaException                                   // 503 dependency-unavailable: nothing was committed
+{
+    public bool IsCommitUnknown { get; }                // 503 commit-unknown: a write whose commit is neither proven nor ruled out
+    public static DependencyUnavailableException CommitUnknown(string dependency, Exception? inner);   // RetryAfter is null
+}
 public sealed class CommittedResultLostException(Exception? Inner)
     : TellmaException;                                  // 500 committed-result-lost: an action committed, and its result cannot be answered
 public sealed class PartialFailureException(string Code, object Results, IReadOnlyList<string> Failed)
@@ -2800,7 +2817,7 @@ translates a completion batch's failure by the rows below (spec 0020 §5.6); not
 | `ForeignKeyViolationException(ConstraintName)` | 547 on `FK_<Table>_<Column>` | save: `ValidationException(Fk.NotFound)` at `[i].<Property>` with `entity` and `id`; delete: `ValidationException(Fk.InUse)` at `Ids[i]` with `entity` and `property`, both derived from the constraint name; a save's own delete of a child the payload dropped: `ValidationException(Fk.InUse)` at the collection that dropped it, or at the root |
 | `ArithmeticFailureException(Reason)` | 8134 or 8115 in a compiled statement | in an operation whose request carries Queryex text — `query` (aggregate included, on a stack or a child surface), `get-by-parent-ids`, a by-query export and its job (spec 0019), `delete-by-query` — `ValidationException` with one error, `Path = ValidationPath.Root`, `Code = Query.ArithmeticFailed`, argument `reason`, because the caller can change the text; anywhere else it passes through as a 500 |
 | a value-returning action's method failing after its commit | the batch committed, or the probe proved it (§8) | `CommittedResultLostException` |
-| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException` for `database` under the code `commit-unknown`, with no `RetryAfter`: no client retries it |
+| `DataAccessAmbiguousException` after an inconclusive probe | connection lost around `COMMIT`, update-only | `DependencyUnavailableException.CommitUnknown("database", …)`: the code `commit-unknown`, with no `RetryAfter`, so no client retries it |
 | `DataAccessRetryExhaustedException(Inner, Attempts)` | retries exhausted on `50503` (applock timeout or deadlock victim) or a reported transient failure (deadlocks) | `DependencyUnavailableException("database", RetryAfter = 1 s)` |
 | `THROW 50501` | the tenant database's schema is behind the build (spec 0012 §4.3) | `TenantUnavailableException` with code `tenant-schema-behind` (503) |
 | `THROW 50412`, `50401` | stale tags, caller invalid at write time | the runner's `StaleContextException` / `TenantNotFoundException`; passed through |
@@ -2826,7 +2843,10 @@ implements, verbatim:
 ```csharp
 public sealed record ExcelQuery(
     string RootEntity, IReadOnlyList<string> SelectPaths, string? OrderBy, KeySetRestriction? Restriction,
-    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents);
+    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents)
+{
+    public ReferenceMetadata? OpenLookup { get; init; }                 // the [OpenLookup] reference whose values this looks up (§7.4)
+}
 
 public sealed record ExcelPage(
     IReadOnlyList<IReadOnlyList<object?>> Rows, IReadOnlyList<ExcelPage> Dependents, int? Count);
@@ -3134,8 +3154,9 @@ runs them.
   once and its `OnCommitted` callbacks not at all; a read-back that fails after a proven commit answered
   with ids alone; and `commit-unknown` on an update-only batch.
 - **Sensitive reads:** a save with update rows, and one that returns entities, refused below `Read`'s
-  assurance before any round trip; a create that returns none admitted; `ModifiedByName` null below
-  `core.User` × `Read`'s.
+  assurance before any round trip, and a delete and an entity action likewise; a create that returns none
+  admitted; `ModifiedByName` null below `core.User` × `Read`'s or under a filtered read of users, and given
+  for the caller's own change.
 - **Validation:** validation rounds beyond the limit; a distribution `THROW 50650` surfacing as
   `ValidationException` with the code.
 - **Enlisted writes** of §13.3 from `WidgetService` into `Shipment`: one transaction; a reference

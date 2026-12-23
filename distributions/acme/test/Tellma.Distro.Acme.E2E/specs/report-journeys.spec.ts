@@ -47,7 +47,9 @@ import { launcherField } from '../support/shell';
 // exposure report opens from the launcher, where Acme's patch places it,
 // and the seeded pivot opens from the reports page; a parameter changes the
 // run; a pivot's leaf cell drills to the list of the rows behind it, whose
-// amounts sum to the cell; a summary over Sales invoice lines is built and
+// amounts sum to the cell; a list of more rows than a page holds keeps its
+// way back to the report after a step to its next page and a reload;
+// a summary over Sales invoice lines is built and
 // saved in the studio, which stays open, and its row drills to the lines,
 // one of which opens on its invoice (`?child=`), and Back returns; each
 // kind exports a workbook; a report is shared with a user; and a pivot is
@@ -434,6 +436,54 @@ test.describe('report journeys', () => {
       newTab: false,
       outcome: 'ok',
     });
+  });
+
+  test('a drill-through list keeps its way back to the report after its next page and a reload', async ({
+    page,
+  }) => {
+    // --- A row over the active customers of the seed, more than a page of them ---
+    const title = freshTitle('Customers by state');
+    const id = await saveReport(page, client, {
+      title,
+      root: 'acme.Customer',
+      kind: 'Summary',
+      document: {
+        formatVersion: 2,
+        summary: { columns: [{ expr: 'IsActive' }, { expr: 'count()' }] },
+      },
+    });
+    saved.push(id);
+    await page.goto(`/1/reports/${id}`);
+    await reportSettled(page);
+    const report = page.url();
+    await tableRows(reportHost(page)).last().locator('[role="gridcell"]').last().click();
+    const list = /\/1\/list\/customers(\?[^#]*)?#d=/;
+    await expect(page).toHaveURL(list);
+    const crumb = page.locator('main tm-search-host a[data-tm-crumb]');
+    await expect(crumb).toHaveText(title);
+
+    // --- The next page of the list, then a reload of it: the crumb still names the report and leads to it ---
+    await page.locator('main tm-search-host .tm-pager__next').click();
+    await expect(page).toHaveURL(/[?&]page=2(&|#)/);
+    await expect(crumb).toHaveText(title);
+    await page.reload();
+    await expect(crumb).toHaveText(title);
+
+    await crumb.click();
+    await expect(page).toHaveURL(report);
+    await reportSettled(page);
+
+    // --- The browser's own Back steps through the list: its second page, then its first, whose crumb goes back ---
+    await page.goBack();
+    await expect(page).toHaveURL(/[?&]page=2(&|#)/);
+    await page.goBack();
+    await expect(page).toHaveURL(list);
+    await expect(page).not.toHaveURL(/[?&]page=/);
+    await crumb.click();
+    await expect(page).toHaveURL(report);
+    // It went back, so the browser's Forward returns to the list.
+    await page.goForward();
+    await expect(page).toHaveURL(list);
   });
 
   test('a summary over invoice lines is built and saved in the studio, drills a row, opens a line on its invoice, and Back returns', async ({

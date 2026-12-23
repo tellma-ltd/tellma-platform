@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Provider } from '@angular/core';
+import type { EnvironmentProviders, Provider } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { type TmFakeApi, tmWarmTenant } from '@tellma/core-testing';
@@ -99,7 +99,7 @@ export interface TmAttentionRig extends TmAppRig {
 export async function tmAttentionRig(
   docs: Partial<TmLaunchDocs> = {},
   metadata: Partial<TmClientMetadata> = {},
-  providers: readonly Provider[] = [],
+  providers: readonly (Provider | EnvironmentProviders)[] = [],
 ): Promise<TmAttentionRig> {
   const { settings, me } = TM_T17_DOCS;
   const routed = tmRouteTestMetadata();

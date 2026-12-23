@@ -194,7 +194,14 @@ no client can act on a user's behalf, and a leaked user token is never an impers
 the old one, the old origin is retired. From then on, every stored grant (an authorization code, a device
 code or a refresh token) for that origin, or for a tenant resource under it, is refused with
 `invalid_grant`, whether or not the request names a resource. No grant is ever moved to the new origin:
-the user authorizes again. Access tokens already issued expire on their own.
+the user authorizes again, and remembered consent for the old origin lapses. Access tokens already
+issued expire on their own.
+
+The server tells an old grant by a number. The `tellma_api` scope records each retired origin with its
+retirement's number, and every interactive grant carries the last number given out before it was made;
+a refresh token inherits it. A grant is refused when one of its resources belongs to an origin that is
+no longer in use, or that was retired after the grant. A device code counts from its request, not from
+its approval.
 
 ### 6.3 Lifetimes
 
@@ -255,9 +262,9 @@ refused and deleted, so ending a session takes effect on the cookie's next use. 
 answer fails the request (500) instead of trusting the cookie.
 
 **Activity keeps a session alive.** Redeeming a refresh token marks its session as seen, as using the
-cookie does. The mark is throttled and best effort: a mark that fails is logged and the renewal goes on,
-and no mark revives a session that has ended. In in-proc mode an ordinary API request marks nothing,
-because it never carries the cookie (§7.2).
+cookie does. A session is marked at most once a minute, across every instance. The mark is best effort: one
+that fails is logged and the renewal goes on, and no mark revives a session that has ended. In in-proc mode an
+ordinary API request marks nothing, because it never carries the cookie (§7.2).
 
 **Only a proven request signs out at once.** An end-session request ends the session at once when its
 `id_token_hint` names the signed-in session. Any other request, such as one with no hint, shows a
@@ -599,14 +606,15 @@ onboard.
 
 ### 10.2 Service accounts
 
-A tenant admin creates a service account in the distribution; the distribution backend calls the
-server's create-service-account API with the tenant's id. The API registers a confidential client,
-records the distribution's origin and the tenant id on it, and returns `client_id` and a strong secret
-**once**. The recorded pair scopes the account's management and nothing else (§11.4): the server resolves
-no membership from it, and the distribution keeps its own record of the association. If the secret is
-lost: delete and recreate. Secrets do not
-expire and are **not** force-rotated — rotation is at the tenant's discretion (§13). Clients that want
-rotation-free strong authentication may use `private_key_jwt` or mTLS instead of a shared secret.
+A tenant admin creates a service account in the distribution; the distribution backend calls the server's
+create-service-account API with the tenant's id. The API registers a confidential client, records the
+distribution's origin and the tenant id on it, and returns `client_id` and a strong secret **once**. The three
+calls for service accounts carry the tenant's id: `tenantId` in the body on create, and in the query on get
+and delete. The recorded pair scopes the account's management and nothing else (§11.4): the server resolves no
+membership from it, and the distribution keeps its own record of the association. If the secret is lost:
+delete and recreate. Secrets do not expire and are **not** force-rotated — rotation is at the tenant's
+discretion (§13). Clients that want rotation-free strong authentication may use `private_key_jwt` or mTLS
+instead of a shared secret.
 
 ### 10.3 Recovery
 
@@ -730,18 +738,21 @@ button, the one-time code — are isolated individually so they keep their order
 
 The server exposes management as APIs; there is no standalone admin SPA.
 
-- **Distribution-facing (called by the distribution backend, M2M):** **invite users** (bulk),
-  **read invitation delivery status** (bulk, scoped to the invitations that client raised), and
-  **create / get / delete service account** — all three take the tenant id. Get and delete are
-  ownership-scoped: they find an account only when both the calling distribution and the tenant match its
-  record. Anything else answers 404, as an unknown id does, and a mismatched delete is also logged
-  internally. These are the only server APIs a tenant admin's workflows
-  need. A caller that also holds the control-plane scope reads and deletes every service account,
-  which is the only way to reach one whose owning distribution is gone, or one with no recorded
-  tenant; it cannot *create* one, since a service account's audiences are derived from its
-  creator's own origin and the control plane has none. The server does not list users or service accounts by tenant and does not reset user passwords
-  for a distribution admin — user and service-account listings are served from the distribution's own
-  tables, and password reset is self-service (§10.3).
+- **Distribution-facing (called by the distribution backend, M2M):** **invite users** (bulk), **read
+  invitation delivery status** (bulk, scoped to the invitations that client raised), and **create /
+  get / delete service account** — all three take the tenant id (§10.2), and a distribution that omits
+  it gets `400`. Get and delete are ownership-scoped: they find an account only when both the calling
+  distribution and the tenant match its record. Anything else answers 404, as an unknown id does, and
+  a mismatched get or delete is also logged as a Warning and audited as `ServiceAccountRefused`. While
+  a distribution's own origin is off the list of origins in use, as during a move (§6.2), its creates
+  answer `503`, and so does a get or delete that does not find its account. These are the only server
+  APIs a tenant admin's workflows need. A caller that also holds the control-plane scope reads and
+  deletes every service account, which is the only way to reach one whose owning distribution is gone,
+  or one with no recorded tenant. It may leave the tenant out; one it names must match. It cannot
+  *create* an account, since a service account's audiences are derived from its creator's own origin
+  and the control plane has none. The server does not list users or service accounts by tenant and
+  does not reset user passwords for a distribution admin — user and service-account listings are
+  served from the distribution's own tables, and password reset is self-service (§10.3).
 - **Operator-facing (control plane, restricted):** global user lookup and **Temporary Access Pass**
   issuance (§10.3). Absent in in-proc mode. The rest of the operator surface is deferred (§17).
 
@@ -859,7 +870,9 @@ Telemetry uses OpenTelemetry across three signals:
 An **immutable audit event** is emitted for every security-relevant action — login success/failure,
 email codes, credential enrollment and removal, step-up, token issuance/refresh/revocation (including
 refresh reuse), session creation and termination, back-channel logout delivery, invitation,
-service-account and client changes, temporary access passes, and bootstrap events — carrying `sub`,
+service-account and client changes, a service-account call refused because the account belongs to
+another distribution or tenant (`ServiceAccountRefused`), a stored grant refused because its origin was
+retired (`RetiredGrantRefused`), temporary access passes, and bootstrap events — carrying `sub`,
 `client_id`, and the correlation/trace id. Security alerts cover credential-stuffing patterns,
 refresh-token reuse, and key/certificate expiry.
 

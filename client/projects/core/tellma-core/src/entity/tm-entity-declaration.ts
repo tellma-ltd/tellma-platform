@@ -167,10 +167,11 @@ export interface TmSearchPageActionDeclaration {
   readonly selection?: boolean;
   /**
    * Runs the action in the search host's injection context; it refreshes
-   * what it changes. An action over the selection runs through the
-   * server's warnings: its write sends `confirmations` as its own, and when
-   * the server warns, the user confirms and the action runs again with the
-   * keys confirmed, over the rows the user kept. A `TmApiError` it rejects
+   * what it changes. Every action runs through the server's warnings: its
+   * write sends `confirmations` as its own, and when the server warns, the
+   * user confirms and the action runs again with the keys confirmed, over
+   * the selected rows the user kept when it acts on the selection. When the
+   * user declines, it does not run again. A `TmApiError` it rejects
    * with is presented by the search page, in the error dialog, and the rows
    * stay as they are; the action shows nothing of its own.
    *

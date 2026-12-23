@@ -96,6 +96,12 @@ export interface TmSecurableSummary {
   readonly action: string;
   /** Whether a filter limits the rows the action reaches. */
   readonly hasFilter: boolean;
+  /**
+   * Whether one of the caller's grants names the resource itself or every
+   * resource; `false` when the caller holds a child entity's securable only
+   * through its owner.
+   */
+  readonly hasDirectGrant: boolean;
 }
 
 /** A permission of the caller's that the server could not apply. */

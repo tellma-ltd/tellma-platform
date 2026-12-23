@@ -420,8 +420,8 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
   // measure rounded up to the next 0.5 KB.
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 200 },
   // The four interactions' levels, new on 2026-12-23. In the order below, a
-  // local Release build of Acme measured 164.82, 105.48, 208.86 and 18.78 KB,
-  // and the fixture's build 165.05, 105.68, 208.88 and 18.79. Each level is the
+  // local Release build of Acme measured 164.89, 105.73, 208.89 and 18.76 KB,
+  // and the fixture's build 165.14, 105.95, 208.91 and 18.78. Each level is the
   // larger rounded up to the next 0.5 KB; the weights are Acme's, by names an
   // app built on the published packages gives the same code.
   {
@@ -430,18 +430,18 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 165.5,
     baseline: {
-      'tellma-core-ui/grid': 56.12,
-      'tellma-core-ui/entity-picker': 13.83,
-      'tellma-core/entity-editing': 13.3,
+      'tellma-core-ui/grid': 56.13,
+      'tellma-core-ui/entity-picker': 13.82,
+      'tellma-core/entity-editing': 13.34,
       'tellma-core-ui/select': 9.57,
-      'tellma-core-ui/grid-editing': 7.88,
-      'tellma-core-ui/menu': 7.53,
-      'tellma-core-ui/image': 6.99,
+      'tellma-core-ui/grid-editing': 7.89,
+      'tellma-core-ui/menu': 7.52,
+      'tellma-core-ui/image': 7.02,
       '@angular/cdk/fesm2022/dialog.mjs': 6.45,
       'tellma-core-ui/chip': 5.03,
       'tellma-core-ui/date-picker': 4.77,
       'tellma-core-ui/multi-select': 3.79,
-      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.52,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
       'tellma-core-ui/form-field': 3.41,
       'tellma-core/details/tm-child-grid-view': 3.36,
       'tellma-core-ui/files': 3.13,
@@ -461,8 +461,8 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 106,
     baseline: {
-      'tellma-core/report-studio': 15.92,
-      'tellma-core/report-studio/tm-studio-definition': 10.92,
+      'tellma-core/report-studio': 16.16,
+      'tellma-core/report-studio/tm-studio-definition': 10.93,
       'tellma-core-ui/tree': 9.9,
       'tellma-core-ui/select': 9.57,
       'tellma-core/report-studio/tm-studio-checks': 8.52,
@@ -470,12 +470,12 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
       'tellma-core/expression-editor': 7.89,
       'tellma-core-ui/reorder-list': 4.7,
       'tellma-core-ui/popover': 3.54,
-      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.52,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
       'tellma-core-ui/segmented': 3.43,
       'tellma-core-ui/form-field': 3.41,
       'tellma-core-ui/switch': 2.71,
       '@angular/aria/fesm2022/_tree-chunk.mjs': 2.56,
-      'tellma-core/report-studio/tm-studio-preview': 2.03,
+      'tellma-core/report-studio/tm-studio-preview': 2.04,
       'tellma-core-ui/number': 1.97,
       'tellma-core-ui/drag-drop': 1.62,
       'tellma-core-ui/search-field': 1.55,
@@ -490,8 +490,8 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     error: 209,
     baseline: {
       'tellma-core-ui/chart/chart-engine': 199.83,
-      'tellma-core/reports/tm-report-chart': 6.37,
-      'tellma-core/reports/tm-report-drill': 2.44,
+      'tellma-core/reports/tm-report-chart': 6.38,
+      'tellma-core/reports/tm-report-drill': 2.47,
     },
   },
   {
@@ -500,7 +500,7 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetD
     warn: null,
     error: 19,
     baseline: {
-      'tellma-core/dashboards/tm-dashboard-editor': 12.07,
+      'tellma-core/dashboards/tm-dashboard-editor': 12.06,
       '@angular/cdk/fesm2022/dialog.mjs': 6.45,
     },
   },

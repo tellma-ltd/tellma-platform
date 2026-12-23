@@ -26,6 +26,9 @@ import {
   ɵTM_UNIQUE_LEADER_DOCUMENTS,
   ɵTmClientMetadataStore,
   ɵTmSessionPaths,
+  ɵtmLoadRetry,
+  ɵtmReimport,
+  type ɵTmLoadRetry,
   type ɵTmSyncDoc,
 } from '@tellma/core';
 
@@ -57,7 +60,10 @@ export type TmHubFactory = (tenantId: number, sink: TmHubSink, injector: Injecto
 export const TM_HUB_FACTORY = new InjectionToken<TmHubFactory | null>('TM_HUB_FACTORY', {
   providedIn: 'root',
   // The SignalR client loads with the entry point, in the leader tab alone (spec 0025 §8.1).
-  factory: () => (tenantId, sink, injector) => import('@tellma/core/realtime').then((realtime) => realtime.tmCreateHub(tenantId, sink, injector)),
+  factory: () => {
+    const load = ɵtmReimport(() => import('@tellma/core/realtime'), 'tmCreateHub');
+    return (tenantId, sink, injector) => load().then((realtime) => realtime.tmCreateHub(tenantId, sink, injector));
+  },
 });
 
 /** How long the hub may be down before the leader polls. */
@@ -103,6 +109,26 @@ export function tmKnowsEvent(metadata: ɵTmClientMetadataStore, name: string): b
 }
 
 /**
+ * Whether a leader document's stored copy asks for polling, by the
+ * document's own rule. A rule that throws asks for none.
+ *
+ * @param store - The client store.
+ * @param partition - The tenant's partition.
+ * @param doc - The document.
+ * @param telemetry - Where a rule that throws is reported; the leader's, so that one tab reports it.
+ * @returns Whether it does.
+ */
+export function tmPollWhile(store: TmClientStore, partition: TmTenantPartition, doc: TmLeaderDocument, telemetry?: TmTelemetry): boolean {
+  const stored = doc.pollWhile && untracked(store.doc(partition, doc.name));
+  try {
+    return stored !== undefined && doc.pollWhile!(stored.data);
+  } catch (error) {
+    telemetry?.error(error, { where: 'tm-leader' });
+    return false;
+  }
+}
+
+/**
  * Whether a hub event ends the user's access to its tenant: a
  * `session.ended` whose reason is `access-revoked` or `tenant-unavailable`.
  *
@@ -110,19 +136,13 @@ export function tmKnowsEvent(metadata: ɵTmClientMetadataStore, name: string): b
  * @returns Whether it does.
  */
 export function tmAccessEnded(event: TmClientEvent): boolean {
-  if (event.name !== 'session.ended' || typeof event.payload !== 'object' || event.payload === null) {
-    return false;
-  }
-  const { reason } = event.payload as Readonly<Record<string, unknown>>;
+  const reason = event.name === 'session.ended' && (event.payload as { readonly reason?: unknown } | null | undefined)?.reason;
   return reason === 'access-revoked' || reason === 'tenant-unavailable';
 }
 
 /** Whether a value is a `cache.changed` payload: a tag, and an optional string value. */
 function isCacheChanged(payload: unknown): payload is TmCacheChangedEvent {
-  if (typeof payload !== 'object' || payload === null) {
-    return false;
-  }
-  const { tag, value } = payload as Readonly<Record<string, unknown>>;
+  const { tag, value } = (payload ?? {}) as Readonly<Record<string, unknown>>;
   return typeof tag === 'string' && (value === undefined || typeof value === 'string');
 }
 
@@ -167,8 +187,8 @@ export class TmLeadership {
   #polling: 'disabled' | 'hub-down' | null = null;
   /** The realtime connection, once loaded. */
   #hub: TmHubConnection | null = null;
-  /** Whether the connection is loading. */
-  #loading = false;
+  /** The connection's load, tried again until it succeeds; `null` before the leader connects. */
+  #load: ɵTmLoadRetry | null = null;
   /** Counts the connections, so a stopped one's reports are ignored. */
   #generation = 0;
   /** Restarts the connection once a sync lands after a terminal signal, or `null` while none waits. */
@@ -252,7 +272,8 @@ export class TmLeadership {
   }
 
   /**
-   * Answers a follower's probe: reports at once, cuts the hub's wait short, and polls when a poll is due (§7.4, §8.3, §8.7).
+   * Answers a follower's probe: reports at once, cuts the hub's wait or its load's short, and polls when a poll is due
+   * (§7.4, §8.1, §8.3, §8.7).
    *
    * @param id - The probe's id, which the report carries back; an older build's probe has none.
    */
@@ -262,6 +283,7 @@ export class TmLeadership {
     }
     this.#post(id);
     this.#hub?.nudge();
+    this.#load?.nudge();
     const next = this.#poll();
     // A probe a few milliseconds early still gets its poll, when it falls due.
     const wait = next - this.#now();
@@ -308,13 +330,16 @@ export class TmLeadership {
     if (!realtime) {
       void this.#disconnect();
       this.#set('disabled');
-    } else if (this.#state === 'disabled' || (this.#hub === null && !this.#loading)) {
+    } else if (this.#state === 'disabled' || this.#load === null) {
       this.#set('connecting');
       this.#connect();
     }
   }
 
-  /** Loads the realtime connection and starts it (§8.1). */
+  /**
+   * Loads the realtime connection and starts it. A failed load is tried again
+   * until it succeeds, the hub counting as down meanwhile (§8.1).
+   */
   #connect(): void {
     const factory = this.#factory;
     if (factory === null) {
@@ -323,10 +348,11 @@ export class TmLeadership {
       return;
     }
     const generation = this.#generation;
-    this.#loading = true;
-    factory(this.#t, this.#sink(generation), this.#injector).then(
+    this.#load = ɵtmLoadRetry(
+      this.#injector,
+      'tm-leader',
+      () => factory(this.#t, this.#sink(generation), this.#injector),
       (hub) => {
-        this.#loading = false;
         if (generation !== this.#generation) {
           // The leadership ended, or realtime went off, while it loaded.
           void hub.stop();
@@ -334,10 +360,6 @@ export class TmLeadership {
           this.#hub = hub;
           hub.start();
         }
-      },
-      (error: unknown) => {
-        this.#loading = false;
-        this.#telemetry.error(error, { where: 'tm-leader' });
       },
     );
   }
@@ -349,7 +371,8 @@ export class TmLeadership {
    */
   #disconnect(): Promise<void> {
     this.#generation++;
-    this.#loading = false;
+    this.#load?.stop();
+    this.#load = null;
     this.#resume?.destroy();
     this.#resume = null;
     const closed = this.#close();
@@ -370,31 +393,19 @@ export class TmLeadership {
   #sink(generation: number): TmHubSink {
     // Stopping the connection, or the leadership, ends its generation.
     const live = (): boolean => generation === this.#generation;
+    const whileLive =
+      <A extends unknown[]>(act: (...args: A) => void) =>
+      (...args: A): void => {
+        if (live()) {
+          act(...args);
+        }
+      };
     return {
-      event: (event) => {
-        if (live()) {
-          this.#event(event);
-        }
-      },
-      state: (state) => {
-        if (live()) {
-          this.#set(state);
-        }
-      },
-      connected: () => {
-        if (live()) {
-          this.#catchUp();
-        }
-      },
-      refused: () => {
-        if (live()) {
-          this.#terminal(generation);
-        }
-      },
-      ended: (reason, sh) => {
-        if (!live()) {
-          return;
-        }
+      event: whileLive((event) => this.#event(event)),
+      state: whileLive((state) => this.#set(state)),
+      connected: whileLive(() => this.#catchUp()),
+      refused: whileLive(() => this.#terminal(generation)),
+      ended: whileLive((reason, sh) => {
         const paths = this.#injector.get(ɵTmSessionPaths);
         if (reason === 'session-terminated') {
           // The session ended elsewhere (spec 0024 §8.5): every tab signs out.
@@ -420,7 +431,7 @@ export class TmLeadership {
           // what the user sees.
           this.#terminal(generation, stopped);
         }
-      },
+      }),
     };
   }
 
@@ -578,14 +589,7 @@ export class TmLeadership {
 
   /** Whether a leader document's stored copy asks for polling. */
   #pollWhile(reads: TmDocReads): boolean {
-    const pollWhile = reads.doc.pollWhile;
-    const stored = pollWhile && untracked(this.#store.doc(this.#partition, reads.doc.name));
-    try {
-      return stored !== undefined && pollWhile !== undefined && pollWhile(stored.data);
-    } catch (error) {
-      this.#telemetry.error(error, { where: 'tm-leader' });
-      return false;
-    }
+    return tmPollWhile(this.#store, this.#partition, reads.doc, this.#telemetry);
   }
 
   // --- Degraded mode: polling (§8.7) ---

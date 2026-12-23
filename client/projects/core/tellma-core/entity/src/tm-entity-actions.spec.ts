@@ -105,7 +105,7 @@ function acmeChunk(extra: readonly TmActionMetadata[] = []): TmEntitiesChunk {
             ],
           }),
           action('archive', { labelFallback: 'Archive', destructive: true, result: 'none' }),
-          action('run-now', { labelFallback: 'Run now', singleTarget: true }),
+          action('run-now', { labelFallback: 'Run now', singleTarget: true, result: 'job' }),
           action('invite', {
             labelFallback: 'Invite',
             arguments: { type: 'object' },
@@ -439,7 +439,7 @@ describe('TmEntityActions', () => {
     });
 
     it('sends the one id of a single-target action, and the ids of any other', () => {
-      const single = { name: 'run-now', result: 'own', singleTarget: true } as const;
+      const single = { name: 'run-now', result: 'job', singleTarget: true } as const;
       expect(ɵtmActionBody(single, [7], {}, ['permissions'])).toEqual({ id: 7 });
       expect(ɵtmActionBody(single, [7], { arguments: { at: 'now' } }, [])).toEqual({ id: 7, arguments: { at: 'now' } });
       expect(() => ɵtmActionBody(single, [7, 8], {}, [])).toThrowError(/exactly one record/);
@@ -1343,14 +1343,18 @@ describe('TmEntityActions', () => {
   });
 
   describe('outcomes', () => {
-    it('reports a job a single-target action started, and its own result otherwise', async () => {
-      const { rig, actions } = await start();
+    it('reports the job an action declared to start one started, and another action’s own result as it came, whatever its shape', async () => {
+      const { rig, actions } = await start(undefined, { actions: [action('find-job', { labelFallback: 'Find its job', singleTarget: true })] });
       rig.api.respond('customers/run-now', { jobId: 12, resourceId: 77 });
       expect(await actions.run('acme.Customer', 'run-now', [77])).toEqual({ kind: 'job', jobId: 12 });
       expect(callsTo(rig, 'customers/run-now')[0]!.body).toEqual({ id: 77 });
 
-      rig.api.respond('customers/run-now', { jobId: 12, resourceId: 77, queued: true });
-      expect(await actions.run('acme.Customer', 'run-now', [77])).toEqual({ kind: 'own', result: { jobId: 12, resourceId: 77, queued: true } });
+      rig.api.respond('customers/run-now', { jobId: 13, resourceId: null, queued: true });
+      expect(await actions.run('acme.Customer', 'run-now', [77])).toEqual({ kind: 'job', jobId: 13 });
+
+      rig.api.respond('customers/find-job', { jobId: 12, resourceId: 77 });
+      expect(await actions.run('acme.Customer', 'find-job', [77])).toEqual({ kind: 'own', result: { jobId: 12, resourceId: 77 } });
+      expect(await actions.dialog('acme.Customer', 'find-job', [77])).toEqual({ kind: 'own', result: { jobId: 12, resourceId: 77 } });
     });
   });
 

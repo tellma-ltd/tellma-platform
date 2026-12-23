@@ -156,7 +156,7 @@ const EXPECTED: Readonly<Record<string, TmTileShape>> = {
 describe('the editor\'s tile resolution', () => {
   beforeEach(async () => {
     const rig = await tmEntityRig({
-      access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+      access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] },
       labels: { en: { Acme_Report_CreditExposure: 'Credit by customer', Acme_Report_Margins: 'Margins by customer', Acme_Cash: 'Cash position', Acme_Approvals: 'Approvals' } },
       metadata: {
         widgetTypes: ['core.assignments-to-me', 'core.assignments-by-me', 'core.recents', 'core.report', 'acme.cash', 'acme.approvals'],

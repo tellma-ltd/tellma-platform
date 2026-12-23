@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ApplicationInitStatus, ChangeDetectionStrategy, Component, input, type Provider, type Type } from '@angular/core';
+import { ApplicationInitStatus, ChangeDetectionStrategy, Component, type EnvironmentProviders, input, type Provider, type Type } from '@angular/core';
 import { provideLocationMocks } from '@angular/common/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -241,7 +241,7 @@ export interface TmAppRigOptions {
   /** What the worker's update check answers. */
   readonly update?: TmApiUpdateCheck;
   /** More providers, after the rig's. */
-  readonly providers?: readonly Provider[];
+  readonly providers?: readonly (Provider | EnvironmentProviders)[];
   /** The app's features, when not the test feature alone. */
   readonly features?: readonly TmFeature[];
   /** The app's languages, when not English alone. */
@@ -319,7 +319,7 @@ export async function tmAppRig(options: TmAppRigOptions = {}): Promise<TmAppRig>
   const api = TestBed.inject(TmFakeApi);
   api.respond('client/sync', TM_COLD_SYNC);
   api.respond('/bff/user', { tenants: options.tenants ?? [] });
-  api.respond('/api/distribution-info', {});
+  api.respond('/api/distribution-info', { support: { enabled: false, providerAccess: false } });
   return {
     router: TestBed.inject(Router),
     urls: TestBed.inject(TmUrls),

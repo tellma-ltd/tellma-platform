@@ -622,9 +622,9 @@ shares a process with another tenant's.
 
 - **Limits.** At most `PdfWorkerConcurrency` workers run at once, apart from the image slots, so an image
   never waits behind a PDF. A worker is killed when `ThumbnailTimeout` runs out. `PdfWorkerMemoryLimit`
-  and a CPU limit of at most 60 s are the operating system's. The worker reads page 1 alone, walks it
-  first against caps on its side, its images and its object count, and renders at most 2,048 pixels a
-  side.
+  and a CPU limit of at most 60 s are the operating system's. The worker reads page 1 alone and renders
+  at most 2,048 pixels a side. It walks the page first and refuses one with a side above 14,400 points,
+  an image above 50 million pixels (16 million for JPEG 2000 and JBIG2), or more than 100,000 objects.
 - **Confinement.** A worker reads only the runtime and libraries it runs on, never the host's
   configuration, environment or temporary files. It writes no file, opens no socket, starts no process,
   can neither signal nor trace another, and cannot push input into the host's terminal. On Linux that is

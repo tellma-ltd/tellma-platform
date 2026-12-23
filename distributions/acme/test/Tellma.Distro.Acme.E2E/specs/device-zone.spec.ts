@@ -18,7 +18,8 @@ import { type AcmeLanguage, comeIntoViewUntil, expect, test } from '../support/a
 // browser's zone is moved with the DevTools protocol's time-zone override,
 // and the tab is brought into view, as the user returning to it after a
 // flight. A first run records the zone silently; a change asks once, after
-// the user's hands are off the keyboard and pointer, and Change time zone
+// two seconds counted from that return with the user's hands off the
+// keyboard and pointer, and Change time zone
 // saves the zone on the server, so every tab follows; with the option on, the
 // next change applies by itself and says so in a toast. A zone the browser
 // reports by its old name (an override to Asia/Kolkata, which Chromium reports
@@ -64,6 +65,12 @@ const ZONE_TEXT: Readonly<
 
 /** Zones the flows move the device to, far from any display zone the seed leaves: some two of them always differ from it and from each other. */
 const DISTANT_ZONES = ['Asia/Tokyo', 'America/New_York', 'Europe/London'] as const;
+
+/** How long after a return to the tab the prompt may open: the app counts its idle moment afresh from the return. */
+const IDLE_MS = 2_000;
+
+/** How long a return to the tab waits for the prompt before the next return, which would start the idle moment again. */
+const PROMPT_WAIT_MS = 6_000;
 
 /** How long a flow waits for the app's own state, such as a check that waits for the idle moment. */
 const STATE_TIMEOUT_MS = 30_000;
@@ -356,8 +363,8 @@ test.describe('device time zone', () => {
       await page.waitForTimeout(250);
       await expect(zonePrompt(page, lang)).toHaveCount(0);
     }
-    await comeIntoViewUntil(page, zonePrompt(page, lang));
     const prompt = zonePrompt(page, lang);
+    await expect(prompt).toBeVisible({ timeout: STATE_TIMEOUT_MS });
     const asked = await promptZones(page, lang);
     await expectNoAxeViolations(page, '[role="dialog"]');
 
@@ -380,7 +387,13 @@ test.describe('device time zone', () => {
     // The device moves on; the second tab's prompt names the display zone from
     // that tab's own localization, which only the adopted change moved.
     await moveDevice(secondTab, third!);
-    await comeIntoViewUntil(second, zonePrompt(second, lang));
+    // Nobody has touched this tab for longer than the idle moment, which its return starts afresh.
+    const returnedAt = Date.now();
+    await comeIntoViewUntil(second, zonePrompt(second, lang), PROMPT_WAIT_MS);
+    expect(
+      Date.now() - returnedAt,
+      'the prompt waits two seconds from the return',
+    ).toBeGreaterThanOrEqual(IDLE_MS);
     const followed = await promptZones(second, lang);
     expect(followed.display, "the second tab shows times in the first tab's new zone").toBe(
       asked.device,
@@ -426,7 +439,7 @@ test.describe('device time zone', () => {
       await page.evaluate(() => new Intl.DateTimeFormat().resolvedOptions().timeZone),
       'the browser reports the override by its old name; otherwise this flow no longer exercises the aliases',
     ).toBe('Asia/Calcutta');
-    await comeIntoViewUntil(page, zonePrompt(page, lang));
+    await comeIntoViewUntil(page, zonePrompt(page, lang), PROMPT_WAIT_MS);
     await zonePrompt(page, lang).getByRole('button', { name: text.change }).click();
     await expect(zonePrompt(page, lang)).toBeHidden();
     await expect

@@ -9,10 +9,12 @@ using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using Tellma.Core.Abstractions.Access;
+using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Composition;
 using Tellma.Core.Tests.Infrastructure;
 
 namespace Tellma.Core.Tests.Client
@@ -55,6 +57,14 @@ namespace Tellma.Core.Tests.Client
         /// <returns>The services.</returns>
         public static IServiceCollection Compose(IReadOnlyDictionary<string, string?>? configuration = null, bool testFirst = false)
         {
+            return TestComposition.Compose(tellma => AddTo(tellma, testFirst), configuration: TestComposition.Configuration(configuration));
+        }
+
+        /// <summary>Adds the model's languages and its two features to a composition.</summary>
+        /// <param name="tellma">The composition's builder.</param>
+        /// <param name="testFirst">Whether the test feature is added before the acme feature, rather than after it.</param>
+        public static void AddTo(TellmaBuilder tellma, bool testFirst = false)
+        {
             TestFeature<Tag.A> acme = new("acme", contribute: static contribution => contribution
                 .Entity<Customer, CustomerService<Customer>>()
                 .Entity<CustomerExtra>()
@@ -64,11 +74,9 @@ namespace Tellma.Core.Tests.Client
                     [new ValueSetEntry("gold", "Acme_Tier_Gold", null), new ValueSetEntry("silver", "Acme_Tier_Silver", null), new ValueSetEntry("VIP", null, "VIP")])));
             TestFeature<Tag.B> test = new("test", contribute: static contribution => contribution.Entity<Center>());
 
-            return TestComposition.Compose(
-                tellma => _ = testFirst
-                    ? tellma.Languages(Languages).AddFeature(test).AddFeature(acme)
-                    : tellma.Languages(Languages).AddFeature(acme).AddFeature(test),
-                configuration: TestComposition.Configuration(configuration));
+            _ = testFirst
+                ? tellma.Languages(Languages).AddFeature(test).AddFeature(acme)
+                : tellma.Languages(Languages).AddFeature(acme).AddFeature(test);
         }
     }
 
@@ -291,7 +299,16 @@ namespace Tellma.Core.Tests.Client
         public string? Channel { get; init; }
     }
 
-    /// <summary>The customer stack's service: one entity action with arguments, one API action with a body, one without a result.</summary>
+    /// <summary>A result of an action's own with the members of a started job, which starts none.</summary>
+    /// <param name="JobId">The id of a job the customers belong to.</param>
+    /// <param name="ResourceId">The id of what the job works on.</param>
+    public sealed record CustomerJobReference(int JobId, int? ResourceId);
+
+    /// <summary>
+    ///     The customer stack's service: one entity action with arguments, one API action with a body, one
+    ///     without a result, and one of each kind that starts a background job, beside one that answers a
+    ///     record of the same shape and starts none.
+    /// </summary>
     /// <typeparam name="TCustomer">The customer leaf.</typeparam>
     /// <param name="factory">The pipeline factory.</param>
     [SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "The signature is what the fixture declares; the platform reads it, never runs it.")]
@@ -308,6 +325,24 @@ namespace Tellma.Core.Tests.Client
             return Task.CompletedTask;
         }
 
+        /// <summary>Starts a background job that rescores a customer.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>The job.</returns>
+        [EntityAction("rescore", SingleTarget = true)]
+        public Task<JobAccepted> RescoreAsync(ActionContext<TCustomer, int> context)
+        {
+            return Task.FromResult(new JobAccepted(0, ResourceId: null));
+        }
+
+        /// <summary>Finds the job that last touched a customer.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>The job's reference.</returns>
+        [EntityAction("find-job", SingleTarget = true)]
+        public Task<CustomerJobReference> FindJobAsync(ActionContext<TCustomer, int> context)
+        {
+            return Task.FromResult(new CustomerJobReference(0, ResourceId: null));
+        }
+
         /// <summary>Renders a statement.</summary>
         /// <param name="request">The request.</param>
         /// <param name="cancellationToken">Cancels the call.</param>
@@ -316,6 +351,22 @@ namespace Tellma.Core.Tests.Client
         public Task<string> StatementAsync(StatementRequest request, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(request.Language ?? string.Empty);
+        }
+
+        /// <summary>Starts a background job that renders every customer's statement.</summary>
+        /// <returns>The job.</returns>
+        [ApiAction("statements/start", Action = "Read")]
+        public Task<JobAccepted> StartStatementsAsync()
+        {
+            return Task.FromResult(new JobAccepted(0, ResourceId: null));
+        }
+
+        /// <summary>Finds the job that last rendered the statements.</summary>
+        /// <returns>The job's reference.</returns>
+        [ApiAction("statements/find-job", Mutation = false, Action = "Read")]
+        public Task<CustomerJobReference> FindStatementsJobAsync()
+        {
+            return Task.FromResult(new CustomerJobReference(0, ResourceId: null));
         }
 
         /// <summary>Answers whether the service is up; any member may call it.</summary>

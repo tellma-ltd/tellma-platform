@@ -246,7 +246,9 @@ namespace Tellma.Core.Tests.Users
             [
                 new AccessDecision("core.User", "Read", AccessOutcome.Filtered, FilterTree.Leaf("Id = me()"), [], []),
                 AccessDecision.Deny("core.User", "Save"),
-                new AccessDecision("gl.Center", "Save", AccessOutcome.Unrestricted, null, [], []),
+                new AccessDecision("gl.Center", "Save", AccessOutcome.Unrestricted, null, [new BespokeAccessGrant("GL.Center", "Save", null, "own")], []),
+                new AccessDecision("gl.CenterLine", "Read", AccessOutcome.Unrestricted, null, [new BespokeAccessGrant("gl.Center", "Read", null, "owner")], []),
+                new AccessDecision("gl.CenterNote", "Read", AccessOutcome.Unrestricted, null, [new BespokeAccessGrant(CoreResources.Wildcard, "Read", null, "all")], []),
             ];
 
             MeResult result = MeEnvelope.Compose(MeEnvelope.View(StoredRow()), new Dictionary<string, string>(), tenant, caller, decisions, new UserAccess { TenantId = UsersKit.TenantId, UserId = UsersKit.CallerId }, UsersKit.Now);
@@ -256,7 +258,15 @@ namespace Tellma.Core.Tests.Users
             Assert.Equal(result.Tags[VersionTagWire.PermissionsItem], result.Access.Tag);
             Assert.Equal(result.Tags[VersionTagWire.PreferencesItem], result.PreferencesTag);
             Assert.Equal(MeResult.FormatVersion, result.Access.FormatVersion);
-            Assert.Equal([new SecurableSummary("core.User", "Read", true), new SecurableSummary("gl.Center", "Save", false)], result.Access.Securables);
+            // A grant that names the resource, in any case, or every resource is the caller's own; the owner's is not.
+            Assert.Equal(
+                [
+                    new SecurableSummary("core.User", "Read", true, false),
+                    new SecurableSummary("gl.Center", "Save", false, true),
+                    new SecurableSummary("gl.CenterLine", "Read", false, false),
+                    new SecurableSummary("gl.CenterNote", "Read", false, true),
+                ],
+                result.Access.Securables);
             Assert.False(result.Access.IsSystem);
             Assert.Null(result.Access.ValidUntil);
         }

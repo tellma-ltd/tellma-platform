@@ -26,7 +26,7 @@ export const TM_EMAIL_STRINGS_EN = {
   html: 'HTML',
   text: 'Text',
   frame: 'Email body',
-  remote: "Remote images and links to them aren't loaded.",
+  remote: "Remote content isn't loaded in this preview.",
 } as const satisfies TmStringTree;
 
 /**

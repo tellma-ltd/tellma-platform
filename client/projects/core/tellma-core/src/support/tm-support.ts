@@ -18,6 +18,7 @@ import {
 import { TmApi } from '../api/tm-api';
 import type { TmApiError, TmApiErrorKind } from '../api/tm-api-error';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
+import { tmLoadOnce } from '../app/tm-load-once';
 import type { TmPageContext } from '../context/tm-page-context';
 import type { TmJson, TmJsonObject } from '../json/tm-json';
 import { TmTelemetry } from '../observe/tm-telemetry';
@@ -246,8 +247,13 @@ export class TmSupport {
   /** The client state's section, once the support host's chunk has landed. */
   #state: TmSupportSection | null = null;
 
-  /** The tools' load, while it runs or once it succeeded; `null` before the first and after a failure. */
-  #tools: Promise<TmSupportTools> | null = null;
+  /** Loads the tools once; a failed load is tried again on the next call. */
+  readonly #load = tmLoadOnce(async () => {
+    const tools = await this.#loadTools();
+    // The client state's section comes with the host's chunk.
+    this.#state ??= tools.host.ɵtmStateSection(this.#injector);
+    return (this.#loaded = tools);
+  });
 
   /** The tools, once loaded. */
   #loaded: TmSupportTools | null = null;
@@ -345,26 +351,6 @@ export class TmSupport {
    */
   ɵsections(): readonly TmSupportSection[] {
     return this.#state === null ? [...this.#sections.values()] : [this.#state, ...this.#sections.values()];
-  }
-
-  /**
-   * Loads the tools once; a failed load is tried again on the next call.
-   *
-   * @returns The tools.
-   */
-  #load(): Promise<TmSupportTools> {
-    this.#tools ??= this.#loadTools().then(
-      (tools) => {
-        // The client state's section comes with the host's chunk.
-        this.#state ??= tools.host.ɵtmStateSection(this.#injector);
-        return (this.#loaded = tools);
-      },
-      (error: unknown) => {
-        this.#tools = null;
-        throw error;
-      },
-    );
-    return this.#tools;
   }
 
   /**

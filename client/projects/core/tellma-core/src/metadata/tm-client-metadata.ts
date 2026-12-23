@@ -16,6 +16,9 @@ import type { TmCodedReportMetadata } from '../reports/tm-coded-report';
 // the token through which the loaded Core chunk is read; each section's shape
 // belongs to its domain. Every section is tenant-independent.
 
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
+
 /** One language the distribution offers, and its formats. */
 export interface TmLanguageMetadata {
   /** The language's code, such as `ar`. */
@@ -193,7 +196,11 @@ export class TmClientMetadataStore {
     const core = this.#core();
     if (core === null) {
       throw new Error(
-        'The client metadata is not loaded yet. Inject TM_CLIENT_METADATA only once the app has started, never in an initializer or while providers are created.',
+        'The client metadata is not loaded yet.' +
+          // The advice is for whoever writes the injection, so a production build drops it.
+          (typeof ngDevMode !== 'undefined' && ngDevMode
+            ? ' Inject TM_CLIENT_METADATA only once the app has started, never in an initializer or while providers are created.'
+            : ''),
       );
     }
     return core;

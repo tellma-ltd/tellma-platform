@@ -247,7 +247,7 @@ A document can be on disk and still count as absent. An absent document reads as
 cold path runs for it.
 
 - **Format.** `TM_DOC_FORMATS` gives each fixed document name and each name prefix (`entity:`,
-  `tree:`) a client format. `me`'s is `2`, since its server `FormatVersion` is (spec 0016 §3.4). A
+  `tree:`) a client format. `me`'s is `3`, since its server `FormatVersion` is (spec 0016 §3.4). A
   leader document's format comes only from its `TM_LEADER_DOCUMENTS` entry's `formatVersion`
   (§8.6). A format is bumped whenever the stored shape changes, a server `FormatVersion` bump
   included. The store keeps the document under the stored name `<name>@<format>` (§2.2), so each
@@ -293,13 +293,16 @@ Every rule deletes user partitions only, so the device partition survives every 
 
 **The session clean-up**, run by spec 0024 §8.4, §8.5 and §8.6, makes these calls in order:
 
-1. `sweep('session-ended')`.
+1. `sweep('session-ended')`, for 1 s at most.
 2. `TmClientCache.clearAll({ keep })` (spec 0010 §D.5). It keeps `tm-app` and `tm.boot`. On the
-   expiry path it also keeps every `tm.draft:*` key, so drafts survive expiry (§11).
+   expiry path it also keeps every `tm.draft:*` key, so drafts survive expiry (§11), and
+   `tm.session.end`, the session end the tab may have recorded while the clean-up ran (spec 0024
+   §8.4).
 3. On sign-out only (spec 0024 §8.4, §8.5): `boot.patch({ sub: null, lastTenantId: null })`. The
    expiry path (spec 0024 §8.6) keeps both fields. So when the user closes the tab and later
    launches at `/`, the launch reaches `tm-boot.js` step 3c (spec 0024 §4.2) and returns to the
-   last tenant.
+   last tenant. The exception is an expiry whose sweep failed or ran out of time: it clears `sub`
+   alone, so the next signed-in launch is cold and sweeps again.
 
 **The store's boot step** (an initializer of spec 0024 §4.3) opens `tm-app` and compares
 `boot.sub` (B) with the profile's `sub` (P):
@@ -438,8 +441,8 @@ reports, in response headers and hub events. A mismatch is the only trigger of a
 | `entities` | `{CachedEntitySet.FormatVersion}.{entities:N}` | `sync.entityTags`: some cacheable list changed |
 | `entity:<Name>` | `{CachedEntitySet.FormatVersion}.{entity:<Name>:N}` | one cacheable list |
 
-**Example —** `permissions=2.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
-the format version `2.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
+**Example —** `permissions=3.3f2a9c1d0e7b4a5f8c6d2e1f0a9b8c7dd41e7a0b3c9f4e2d8a6b5c1f0e3d7a92` is
+the format version `3.`, then the tenant tag `3f2a…8c7d`, then Farah's user tag `d41e…7a92`. A role
 edit changes the first half for everyone. A change to Farah's memberships changes the second half,
 for Farah only.
 
@@ -546,14 +549,14 @@ public sealed record TenantFacts(
 
 ```json
 // POST /17/api/web/client/sync — a warm tab after a header showed a new preferences tag
-{ "held": { "settings": "1.9f04c2…", "preferences": "2.a1b7e3…", "permissions": "2.3f2a…d41e…",
-            "entities": "1.77c0d9…", "entity:acme.Currency": "1.5e12aa…" } }
+{ "held": { "settings": "1.9f04c2…", "preferences": "3.a1b7e3…", "permissions": "3.3f2a…d41e…",
+            "entities": "2.77c0d9…", "entity:acme.Currency": "2.5e12aa…" } }
 
 // 200 — only Me changed (nulls omitted, spec 0016 §3.1)
 { "tenant": { "id": 17, "category": "Live", "state": "Active", "realtime": true },
-  "tags": { "settings": "1.9f04c2…", "permissions": "2.3f2a…d41e…", "preferences": "2.c9d0f1…", "entities": "1.77c0d9…" },
-  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "2.c9d0f1…",
-          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "2.3f2a…d41e…", … }, "tags": { … } },
+  "tags": { "settings": "1.9f04c2…", "permissions": "3.3f2a…d41e…", "preferences": "3.c9d0f1…", "entities": "2.77c0d9…" },
+  "me": { "user": { "id": 42, "name1": "Farah Nasser", … }, "preferencesTag": "3.c9d0f1…",
+          "preferences": { "nav.pinned": "{\"v\":1,\"items\":[…]}" }, "access": { "tag": "3.3f2a…d41e…", … }, "tags": { … } },
   "staleEntities": [] }
 ```
 
@@ -650,10 +653,10 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 
 **Example —** Farah has three tabs on tenant 17. An administrator changes her pins:
 
-1. The leader receives `cache.changed { tag: 'preferences', value: '2.c9d0…' }` and calls
+1. The leader receives `cache.changed { tag: 'preferences', value: '3.c9d0…' }` and calls
    `observe`. Tab B's `centers/query` header carries the same value 400 ms later.
 2. The leader takes the lock and syncs. The result carries only `Me`, and the store writes `me`.
-3. Tab B's refresh queued behind the lock. Inside it, B finds `2.c9d0…` held and returns.
+3. Tab B's refresh queued behind the lock. Inside it, B finds `3.c9d0…` held and returns.
 4. All three pinned bars re-render from `store.changed`. Total: one `client/sync`.
 
 ## 6. The tab bus
@@ -694,8 +697,8 @@ type TmBusMessage =
   | { type: 'prefs.changed'; tenantId: number; values: Readonly<Record<string, string | null>>; revert?: true } // TmPreferences.set (§9.3); null = reset; revert: a refused value taken back
   | { type: 'l10n.switched'; lang: string }                                       // TmLanguageSwitchedMessage: this tab switched the language (spec 0024 §7.2)
   | { type: 'drafts.query'; replyTo: string }                                     // sign-out's wait and confirmation (spec 0024 §8.4)
-  | { type: 'drafts.reply'; replyTo: string; dirty: number; busy: boolean }      // dirty = TmDrafts.dirtyCount; busy = TmApi.writesInFlight > 0
-  | { type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed'; sub: string }; // device channel (spec 0024 §8)
+  | { type: 'drafts.reply'; replyTo: string; dirty: number; busy: boolean }      // spec 0024 §8.4 step 1
+  | { type: 'session.signing-out' | 'session.signed-out' | 'session.expired' | 'session.started' | 'session.changed'; sub: string; sh?: string }; // device channel (spec 0024 §8); sh: the session that ends, on the first two
 ```
 
 ## 7. Leader election
@@ -743,9 +746,18 @@ declare class TmLeader {
    and a frozen tab is never granted a lock it cannot use.
 
 **Loading the lazy parts.** The leader, `/updates` (spec 0024 §5.5) and `/recents` load after the
-first render. A load that fails is tried again with capped exponential backoff and jitter, when
-connectivity returns, and at the end of the next navigation, never two attempts at once. Until the
-leader's code loads, the tab reports a hub that is down, holds no lock and does not poll.
+first render. A load that fails is tried again until it succeeds, never two attempts at once:
+
+- **The waits** are 2 s, doubling to 5 minutes, each ±20 %. The end of a navigation cuts one short.
+  When the server becomes reachable, an attempt runs at once and the waits start over.
+- **With no server in reach** nothing is tried again. The first load runs even then, since the worker
+  may hold the file.
+- **A retry's address.** A browser keeps a module that failed as failed, so a retry imports the same
+  file under an address with a new fragment, which no request carries. A lost file that the entry point
+  itself imports cannot be recovered this way: it needs a new document.
+- **A failure is reported once,** until the load succeeds or one of another kind follows.
+
+Until the leader's code loads, the tab reports a hub that is down, holds no lock and does not poll.
 
 **Failover is free.** The browser releases a closed, crashed or discarded leader's lock and grants
 it to the next queued tab. WebKit fires no `freeze`, so a suspended hidden leader can keep the
@@ -811,7 +823,7 @@ interface TmHubSink {
   state(state: Exclude<TmHubState, 'disabled'>): void;       // each state change of the connection
   connected(): void;                                          // after every successful (re)connect
   refused(status: 401 | 403 | 404): void;                     // a terminal negotiate verdict
-  ended(reason: 'session-terminated' | 'access-revoked' | 'tenant-unavailable'): void; // session.ended
+  ended(reason: 'session-terminated' | 'session-replaced' | 'access-revoked' | 'tenant-unavailable', sh?: string): void; // session.ended; sh: the session that ended
 }
 interface TmHubConnection { start(): void; stop(): Promise<void>; nudge(): void } // nudge: cut the current wait short
 
@@ -821,10 +833,10 @@ declare function tmCreateHub(tenantId: number, sink: TmHubSink, injector: Inject
 ```
 
 After election, the leader's code calls `import('@tellma/core/realtime')`. `@microsoft/signalr`
-therefore loads only in the leader tab. A load that fails is tried again with capped exponential
-backoff and jitter, one attempt at a time, cut short when `TmApi.online` turns true or a probe
-arrives. While it recovers the hub counts as down, so polling (§8.7) starts after 60 s, as for a hub
-that does not connect.
+therefore loads only in the leader tab. A load that fails is tried again by §7.2's rules, and a probe
+cuts a wait short too. The attempts end when the tab stops leading or `tenant.realtime` turns false.
+While it recovers the hub counts as down, so polling (§8.7) starts after 60 s, as for a hub that does
+not connect.
 
 ### 8.2 The connection
 
@@ -902,7 +914,8 @@ signal never renews the session.
 
 | Signal | Leader action | Result in every tab |
 |---|---|---|
-| `session.ended { session-terminated }` | post `session.signed-out { sub }` and run spec 0024 §8.5 | spec 0024 §8.5: the clean-up, the stale cookie deleted, `/signed-out` |
+| `session.ended { session-terminated }` | post `session.signed-out { sub, sh }` and run spec 0024 §8.5 | spec 0024 §8.5: the clean-up, the stale cookie deleted, `/signed-out` |
+| `session.ended { session-replaced }` | stop the hub, wait for the new session's cookie, 5 s at most, and connect again | none; when no cookie came, the negotiate decides |
 | `session.ended { access-revoked }` or `{ tenant-unavailable }` | stop the hub; a `terminal` refresh | decided by the sync (below) |
 | negotiate `401` | a `terminal` refresh | `401 unauthenticated` → spec 0024 §8.6 |
 | negotiate `403` or `404` | a `terminal` refresh | as `access-revoked` |
@@ -1369,7 +1382,7 @@ frame, the 2 s failover, and a hung hub never delaying navigation.
 7. **`TmHub` runs its own reconnect loop, and its traffic is background** — waits can be cut short,
    and a forgotten tab never keeps a session alive; a refusal the sync does not share keeps backing
    off while degraded polling keeps the documents current — (§8.2, §8.3, §8.5).
-8. **Refused negotiates and `session.ended` go through a `terminal` refresh, a background
+8. **Refused negotiates and an ended access go through a `terminal` refresh, a background
    `client/sync`** — `TmApi` stays the one HTTP classifier, the tenant errors take the standard
    paths, and a hub signal never renews the session (Review flag 5) — (§5.3, §8.5).
 9. **Leader documents are a registry that spec 0028 fills; `/realtime` is a dynamic import** — no

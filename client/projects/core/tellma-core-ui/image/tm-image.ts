@@ -301,6 +301,13 @@ export class TmImage {
    * absent, an existing image can only be replaced or deleted.
    */
   readonly editSrc = input<string | undefined>(undefined);
+  /**
+   * The `src` a host stored the user's last committed edit under, for a
+   * host that uploads each edit. While `src` is this one, the image is the
+   * one picked here, so the pick stays on screen and can be re-fitted; any
+   * other `src` discards it.
+   */
+  readonly editedSrc = input<string | null>(null);
   /** `view` renders; `edit` adds replace / re-fit / delete. */
   readonly mode = input<'view' | 'edit'>('view');
   /**
@@ -460,13 +467,17 @@ export class TmImage {
       observer.observe(this.host.nativeElement);
     });
 
-    // A record-identity change discards local edit overrides.
+    // A record-identity change discards local edit overrides, but for the
+    // user's own edit coming back stored: that is the image held here.
     effect(() => {
-      this.src();
+      const src = this.src();
       this.etag();
       untracked(() => {
-        this.discardPreview();
         this.deleted.set(false);
+        if (src !== '' && src === this.editedSrc()) {
+          return;
+        }
+        this.discardPreview();
         // The fit is normalized against THIS record's image — a different
         // record must never re-open the previous one's crop.
         this.lastCommittedFit = null;
@@ -749,8 +760,8 @@ export class TmImage {
    * Closes the fit pane, keeping a picked file as the local preview, cropped
    * by the fit the pane showed. The remembered fit cannot stand for it: the
    * edit the pane committed can come back as a new `src` (a host that
-   * uploads each fit, as the details editor does), and a new `src` forgets
-   * the fit.
+   * uploads each fit), and a `src` the host does not name in `editedSrc`
+   * forgets the fit.
    *
    * @param fit - The fit the pane showed when Done was pressed.
    */

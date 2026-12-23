@@ -75,6 +75,8 @@ interface TmRendered {
   readonly navigate: MockInstance<Router['navigateByUrl']>;
   /** The window's opens, mocked. */
   readonly open: MockInstance<Window['open']>;
+  /** Takes the page down, as leaving it does. */
+  readonly leave: () => void;
 }
 
 /**
@@ -129,7 +131,7 @@ async function render(
   const navigate = navigates ? vi.spyOn(router, 'navigateByUrl') : vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
   const open = vi.spyOn(TestBed.inject(DOCUMENT).defaultView!, 'open').mockReturnValue(null);
   await tmSettle();
-  return { root: fixture.nativeElement as HTMLElement, test: fixture.componentInstance, rig, navigate, open };
+  return { root: fixture.nativeElement as HTMLElement, test: fixture.componentInstance, rig, navigate, open, leave: () => fixture.destroy() };
 }
 
 /**
@@ -225,6 +227,18 @@ describe('a summary row drill-through', () => {
     expect(assistant.test.drilled.length).toBe(1);
     expect(assistant.navigate).not.toHaveBeenCalled();
     expect(assistant.open).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing once the user left while the drill's code loaded", async () => {
+    const rendered = await render(byCurrency());
+    const cell = rendered.root.querySelector<HTMLElement>('[data-tm-cell][data-row="0"][data-col="0"]')!;
+    pointer(cell, 'pointerdown');
+    pointer(cell, 'pointerup');
+    rendered.leave();
+    await import('./tm-report-drill');
+    await tmSettle();
+    expect(rendered.navigate).not.toHaveBeenCalled();
+    expect(drills(rendered.rig)).toEqual([]);
   });
 
   it("refuses a filter past the list's limit in the notice strip, and opens nothing", async () => {

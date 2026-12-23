@@ -5,7 +5,6 @@
 ```ts
 
 import { ActivatedRouteSnapshot } from '@angular/router';
-import * as _angular_core from '@angular/core';
 import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
 import { CanActivateFn } from '@angular/router';
@@ -17,6 +16,7 @@ import { EnvironmentProviders } from '@angular/core';
 import { ErrorHandler } from '@angular/core';
 import { FieldTree } from '@angular/forms/signals';
 import { FlexibleOverlayPopoverLocation } from '@angular/cdk/overlay';
+import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
 import { Injector } from '@angular/core';
 import { InputSignal } from '@angular/core';
@@ -48,8 +48,8 @@ export abstract class TmSearchCell<V = unknown> {
     readonly column: InputSignal<TmColumnPlan | undefined>;
     readonly row: InputSignal<TmPlanRow>;
     readonly value: InputSignal<V>;
-    static ɵdir: _angular_core.ɵɵDirectiveDeclaration<TmSearchCell<any>, never, never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSearchCell<any>, never>;
+    static ɵdir: i0.ɵɵDirectiveDeclaration<TmSearchCell<any>, never, never, { "value": { "alias": "value"; "required": true; "isSignal": true; }; "row": { "alias": "row"; "required": true; "isSignal": true; }; "column": { "alias": "column"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmSearchCell<any>, never>;
 }
 
 // @public
@@ -66,7 +66,7 @@ export class TmSearchHost implements OnInit {
     protected readonly choosesColumns: boolean;
     protected readonly chunk: WritableSignal<TmRouteErrorKind | null>;
     protected readonly chunkViews: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    protected clear(what: 'filters' | 'search'): void;
+    protected clear(what: TmSearchStateClear): void;
     protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
     protected readonly contentKey: Signal<string>;
@@ -75,15 +75,19 @@ export class TmSearchHost implements OnInit {
         label: string;
         reason: string | null;
     } | null>;
+    protected readonly createButton: Signal<{
+        href: string;
+        label: string;
+        reason: string | null;
+    } | {
+        label: string;
+        reason: null;
+    } | null>;
     protected createInPicker(): void;
     protected readonly createLink: Signal<{
         href: string;
         label: string;
         reason: string | null;
-    } | null>;
-    protected readonly createRefused: Signal<{
-        label: string;
-        reason: string;
     } | null>;
     protected readonly crumbHref: string | null;
     protected readonly crumbTitle: Signal<string>;
@@ -159,7 +163,6 @@ export class TmSearchHost implements OnInit {
         maxPage: number;
         disabled: boolean;
     }>;
-    protected readonly pickerCreate: Signal<string | null>;
     protected readonly primaryActions: Signal<{
         id: string;
         icon: string | undefined;
@@ -200,20 +203,20 @@ export class TmSearchHost implements OnInit {
     protected typed(text: string): void;
     protected readonly view: Signal<TmSearchView>;
     protected readonly viewSize: Signal<_tellma_core_ui.TmControlSize>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSearchHost, "tm-search-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
-    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSearchHost, never>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmSearchHost, "tm-search-host", never, { "entity": { "alias": "entity"; "required": true; "isSignal": true; }; }, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmSearchHost, never>;
 }
 
 // @public
 export class TmSearchPickerPage {
     constructor();
     protected done(): void;
-    protected readonly doneText: _angular_core.Signal<string>;
+    protected readonly doneText: i0.Signal<string>;
     protected readonly entity: string;
     protected readonly multiple: boolean;
-    protected readonly overLimit: _angular_core.Signal<string | null>;
-    static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmSearchPickerPage, "tm-search-picker-page", never, {}, {}, never, never, true, never>;
-    static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmSearchPickerPage, never>;
+    protected readonly overLimit: i0.Signal<string | null>;
+    static ɵcmp: i0.ɵɵComponentDeclaration<TmSearchPickerPage, "tm-search-picker-page", never, {}, {}, never, never, true, never>;
+    static ɵfac: i0.ɵɵFactoryDeclaration<TmSearchPickerPage, never>;
 }
 
 ```

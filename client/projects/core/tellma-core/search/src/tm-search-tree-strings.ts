@@ -27,4 +27,8 @@ export const ɵTM_SEARCH_TREE_STRINGS_EN = {
   // A browse tree's inactive rows, shown for the active rows under them.
   inactive: '(inactive)',
   inactiveLegend: 'Grey rows are inactive, shown for the active rows under them.',
+  // A tree with no root the user may see.
+  noRoots: 'No items are visible in this tree.',
+  noRootsMessage: 'Try switching to List view to see the records available to you.',
+  switchToList: 'Switch to List',
 } as const satisfies TmStringTree;

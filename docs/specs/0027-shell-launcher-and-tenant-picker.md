@@ -1135,9 +1135,9 @@ under 2 ms for 300 entries. Provider results are not cached in this release.
 - **The index** is prepared in the browser's idle time once the panel's chunk is in. An open that
   comes first builds it synchronously. A change of the registry, the language, the pins or the
   recent pages invalidates it, and the next open rebuilds it.
-- **Budgets.** The index builds in 5 ms for 300 entries, and a query takes 2 ms. Both hold for warm
-  runs, as a median or an upper percentile, never the fastest run. The first, cold build is measured
-  and reported on its own, and has no budget.
+- **Budgets.** The index builds in 5 ms for 300 entries, and a query takes 2 ms. Both hold for the
+  median of twenty warm runs. The first, cold build is measured and reported on its own, and has no
+  budget.
 - **Preloading.** Hovering an option, or making it active, calls `TmUrls.preload(href)`.
 
 ## 10. The session menu

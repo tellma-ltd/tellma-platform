@@ -12,9 +12,10 @@ import { expect, test } from '@playwright/test';
 /**
  * The launcher's page search against the clock, in the performance tier: an
  * index of 300 entries builds in 5 ms, and a query over it answers in 2 ms,
- * each the fastest of twenty runs after a warm-up, times a CI multiplier.
- * The first build in a fresh page is reported beside them, not held to the
- * budget: it pays the engine's one-time start-up, the first normalization
+ * each the median of twenty runs after a warm-up, times a CI multiplier: a
+ * figure half the runs meet, where the fastest run alone would hide a slow
+ * one. The first build in a fresh page is reported beside them, not held to
+ * the budget: it pays the engine's one-time start-up, the first normalization
  * and collator a page makes and the code's first, unoptimized run, which
  * the warm figures leave out. The search's own module is bundled for the browser as a
  * production build would minify it, and runs over entries as a large
@@ -61,9 +62,9 @@ interface TmLauncherPerfWindow extends Window {
 interface TmLauncherTimes {
   /** The first build in the fresh page, reported only. */
   readonly first: number;
-  /** The fastest of twenty builds after five warm-ups. */
+  /** The median of twenty builds after five warm-ups. */
   readonly warm: number;
-  /** Each query's fastest of twenty runs after five warm-ups. */
+  /** Each query's median of twenty runs after five warm-ups. */
   readonly queries: Readonly<Record<string, number>>;
 }
 
@@ -136,26 +137,25 @@ test('builds the page index of 300 entries in 5 ms and answers a query in 2 ms, 
       entry: () => undefined,
     };
     const build = (): unknown => search.tmLauncherIndex(search.tmLauncherCandidates(sources));
-    /** The fastest of twenty runs after five warm-ups. */
-    const fastest = (run: () => unknown): number => {
+    /** The median of twenty runs after five warm-ups: the mean of the two in the middle. */
+    const median = (run: () => unknown): number => {
       for (let i = 0; i < 5; i++) {
         run();
       }
-      let best = Infinity;
-      for (let i = 0; i < 20; i++) {
+      const took = Array.from({ length: 20 }, () => {
         const started = performance.now();
         run();
-        best = Math.min(best, performance.now() - started);
-      }
-      return best;
+        return performance.now() - started;
+      }).sort((a, b) => a - b);
+      return (took[9]! + took[10]!) / 2;
     };
     const started = performance.now();
     const index = build();
     const first = performance.now() - started;
-    const warm = fastest(build);
+    const warm = median(build);
     const queries: Record<string, number> = {};
     for (const query of ['inv', 'sales inv', 'voice', 'الفوات', 'مراكز']) {
-      queries[query] = fastest(() => search.tmLauncherRows(search.tmLauncherMatch(index, search.tmLauncherTokens(query))));
+      queries[query] = median(() => search.tmLauncherRows(search.tmLauncherMatch(index, search.tmLauncherTokens(query))));
     }
     return { first, warm, queries };
   });

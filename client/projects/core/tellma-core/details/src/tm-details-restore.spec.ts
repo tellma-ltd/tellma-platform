@@ -187,8 +187,8 @@ function customer(id: number, name = `Customer ${id}`): TmJsonObject {
 }
 
 /** The grant of a customer permission. */
-function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action, hasFilter: false };
+function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true };
 }
 
 /**
@@ -384,10 +384,13 @@ describe('the details restore', () => {
     TmTestViewLayout.latest = null;
     TmTestHatchPage.seen = [];
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestRestoreLayout));
+    // A row's flash outlasts the test: a slow machine would find a flash of the usual length already over.
+    document.documentElement.style.setProperty('--grid-flash-duration', '60s');
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    document.documentElement.style.removeProperty('--grid-flash-duration');
     tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestPage));
   });
 

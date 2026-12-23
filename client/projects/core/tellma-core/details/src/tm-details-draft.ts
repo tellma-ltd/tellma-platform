@@ -325,17 +325,18 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
     },
   };
 
-  // --- Every change while dirty saves the draft; nothing is saved before the contract is known. An edit that held only
-  // a cell's text has nothing left once that text goes, so its draft goes too ---
+  // --- Every change to what a draft keeps, the working copy and the grids' cells, saves it; the save itself waits for the
+  // contract. A picked file that still uploads makes the record dirty too, but changes nothing a draft keeps, so `dirty`
+  // is not what decides. An edit that held only a cell's text has nothing left once that text goes, so its draft goes too ---
   let written = false;
   effect(
     () => {
-      const ready = contract() !== null;
+      contract();
       const model = record.model() as TmJsonObject;
       record.view.tabs();
-      held();
+      const cells = held();
       const staged = uploads(model);
-      if (ready && record.dirty()) {
+      if (record.mode() !== 'view' && (model !== record.base() || cells.length > 0)) {
         written = true;
         untracked(() => write(staged));
       } else if (written && !record.ɵdraftUnopened) {

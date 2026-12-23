@@ -125,8 +125,7 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     select: 'تحديد الصفوف',
     tooMany: 'حدّد {max, number} عنصر على الأكثر',
     confirmDelete: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}؟',
-    confirmDeleteTree:
-      'حذف {n, plural, one {عنصر واحد وكل ما تحته} two {عنصرين وكل ما تحتهما} few {# عناصر وكل ما تحتها} many {# عنصرًا وكل ما تحتها} other {# عنصر وكل ما تحتها}}؟',
+    confirmDeleteTree: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}} مع الفروع؟',
     cannotUndo: 'لا يمكن التراجع عن ذلك.',
     activated: 'تم تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
     deactivated: 'تم إلغاء تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
@@ -146,6 +145,9 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
     inactive: '(غير نشط)',
     inactiveLegend: 'الصفوف الرمادية غير نشطة، وتظهر لأجل الصفوف النشطة تحتها.',
+    noRoots: 'لا توجد عناصر ظاهرة في هذه الشجرة.',
+    noRootsMessage: 'جرّب التبديل إلى القائمة لرؤية السجلات المتاحة لك.',
+    switchToList: 'التبديل إلى القائمة',
   },
   // Excel export and import: the Export and Import controls, the import
   // dialog with its check step, and the import result view, which the

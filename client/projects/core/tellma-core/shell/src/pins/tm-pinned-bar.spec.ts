@@ -380,7 +380,7 @@ describe('the pinned bar', () => {
       expect(await (await bar.getChip('Approvals')).getKind()).toBe('revoked');
       // The permission arrives: the next sync brings an access document that grants it.
       const { me } = docs(pins);
-      const access = { ...me.access, securables: [{ resource: 'acme.Approval', action: 'Read', hasFilter: false }] };
+      const access = { ...me.access, securables: [{ resource: 'acme.Approval', action: 'Read', hasFilter: false, hasDirectGrant: true }] };
       await rig.store.put(TM_T17, 'me', { tag: null, savedAt: Date.now(), data: { ...me, access } });
       await tmSettle();
       expect(await (await bar.getChip('Approvals')).getKind()).toBe('pin');

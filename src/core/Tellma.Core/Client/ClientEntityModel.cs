@@ -567,7 +567,8 @@ namespace Tellma.Core.Client
                 Type? arguments = ActionArguments.TypeOf(action);
                 ClientActionField[]? fields = arguments is null ? null : [.. ActionArguments.Members(arguments).Select(member => Field(resource, action, member))];
 
-                // --- What each kind declares: an entity action's securable action and targets, an API action's securable ---
+                // --- What each kind declares: an entity action's securable action and targets, an API action's
+                // securable. A job hand-off is its own result kind on both, by the action's result type ---
                 (ClientActionKind kind, bool builtIn, string? securableAction, bool singleTarget, bool supportsFilter, ClientActionResult result) = action switch
                 {
                     EntityActionDescriptor entityAction => (
@@ -576,14 +577,14 @@ namespace Tellma.Core.Client
                         entityAction.Action,
                         entityAction.SingleTarget,
                         entityAction.SupportsFilter,
-                        entityAction.ResultType == typeof(EntitiesResult<>).MakeGenericType(entity.ClrType) ? ClientActionResult.Entities : ClientActionResult.Own),
+                        entityAction.ResultType == typeof(EntitiesResult<>).MakeGenericType(entity.ClrType) ? ClientActionResult.Entities : OwnOrJob(entityAction)),
                     ApiActionDescriptor apiAction => (
                         ClientActionKind.Api,
                         false,
                         apiAction.Securable?.Action,
                         false,
                         false,
-                        apiAction.ResultType == typeof(void) ? ClientActionResult.None : ClientActionResult.Own),
+                        apiAction.ResultType == typeof(void) ? ClientActionResult.None : OwnOrJob(apiAction)),
                     _ => throw new InvalidOperationException($"The action {action.Name} of {resource} is of no kind the client metadata knows."),
                 };
 
@@ -603,6 +604,14 @@ namespace Tellma.Core.Client
                     result,
                     arguments is null ? null : ActionArguments.Schema(arguments),
                     fields?.AsReadOnly());
+            }
+
+            /// <summary>The kind of an action's result that is a value: the background job it started, or a result of its own.</summary>
+            /// <param name="action">The action.</param>
+            /// <returns>The kind.</returns>
+            private static ClientActionResult OwnOrJob(ActionDescriptor action)
+            {
+                return action.ResultType == typeof(JobAccepted) ? ClientActionResult.Job : ClientActionResult.Own;
             }
 
             /// <summary>

@@ -272,7 +272,7 @@ kind block matching the `Kind` column, and drill-through columns. Save checks it
 
 ```ts
 interface ReportDocument {
-  formatVersion: 1;
+  formatVersion: 2;
   parameters?: ReportParameter[];            // §4
   filter?: string;                           // a Queryex predicate over Root, row level
   list?: ReportList; summary?: ReportSummary; pivot?: ReportPivot; chart?: ReportChart; // exactly one, matching Kind
@@ -526,7 +526,7 @@ round trip: the schema and metadata are in memory, and the engine compiles witho
     - Parameters follow §4.5.
     - Unknown JSON members, and the reserved `running`, are refused
       (`Report.UnknownMember`).
-    - A higher format version is refused (`Report.FormatUnsupported`).
+    - Any format version but the current one is refused (`Report.FormatUnsupported`).
     - A document over 256 KB is refused (`Report.TooLarge`).
 
 ### 3.5 Examples
@@ -536,7 +536,7 @@ round trip: the schema and metadata are in memory, and the engine compiles witho
 store it as report 42.
 
 ```json
-{ "formatVersion": 1,
+{ "formatVersion": 2,
   "parameters": [ { "key": "From", "label1": "From", "label2": "من", "required": true, "default": "startOfYear(today())" },
                   { "key": "To", "label1": "To", "label2": "إلى", "type": "Date" } ],
   "filter": "Invoice.PostingDate >= @From and Invoice.PostingDate <= @To",
@@ -552,7 +552,7 @@ Save infers and adds `"type": "Date"` to `From`, because the filter compares it 
 **Example — pivot:** sales by center (a tree) and quarter, the seed `acme.sales-by-center` (§13).
 
 ```json
-{ "formatVersion": 1,
+{ "formatVersion": 2,
   "parameters": [ { "key": "Year", "labelKey": "Acme_Report_Year", "required": true,
                     "default": "year(today())", "type": "Numeric",
                     "display": "integer", "format": { "grouping": false } } ],
@@ -1487,7 +1487,7 @@ public sealed record ReportResult(
     ReportCube? Cube,                                    // Pivot
     ReportChartLayout? Chart,                            // Chart: the document's type and options
     ReportDrill? Drill,                                  // Summary, Pivot, Chart; null otherwise
-    bool Localized,                                      // an expression of the report read a localized field, such as Name
+    bool Localized,                                      // the result depends on the reader's language (below)
     DateTimeOffset ExecutedAt);                          // the request's Now
 public sealed record ReportArgumentValue(string Key, JsonElement? Value, ReportArgumentSource Source);
 public enum ReportArgumentSource { Supplied, Default, Omitted }
@@ -1510,10 +1510,16 @@ public sealed record ReportColumn(
 `Measure` an aggregate, `Attribute` a pivot row's attribute, and `Column` a list's column, in no
 other kind. Only a list result's navigation cells are links.
 
-**`Localized`** tells the client that the numbers or groups depend on the reader's language, so a
-language switch must run the report again (spec 0034 §3.2). It is true when an expression of the
-document read a localized field (spec 0010 §F.24); a `path` such as `Name`, whose slots all travel
-in the result, never sets it.
+**`Localized`** tells the client that the numbers, the groups or the order depend on the reader's
+language, so a language switch must run the report again (spec 0034 §3.5). It is true in two cases:
+
+- an expression of the document read a localized field (spec 0010 §F.24);
+- the server orders a list, a summary or a chart by a text or navigation term with more than one admitted
+  slot, the default order included, because the order decides which rows a page, a `top` or a chart's
+  point limit keeps.
+
+A `path` such as `Name` alone never sets it, since its slots all travel in the result. Neither does a
+pivot's order, which its reader sorts itself (spec 0034 §6.6).
 
 `BlobKind` comes from the `[BlobReference]` at the column's path, or from a coded table's
 `ReportColumnSpec` (§11.3). The client builds an image's URL from it.
@@ -2116,8 +2122,9 @@ run on PR except the performance suite, which runs nightly.
   `integer`, `Scale` − 2 under `percent`, 6 for a floating result, and a `Scale` above 6 cut to 6.
 - **Languages** (integration). `path: "Name"` gives the same groups and counts in every language,
   and `path: "Name1"` groups by slot 1; `expr: "Name"` groups by the reader's text and sets
-  `Localized`, and `path` never does; a summary's default order follows the reader's language, with
-  equal names in one order across pages.
+  `Localized`; `path: "Name"` sets it where the server orders by it, so in a list, a summary or a chart and
+  never in a pivot, nor on a tenant with one language; a summary's default order follows the reader's
+  language, with equal names in one order across pages.
 - **Default title** (unit). Each slot in its tenant language, a typed slot kept, the 255 cut, and
   re-derivation on a `Root` or `Kind` change only while the slot equals the old default.
 - **Compiler and SQL goldens** (unit). §8.4 per term kind and shape; a pivot's leaf, member

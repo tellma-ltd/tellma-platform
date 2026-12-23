@@ -15,8 +15,10 @@ import {
   TmTrayPanelHarness,
 } from '@tellma/core-testing';
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
+import { provideTellmaIcons, type TmIconSource } from '@tellma/core-ui/icon';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
-import { page } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
+import { cdp, page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
 import { TM_ATTENTION_PANELS_LOAD } from './tm-attention-buttons';
@@ -38,7 +40,8 @@ import { tmAnimationsEnded, tmEndInset, tmGapOf, tmSpaceBetween } from '../../sr
 // Stop's confirmation by the job's kind, the notification rows with their
 // arrivals, withdrawals and replacements, the verbs and where focus goes
 // when one removes its own control, the states that limit the verbs, the
-// status line, Review, the tray's rows and their New marks, the overlay page
+// status line, Review, the tray's rows and their New marks, a copy that
+// lands while one of them holds focus or is being pressed, the overlay page
 // contexts and their actions, the support dump's section, and the popover
 // from lg against the end drawer below it.
 
@@ -168,6 +171,43 @@ function press(key: string): void {
   focused()?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 }
 
+/** A copy of the assignments given by id, in order, each to a center of its own: assignment 3's is center 103. */
+function assigned(...ids: readonly number[]): ReturnType<typeof tmFakeAssignmentsSummary> {
+  return tmFakeAssignmentsSummary({
+    open: ids.length,
+    new: 0,
+    seenAt: '2026-11-23T10:00:00.000Z',
+    latest: ids.map((id) => tmTestAssignment(id, { targetId: String(100 + id), captionJson: JSON.stringify({ code: `HQ-${id}` }) })),
+  });
+}
+
+/** The link of the tray's row of an assignment. */
+function assignmentLink(id: number): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`tm-tray-panel [data-tm-id="${id}"] [data-tm-row-control]`);
+}
+
+/** Presses the middle of an element with a mouse or a finger, through the browser's own input, and returns the release at the same place. */
+async function pressAt(element: Element, input: 'mouse' | 'touch'): Promise<() => Promise<void>> {
+  // The browser takes the outer page's coordinates, where the runner draws the test's frame, scaled to fit.
+  const box = element.getBoundingClientRect();
+  const frame = window.frameElement!.getBoundingClientRect();
+  const scale = frame.width / window.innerWidth;
+  const x = frame.x + (box.x + box.width / 2) * scale;
+  const y = frame.y + (box.y + box.height / 2) * scale;
+  const mouse = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased'): Promise<unknown> =>
+    cdp().send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  const touch = (type: 'touchStart' | 'touchEnd'): Promise<unknown> => cdp().send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ x, y }] : [] });
+  if (input === 'mouse') {
+    await mouse('mouseMoved');
+    await mouse('mousePressed');
+  } else {
+    await touch('touchStart');
+  }
+  return async () => {
+    await (input === 'mouse' ? mouse('mouseReleased') : touch('touchEnd'));
+  };
+}
+
 /** The heading focus falls back to: the panel's heading from lg, the panel itself in the drawer. */
 function fallbackOf(name: 'bell' | 'tray', width: number): Element {
   return width >= 992 ? panelOf(name).querySelector('.tm-attention-panel__heading')! : panelOf(name);
@@ -207,6 +247,28 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => document.querySelector('tm-bell-panel') === null, "the bell's panel closes");
       expect(rig.attention.open()).toBeNull();
       expect(button('bell').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it("keep a feature's own icons through the arrivals, the buttons and both panels, which add only names the app lacks", async () => {
+      const own = { inbox: [['path', { d: 'M1 1h22' }]], 'check-check': [['path', { d: 'M2 2h20' }]] } satisfies Record<string, TmIconSource>;
+      const rig = await setUp({}, {}, [provideTellmaIcons(own)]);
+      await rig.put('inbox', tmFakeInboxSummary());
+      await rig.put('assignments', tmFakeAssignmentsSummary());
+      const drawn = (panel: string): string | null | undefined => document.querySelector(`tm-${panel}-panel tm-empty-state path`)?.getAttribute('d');
+      await openBell(rig);
+      await tmSettleUntil(() => drawn('bell') === 'M2 2h20', "the bell's empty state draws the feature's icon");
+      await openTray(rig);
+      await tmSettleUntil(() => drawn('tray') === 'M1 1h22', "the tray's empty state draws the feature's icon");
+    });
+
+    it('draw the empty states with icons of their own in an app that registers none', async () => {
+      const rig = await setUp();
+      await rig.put('inbox', tmFakeInboxSummary());
+      await rig.put('assignments', tmFakeAssignmentsSummary());
+      await openBell(rig);
+      await tmSettleUntil(() => document.querySelector('tm-bell-panel tm-empty-state path') !== null, "the bell's empty state draws its icon");
+      await openTray(rig);
+      await tmSettleUntil(() => document.querySelector('tm-tray-panel tm-empty-state path') !== null, "the tray's empty state draws its icon");
     });
 
     it('open their panel in the end drawer below lg, whose title stands in for the heading', async () => {
@@ -831,6 +893,75 @@ describe("the bell's and the tray's panels", () => {
       await tmSettle();
       expect((await tray.getRows()).map((row) => row.new)).toEqual([true, false]);
     });
+
+    it('keeps focus on its row through copies that insert above it, drop rows below it and reorder the list, and Enter opens that row', async () => {
+      const rig = await setUp();
+      await rig.put('assignments', assigned(5, 4, 3, 2, 1));
+      await openTray(rig);
+      const link = assignmentLink(3)!;
+      link.focus();
+
+      for (const [what, copy] of [
+        ['two rows arrive on top and two leave below', assigned(7, 6, 5, 4, 3)],
+        ['the focused row moves to the top', assigned(3, 7, 6, 5, 4)],
+        ['the focused row moves to the end', assigned(7, 6, 5, 4, 3)],
+        ['the list turns round', assigned(3, 4, 5, 6, 7)],
+        ['a row above it leaves as another arrives', assigned(8, 7, 3, 4, 5)],
+      ] as const) {
+        await rig.put('assignments', copy);
+        await tmSettle();
+        expect(focused(), what).toBe(link);
+        expect(link.getAttribute('tabindex'), what).toBe('0');
+      }
+
+      link.click();
+      await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');
+      expect(rig.router.url).toBe('/17/centers/103');
+    });
+
+    it('moves focus to the row that took the place of a withdrawn focused one, then to the heading with the last', async () => {
+      const rig = await setUp();
+      await rig.put('assignments', assigned(4, 3, 2, 1));
+      await openTray(rig);
+      assignmentLink(3)!.focus();
+      // The focused row is withdrawn as another arrives on top.
+      await rig.put('assignments', assigned(5, 4, 2, 1));
+      await tmSettle();
+      expect(focused()).toBe(assignmentLink(4));
+      await rig.put('assignments', assigned());
+      await tmSettle();
+      expect(focused()).toBe(fallbackOf('tray', 1280));
+      expect(rig.attention.open()).toBe('tray');
+    });
+
+    for (const input of ['mouse', 'touch'] as const) {
+      it(`opens the row pressed, and never another a copy moved under the ${input} before its release`, async () => {
+        const rig = await setUp();
+        await rig.put('assignments', assigned(5, 4, 3, 2, 1));
+        await openTray(rig);
+        const from = rig.router.url;
+
+        // --- A copy lands between the press and the release: another row now lies there ---
+        // The top row, which the panel shows whole in an unscrolled list at every size.
+        const pressed = assignmentLink(5)!;
+        const top = pressed.getBoundingClientRect().top;
+        let release = await pressAt(pressed, input);
+        await rig.put('assignments', assigned(6, 5, 4, 3, 2));
+        await tmSettle();
+        expect(assignmentLink(6)!.getBoundingClientRect().top).toBeCloseTo(top, 0);
+        await release();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await tmSettle();
+        expect(rig.router.url).toBe(from);
+        expect(rig.attention.open()).toBe('tray');
+
+        // --- With no copy between, the same press opens the row there ---
+        release = await pressAt(assignmentLink(6)!, input);
+        await release();
+        await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');
+        expect(rig.router.url).toBe('/17/centers/106');
+      });
+    }
 
     it('publishes its overlay page context, whose Open opens a row', async () => {
       const rig = await setUp();

@@ -1044,6 +1044,25 @@ describe("the details page's hatch", () => {
       await tmSettleUntil(() => TmTestReportHatch.latest?.details.mode() === 'view', "the customer's page shows it");
     });
 
+    it('leaves the user on the page they went to while the code of a Cancel loaded', async () => {
+      await start({ edit: 'page' });
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/17/customer-hatch/5');
+      await tmSettleUntil(() => TmTestStudioLayout.latest?.details.status() === 'ready', 'the studio lands');
+      const studio = TmTestStudioLayout.latest!;
+      studio.details.edit({ quiet: true });
+      await tmSettle();
+
+      // --- The page goes in the same turn as the press, before the code can land ---
+      const cancelled = studio.details.cancel();
+      rig.router.fixture.destroy();
+      const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+      const back = vi.spyOn(TestBed.inject(Location), 'back').mockReturnValue(undefined);
+      expect(await cancelled).toBe(true);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+    });
+
     it("goes Back to the page Cancel names when it opened from there, so Back after it leaves for the page before", async () => {
       await start({ edit: 'page' });
       const router = TestBed.inject(Router);

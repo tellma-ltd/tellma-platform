@@ -135,7 +135,7 @@ in a details card is one element over an inline document.
 // customers/customer-sales.report.ts: an inline document, type-checked at build
 export const customerSales = tmInlineReport('acme.customer-sales', {
   root: 'acme.SalesInvoiceLine', kind: 'Summary', titleKey: 'Acme_Customer_SalesByMonth',
-  document: { formatVersion: 1, filter: 'Invoice.CustomerId = @Customer',
+  document: { formatVersion: 2, filter: 'Invoice.CustomerId = @Customer',
     parameters: [{ key: 'Customer', type: 'Numeric', entity: 'acme.Customer' }],
     summary: { columns: [{ expr: 'startOfMonth(Invoice.PostingDate)' }, { expr: 'sum(Amount)', labelKey: 'Acme_Report_Sales' }],
                orderBy: [{ term: 0, desc: true }], top: 12 } },
@@ -218,7 +218,9 @@ export const creditExposureReport = tmCodedReport('acme-credit-exposure', { sect
 - **A `component`** renders inside the page chrome and reads `injectTmReportHost()`. Without `route`
   it fetches its own data, and passes the host's `signal()` and `background()` (§3.1) to
   `TmApi.read`. It renders values through `tm-report-cell` (§5.1), so its cells match the built-in
-  tables. A `component` beside `route` is the cheaper hatch: the platform exports it.
+  tables. A `component` beside `route` is the cheaper hatch: the platform exports it. The host does not run
+  a report again whose component fetches its own data, so a component whose data depends on the reader's
+  language reads it again itself on a language switch.
 - **Derived from metadata and the patch:** the route `/{t}/reports/{key}` (keys per spec 0024
   §9.1), the launcher entry, the parameter bar, Export (§9), the page context and telemetry.
 - **Access.** A coded report is an app feature: its route and launcher entry show when
@@ -431,9 +433,9 @@ The table lists the report's own states; any other read failure renders spec 002
 - **Column labels** are the first that exists: the active slot's `label…`, then `labelKey`, then
   the slash label of `path` from `result.root` (spec 0029 §11.4), then `expression`. A language
   switch re-labels with no run, unless the result is `localized` (below).
-- **A localized result.** When `result.localized` is true (spec 0033 §9.1), an expression of the
-  report read a localized field, such as `Name`, so its groups or values depend on the reader's
-  language. A language switch then runs the report again, as reloading.
+- **A localized result.** When `result.localized` is true (spec 0033 §9.1), the result's groups, values or
+  order depend on the reader's language. A language switch then runs the report again, as reloading, from
+  the first page.
 - **Values** format through `tmReportFormat(column, row)`:
   - navigations through `TmDisplayNames.of(entity, row)`, over the column's ordinals (spec 0033
     §9.2);
@@ -1123,7 +1125,8 @@ adds.
   `?child={collection}:{id}` (spec 0031 §14). A grandchild row opens its top-level owner on the
   intermediate child.
 - **Back.** The crumb calls `history.back()` only when the entry just before is the source page,
-  that is when the entry's `tmDrill` is set without `back: false` and the tab can go back. The page
+  that is when the entry's `tmDrill` is set without `back: false` and the tab can go back: the
+  Navigation API's `canGoBack`, or, without that API, a history longer than one entry. The page
   then restores from its page state (§3.7, spec 0035 §11.4) with its arguments, active row and
   focused cell. Otherwise the crumb navigates to `fromUrl`. The browser's own Back is unchanged and
   steps through the list's pages. Pins and recents follow spec 0030 §17; a pin keeps the `#d=`

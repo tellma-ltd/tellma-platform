@@ -96,7 +96,9 @@ documentation comments, bodies and cancellation tokens are omitted.
 - **Folder and scope.** `client/projects/core/tellma-core/details/`; scope `tm.details`.
 - **Budget.** `/details` weighs at most 30.5 KB gzip on its own. The generated action dialog weighs
   at most 4.25 KB and every other dialog at most 4 KB, loaded on use. The save flow, the record's
-  actions, drafts, restoration and paging are lazy chunks of their own, each with a budget line.
+  actions, drafts, restoration and paging are lazy chunks of their own, each with a budget line. A
+  draft's writer (2.5 KB) loads as an edit starts, and what resumes a draft (2 KB) only on an open
+  that finds one.
   The editable grid sits behind `@defer` in `tm-child-grid` (§6.4) and has its own budget line. The
   whole route stays inside spec 0024 §12's details-route budget.
 - **Testing exports** (`@tellma/core-testing`): `TmDetailsPageHarness`, `TmFieldHarness`,
@@ -272,7 +274,7 @@ The host's `status` and `mode` together decide what the header and the body show
 | `status` | `mode` | Header | Body |
 |---|---|---|---|
 | `loading`, no held record | view | crumb; the title (§3.3); toolbar at final geometry, Edit and Actions disabled, without the record actions whose `visible` reads the record (§10.1); pager | the layout with value skeletons (§3.3) |
-| `loading` over a held record | view | the held record's title and badges; Edit disabled, and on a step every record action (§10.1); the pager at the routed position | the held record, interactive, under the progress bar (§3.3) |
+| `loading` over a held record | view | the held record's title and badges; Edit disabled, except in a quiet refresh (§3.3), and on a step every record action (§10.1); the pager at the routed position | the held record, interactive, under the progress bar (§3.3) |
 | `ready` | view | the display name; badges; full toolbar | the layout with values |
 | `ready` | edit, create | "Unsaved changes" badge while dirty; Save, Cancel; pager disabled | the layout with controls |
 | `error` | view | crumb; the cached title, else the entity label; New and the pager stay | `tm-error-state` (§3.5) |
@@ -290,7 +292,9 @@ Only the record's data waits: everything else renders at its final size before t
    with spec 0023 §4.4's hold, as on the search page (spec 0030 §3.3). The held record's links, tabs
    and cards stay interactive. The band carries `aria-busy="true"` while any read runs. A quiet
    refresh (`refresh({ quiet: true })`, §4.1) shows neither; a page that follows a job re-reads that
-   way (spec 0032 §11).
+   way (spec 0032 §11). During one Edit stays enabled, and a press starts the edit once the read
+   lands, from the fresh record. A press whose read failed, or whose record is gone by then, is
+   dropped.
 3. **Skeletons.** With no held record, the layout renders its labels with value skeletons, plus
    child-grid placeholders and extra skeletons, all at final geometry (§6.2), and one polite
    "Loading" status.
@@ -311,7 +315,8 @@ Only the record's data waits: everything else renders at its final size before t
   "Discard changes?" / "Your changes to this record will be lost.", with Discard changes (ghost)
   and Keep editing (primary). The host then cancels the edit's uploads, clears server errors (§8.5),
   resets the form to `base` and returns to view mode. It clears the draft and moves focus as §5.4
-  says. Cancel refuses while a save runs.
+  says. Cancel refuses while a save runs. The question comes from the dialogs' chunk (§9), which
+  loads as an edit starts. If it cannot load, the edit stays and `TmErrorPresenter` says why.
 - **Cancel in create mode** leaves the page instead of returning to view mode: Back, else the
   search page.
 
@@ -419,10 +424,20 @@ interface TmDetailsFieldRef {                                  // path: PascalCa
 interface TmDetailsCollectionRef {                             // name: the child collection ('Lines')
   readonly ready: Signal<boolean>;                             // the deferred grid rendered its rows
   readonly visible: Signal<TmVisibleData>;                     // columns and rows as displayed (spec 0026 §9.1)
-  readonly pending: Signal<number>; readonly invalid: Signal<number>; // its pending and invalid cells, which hold Save (§8.1)
+  readonly pending: Signal<number>; readonly invalid: Signal<number>; // how many cells are looked up, or rejected
+  readonly held: Signal<readonly TmDetailsHeldCell[]>;         // those cells, which hold Save (§8.1)
+  commitEdit?(): void;                                         // Save calls it: commits the grid's open editor
+  reset?(): void;                                              // Cancel calls it: drops held cells and undo history
   reveal(rowId: TmId, options?: { flash?: boolean; column?: string }): boolean; // scrolls; focuses with column
 }
+interface TmDetailsHeldCell {
+  readonly rowId: TmId; readonly column: string;               // column: the member's json name ('amount')
+  readonly message: string | null;                             // why the text was rejected; null while it is looked up
+}
 ```
+
+- **A held cell** is one whose grid still holds the user's text: rejected, or being looked up. The
+  model has only the column's cleared value there (spec 0004 §10), so saving it would lose the text.
 
 - **`T`** comes from the generated `TmEntityTypes` (spec 0029 §15). Ids are `TmId` (spec 0024
   §10.1): a `number` for an `int` key, a `TmDecimal` for a `bigint` one.
@@ -457,7 +472,12 @@ const tree = form(model, (p) => {                              // rules: what de
 - **One form, three modes.** View mode renders `tm-value` from the nodes and binds no control. Edit
   and create mode bind controls to the same nodes.
 - **Dirty by reference.** A Signal Forms write copies only the objects along its path. So `base`
-  keeps its reference, and `dirty` is `model() !== base`.
+  keeps its reference, and an edited record is one where `model() !== base`.
+- **Unsaved work that is in no field yet.** In edit and create mode `dirty` is also true while a
+  registered collection holds a cell (§4.1), and while a picked file uploads or its failed upload
+  waits for Try again. `model()` may then equal `base`.
+- **Save waits for the rules.** Save, by any trigger, is not available until the layout and the
+  declaration's rules (§7.2) have loaded, nor after they failed to load.
 
 **Example —** Farah clicks Edit on customer 5: `base` and `model()` are the same object, so the
 record is clean. She types in `Code`: the write copies the root object, `model() !== base`, and the
@@ -867,7 +887,8 @@ including those a failed save instantiates (§8.4).
 wire-shaped record. The host loads it with the layout and applies it after the platform schema, so
 it adds rules and never weakens one. A load that fails, or resolves without rules, shows the page's
 error state with Try again, which loads the rules and the layout again: the form never renders as if
-missing rules had passed.
+missing rules had passed. A lost module shows the offline copy of spec 0024 §4.4. Any other failure
+says that something went wrong, and is reported.
 
 **Example —** a corporate customer needs a credit limit. The declaration holds
 `validate: () => import('./customer-rules')`:
@@ -888,7 +909,7 @@ Save checks the form on the client, then runs one blocking write and answers eve
 ```mermaid
 sequenceDiagram
   User->>Host: Save (button, Mod+S, details.save)
-  Host->>Host: wait for uploads, clear errors, check cells, source checks, submit
+  Host->>Host: clear errors, commit the open editor, wait for uploads, check cells, source checks, submit
   alt client errors
     Host-->>User: error summary, focused
   else valid
@@ -904,22 +925,27 @@ sequenceDiagram
 ```
 
 1. **Trigger:** the Save button, `Mod+S` or `details.save`. A second invoke while one runs is
-   refused. In edit mode, Save on a clean record with no upload running returns to view mode and
-   sends nothing, as Cancel does; create mode always writes.
+   refused. The host clears its server errors, and each registered collection commits its open
+   editor, so a shortcut saves the text the user sees. In edit mode, Save on a record that is then
+   clean (§4.2) returns to view mode and sends nothing, as Cancel does; create mode always writes.
 2. **Uploads.** While `TmUploads.running` is not empty, the overlay reads "Finishing uploads…". If
    any upload has failed, nothing is written: the working copy stays, and the error summary points
    at each failed file, which shows its reason or Try again (§6.3, §6.5).
-3. **Validation.** The host clears its server errors, then checks in this order. Any error opens the
-   summary (§8.4), and nothing is sent:
-   - *Cells.* Save refuses while any registered child collection has a pending or invalid cell. The
-     summary names each such cell and reveals it. The host enforces this on every path to a save,
-     from the counts each collection registers (§4.1).
+3. **Validation.** The host checks in this order. Any error opens the summary (§8.4), and nothing is
+   sent:
+   - *Cells.* Save refuses while any registered child collection holds a cell (§4.1). The summary
+     names each such cell and reveals it. The host enforces this on every path to a save, from the
+     cells each collection registers.
    - *The source.* It awaits `source.validate?.(model())`, under the overlay when the answer is a
-     promise, and records each problem the way §8.5 records a server error.
-   - *The form.* It calls `submit(tree, { action, onInvalid })`. The Signal Forms tree validates
-     unrendered nodes too, so a client error can sit on a field no tab rendered.
-4. **Payload.** `action` applies `declaration.beforeSave?.(model())`, which changes values only
-   (spec 0029 §3), and builds the body (§8.2). It flushes the draft, marked with `savingAt` (§11.1).
+     promise, and records each problem the way §8.5 records a server error. It is skipped while a
+     cell is held, since it would judge the cleared value.
+   - *The form.* It submits the Signal Forms tree, which validates unrendered nodes too, so a client
+     error can sit on a field no tab rendered.
+   - *The cells again*, since one may have changed while a check answered. A cell's own problem
+     replaces what the form says of its cleared value.
+4. **Payload.** The host applies `declaration.beforeSave?.(…)` to a copy, which changes values only
+   (spec 0029 §3), and builds the body (§8.2). A cell held after that hook refuses the save too. It
+   flushes the draft, marked with `savingAt` (§11.1).
 5. **Write.** The host runs `TmBusyOverlay.run(source.write(…), { label })`, with the label now
    "Saving…". The Save button's `running` spinner is the click's feedback. The page turns inert at
    once, and the scrim follows only after 200 ms (spec 0023 §5.4). Meanwhile `busy` holds the
@@ -1234,7 +1260,7 @@ interface TmActionDialogContext<A> {                                  // what a 
   readonly running: Signal<boolean>;                                  // a run is in flight
   run(args: A, options?: TmActionDialogRunOptions<A>): Promise<TmEntityActionOutcome | null>; // null: errors shown
   close(outcome?: TmEntityActionOutcome | null): void;
-  guard(check: (() => boolean | Promise<boolean>) | null): void;      // asked before the user's own ways of closing; false keeps it open
+  guard(check: (() => boolean | Promise<boolean>) | null, unsaved?: () => boolean): void; // check: asked before the user's own ways of closing, false keeps it open; unsaved: whether it holds input a reload would lose (spec 0024 §4.4)
 }
 interface TmActionDialogRunOptions<A> {
   readonly form?: FieldTree<A>; readonly keepOpen?: boolean; readonly ids?: readonly TmId[];
@@ -1327,14 +1353,19 @@ interface TmDetailsDraft {
   readonly model: TmJson;                             // the working copy, or what the source's draftOf keeps (§3.1); plain JSON (spec 0024 §10.4)
   readonly baseModifiedAt: string | null;             // the stamp the save will send; null in create mode
   readonly clonedFrom?: TmId;                         // a create from ?clone=
-  readonly savingAt?: number;                         // set just before a write, cleared by its answer
+  readonly savingAt?: number;                         // set just before a write, cleared once its outcome is known
+  readonly withheld?: true;                           // the edit changed a secret, which the draft leaves out
+  readonly unkept?: number;                           // held cells (§4.1), whose text the draft leaves out
   readonly uploads?: readonly TmBlobDescriptor[];     // staged blobs the model references, for previews
   readonly tabs?: Readonly<Record<string, string>>;   // tabs id → selected tab id
 }
 ```
 
-- **Written** on every change of `model` while dirty, through `TmDrafts.save`. Writes are debounced
-  and flushed on `pagehide`.
+- **Written** on every change of `model`, the tabs or the held cells, while `model()` differs from
+  `base` or a collection holds a cell, through `TmDrafts.save`. Writes are debounced and flushed on
+  `pagehide`. A picked file that still uploads writes no draft by itself.
+- **A held cell** (§4.1) keeps its base value in the draft, since the model has only its cleared
+  one; on a new row it stays cleared. `unkept` counts these cells.
 - **Secrets** are never written: a field registered with `secret` is left out of the model (§4.1).
 - **Cleared** on save success, Cancel, Discard, Reload in the conflict dialog, delete and sign-out.
   Picker modals keep no draft (§15).
@@ -1363,19 +1394,28 @@ interface TmDetailsDraft {
     `baseModifiedAt`, so §9.1 still guards;
   - it never clears the draft for a mismatch. When nothing maps (the page or entity is gone), the
     notice says so.
+- **Held cells.** The notice adds the draft's `unkept` cells to the changes that couldn't be carried
+  over. The same holds within a page: when a collection's grid goes away, its held cells take their
+  base values back, and the status strip says "{n, plural, one {# change} other {# changes}} couldn't
+  be carried over."
+- **A draft that cannot be opened.** The code that restores a draft is a lazy chunk (§1). If it
+  cannot load, the record opens without the draft and the status strip says "Your unsaved changes
+  couldn't be loaded. They are kept: reload the page to try again." The stored draft is neither
+  replaced nor cleared until a later open has read it.
 - **The notice** shows in the status strip, in one version, the first that applies:
   - with `savingAt`, after a reload or close during a write: "Your last save may have finished.
     Check the record before saving again." A committed save meets its own stamp, which §9.1's
     self case explains;
   - after a reconcile: "{displayName} was updated while you were editing. Your changes were
-    restored; check them before saving.", with the distribution's name (§5.1), adding "{n,
-    plural, one {# change} other {# changes}} couldn't be carried over." when something was
-    dropped;
+    restored; check them before saving.", with the distribution's name (§5.1);
   - when the server's `modifiedAt` differs from `baseModifiedAt`: "This record changed since you
     started editing. Saving will ask how to resolve it." The old stamp is kept, so Save meets the
     concurrency dialog (§9.1);
   - otherwise: "Your unsaved changes were restored."
 
+  "{n, plural, one {# change} other {# changes}} couldn't be carried over." follows any version when
+  the draft left out held cells, and the second one also when the reconcile dropped something; `n`
+  counts both.
   When the edit changed a secret the draft did not keep, any version adds "Secret values weren't
   kept. Enter them again before saving."
 - **Covered:** a reload, step-up and expiry sign-in (spec 0024 §8.3, §8.6), the outdated-client
@@ -1418,9 +1458,11 @@ boundaries. Returning to the list shows the page the user ended on. The pager sh
 (§5.2).
 
 **Loading.** The pager is a lazy chunk. The search page starts loading it when it opens a row, in
-parallel with the navigation and the record's read. A direct link, or a navigation that carries no
-search origin, never downloads it. While it loads, Refresh waits, so the trailing group appears
-whole; a load that fails or does not settle never keeps Refresh from the user.
+parallel with the navigation and the record's read. A row that opens a declared `rowLink` starts no
+such load, since the link may lead anywhere. A direct link, or a navigation that carries no search
+origin, never downloads it. While it loads, Refresh waits, so the trailing group appears whole, for
+three seconds at most. A load that lands later still shows the pager, and one that failed is tried
+again with the next record that carries a search origin.
 
 ### 12.1 The source
 
@@ -1691,8 +1733,8 @@ Every suite runs on PR.
    layouts extend (coupled to internals), a service each layout wires (boilerplate in every
    layout), a generated form (a layout is the distribution's own markup) (§3, §4).
 2. **One host over a source** — an entity route and Settings share one lifecycle (§3.1).
-3. **One form per record, alive in every mode** — Edit copies nothing and `dirty` is a reference
-   test; re-keying per record leaks no state (§3.1, §4.2).
+3. **One form per record, alive in every mode** — Edit copies nothing, and whether the working copy
+   changed is a reference test; re-keying per record leaks no state (§3.1, §4.2).
 4. **The layout renders while loading** — nothing moves when the record lands (§3.3).
 5. **Save blocks; reads never do** — no optimistic write to roll back (§8).
 6. **Errors in a status strip plus field errors, not a modal** — fixed in place. The strip takes a

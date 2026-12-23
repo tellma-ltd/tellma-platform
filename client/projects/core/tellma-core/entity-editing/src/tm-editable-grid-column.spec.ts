@@ -143,7 +143,7 @@ describe('tmEditableGridColumnFor', () => {
     await tmEntityRig({ ...SYSTEM });
     expect(gridColumn('acme.Customer', 'CreatedBy')).toMatchObject({ type: 'entity', readonly: true });
     TestBed.resetTestingModule();
-    await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+    await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
     expect(gridColumn('acme.Customer', 'Currency')).toMatchObject({ type: 'entity', readonly: true });
   });
 

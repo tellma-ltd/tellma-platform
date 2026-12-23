@@ -672,10 +672,11 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
    a mono-lingual tenant is invalid until a language is added; the settings save that adds one bumps
    the `permissions` tag (spec 0013 §6.3) and every cached set recompiles.
    - **A filter may not read a localized field.** `Name` alone means the name in the reader's language
-     (spec 0012 §2.6), and what a role grants may not change with a user's display language. So a text
-     whose `ValidatedExpression.ContainsLocalized` is true (spec 0010 §F.24) is
-     `Permissions.FilterLocalized` at the same path, with arguments `{ field, slots }`: the field, and
-     the numbered slots to name instead (`Name1`, `Name2`, `Name3`).
+     (spec 0012 §2.6), and what a role grants may not change with a user's display language. So the text is
+     validated with `LanguageNeutral = true`, and a QX3008 (spec 0010 §F.24) is
+     `Permissions.FilterLocalized` at the same path, with arguments `{ field, slots }`. `field` is the
+     field's path. `slots` is one text, the paths to name instead, separated by commas, such as
+     `Manager.Name1, Manager.Name2`.
    - **In every tenant,** a one-language one included, because a language can be added later.
 7. On success the component sets `FilterQueryexVersion` to the stamp of step 3, or of a confirmation
    (step 4); a null filter leaves it null (`CK_Permissions_FilterVersion`).
@@ -832,11 +833,11 @@ spec 0003's `401 insufficient_user_authentication` challenge when the session's 
 below the bar, and spec 0015's pipeline raises `StepUpRequiredException` through `RequireAsync`
 (§5.1) for a caller no endpoint guard saw. Member endpoints are never sensitive.
 
-**A sensitive `Read` inside a `Save`.** The assurance of a sensitive `Read` applies wherever a save
-discloses or relies on the protected rows: before images, write-once comparisons, reference checks,
-a validator's `Visible` loads, returned entities and `ModifiedByName` (spec 0015 §6.9, §7.4, §8, §9).
-Assurance the caller already holds is reused, so a caller is prompted at most once. Step-up is separate
-from the permission: `Save` implies `Read` (§5.2) without waiving it.
+**A sensitive `Read` inside a write.** The assurance of a sensitive `Read` applies wherever a save, a delete
+or an entity action discloses or relies on the protected rows: before images, write-once comparisons,
+reference checks, a validator's `Visible` loads, returned entities and `ModifiedByName` (spec 0015 §6.9, §7.4,
+§8, §9). Assurance the caller already holds is reused, so a caller is prompted at most once. Step-up is
+separate from the permission: `Save` implies `Read` (§5.2) without waiving it.
 
 **Work with no sign-in.** A job scope running as a user has no sign-in assurance, so a sensitive pair is
 always refused in it.
@@ -859,20 +860,22 @@ The registry serves three readers:
 
 ### 4.5 Startup validation
 
-Aggregated with the realised gate of spec 0011: no duplicate `(Resource, Action)` with different
-filter roots; every `FilterRoot` resolves to an entity of the distribution's Queryex schema; a child
-entity is accepted only when the securable declares `Owner`, whose `Navigation` is a to-one path
-from `FilterRoot` to the owner resource's filter root; every `Owner` names a registered resource,
-and the owner chain is acyclic; the securables of one resource that take a filter share one filter
-root; every reference a client can write names a target that has a securable, an owner or a lookup
-declaration (spec 0015 §7.4), and the finding names the property; `*` is not a resource or action name;
-every resource and action
-matches the grammar of §2; every `SecurableEndpointMetadata` on any endpoint names a registered
-pair, which an attribute's pair always is, because §4.2 registers the pair the attribute names (what
-that means for a misspelled action: spec 0016 §4.6). The endpoint-shape rules — exactly one of the
-two metadata records on every tenant endpoint, `AllowAnonymous` only on a tenantless endpoint — are
-spec 0011 §5.3's `TellmaEndpointAudit`, which walks `EndpointDataSource` in the same gate; any
-finding of either check fails startup.
+Aggregated with the realised gate of spec 0011: no duplicate `(Resource, Action)` with different filter
+roots; every `FilterRoot` resolves to an entity of the distribution's Queryex schema; a child entity is
+accepted only when the securable declares `Owner`, whose `Navigation` is a to-one path from `FilterRoot`
+to the owner resource's filter root; every `Owner` names a registered resource, and the owner chain is
+acyclic; the securables of one resource that take a filter share one filter root; `*` is not a resource
+or action name; every resource and action matches the grammar of §2; every `SecurableEndpointMetadata` on
+any endpoint names a registered pair, which an attribute's pair always is, because §4.2 registers the
+pair the attribute names (what that means for a misspelled action: spec 0016 §4.6). The endpoint-shape
+rules — exactly one of the two metadata records on every tenant endpoint, `AllowAnonymous` only on a
+tenantless endpoint — are spec 0011 §5.3's `TellmaEndpointAudit`, which walks `EndpointDataSource` in the
+same gate; any finding of either check fails startup.
+
+The check `core.reference-targets` refuses a reference that a client writes, at any depth of a stack that
+saves, when nobody can read its target: the target has no securable, no owner and no `[OpenLookup]` on the
+property (spec 0015 §7.4), or its guard has no `Read`. `[OpenLookup]` is no way out of the last case. The
+finding names the property and how to correct it.
 
 ### 4.6 Hard to leave unsecured
 
@@ -1912,6 +1915,8 @@ public sealed class AccessOptions
     public TimeSpan FastDenyWindow { get; set; } = TimeSpan.FromSeconds(5);   // the age beyond which a denial is re-verified
     public int MaxPreferenceKeys { get; set; } = 1024;
     public int MaxPreferenceValueBytes { get; set; } = 32768;
+    public TimeSpan MembershipCheckTimeout { get; set; } = TimeSpan.FromSeconds(10);   // one check of a caller's membership, its wait included
+    public int ConcurrentMembershipChecksPerTenant { get; set; } = 16;         // per instance; the checks run ahead of the tenant's own limits
     public TimeSpan SecurityLockTimeout { get; set; } = TimeSpan.FromSeconds(5);
     public int MaxHolders { get; set; } = 500;                                 // holders listed by access/holders (§10)
 }

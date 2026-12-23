@@ -498,6 +498,45 @@ describe('tm-value-editor', () => {
       expect(group.getBoundingClientRect().height).toBe(before);
     });
 
+    it('still offers Crop when the upload lands after Done, and frames the same picture again', async () => {
+      const { host, fixture, rig } = await start((entities) => [
+        { name: 'imageId', property: entities.get('acme.Customer').property('ImageId')!, value: null },
+      ]);
+      const finish: ((blob: TmBlobDescriptor) => void)[] = [];
+      rig.api.respond('blobs/customer-image', () => new Promise<TmBlobDescriptor>((resolve) => finish.push(resolve)));
+      const field = fixture.nativeElement.querySelector('[data-testid="imageId"]') as HTMLElement;
+      const crop = (): HTMLButtonElement | null => field.querySelector('[data-tm-image-action="adjust"]');
+
+      // --- Pick, Done, and only then the upload lands ---
+      const files = new DataTransfer();
+      files.items.add(new File([await png(300, 200)], 'photo.png', { type: 'image/png' }));
+      const input = field.querySelector<HTMLInputElement>('input[type="file"]')!;
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+      await until(() => finish.length === 1 && field.querySelector('.tm-image__done') !== null);
+      field.querySelector<HTMLButtonElement>('.tm-image__done')!.click();
+      await until(() => crop() !== null);
+      finish[0]!(BLOB);
+      await until(() => host.model()['imageId'] === 88);
+      await settle(fixture);
+      expect(crop()).not.toBeNull();
+
+      // --- Crop opens the picked picture again, and a new framing uploads ---
+      crop()!.click();
+      await until(() => field.querySelector('.tm-image__crop') !== null);
+      field.querySelector('.tm-image__crop')!.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+      await until(() => finish.length === 2);
+      finish[1]!({ ...BLOB, id: 89 });
+      await until(() => host.model()['imageId'] === 89);
+
+      // --- A value from elsewhere is not the picture held here ---
+      field.querySelector<HTMLButtonElement>('.tm-image__done')!.click();
+      await until(() => crop() !== null);
+      host.model.update((model) => ({ ...model, imageId: 12 }));
+      await settle(fixture);
+      expect(crop()).toBeNull();
+    });
+
     it('refuses a picked image the browser cannot encode, and uploads nothing', async () => {
       const { fixture, rig, loader } = await start((entities) => [
         { name: 'imageId', property: entities.get('acme.Customer').property('ImageId')!, value: null },

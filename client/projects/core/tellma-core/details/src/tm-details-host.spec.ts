@@ -13,6 +13,7 @@ import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
+import { TmDrafts } from '@tellma/core/drafts';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -34,7 +35,8 @@ import { TM_DETAILS_RECORD } from './tm-details-record';
 // failed refresh in view and edit mode, a layout that fails to load (loaded
 // again in place, or the document again after its module failed), an id
 // no record can have, create and clone, Save waiting for the form's
-// uploads, and a page left while Save runs.
+// uploads, a picked file that still uploads or waits for a retry counting as
+// an unsaved change, and a page left while Save runs.
 
 /** A layout over the record: a name input it registers as its first field, and the server copy's name. */
 @Component({
@@ -195,8 +197,8 @@ function offline(): never {
 }
 
 /** The grant of a customer permission. */
-function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action, hasFilter: false };
+function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true };
 }
 
 describe('the details host', () => {
@@ -324,6 +326,18 @@ describe('the details host', () => {
   /** What the status strip's notice says, or `null` while it shows none. */
   function notice(): string | null {
     return document.querySelector('.tm-details__notice')?.textContent?.trim() ?? null;
+  }
+
+  /**
+   * Waits for the question before changes are lost, and answers it, for a
+   * test that settles the page itself.
+   *
+   * @param answer - The answer's label.
+   */
+  async function answerDiscard(answer: string): Promise<void> {
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question before changes are lost opens');
+    await (await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmConfirmHarness)).choose(answer);
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') === null, 'the question closes');
   }
 
   /** The latest layout instance. */
@@ -985,7 +999,7 @@ describe('the details host', () => {
     expect(document.querySelector('.tm-test-layout__value')?.textContent).toBe('Customer 5');
   });
 
-  it('shows the offline state when the layout fails to load, and loads it on Try again', async () => {
+  it('shows the error state when the layout fails to load, and loads it on Try again', async () => {
     await start();
     tmLoadTestPage.mockImplementation(() => Promise.reject(new Error('The chunk failed to load.')));
     const page = await open('/17/customers/5');
@@ -1011,6 +1025,9 @@ describe('the details host', () => {
     await errorState('the error state renders');
     await tmSettleUntil(() => reload.mock.calls.length > 0, 'the recovery is asked');
     expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+    // A module that did not come is the connection's doing, and no fault to report.
+    expect(document.querySelector('tm-error-state')!.textContent).toContain("You're offline");
+    expect(rig.telemetry.errors()).toEqual([]);
     const loads = tmLoadTestPage.mock.calls.length;
     const read = reads().length;
 
@@ -1076,7 +1093,7 @@ describe('the details host', () => {
     expect(form['code']!().errors()).toEqual([]);
   });
 
-  it("shows the offline state when the declaration's rules fail to load, and loads both on Try again", async () => {
+  it("shows the error state when the declaration's rules fail to load, and loads both on Try again", async () => {
     let fail = true;
     await start(undefined, {
       validate: () => (fail ? Promise.reject(new Error('The chunk failed to load.')) : Promise.resolve({ default: currencyRule as never })),
@@ -1090,6 +1107,101 @@ describe('the details host', () => {
     await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
     const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
     expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a module with no default export', {}],
+    ['a default export that is no rules function', { default: { currencyId: 'required' } }],
+  ])("shows the error state when the declaration's rules loader resolves with %s, and loads both on Try again", async (_, answer) => {
+    let empty = true;
+    const validate = vi.fn(() => Promise.resolve((empty ? answer : { default: currencyRule }) as never));
+    await start(undefined, { validate });
+    const layouts = tmLoadTestPage.mock.calls.length;
+    const page = await open('/17/customers/5');
+    await errorState('the error state renders');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect([validate.mock.calls.length, tmLoadTestPage.mock.calls.length - layouts]).toEqual([1, 1]);
+    // The fault is the app's, not the connection's: the page says so, and telemetry hears of it.
+    expect(document.querySelector('tm-error-state')!.textContent).toContain('Something went wrong');
+    expect(rig.telemetry.errors()).toEqual([expect.objectContaining({ message: 'No rules loaded.' })]);
+
+    // Still without rules, Try again loads both and shows the error state again.
+    errorButton('Try again').click();
+    await tmSettleUntil(() => validate.mock.calls.length === 2, 'the rules load again');
+    await tmSettle();
+    await errorState('the error state renders again');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(tmLoadTestPage.mock.calls.length - layouts).toBe(2);
+
+    empty = false;
+    errorButton('Try again').click();
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
+    expect(await page.getErrorState()).toBeNull();
+    const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
+    expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
+  it("saves no new record whose declaration's rules did not load, and offers Save once they have", async () => {
+    let empty = true;
+    await start(undefined, { validate: () => Promise.resolve((empty ? {} : { default: currencyRule }) as never) });
+    await open('/17/customers/new');
+    await errorState('the error state renders');
+    const save = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.tm-details__save');
+    const controller = router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController);
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(save()?.disabled ?? true).toBe(true);
+    expect(await controller.save()).toBe(false);
+    expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+
+    empty = false;
+    errorButton('Try again').click();
+    await tmSettleUntil(() => latest()?.details.status() === 'ready', 'the layout loads');
+    await tmSettleUntil(() => save()?.disabled === false, 'Save is offered');
+    const form = latest()!.details.form as unknown as Readonly<Record<string, FieldTree<unknown>>>;
+    expect(form['currencyId']!().errors().map((error) => error.kind)).toEqual(['required']);
+  });
+
+  it.each([
+    ['the first load', false],
+    ['Try again', true],
+  ])("saves no clone while the declaration's rules are on their way, at %s, and keeps its edits for the Save they allow", async (_, retried) => {
+    let answer!: (rules: unknown) => void;
+    await start(undefined, { validate: () => new Promise((resolve) => (answer = resolve as never)) });
+    const page = await open('/17/customers/new?clone=5');
+    const controller = router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController);
+    await tmSettleUntil(() => controller.record()?.landed() === true, 'the copy lands');
+    controller.update((model) => ({ ...(model as TmJsonObject), name1: 'Typed' }));
+    if (retried) {
+      answer({});
+      await errorState('the error state renders');
+      errorButton('Try again').click();
+      await tmSettleUntil(() => document.querySelector('tm-error-state') === null, 'the load runs again');
+    }
+    const saves = (): unknown[] => rig.api.calls().filter((call) => call.route === 'customers/save');
+    rig.api.respond('customers/save', () => saved(6, 'Typed'));
+
+    // --- The copy is on screen and could be written, but its rules are not in: every way to save is off ---
+    await tmSettleUntil(() => controller.status() === 'ready', 'the record rests');
+    expect(document.querySelector('tm-test-details-layout')).toBeNull();
+    expect(await page.isEnabled('save')).toBe(false);
+    const { outcome } = await TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
+    expect(outcome).not.toBe('done');
+    expect(await controller.save()).toBe(false);
+    await tmSettle();
+    expect(saves()).toEqual([]);
+
+    // --- The rules land: the edit stands, a value they refuse is not written, and one they take is ---
+    answer({ default: currencyRule });
+    await tmSettleUntil(() => latest() !== undefined, 'the layout renders');
+    expect([latest()!.details.model()['name1'], latest()!.details.dirty(), await page.isEnabled('save')]).toEqual(['Typed', true, true]);
+    expect(await controller.save()).toBe(false);
+    expect(saves()).toEqual([]);
+    latest()!.details.update((model) => ({ ...model, currencyId: 1 }));
+    await tmSettle();
+    await page.click('save');
+    await tmSettleUntil(() => saves().length === 1, 'the save writes');
+    expect(saves()).toEqual([expect.objectContaining({ body: expect.objectContaining({ entities: [expect.objectContaining({ name1: 'Typed', currencyId: 1 })] }) })]);
   });
 
   it("waits for the form's uploads before Save writes, and writes once they settle", async () => {
@@ -1168,6 +1280,7 @@ describe('the details host', () => {
 
       // --- Cancel aborts the upload; its result, arriving after, is ignored ---
       await page.click('cancel');
+      await answerDiscard('Discard changes');
       await tmSettle();
       expect(layout.details.mode()).toBe('view');
       expect(aborted).toBe(true);
@@ -1278,7 +1391,7 @@ describe('the details host', () => {
     const record = layout.record;
     layout.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
     let finish!: (blob: TmBlobDescriptor) => void;
     let wrote = false;
     const blob = { id: 88, kind: 'customer-image', fileName: 'logo.png', contentType: 'image/png', size: '512' } as unknown as TmBlobDescriptor;
@@ -1349,12 +1462,67 @@ describe('the details host', () => {
         })
         .catch(() => undefined);
       await page.click('cancel');
+      await answerDiscard('Discard changes');
       await tmSettle();
     });
     expect(aborted).toBe(true);
     expect(record.uploads.running().size).toBe(0);
     expect(TestBed.inject(Location).path()).toBe('/17');
     expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+  });
+
+  it('asks before Cancel or a navigation discards a picked file that still uploads, though no field has changed, and keeps no draft of it', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    const { record } = layout;
+    let aborted = false;
+
+    await manualChangeDetection(async () => {
+      void record.uploads
+        .start('imageId', (signal) => {
+          signal.addEventListener('abort', () => (aborted = true));
+          return new Promise<TmBlobDescriptor>(() => undefined);
+        })
+        .catch(() => undefined);
+      await tmSettle();
+      expect(layout.details.dirty()).toBe(true);
+      expect(await page.getBadges()).toEqual(['Active', 'Unsaved changes']);
+
+      // --- Cancel, kept: the upload goes on ---
+      await page.click('cancel');
+      await answerDiscard('Keep editing');
+      expect([layout.details.mode(), aborted, record.uploads.running().size]).toEqual(['edit', false, 1]);
+
+      // --- A navigation away asks too ---
+      const leaving = TestBed.inject(Router).navigateByUrl('/17');
+      await answerDiscard('Stay');
+      expect([await leaving, aborted]).toEqual([false, false]);
+      // Nothing a draft holds has changed.
+      expect(TestBed.inject(TmDrafts).load(TestBed.inject(TmDrafts).key(17, 'acme.Customer', 5))).toBeUndefined();
+
+      // --- Cancel, confirmed: the pick goes, and the page is clean ---
+      await page.click('cancel');
+      await answerDiscard('Discard changes');
+      await tmSettle();
+    });
+    expect([layout.details.mode(), aborted, layout.details.dirty()]).toEqual(['view', true, false]);
+  });
+
+  it('asks before Cancel discards a picked file whose upload failed and waits to be tried again', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const layout = latest()!;
+    await layout.record.uploads.start('imageId', () => Promise.reject(new TmApiError({ kind: 'server', status: 500 }))).catch(() => undefined);
+    await manualChangeDetection(async () => {
+      await tmSettle();
+      await page.click('cancel');
+      await answerDiscard('Discard changes');
+      await tmSettle();
+    });
+    expect([layout.details.mode(), layout.record.uploads.failed().size]).toEqual(['view', 0]);
   });
 
   it('aborts an upload in flight once the Discard question is answered, restoring the server copy', async () => {
@@ -1395,7 +1563,7 @@ describe('the details host', () => {
     await page.click('edit');
     latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
 
     await manualChangeDetection(async () => {
       const invoked = TestBed.inject(TmPageActions).invoke('details.save', {}, 'user');
@@ -1416,7 +1584,7 @@ describe('the details host', () => {
     await page.click('edit');
     latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
     let answer!: (result: TmJsonObject) => void;
-    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve)));
+    rig.api.respond('customers/save', () => new Promise<TmJsonObject>((resolve) => (answer = resolve as never)));
     // The test's location keeps its entries and its position in them.
     const location = TestBed.inject(Location) as unknown as Location & { readonly _history: readonly unknown[]; readonly _historyIndex: number };
     const history = (): readonly number[] => [location._historyIndex, location._history.length];

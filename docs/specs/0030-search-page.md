@@ -643,7 +643,7 @@ its Columns button stay reachable (spec 0010 §C.14).
 | first load | no rows held | skeleton rows at row geometry (12 grid rows, or skeleton tiles); headers, checkboxes and filter buttons already drawn | — |
 | reloading | rows held, the result stale (§6.3) | the held rows and the progress bar (§3.3) | all stay live |
 | no data | 0 rows; no text, no column, advanced or custom filter, inactive rows excluded | `inbox`, "Nothing here yet", then the tab's `emptyKey`, else the entity's (spec 0029 §3), else "Add one to get started." | New, when allowed |
-| no visible roots | a browse tree with 0 rows that nothing narrows, while the user's `Read` on the entity is filtered (`TmPermissions.filtered`, so with no request) | "No items are visible in this tree.", "Try switching to List view to see the records available to you." | Switch to List |
+| no visible roots | a browse tree with 0 rows that nothing narrows, inactive rows included or not, while the user's `Read` on the entity is filtered (`TmPermissions.filtered`, so with no request); a picker's page too | `inbox`, "No items are visible in this tree.", "Try switching to List view to see the records available to you."; no `emptyKey` | Switch to List |
 | no matches | 0 rows otherwise | `search-x`, "No matches", "Clear the filters or widen the search." | Clear filters when any applies, else Clear search |
 | invalid filter | `query-invalid` on the advanced filter | `circle-alert`, "This filter expression is not valid", the first diagnostic's message with its token in a mono `dir="ltr"` chip | Edit filter (§10.2) |
 | calculation error | `422 Query.ArithmeticFailed` (spec 0015 §14.2): a column or filter fails for some rows | `circle-alert`, "A column or filter can't be calculated for some rows", then "It divides by zero." or "A result is too large." by the error's `reason` | Columns (§11), Edit filter (§10.2) |
@@ -668,9 +668,10 @@ Both changes update the open page in place, without a navigation, and re-read on
 request would change.
 
 - **Language switch.** Labels, display names, enum labels and formats re-render from the held rows
-  with no request (spec 0029 §4.2). The exception is a result the server marks as localized: the
-  user's own filter or expression read a group's anchor, such as `Name`, which means the reader's
-  language (spec 0029 §1). The page re-reads that result, since other rows may match.
+  with no request (spec 0029 §4.2). The exception is a result the server marks as localized: a clause of
+  its query read a group's anchor, such as `Name`, which means the reader's language (spec 0029 §1). That is
+  the user's own filter or expression, or the stack's default order, a named filter or its search. The page
+  re-reads that result, since other rows may match.
 - **Permissions or settings tag moved.** Descriptors rebuild (spec 0029 §4.1), and the plan
   re-resolves through `TmPermissions.reachable`. Newly unreachable columns drop (`source:
   'preference'` or `'url'`), and toolbar gates re-render. The tenant's other page-state entries
@@ -1210,22 +1211,28 @@ steps over spec 0019 §2.1.
 3. **Import.**
    - **In the foreground** (no `RequiresBackground`): "Import" calls `import`. It is a write, never
      aborted, and the dialog cannot be dismissed while it runs.
-   - **In the background** (`RequiresBackground`, and Save not sensitive): the step says "This file
-     is large, so it imports in the background.", offers "All or nothing" (`atomic`) when
-     `AtomicAllowed`, and calls `import/start`.
-   - **Larger than the check found.** When `import` answers `Excel.Import.TooLargeForSynchronous`
-     and the plan has `AtomicAllowed`, the dialog sends the same mapping, options and confirmations
-     once to `import/start` with `atomic: true`, toasts with Track and closes. Without
-     `AtomicAllowed` it returns to the Check step, which says that a background import of this size
-     is saved in parts.
-   - **A sensitive Save never goes to the background,** since the import needs the user's sign-in.
-     When `TmPermissions.sensitive(entity, 'Save')` holds, the dialog never calls `import/start`. A
-     file above the synchronous limits, whether the check or the import finds it, is refused with the
-     explanation that it must be split and imported here in smaller files.
+   - **In the background** (`RequiresBackground`, and the import not sensitive, below): the step says
+     "This file is large, so it imports in the background.", offers "All or nothing" (`atomic`) when
+     `AtomicAllowed`, and calls `import/start`. Without `AtomicAllowed` it says instead "This file is
+     large. Nothing is imported yet: Import saves its rows in parts, in the background."
+   - **Larger than the check found.** When `import` answers `Excel.Import.TooLargeForSynchronous`,
+     the refusal's `atomicAllowed` says whether an atomic run is allowed; the plan's `AtomicAllowed`
+     says so only when the refusal has none (spec 0019 §2.3). When it is allowed, the dialog sends the
+     same mapping, options and confirmations once to `import/start` with `atomic: true`, toasts with
+     Track and closes. When it is not, nothing starts: the dialog returns to the Check step, which
+     says that the rows are saved in parts.
+   - **A sensitive import never goes to the background,** since it needs the user's sign-in. It is
+     one whose `Save` is sensitive (`TmPermissions.sensitive`), or whose `Read` is while the mode
+     updates rows. The dialog then never calls `import/start`. For a file above the synchronous
+     limits, whether the check or the import finds it, the Check step says "This file is too large.
+     Split it into smaller files and import them here.", and Import is disabled.
 
    No message names a route.
 4. **Result.** An outcome or a 422 (`ImportException`) shows in `tm-import-result-view`.
    - A success marks the page stale and re-reads.
+   - An import that may have gone through — an unknown outcome, or a result that was lost — closes the
+     dialog, marks the page stale and re-reads. The error says to check the entity's list before
+     trying again (spec 0024 §11), so nothing sends the file twice. The same holds for `import/start`.
    - A 422 offers "Back" to step 2 and "Choose another file". When its errors are `confirmable`
      warnings (spec 0019 §11.3), it also offers "Import anyway", which sends `import` again with
      their distinct codes as confirmed keys (`TmApi.write`'s `confirmations`).
@@ -1485,7 +1492,7 @@ Six suites pin the design, and all of them run on every PR.
     a known count, and a 413 without the remedy shown as a failure; import steps with a plan, a 422,
     a confirmable 422 sent again with its keys, a 202 and a stopped outcome; a too-large import sent
     once to `import/start` with `atomic: true`, returned to the check when it may not be atomic, and
-    refused when Save is sensitive;
+    refused when the import is sensitive;
   - the column editor writes the preference and the URL, a removal sends nothing, and its button
     stays over the error and empty states; a declared expression column keeps its label across an
     edit, and a list equal to the default deletes the key;
