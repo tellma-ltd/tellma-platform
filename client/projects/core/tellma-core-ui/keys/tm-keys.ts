@@ -3,6 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
+
 /**
  * A key combination: zero or more modifiers, then one `KeyboardEvent.key`
  * value, joined by `+`.
@@ -17,7 +20,8 @@
  * A symbol key never takes `Shift`: which symbol a key types with Shift
  * depends on the layout, so a symbol binding names the symbol itself
  * (`'Mod+?'`, not `'Mod+Shift+/'`) and matches with or without Shift.
- * Writing Shift beside a symbol is an error that names the symbol to bind.
+ * Writing Shift beside a symbol is an error, which in development names the
+ * symbol to bind.
  */
 export type TmKeys = string;
 
@@ -92,26 +96,29 @@ const parsed = new Map<string, TmParsedKeys>();
 
 /** The error a malformed combination throws. */
 function invalid(keys: TmKeys): Error {
-  return new Error(
-    `tmKeys: "${keys}" is not a key combination: write modifiers (Mod, Ctrl, Alt, Shift, ` +
-      "Meta, each once) then one key, joined by '+', with the + key as 'Plus'.",
-  );
+  // The advice is for whoever writes the binding, so a production build drops it.
+  const advice =
+    typeof ngDevMode !== 'undefined' && ngDevMode
+      ? ": write modifiers (Mod, Ctrl, Alt, Shift, Meta, each once) then one key, joined by '+', with the + key as 'Plus'"
+      : '';
+  return new Error(`tmKeys: "${keys}" is not a key combination${advice}.`);
 }
 
 /**
- * The error a combination of Shift and a symbol throws. It names the binding
- * to write instead: the US layout's shifted symbol for an unshifted
- * punctuation key (`'Mod+Shift+/'` → `'Mod+?'`), else the same symbol
- * without Shift (`'Shift+?'` → `'?'`).
+ * The error a combination of Shift and a symbol throws. In development it
+ * names the binding to write instead: the US layout's shifted symbol for an
+ * unshifted punctuation key (`'Mod+Shift+/'` → `'Mod+?'`), else the same
+ * symbol without Shift (`'Shift+?'` → `'?'`).
  */
 function shiftedSymbol(keys: TmKeys, parts: readonly string[], key: string): Error {
-  const shifted = Object.values(US_PUNCTUATION).find(([plain]) => plain === key)?.[1] ?? key;
-  const written = shifted === '+' ? 'Plus' : shifted === '-' ? 'Minus' : shifted;
-  const instead = [...parts.filter((part) => part.toLowerCase() !== 'shift'), written].join('+');
-  return new Error(
-    `tmKeys: "${keys}" combines Shift with a symbol key, and the layout decides which ` +
-      `symbol Shift types; bind the symbol itself instead: '${instead}'.`,
-  );
+  let advice = '';
+  if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+    const shifted = Object.values(US_PUNCTUATION).find(([plain]) => plain === key)?.[1] ?? key;
+    const written = shifted === '+' ? 'Plus' : shifted === '-' ? 'Minus' : shifted;
+    const instead = [...parts.filter((part) => part.toLowerCase() !== 'shift'), written].join('+');
+    advice = `, and the layout decides which symbol Shift types; bind the symbol itself instead: '${instead}'`;
+  }
+  return new Error(`tmKeys: "${keys}" combines Shift with a symbol key${advice}.`);
 }
 
 /** Parses (or recalls) a key combination, throwing on a malformed one. */

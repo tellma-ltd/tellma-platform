@@ -23,7 +23,7 @@ export const TM_DOC_FORMATS: Readonly<Record<string, number>> = Object.freeze({
   tenants: 2,
   distribution: 1,
   settings: 1,
-  me: 2,
+  me: 3,
   tenant: 1,
   sync: 1,
   zone: 1,

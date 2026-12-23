@@ -201,8 +201,8 @@ namespace Tellma.Core.Tests.Caching
         {
             Assert.Equal("1.00000001000000000000000000000000", VersionTagWire.Settings(First));
             Assert.Equal("2.00000001000000000000000000000000", VersionTagWire.Entities(First));
-            Assert.Equal("2.00000002000000000000000000000000", VersionTagWire.Preferences(Second));
-            Assert.Equal("2.0000000100000000000000000000000000000002000000000000000000000000", VersionTagWire.Permissions(First, Second));
+            Assert.Equal("3.00000002000000000000000000000000", VersionTagWire.Preferences(Second));
+            Assert.Equal("3.0000000100000000000000000000000000000002000000000000000000000000", VersionTagWire.Permissions(First, Second));
         }
 
         [Fact]
@@ -218,8 +218,8 @@ namespace Tellma.Core.Tests.Caching
                 "settings=1.00000001000000000000000000000000, entities=2.00000002000000000000000000000000",
                 VersionTagWire.HeaderValue(tenant, null));
             Assert.Equal(
-                "settings=1.00000001000000000000000000000000, permissions=2.0000000200000000000000000000000000000001000000000000000000000000, "
-                + "preferences=2.00000001000000000000000000000000, entities=2.00000002000000000000000000000000",
+                "settings=1.00000001000000000000000000000000, permissions=3.0000000200000000000000000000000000000001000000000000000000000000, "
+                + "preferences=3.00000001000000000000000000000000, entities=2.00000002000000000000000000000000",
                 VersionTagWire.HeaderValue(tenant, user));
         }
 

@@ -2435,6 +2435,7 @@ export type TmSecurableRef = readonly [resource: string, action: string];
 // @public
 export interface TmSecurableSummary {
     readonly action: string;
+    readonly hasDirectGrant: boolean;
     readonly hasFilter: boolean;
     readonly resource: string;
 }

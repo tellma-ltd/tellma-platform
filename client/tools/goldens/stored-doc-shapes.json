@@ -73,8 +73,8 @@
     ]
   },
   "me": {
-    "format": 2,
-    "serverFormat": 2,
+    "format": 3,
+    "serverFormat": 3,
     "shape": [
       ".access.formatVersion: number",
       ".access.isSystem: false | true",
@@ -85,6 +85,7 @@
       ".access.problems[].resource: string",
       ".access.problems[].roleId: number",
       ".access.securables[].action: string",
+      ".access.securables[].hasDirectGrant: false | true",
       ".access.securables[].hasFilter: false | true",
       ".access.securables[].resource: string",
       ".access.tag: string",

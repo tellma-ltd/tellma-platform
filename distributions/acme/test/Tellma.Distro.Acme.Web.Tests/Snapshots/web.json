@@ -28593,7 +28593,7 @@
               "null",
               "string"
             ],
-            "description": "The ordering, as query ordering text; null orders by id."
+            "description": "The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none."
           },
           "search": {
             "type": [
@@ -28658,7 +28658,7 @@
               "null",
               "string"
             ],
-            "description": "The ordering, as query ordering text; null orders by id."
+            "description": "The ordering, as query ordering text; null for the default ordering of the stack or the child query surface, the newest id first when it declares none."
           },
           "search": {
             "type": [
@@ -32846,7 +32846,8 @@
         "required": [
           "resource",
           "action",
-          "hasFilter"
+          "hasFilter",
+          "hasDirectGrant"
         ],
         "type": "object",
         "properties": {
@@ -32861,9 +32862,13 @@
           "hasFilter": {
             "type": "boolean",
             "description": "Whether the caller's grant is narrowed by a row-level filter rather than unrestricted."
+          },
+          "hasDirectGrant": {
+            "type": "boolean",
+            "description": "Whether one of the caller's grants names the resource itself or every resource. False when\nthe caller holds a child entity's securable only through its owner, whose columns a query\nover the child may then read as the owner's own query would."
           }
         },
-        "description": "One securable the caller holds, as the `me` envelope's access summary lists it: the\npair, and whether a row-level filter narrows it."
+        "description": "One securable the caller holds, as the `me` envelope's access summary lists it: the\npair, whether a row-level filter narrows it, and whether the caller holds it by a grant of\ntheir own."
       },
       "SetCreditLimitArguments": {
         "required": [

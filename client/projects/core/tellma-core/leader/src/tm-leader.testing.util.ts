@@ -37,7 +37,7 @@ import {
 import { Subject, type Observable } from 'rxjs';
 
 import { TM_LEADER_LOCKS, TmLeaderElection } from './tm-leader-election';
-import { TM_HUB_FACTORY } from './tm-leadership';
+import { TM_HUB_FACTORY, type TmHubFactory } from './tm-leadership';
 
 // The leader election's test rig: tabs of one browser in one test page. Each
 // tab is an injector of its own over the test's root, with its own election,
@@ -260,6 +260,8 @@ export interface TmLeaderTabOptions {
   readonly hidden?: boolean;
   /** No realtime entry point: the leader never connects. */
   readonly noHub?: boolean;
+  /** Whether the realtime entry point fails to load now; asked on each load. */
+  readonly loseHub?: () => boolean;
   /** No Web Locks in the page. */
   readonly noLocks?: boolean;
   /** A lock manager the test scripts, in place of the iframe's real one. */
@@ -342,6 +344,10 @@ export async function tmLeaderRig(
       const refresher = new TmRecordingRefresher();
       // Each tab's leaderships open their connections on a fake hub of the tab's own.
       const hub = new TmFakeHub();
+      const factory: TmHubFactory = (...args) =>
+        options.loseHub?.() === true
+          ? Promise.reject(new TypeError('Failed to fetch dynamically imported module'))
+          : hub.factory(...args);
       const injector = createEnvironmentInjector(
         [
           TmLeaderElection,
@@ -351,7 +357,7 @@ export async function tmLeaderRig(
           { provide: TmTelemetry, useValue: telemetry },
           { provide: TmCacheRefresher, useValue: refresher },
           { provide: TM_LEADER_LOCKS, useValue: options.noLocks === true ? null : (options.locks ?? frame.contentWindow!.navigator.locks) },
-          { provide: TM_HUB_FACTORY, useValue: options.noHub === true ? null : hub.factory },
+          { provide: TM_HUB_FACTORY, useValue: options.noHub === true ? null : factory },
         ],
         root,
       );

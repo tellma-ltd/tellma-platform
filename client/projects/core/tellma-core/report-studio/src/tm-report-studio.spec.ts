@@ -435,9 +435,9 @@ describe('the report studio', () => {
     it("preselects the query's root once the Root select comes to list it after the studio opens", async () => {
       // The user may create reports and read customer contacts, but not yet customers: the query's root is not listed.
       const grants = [
-        { resource: 'core.Report', action: 'Read', hasFilter: false },
-        { resource: 'core.Report', action: 'Save', hasFilter: false },
-        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false },
+        { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+        { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false, hasDirectGrant: true },
       ];
       await start({}, { access: { isSystem: false, securables: grants } });
       const harness = await open('/17/reports/new?root=acme.Customer');
@@ -448,7 +448,7 @@ describe('the report studio', () => {
       const docs = rig.docs;
       await rig.move({
         ...docs,
-        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false }] } },
+        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } },
       });
       await tmSettle();
       expect(await harness.getRoot()).toBe('Customers');
@@ -1142,8 +1142,8 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },
@@ -1164,9 +1164,9 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'core.Report', action: 'Save', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },

@@ -26,6 +26,7 @@ import {
 } from '@tellma/core-testing';
 
 import { TmApi } from '../api/tm-api';
+import { TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { TmHttpApi } from '../api/tm-http-api';
 import { TM_ATTENTION_DOCUMENTS } from '../attention/tm-attention-documents';
 import { TmBanners } from '../attention/tm-banners';
@@ -436,20 +437,63 @@ describe('the startup sequence', () => {
     const telemetry = TestBed.inject(TmFakeTelemetry);
     await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
 
-    // A navigation retries, and the load fails again: reported again.
+    // A navigation retries, and the load fails again: the same failure, reported once.
     await TestBed.inject(Router).navigateByUrl('/second');
-    await vi.waitFor(() => expect(telemetry.errors().length).toBe(2));
     expect(load).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => setTimeout(resolve));
     // The next navigation retries, and the load now succeeds.
     load.mockImplementation(() => Promise.resolve({ ɵTmLeaderElection: TmCountedElection }));
     await TestBed.inject(Router).navigateByUrl('/third');
     await vi.waitFor(() => expect(electionsCreated).toBe(1));
     expect(load).toHaveBeenCalledTimes(3);
-    expect(telemetry.errors().length).toBe(2);
+    expect(telemetry.errors().length).toBe(1);
 
     // A loaded election is never loaded again.
     await TestBed.inject(Router).navigateByUrl('/fourth');
     expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['recent pages', TM_RECENTS_LOAD, { TmRecents: TmCountedElection }],
+    ['leader election', TM_LEADER_LOAD, { ɵTmLeaderElection: TmCountedElection }],
+    ['update service', TM_UPDATES_LOAD, { TmUpdates: TmCountedElection }],
+  ])('tries a failed load of the %s again with no navigation: after a wait, and at once when the server becomes reachable', async (_, token, module) => {
+    electionsCreated = 0;
+    // The jitter's lower bound, so the first wait is 1.6 s.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const load = vi.fn<() => Promise<unknown>>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await start(loaders, [{ provide: token, useValue: load }]);
+    await firstPage();
+    TestBed.tick();
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
+
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    load.mockResolvedValue(module);
+    const api = TestBed.inject(TmFakeApi);
+    api.setOnline(false);
+    TestBed.tick();
+    api.setOnline(true);
+    TestBed.tick();
+    expect(load).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => expect(electionsCreated).toBe(1));
+    // The same failure twice is reported once.
+    expect(telemetry.errors().length).toBe(1);
+  });
+
+  it('tries no failed load again once the app is torn down', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const load = vi.fn(() => Promise.reject<TmLeaderModule>(new TypeError('Failed to fetch dynamically imported module')));
+    await start(loaders, [{ provide: TM_LEADER_LOAD, useValue: load }]);
+    await firstPage();
+    TestBed.tick();
+    const telemetry = TestBed.inject(TmFakeTelemetry);
+    await vi.waitFor(() => expect(telemetry.errors().length).toBe(1));
+
+    TestBed.resetTestingModule();
+    // Past the first wait, which is 1.6 s here.
+    await new Promise((resolve) => setTimeout(resolve, 1_900));
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('loads the leader election from its entry point by default', async () => {

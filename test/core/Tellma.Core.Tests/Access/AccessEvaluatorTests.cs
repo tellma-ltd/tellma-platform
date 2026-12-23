@@ -373,8 +373,8 @@ namespace Tellma.Core.Tests.Access
                 Registry,
                 evaluator,
                 Start);
-            Assert.Contains(new SecurableSummary(Doc, "Read", HasFilter: true), me.Access.Securables);
-            Assert.Contains(new SecurableSummary(Doc, "Save", HasFilter: true), me.Access.Securables);
+            Assert.Contains(new SecurableSummary(Doc, "Read", HasFilter: true, HasDirectGrant: true), me.Access.Securables);
+            Assert.Contains(new SecurableSummary(Doc, "Save", HasFilter: true, HasDirectGrant: true), me.Access.Securables);
         }
 
         [Fact]

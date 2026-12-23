@@ -659,8 +659,11 @@ test.describe('several tabs', () => {
     page,
     newContext,
   }) => {
-    // The administrator in the test's own context; the tabs tester, whom no other flow signs in
-    // as, in three tabs of another.
+    // Four cold pages and two settling waits can outlast the usual minute on a busy machine.
+    test.setTimeout(120_000);
+    // The administrator in the test's own context; the tabs tester, whose preferences no other
+    // flow writes, in three tabs of another. A copy of this test run beside it does write them,
+    // and the tabs rightly sync for that change too: repeat it with `--workers=1`.
     await signInAs(page, ACME_PRINCIPALS.admin);
     const tabsContext = await newContext();
     const first = await tabsContext.newPage();

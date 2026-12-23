@@ -295,8 +295,8 @@ function notFound(): TmApiError {
  * @param permission - The permission's action.
  * @returns The grant.
  */
-function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action: permission, hasFilter: false };
+function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action: permission, hasFilter: false, hasDirectGrant: true };
 }
 
 /** Whether the overlay's scrim shows. */

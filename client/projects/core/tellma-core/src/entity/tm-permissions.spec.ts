@@ -3,11 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { tmTestEntities } from '@tellma/core-testing';
 
 import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
 import type { TmAccessSummary } from '../state/launch/tm-launch-docs';
+import cases from './owner-path-cases.json';
 import type { TmPermissionOperation } from './tm-permissions';
 import { tmEntityDocs, tmEntityRig, type TmEntityRigOptions } from './tm-entity.testing.util';
 
@@ -15,9 +17,9 @@ import { tmEntityDocs, tmEntityRig, type TmEntityRigOptions } from './tm-entity.
 // summary, the operations each entity offers, the tenant's state, the
 // Access tab's names, and the traversal rule a query's paths obey.
 
-/** One listed securable. */
-function grant(resource: string, action: string, hasFilter = false): TmAccessSummary['securables'][number] {
-  return { resource, action, hasFilter };
+/** One listed securable, held by a grant of the user's own unless told otherwise. */
+function grant(resource: string, action: string, hasFilter = false, hasDirectGrant = true): TmAccessSummary['securables'][number] {
+  return { resource, action, hasFilter, hasDirectGrant };
 }
 
 /** The grants of a user who keeps customers: every customer securable but the credit limit. */
@@ -26,6 +28,45 @@ const KEEPER = ['Read', 'Save', 'Delete', 'Activate'].map((action) => grant('acm
 /** Starts the app for a user with the given grants. */
 function rig(securables: TmAccessSummary['securables'], options: TmEntityRigOptions = {}): ReturnType<typeof tmEntityRig> {
   return tmEntityRig({ ...options, access: { securables, ...options.access } });
+}
+
+/**
+ * The rig's options for the shared table's chain of owners, whose entities
+ * the recorded model lacks: each is a recorded entity with the columns, the
+ * navigations and the related projection the table gives it, which the
+ * server's suite holds to its own model.
+ */
+function ownerChain(): TmEntityRigOptions {
+  const { chunk, summaries } = tmTestEntities();
+  const base = chunk.entities.find((entity) => entity.name === 'acme.CustomerContact')!;
+  const summary = summaries.find((entity) => entity.name === base.name)!;
+  const json = (name: string): string => name[0]!.toLowerCase() + name.slice(1);
+  const entities = cases.chain.entities.map(({ name, columns, references, owner, projection }) => {
+    const targets = references as Readonly<Record<string, string>>;
+    return {
+      ...base,
+      name,
+      kind: owner === null ? ('stack' as const) : ('child' as const),
+      owner: owner === null ? undefined : { entity: targets[owner]!, navigation: owner, collection: 'Rows' },
+      relatedSelect: projection,
+      properties: [
+        ...columns.map((column) => ({ ...base.properties[0]!, name: column, json: json(column) })),
+        ...Object.keys(targets).map((navigation) => ({ ...base.properties[1]!, name: `${navigation}Id`, json: `${json(navigation)}Id`, foreignKeyOf: navigation })),
+      ],
+      navigations: Object.entries(targets).map(([navigation, target]) => ({
+        ...base.navigations[0]!,
+        name: navigation,
+        json: json(navigation),
+        foreignKey: `${navigation}Id`,
+        target,
+        kind: navigation === owner ? ('owner' as const) : ('reference' as const),
+      })),
+    };
+  });
+  return {
+    chunk: { ...chunk, entities: [...chunk.entities, ...entities] },
+    summaries: entities.map(({ name, kind }) => ({ ...summary, name, kind })),
+  };
 }
 
 describe('TmPermissions', () => {
@@ -313,6 +354,22 @@ describe('TmPermissions', () => {
       expect(permissions.reachable('acme.Customer', 'Currency.DecimalPlaces')()).toBe(true);
     });
 
+    it('asks `can` alone whether the user reads an entity, and the summary only how', async () => {
+      // --- `can` answers yes for entities the summary does not list, as a test that stubs it does ---
+      const unlisted = await rig([]);
+      expect(unlisted.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(false);
+      vi.spyOn(unlisted.permissions, 'can').mockReturnValue(signal(true));
+      expect(unlisted.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(true);
+      expect(unlisted.permissions.reachable('acme.Customer', 'Currency.DecimalPlaces')()).toBe(true);
+      expect(unlisted.permissions.reachable('acme.CustomerContact', 'Email')()).toBe(true);
+      TestBed.resetTestingModule();
+
+      // --- `can` answers no for an entity the summary lists ---
+      const listed = await rig([grant('acme.Customer', 'Read')]);
+      vi.spyOn(listed.permissions, 'can').mockReturnValue(signal(false));
+      expect(listed.permissions.reachable('acme.Customer', 'CreditLimit')()).toBe(false);
+    });
+
     describe('from a child root', () => {
       it('limits the owner to its projection under the child’s own grant', async () => {
         const { permissions } = await rig([grant('acme.CustomerContact', 'Read', true)]);
@@ -330,9 +387,25 @@ describe('TmPermissions', () => {
         expect(permissions.reachable('acme.CustomerContact', 'Customer.Currency.DecimalPlaces')()).toBe(false);
       });
 
-      it('refuses past the owner’s projection when the summary cannot tell the child’s own grant from the owner’s', async () => {
-        // A filtered owner composes into the child's entry, so a filtered child
-        // may hold a grant of its own or only the owner's: the client fails closed.
+      it.each(cases.cases)('offers the paths the server admits: $name', async ({ securables, reachable }) => {
+        const { permissions } = await rig(securables);
+        expect(cases.paths.filter((path) => permissions.reachable(cases.root, path)())).toEqual(reachable);
+      });
+
+      it.each(cases.chain.cases)('offers the paths the server admits along a chain of owners: $name', async ({ securables, reachable }) => {
+        const { permissions } = await rig(securables, ownerChain());
+        expect(cases.chain.paths.filter((path) => permissions.reachable(cases.chain.root, path)())).toEqual(reachable);
+      });
+
+      it('takes a summary that does not say how the child is held for a direct grant', async () => {
+        const old = { resource: 'acme.CustomerContact', action: 'Read', hasFilter: true } as TmAccessSummary['securables'][number];
+        const { permissions } = await rig([old, grant('acme.Customer', 'Read', true)]);
+
+        expect(permissions.reachable('acme.CustomerContact', 'Customer.Code')()).toBe(true);
+        expect(permissions.reachable('acme.CustomerContact', 'Customer.CreditLimit')()).toBe(false);
+      });
+
+      it('refuses past the owner’s projection when both are filtered and the child is held directly', async () => {
         const { permissions } = await rig([grant('acme.CustomerContact', 'Read', true), grant('acme.Customer', 'Read', true)]);
 
         expect(permissions.reachable('acme.CustomerContact', 'Customer.Code')()).toBe(true);

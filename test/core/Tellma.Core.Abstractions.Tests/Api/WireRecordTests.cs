@@ -163,7 +163,7 @@ namespace Tellma.Core.Abstractions.Tests.Api
         public void An_affected_count_and_a_securable_summary_have_their_wire_shapes()
         {
             Assert.Equal(/*lang=json,strict*/ """{"count":3}""", Write(new AffectedResult(3)));
-            Assert.Equal(/*lang=json,strict*/ """{"resource":"gl.Center","action":"Read","hasFilter":true}""", Write(new SecurableSummary("gl.Center", "Read", true)));
+            Assert.Equal(/*lang=json,strict*/ """{"resource":"gl.Center","action":"Read","hasFilter":true,"hasDirectGrant":false}""", Write(new SecurableSummary("gl.Center", "Read", true, false)));
         }
 
         [Fact]

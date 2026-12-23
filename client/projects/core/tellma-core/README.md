@@ -51,10 +51,12 @@ frame, which the hub and the route host's `me` skeleton both draw with, `styles/
 the route skeletons' boxes, and `styles/tm-boot-page.css`, the boot page's styles), and the default brand files `brand/{wordmark,mark}-on-{dark,light}.svg`.
 
 The platform's icon names live in `src/icons/platform-icons.ts`, which `provideTellma` registers
-before each feature's `icons`: a platform surface that draws a new name adds it there. A lazy
-entry point whose names the first frame never draws registers them from its own chunk instead,
-each name only when the app has not registered it, so a feature's own icon wins: the launcher's
-in `/shell`, and the tiles' states and the recent pages' launcher icons in `/dashboards`.
+before each feature's `icons`: the names the first frame draws, and no others. A lazy entry point
+registers the names it draws from its own chunk instead, before it renders, each name only when the
+app has not registered it, so a feature's own icon wins: the launcher's in `/shell`, the tray's
+`inbox` in `/attention`, and the tiles' states and the recent pages' launcher icons in
+`/dashboards`. A distribution that draws another of Lucide's names registers it in its feature's
+`icons`.
 
 The brand files are the Tellma logo: the wordmark, and the mark (the wordmark's round "a" with its
 teal dot), each in ink for light backgrounds and in white for dark ones. They are cleaned from the
@@ -558,6 +560,24 @@ by name (`events(name)`), whichever tab received them. The election itself is
 `@tellma/core/leader`'s, which the startup loads with `import()` after the first render;
 `provideTellmaStateTesting()` replaces the loader, so a test app has no election and every tab
 follows.
+
+A load that no press asks for recovers by itself: the entry points the startup loads after the first
+render (`/leader`, `/updates` and `/recents`) and the leader's `/realtime`. One attempt at a time, it
+is tried again after 2 s, then after waits that double to 5 minutes, each ±20 %, and at once when the
+server becomes reachable, when a navigation ends (the startup's entry points) or when a follower
+probes (`/realtime`). With no server in reach nothing is tried again until it is back; only the first
+load runs then, since the service worker may hold the file. A failure that repeats is reported once,
+until one of another kind follows it, and nothing is reported once the app or the leadership ends. Until `/leader` loads, the tab holds no lock and does
+not poll, and its `hubStatus` stays `connecting`; while `/realtime` recovers, the hub counts as down,
+so the status line says that live updates are paused, and the leader polls after a minute.
+
+A retry can recover a lost entry point, but not everything. Browsers keep a module that failed to
+load as failed at its address for the life of the document (Chromium, Firefox and WebKit alike), so
+the retry imports the same file under an address with a fragment, which reaches the network, the HTTP
+cache and the service worker as the file's own. A lost file that the entry point itself imports
+cannot be recovered, since the entry point names it by the address that failed: only a new document
+helps, and the attempts go on failing until then. A page's own chunk is not retried in place: its
+Try again loads the document again (see "Bootstrap, routes and URLs").
 
 - **Election.** While a tab shows tenant `t` to an active session, it queues on the exclusive Web
   Lock `tm:<slug>:<sub>:<t>:hub`, and the holder leads (`tm.realtime.leader-acquired { how }`).

@@ -5,6 +5,7 @@
 
 import { DOCUMENT, inject, InjectionToken, Injector, type Signal, type Type, type ViewContainerRef } from '@angular/core';
 
+import { tmReimport } from '../app/tm-reimport';
 import type { TmApiError } from './tm-api-error';
 
 // The services the HTTP layer feeds or asks, each behind an internal seam
@@ -103,7 +104,7 @@ export interface TmUpdatesModule {
  */
 export const TM_UPDATES_LOAD = new InjectionToken<() => Promise<TmUpdatesModule | null>>('TM_UPDATES_LOAD', {
   providedIn: 'root',
-  factory: () => () => import('@tellma/core/updates' as string) as Promise<TmUpdatesModule>,
+  factory: () => tmReimport(() => import('@tellma/core/updates' as string) as Promise<TmUpdatesModule>, 'TmUpdates'),
 });
 
 /** The worker's update check the HTTP layer and the route asks. */

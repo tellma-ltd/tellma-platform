@@ -13,6 +13,7 @@ using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Composition;
 using Tellma.Core.Tests.Infrastructure;
 
 namespace Tellma.Core.Tests.Client
@@ -55,6 +56,14 @@ namespace Tellma.Core.Tests.Client
         /// <returns>The services.</returns>
         public static IServiceCollection Compose(IReadOnlyDictionary<string, string?>? configuration = null, bool testFirst = false)
         {
+            return TestComposition.Compose(tellma => AddTo(tellma, testFirst), configuration: TestComposition.Configuration(configuration));
+        }
+
+        /// <summary>Adds the model's languages and its two features to a composition.</summary>
+        /// <param name="tellma">The composition's builder.</param>
+        /// <param name="testFirst">Whether the test feature is added before the acme feature, rather than after it.</param>
+        public static void AddTo(TellmaBuilder tellma, bool testFirst = false)
+        {
             TestFeature<Tag.A> acme = new("acme", contribute: static contribution => contribution
                 .Entity<Customer, CustomerService<Customer>>()
                 .Entity<CustomerExtra>()
@@ -64,11 +73,9 @@ namespace Tellma.Core.Tests.Client
                     [new ValueSetEntry("gold", "Acme_Tier_Gold", null), new ValueSetEntry("silver", "Acme_Tier_Silver", null), new ValueSetEntry("VIP", null, "VIP")])));
             TestFeature<Tag.B> test = new("test", contribute: static contribution => contribution.Entity<Center>());
 
-            return TestComposition.Compose(
-                tellma => _ = testFirst
-                    ? tellma.Languages(Languages).AddFeature(test).AddFeature(acme)
-                    : tellma.Languages(Languages).AddFeature(acme).AddFeature(test),
-                configuration: TestComposition.Configuration(configuration));
+            _ = testFirst
+                ? tellma.Languages(Languages).AddFeature(test).AddFeature(acme)
+                : tellma.Languages(Languages).AddFeature(acme).AddFeature(test);
         }
     }
 
