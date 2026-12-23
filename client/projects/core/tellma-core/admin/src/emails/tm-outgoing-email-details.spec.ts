@@ -173,7 +173,7 @@ describe('tm-outgoing-email-details', () => {
   });
 
   it('names the record without a link for a user who may not read it, and as stored for an entity the app does not know', async () => {
-    const hidden = await render(email(), { access: { isSystem: false, securables: [{ resource: 'core.OutgoingEmail', action: 'Read', hasFilter: false }] } });
+    const hidden = await render(email(), { access: { isSystem: false, securables: [{ resource: 'core.OutgoingEmail', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
     expect(textOf(hidden, 'span[data-tm-email-regarding]')).toBe('Customer Acme Trading');
     expect(textOf(hidden, 'a[data-tm-email-regarding]')).toBeNull();
 

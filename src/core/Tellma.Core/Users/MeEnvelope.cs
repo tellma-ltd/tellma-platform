@@ -154,7 +154,7 @@ namespace Tellma.Core.Users
             // --- The access summary: one entry per securable allowed, under the composite tag ---
             SecurableSummary[] allowed = [.. decisions
                 .Where(static decision => decision.IsAllowed)
-                .Select(static decision => new SecurableSummary(decision.Resource, decision.Action, decision.Outcome == AccessOutcome.Filtered))];
+                .Select(static decision => new SecurableSummary(decision.Resource, decision.Action, decision.Outcome == AccessOutcome.Filtered, DirectGrants.Any(decision)))];
             AccessSummary summary = new(
                 tags[VersionTagWire.PermissionsItem],
                 MeResult.FormatVersion,

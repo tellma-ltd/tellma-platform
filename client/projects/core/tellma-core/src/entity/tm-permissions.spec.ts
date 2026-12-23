@@ -8,6 +8,7 @@ import { tmTestEntities } from '@tellma/core-testing';
 
 import type { TmEntitiesChunk } from '../metadata/tm-client-metadata';
 import type { TmAccessSummary } from '../state/launch/tm-launch-docs';
+import cases from './owner-path-cases.json';
 import type { TmPermissionOperation } from './tm-permissions';
 import { tmEntityDocs, tmEntityRig, type TmEntityRigOptions } from './tm-entity.testing.util';
 
@@ -15,9 +16,9 @@ import { tmEntityDocs, tmEntityRig, type TmEntityRigOptions } from './tm-entity.
 // summary, the operations each entity offers, the tenant's state, the
 // Access tab's names, and the traversal rule a query's paths obey.
 
-/** One listed securable. */
-function grant(resource: string, action: string, hasFilter = false): TmAccessSummary['securables'][number] {
-  return { resource, action, hasFilter };
+/** One listed securable, held by a grant of the user's own unless told otherwise. */
+function grant(resource: string, action: string, hasFilter = false, hasDirectGrant = true): TmAccessSummary['securables'][number] {
+  return { resource, action, hasFilter, hasDirectGrant };
 }
 
 /** The grants of a user who keeps customers: every customer securable but the credit limit. */
@@ -330,9 +331,56 @@ describe('TmPermissions', () => {
         expect(permissions.reachable('acme.CustomerContact', 'Customer.Currency.DecimalPlaces')()).toBe(false);
       });
 
-      it('refuses past the owner’s projection when the summary cannot tell the child’s own grant from the owner’s', async () => {
-        // A filtered owner composes into the child's entry, so a filtered child
-        // may hold a grant of its own or only the owner's: the client fails closed.
+      it.each(cases.cases)('offers the paths the server admits: $name', async ({ securables, reachable }) => {
+        const { permissions } = await rig(securables);
+        expect(cases.paths.filter((path) => permissions.reachable(cases.root, path)())).toEqual(reachable);
+      });
+
+      it('walks a chain of owners as the root while no child in it is held directly, and stops at the first other navigation', async () => {
+        // No recorded child has a child of its own, so one is added under acme.CustomerContact.
+        const { chunk } = tmTestEntities();
+        const contact = chunk.entities.find((entity) => entity.name === 'acme.CustomerContact')!;
+        const note: TmEntitiesChunk = {
+          ...chunk,
+          entities: [
+            ...chunk.entities,
+            {
+              ...contact,
+              name: 'acme.ContactNote',
+              owner: { entity: 'acme.CustomerContact', navigation: 'Contact', collection: 'Notes' },
+              navigations: [{ ...contact.navigations[0]!, name: 'Contact', json: 'contact', foreignKey: 'CustomerId', target: 'acme.CustomerContact' }],
+            },
+          ],
+        };
+        const summaries = [{ ...tmTestEntities().summaries.find((entity) => entity.name === 'acme.CustomerContact')!, name: 'acme.ContactNote' }];
+        const paths = ['Contact.Email', 'Contact.Customer.CreditLimit', 'Contact.Customer.Currency.DecimalPlaces'];
+        const reach = async (contactDirect: boolean): Promise<string[]> => {
+          const { permissions } = await rig(
+            [
+              grant('acme.ContactNote', 'Read', true, false),
+              grant('acme.CustomerContact', 'Read', true, contactDirect),
+              grant('acme.Customer', 'Read', true),
+            ],
+            { chunk: note, summaries },
+          );
+          return paths.filter((path) => permissions.reachable('acme.ContactNote', path)());
+        };
+
+        expect(await reach(false)).toEqual(['Contact.Email', 'Contact.Customer.CreditLimit']);
+        TestBed.resetTestingModule();
+        // The contact's own grant makes its owner any other entity, though the contact itself still reads as the root.
+        expect(await reach(true)).toEqual(['Contact.Email']);
+      });
+
+      it('takes a summary that does not say how the child is held for a direct grant', async () => {
+        const { hasDirectGrant: _, ...old } = grant('acme.CustomerContact', 'Read', true);
+        const { permissions } = await rig([old as TmAccessSummary['securables'][number], grant('acme.Customer', 'Read', true)]);
+
+        expect(permissions.reachable('acme.CustomerContact', 'Customer.Code')()).toBe(true);
+        expect(permissions.reachable('acme.CustomerContact', 'Customer.CreditLimit')()).toBe(false);
+      });
+
+      it('refuses past the owner’s projection when both are filtered and the child is held directly', async () => {
         const { permissions } = await rig([grant('acme.CustomerContact', 'Read', true), grant('acme.Customer', 'Read', true)]);
 
         expect(permissions.reachable('acme.CustomerContact', 'Customer.Code')()).toBe(true);

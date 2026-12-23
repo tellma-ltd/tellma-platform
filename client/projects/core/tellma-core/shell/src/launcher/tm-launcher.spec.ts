@@ -152,7 +152,7 @@ const RECENT = [
 
 /** An access document that grants the permissions. */
 function access(grants: readonly TmGrant[]): TmMeResult['access'] {
-  return { ...TM_T17_DOCS.me.access, securables: grants.map(([resource, action]) => ({ resource, action, hasFilter: false })) };
+  return { ...TM_T17_DOCS.me.access, securables: grants.map(([resource, action]) => ({ resource, action, hasFilter: false, hasDirectGrant: true })) };
 }
 
 /** Arabic, which falls back to English for every string it lacks. */

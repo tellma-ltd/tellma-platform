@@ -1210,7 +1210,7 @@ describe('TmSearchHost', () => {
     });
 
     it('read once when a permissions move re-grants a column, and nothing when a move changes no request', async () => {
-      const reader = { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] };
+      const reader = { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] };
       // A currency's creation time is outside what a customer's read projects of its currency.
       const { api, rig } = await open('/17/customers', { access: reader, customer: { ...CUSTOMER, columns: ['Code', 'Name', 'Currency.CreatedAt'] } });
       expect(reads(api)[0]!['select']).not.toContain('Currency.CreatedAt');
@@ -1223,7 +1223,7 @@ describe('TmSearchHost', () => {
       expect(reads(api)).toHaveLength(1);
 
       // The currencies' read reaches the column again, whose term the select gains.
-      const granted = [...reader.securables, { resource: 'acme.Currency', action: 'Read', hasFilter: false }];
+      const granted = [...reader.securables, { resource: 'acme.Currency', action: 'Read', hasFilter: false, hasDirectGrant: true }];
       await rig.move({ ...rig.docs, me: { ...rig.docs.me, access: { ...rig.docs.me.access, tag: 'A3', securables: granted } } });
       await tmSettleUntil(() => reads(api).length === 2 && settled(), 'the re-grant reads again');
       expect(reads(api)[1]!['select']).toContain('Currency.CreatedAt');
@@ -2012,7 +2012,7 @@ describe('TmSearchHost', () => {
     });
 
     it('says why it is disabled while the user may not', async () => {
-      const { page } = await open('/17/customers', { access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      const { page } = await open('/17/customers', { access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       const create = await page.getCreate();
       expect(create?.href).toBeNull();
       expect(create?.disabledReason).toBeTruthy();

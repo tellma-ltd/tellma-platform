@@ -113,8 +113,8 @@ function details(patch: { readonly values?: Readonly<Record<string, TmJson>>; re
  * @param actions - The actions.
  * @returns The grants.
  */
-function grants(categories: readonly string[], actions: readonly string[] = ['Read']): { readonly resource: string; readonly action: string; readonly hasFilter: boolean }[] {
-  return categories.flatMap((category) => actions.map((action) => ({ resource: `core.Settings.${category}`, action, hasFilter: false })));
+function grants(categories: readonly string[], actions: readonly string[] = ['Read']): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean }[] {
+  return categories.flatMap((category) => actions.map((action) => ({ resource: `core.Settings.${category}`, action, hasFilter: false, hasDirectGrant: true })));
 }
 
 /** A colleague's stamp, newer than the edit's. */

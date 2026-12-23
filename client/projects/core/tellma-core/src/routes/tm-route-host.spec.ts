@@ -361,7 +361,7 @@ describe('the route host', () => {
   });
 
   it('renders a page whose permission the user holds', async () => {
-    const securables = [{ resource: 'acme.Approval', action: 'Read', hasFilter: false }];
+    const securables = [{ resource: 'acme.Approval', action: 'Read', hasFilter: false, hasDirectGrant: true }];
     rig = await tmAppRig({ docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, access: { ...TM_T17_DOCS.me.access, securables } } } });
     const harness = await tmNavigate('/17/approvals');
     await tmSettle();

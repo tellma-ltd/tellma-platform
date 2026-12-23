@@ -171,7 +171,7 @@ describe("another user's Preferences dialog", () => {
     });
 
     it('is disabled with its reason without the grant', async () => {
-      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false }] } });
+      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       expect(TestBed.inject(TmPermissions).disabledReason('core.User', `action:${PREFERENCES}`)()).not.toBeNull();
     });
 

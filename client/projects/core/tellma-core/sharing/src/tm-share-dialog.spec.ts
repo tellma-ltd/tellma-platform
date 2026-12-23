@@ -270,8 +270,8 @@ describe('the share dialog', () => {
     await open({
       access: {
         securables: [
-          { resource: 'core.Report', action: 'Read', hasFilter: false },
-          { resource: 'core.Report', action: 'Publish', hasFilter: false },
+          { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'core.Report', action: 'Publish', hasFilter: false, hasDirectGrant: true },
         ],
       },
     });

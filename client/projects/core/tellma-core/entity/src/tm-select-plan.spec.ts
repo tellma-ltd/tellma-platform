@@ -242,7 +242,7 @@ describe('tmSelectPlan', () => {
 
   describe('dropped keys', () => {
     /** A user who reads customers, and no currency. */
-    const READER: TmEntityRigOptions = { access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } };
+    const READER: TmEntityRigOptions = { access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } };
 
     it('drops a key that does not resolve or that queries cannot read', async () => {
       const { telemetry } = await tmEntityRig(SYSTEM);

@@ -263,7 +263,7 @@ describe('the user page', () => {
     });
 
     it('shows the Access tab to a reader of roles only', async () => {
-      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false }] } });
+      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       const rendered = await render();
       const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
       const labels = await Promise.all((await tabs.getTabs()).map((tab) => tab.getLabel()));

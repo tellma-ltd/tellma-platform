@@ -186,8 +186,8 @@ function customer(id: number, name = `Customer ${id}`): TmJsonObject {
 }
 
 /** The grant of a customer permission. */
-function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action, hasFilter: false };
+function grant(action: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true };
 }
 
 /**

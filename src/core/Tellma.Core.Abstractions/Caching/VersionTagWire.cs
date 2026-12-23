@@ -32,7 +32,7 @@ namespace Tellma.Core.Abstractions.Caching
         ///     <c>permissions</c> wire tags cover. Raise it whenever that payload's shape changes, so
         ///     every client refetches.
         /// </summary>
-        public const int MeFormatVersion = 2;
+        public const int MeFormatVersion = 3;
 
         /// <summary>The header item naming the <c>settings</c> tag.</summary>
         public const string SettingsItem = VersionTagNames.Settings;

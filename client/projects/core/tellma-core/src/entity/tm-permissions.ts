@@ -68,12 +68,12 @@ export class TmPermissions {
     return this.#injector.get(TmLaunchCache).docs;
   }
 
-  /** The user's grants: whether each listed securable is filtered, by resource and action; `null` before the first `me`. */
+  /** The user's grants: each listed securable, by resource and action; `null` before the first `me`. */
   readonly #grants = computed(() => {
     const access = this.#docs.me()?.access;
     return access && {
       isSystem: access.isSystem,
-      filters: new Map(access.securables.map((securable) => [`${securable.resource}\n${securable.action}`, securable.hasFilter])),
+      held: new Map(access.securables.map((securable) => [`${securable.resource}\n${securable.action}`, securable])),
     };
   });
 
@@ -103,7 +103,7 @@ export class TmPermissions {
   can(resource: string, action: string): Signal<boolean> {
     return this.#once(`c\n${resource}\n${action}`, () => {
       const grants = this.#grants();
-      return grants !== null && grants !== undefined && (grants.isSystem || grants.filters.has(`${resource}\n${action}`));
+      return grants !== null && grants !== undefined && (grants.isSystem || grants.held.has(`${resource}\n${action}`));
     });
   }
 
@@ -118,7 +118,7 @@ export class TmPermissions {
   filtered(resource: string, action: string): Signal<boolean> {
     return this.#once(`f\n${resource}\n${action}`, () => {
       const grants = this.#grants();
-      return grants?.isSystem === false && grants.filters.get(`${resource}\n${action}`) === true;
+      return grants?.isSystem === false && grants.held.get(`${resource}\n${action}`)?.hasFilter === true;
     });
   }
 
@@ -256,9 +256,10 @@ export class TmPermissions {
    * traversal rule: the root's `Read` is granted, and at each entity the
    * path reaches that the user reads with a filter or not at all, the
    * segment read there is in the entity's related projection, a navigation
-   * by its name or its foreign key's. Blobs always count as restricted, and
-   * a child root's owner counts as any other entity. `false` until the
-   * Entities chunk loads.
+   * by its name or its foreign key's. Blobs always count as restricted. A
+   * child root's owner counts as the root itself when the child's `Read`
+   * comes only through it, and as any other entity when a grant of the
+   * user's names the child. `false` until the Entities chunk loads.
    *
    * @param root - The entity the query reads, such as `gl.Center`.
    * @param key - The path, such as `Parent.Code`.
@@ -268,11 +269,12 @@ export class TmPermissions {
     return computed(() => {
       const model = this.#entities.ɵmodel();
       const name = this.#entities.summary(root)?.name;
+      const grants = this.#grants();
       return (
         !!model &&
         name !== undefined &&
-        this.can(name, 'Read')() &&
-        model.reachable(name, key, this.#entities.ɵshape(), (entity) => !this.can(entity, 'Read')() || this.filtered(entity, 'Read')())
+        !!grants &&
+        model.reachable(name, key, this.#entities.ɵshape(), (entity) => grants.isSystem || grants.held.get(`${entity}\nRead`))
       );
     });
   }
