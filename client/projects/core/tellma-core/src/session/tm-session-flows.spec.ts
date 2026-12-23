@@ -561,6 +561,10 @@ describe('TmSessionFlows', () => {
       expect(rig.host.cookieWrites).toEqual([]);
       hidePage(false);
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+
+      // This page did not really close, so its wait goes on: a new cookie ends it, or it would outlive the test's app.
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en', NEW_SH);
+      await tmSettleUntil(() => rig.host.reloads > 0, 'the wait ended');
     });
 
     it("leaves a new session's cookie alone when the page closes, during the wait and after it", async () => {
@@ -1060,11 +1064,15 @@ describe('TmSessionFlows', () => {
     it('leaves the clean-up of a sign-out the server refused to the next launch when the page closes while it waits', async () => {
       const rig = await setUp({ newSessionWaitMs: 60_000 });
       rig.api.respond('/bff/logout', () => Promise.reject(new TmApiError({ kind: 'unauthenticated', status: 401, code: 'unauthenticated' })));
-      void rig.paths.ɵsignOut();
+      const signedOut = rig.paths.ɵsignOut();
       await tmSettleUntil(() => rig.api.calls().some((call) => call.route === '/bff/logout'), 'the logout was sent');
       await new Promise((resolve) => setTimeout(resolve, 50));
       hidePage(false);
       expect(rig.host.cookieWrites).toEqual([TM_PROFILE_COOKIE_DELETE]);
+
+      // This page did not really close, so its wait goes on: a new cookie ends it, or it would outlive the test's app.
+      rig.host.cookieJar = tmProfileCookies(TM_TEST_SUB, 'en', NEW_SH);
+      await expect(signedOut).rejects.toThrow();
     });
 
     it.each([0, 1])('gives way to an expiry found while it waits for a save, with %i tabs holding unsaved changes', async (dirty) => {

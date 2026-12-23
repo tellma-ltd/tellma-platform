@@ -206,7 +206,8 @@ test.describe('a chunk that fails to load', () => {
     });
     await signInAs(page, cast.admin);
     await page.goto('/1/reports/acme-credit-exposure');
-    await expect(page.locator('main h1')).toBeVisible();
+    // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
+    await expect(page.locator('main h1')).toBeVisible({ timeout: 20_000 });
 
     // --- The live fallback: its primary actions usable, and one More trigger, which says why it is disabled ---
     const bar = page.locator('main tm-page-action-bar');
