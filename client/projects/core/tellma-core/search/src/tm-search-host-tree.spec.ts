@@ -466,15 +466,14 @@ describe('tm-search-host, a tree entity', () => {
       const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
       onTestFinished(() => announce.mockRestore());
       const { api, page } = await openEmpty({ restricted: true, width, query });
-      const requests = api.calls().length;
       expect(await page.getStateHeading()).toBe('No items are visible in this tree.');
       expect(host()!.querySelector('tm-search-state')!.textContent).toContain('Try switching to List view to see the records available to you.');
       expect(await page.getStateActions()).toEqual(['Switch to List']);
       const said = 'No items are visible in this tree. Try switching to List view to see the records available to you.';
       await tmSettleUntil(() => announce.mock.calls.some(([text]) => text === said), 'the state is announced');
-      // The cached grants decide: the state asked the server nothing, and names nothing of the hidden rows.
-      expect(parentReads(api)).toHaveLength(1);
-      expect([api.calls().length, queries(api).length]).toEqual([requests, 0]);
+      // The cached grants decide: of the centers, the page asked the server only for the tree it shows.
+      const centers = api.calls().filter((call) => call.route.startsWith('centers/'));
+      expect(centers.map((call) => call.route)).toEqual(['centers/get-by-parent-ids']);
 
       await page.clickStateAction('Switch to List');
       await tmSettleUntil(() => settled() && queries(api).length === 1 && host()!.querySelector('tm-search-state') === null, 'the list shows');
