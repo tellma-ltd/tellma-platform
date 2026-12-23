@@ -331,9 +331,10 @@ function action(name: string, patch: Partial<TmActionMetadata>): TmActionMetadat
  * terms that runs at once, an invite with an argument, a recalculation that
  * starts a job, a single-target run-now and a rename declared `bulk: false`.
  *
+ * @param recalculates - What the recalculation declares it returns; the job it starts when omitted.
  * @returns The chunk.
  */
-function actionsChunk(): TmEntitiesChunk {
+function actionsChunk(recalculates: TmActionMetadata['result'] = 'job'): TmEntitiesChunk {
   const { chunk } = tmTestEntities();
   return {
     ...chunk,
@@ -352,8 +353,8 @@ function actionsChunk(): TmEntitiesChunk {
                 arguments: { type: 'object' },
                 fields: [{ name: 'message', labelKey: 'Invite_Message', labelFallback: 'Message', required: false, value: { type: 'string', nullable: true } }],
               }),
-              action('recalculate', { labelFallback: 'Recalculate' }),
-              action('run-now', { labelFallback: 'Run now', singleTarget: true }),
+              action('recalculate', { labelFallback: 'Recalculate', result: recalculates }),
+              action('run-now', { labelFallback: 'Run now', singleTarget: true, result: 'job' }),
             ],
           },
     ),
@@ -777,6 +778,20 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(started).toHaveBeenCalledWith(12);
       await tmSettleUntil(() => document.querySelector('[data-tm-selection-count]') === null, 'the selection clears');
       expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Recalculate'), 'polite');
+    });
+
+    it("follow no job for one whose own result looks like a started job's, and announce it like any other", async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page } = await openWithActions({ chunk: actionsChunk('own') });
+      const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+      api.respond('customers/recalculate', { jobId: 12, resourceId: null });
+      await select(page, 0, 1);
+
+      await run(page, 'Recalculate');
+      await tmSettleUntil(() => document.querySelector('[data-tm-selection-count]') === null, 'the selection clears');
+      expect(announce).toHaveBeenCalledWith('Recalculate ran on 2 items.', 'polite');
+      expect(started).not.toHaveBeenCalled();
     });
 
     it('count the rows kept after a warning, and place a row error against them', async () => {

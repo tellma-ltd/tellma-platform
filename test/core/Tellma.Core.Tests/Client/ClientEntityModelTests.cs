@@ -486,6 +486,20 @@ namespace Tellma.Core.Tests.Client
             Assert.False(statement.TryGetProperty("allowWhenReadOnly", out _));
         }
 
+        [Theory]
+        [InlineData(ClientModel.Customers, "rescore", "entity", "job")]
+        [InlineData(ClientModel.Customers, "find-job", "entity", "own")]
+        [InlineData(ClientModel.Customers, "statements/start", "api", "job")]
+        [InlineData(ClientModel.Customers, "statements/find-job", "api", "own")]
+        [InlineData("core.Schedule", "run-now", "entity", "job")]
+        [InlineData("core.Report", "export/start", "api", "job")]
+        public void An_action_is_of_the_job_kind_by_its_declared_result_type_alone(string entity, string name, string kind, string result)
+        {
+            JsonElement action = ClientEntityModelComposition.Member(composition.Entity(entity), "actions", name);
+
+            Assert.Equal((kind, result), (action.GetProperty("kind").GetString(), action.GetProperty("result").GetString()));
+        }
+
         // --- Enums ---
 
         [Fact]

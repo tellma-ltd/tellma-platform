@@ -63,7 +63,8 @@ export interface TmEntitiesResult<T = TmJsonObject> {
 
 /**
  * How an entity action ended: with the entities it changed, its own
- * result, a background job it started, or the user's decline of a warning.
+ * result, the background job it started, when its metadata declares the
+ * `'job'` result, or the user's decline of a warning.
  */
 export type TmEntityActionOutcome =
   | { readonly kind: 'entities'; readonly result: TmEntitiesResult }
