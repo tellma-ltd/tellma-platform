@@ -328,9 +328,17 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       cursor: pointer;
     }
 
-    /* Transparent extensions participate in hit testing and hover without growing the visual boxes. */
+    /*
+     * Transparent extensions participate in hit testing and hover without
+     * growing the visual boxes. They lie over the button's contents, so a
+     * press lands on the button itself: a browser makes no click of a press
+     * whose target leaves the page before the release, as the avatar's
+     * initials do when the photo loads. The avatar is positioned, so without
+     * an order of their own they would lie under it.
+     */
     button::before {
       position: absolute;
+      z-index: 1;
       inset: var(--tm-app-bar-hit-inset) 0;
       content: '';
     }

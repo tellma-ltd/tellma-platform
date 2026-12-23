@@ -9,6 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import type { RouterTestingHarness } from '@angular/router/testing';
 import { type TmLaunchDocs, TM_RESERVED_SHORTCUTS, TmApiError, TmShellMain, TmShortcuts, tmFeature } from '@tellma/core';
 import { TmFakeSession, TmTenantShellHarness, tmTestShellSlot, tmWarmTenant } from '@tellma/core-testing';
+import { TM_BLOB_FETCHER, type TmBlobFetcher, type TmBlobFetchResult } from '@tellma/core-ui/blob-fetcher';
 import { tmAvatarTone } from '@tellma/core-ui/initials';
 import { TmToasts } from '@tellma/core-ui/toast';
 import type {} from '@vitest/browser-playwright';
@@ -27,6 +28,7 @@ import {
   type TmAppRig,
   type TmAppRigOptions,
 } from '../../src/routes/tm-app.testing.util';
+import { tmPressAt } from '../../src/routes/tm-press.testing.util';
 import { TM_HISTORY_HOST } from './app-bar/tm-installed-mode';
 import { TM_SHELL_PANELS_LOAD } from './app-bar/tm-shell-overlays';
 import { TM_SHELL_BRAND_RATIOS } from './frame/tm-shell-frame';
@@ -42,8 +44,8 @@ import { TM_SHELL_ERROR_VIEWS } from './tm-shell-errors';
 // replace keeping Forward), the wordmark's and the mark's boxes before their
 // files load, Menu's keyboard focus ring below sm (in forced colors too),
 // the bell's full-height hover, Mod+/, the overlays' chunk landing with nothing
-// in the bar moving, presses made before it lands, the chunk failing to
-// load, and a tenant switch,
+// in the bar moving, presses made before it lands and while it lands, the
+// chunk failing to load, and a tenant switch,
 // which closes the shell's overlays and clears the launcher's text. The
 // overlays and the history buttons live in lazily loaded chunks, so each
 // wait is on the state it produces.
@@ -520,6 +522,69 @@ describe('the tenant shell', () => {
       await tmSettle();
       expect(document.querySelector('.tm-menu__panel.tm-session-menu')).not.toBeNull();
       expect(button.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    // The browser makes a click of a press only when what was pressed is still
+    // in the page at the release, and the button's contents are replaced soon
+    // after the page renders: its face by the chunk's avatar, the avatar's
+    // initials by the photo, and a cold launch's skeleton by the tenant's name.
+    describe('a press during which its contents are replaced', () => {
+      let viewport: readonly [number, number];
+
+      beforeEach(async () => {
+        viewport = [window.innerWidth, window.innerHeight];
+        // Wide enough for the button to show its names.
+        await page.viewport(1100, 900);
+        // The test app has no theme, and a skeleton's bar has no height of its own.
+        document.documentElement.style.setProperty('--skeleton-bar-height', '8px');
+      });
+
+      afterEach(async () => {
+        // The pointer leaves the button, or it would hover the next test's.
+        await userEvent.unhover(document.body);
+        document.documentElement.style.removeProperty('--skeleton-bar-height');
+        await page.viewport(...viewport);
+      });
+
+      /** Presses a part of the session button, replaces it, and releases: the menu opens. */
+      async function pressWhile(part: string, replace: () => void, replacement: string): Promise<void> {
+        const button = document.querySelector<HTMLButtonElement>('.tm-app-bar__session')!;
+        const lift = await tmPressAt(button.querySelector(part)!, 'mouse');
+        replace();
+        await tmSettleUntil(() => button.querySelector(part) === null && button.querySelector(replacement) !== null, `${replacement} replaces ${part}`);
+        await lift();
+        await tmSettleUntil(() => document.querySelector('.tm-menu__panel.tm-session-menu') !== null, 'the menu opens');
+        expect(button.getAttribute('aria-expanded')).toBe('true');
+      }
+
+      it("opens the menu once the chunk's avatar replaces the initials", async () => {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await start({ providers: [{ provide: TM_SHELL_PANELS_LOAD, useValue: () => gate.then(() => import('./session/tm-session-panels')) }] });
+        await open();
+        await pressWhile('.tm-app-bar__face', release, 'tm-session-avatar');
+      });
+
+      it("opens the menu once the photo replaces the avatar's initials", async () => {
+        let answer: ((result: TmBlobFetchResult) => void) | null = null;
+        const fetcher: TmBlobFetcher = () => new Promise((resolve) => (answer = resolve));
+        await start({
+          docs: { ...TM_T17_DOCS, me: { ...TM_T17_DOCS.me, user: { ...TM_T17_DOCS.me.user, imageId: 7 } } },
+          providers: [{ provide: TM_BLOB_FETCHER, useValue: fetcher }],
+        });
+        await open();
+        await tmSettleUntil(() => answer !== null, 'the photo is asked for');
+        const blob = await new Promise<Blob | null>((resolve) => document.createElement('canvas').toBlob(resolve));
+        await pressWhile('.tm-avatar__face', () => answer!({ status: 200, blob, etag: null }), '.tm-avatar__image img');
+      });
+
+      it("opens the menu once the tenant's name replaces its skeleton", async () => {
+        await start({ cold: true });
+        let answer: (value: unknown) => void = () => undefined;
+        rig.api.respond('client/sync', () => new Promise((resolve) => (answer = resolve)));
+        await open();
+        await pressWhile('.tm-app-bar__tenant-skeleton', () => answer(TM_COLD_SYNC), '.tm-app-bar__tenant');
+      });
     });
 
     it("opens the menu on the gesture after the overlays' chunk failed to load", async () => {

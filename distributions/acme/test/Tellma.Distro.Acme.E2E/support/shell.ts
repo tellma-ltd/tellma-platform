@@ -217,17 +217,114 @@ export function sessionButton(page: Page, lang: AcmeLanguage): Locator {
   return page.getByRole('button', { name: SHELL_TEXT[lang].account });
 }
 
+/** What the page saw of a press on the session button, for the report of a menu that did not show. */
+interface AcmePressRecord {
+  /** When the record began, on the page's clock. */
+  readonly from: number;
+  /** Each half of the press and its click: when, what took it, and whether the overlays' chunk had landed. */
+  readonly events: string[];
+  /** When the menu's panel joined the page, or `null` while it has not. */
+  panelAt: number | null;
+  /** Ends the recording. */
+  readonly stop: () => void;
+}
+
+/** The window with the record of the last press on the session button. */
+interface AcmePressWindow extends Window {
+  /** The record, there from the first press on. */
+  __acmeSessionPress?: AcmePressRecord;
+}
+
 /**
- * Opens the session menu from the session button.
+ * Records, in the page, what takes the next press on the session button and
+ * when the menu's panel shows. The button's avatar arrives with the
+ * overlays' chunk, so its presence says whether the chunk had landed.
+ *
+ * @param page - The page.
+ */
+async function recordSessionPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const host = window as AcmePressWindow;
+    host.__acmeSessionPress?.stop();
+    const listening = new AbortController();
+    const observer = new MutationObserver(() => {
+      if (record.panelAt === null && document.querySelector('.tm-session-menu') !== null) {
+        record.panelAt = performance.now() - record.from;
+      }
+    });
+    const record: AcmePressRecord = {
+      from: performance.now(),
+      events: [],
+      panelAt: null,
+      stop: () => {
+        listening.abort();
+        observer.disconnect();
+      },
+    };
+    host.__acmeSessionPress = record;
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      document.addEventListener(
+        type,
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const landed = document.querySelector('.tm-app-bar__session tm-session-avatar') !== null;
+          record.events.push(
+            `${type} at ${Math.round(performance.now() - record.from)} ms on <${target?.localName} class="${target?.getAttribute('class')}">, the chunk ${landed ? 'in' : 'not in'}`,
+          );
+        },
+        { capture: true, signal: listening.signal },
+      );
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/**
+ * What the page says of the recorded press, once the menu did not show.
+ *
+ * @param page - The page.
+ * @returns The report's lines.
+ */
+async function sessionPressReport(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const record = (window as AcmePressWindow).__acmeSessionPress;
+    if (record === undefined) {
+      return 'The page is not the one that was pressed: it loaded again.';
+    }
+    const button = document.querySelector('.tm-app-bar__session');
+    const list = document.querySelector('.tm-session-menu [role="menu"]');
+    return [
+      `The press, read after ${Math.round(performance.now() - record.from)} ms:`,
+      ...(record.events.length > 0 ? record.events : ['no part of it reached the page']),
+      `the panel ${record.panelAt === null ? 'never joined the page' : `joined the page at ${Math.round(record.panelAt)} ms`}; now ${list === null ? 'there is no menu' : `the menu is named "${list.getAttribute('aria-label')}"`}`,
+      `the button says expanded ${button?.getAttribute('aria-expanded')}, the chunk ${button?.querySelector('tm-session-avatar') ? 'in' : 'not in'}; focus on <${document.activeElement?.localName}>`,
+    ].join('\n  ');
+  });
+}
+
+/**
+ * Opens the session menu from the session button, with one press. When the
+ * menu does not show, the failure says what took the press, whether the
+ * overlays' chunk had landed, and whether the menu came late.
  *
  * @param page - The page.
  * @param lang - The project's language.
  * @returns The open menu.
  */
 export async function openSessionMenu(page: Page, lang: AcmeLanguage): Promise<Locator> {
-  await sessionButton(page, lang).click();
+  const button = sessionButton(page, lang);
+  await button.waitFor();
+  await recordSessionPress(page);
+  await button.click();
   const menu = page.getByRole('menu', { name: SHELL_TEXT[lang].menu });
-  await expect(menu).toBeVisible();
+  try {
+    await expect(menu).toBeVisible();
+  } catch (error) {
+    if (error instanceof Error) {
+      error.message += `\n\n${await sessionPressReport(page).catch(() => 'The page did not answer.')}`;
+    }
+    throw error;
+  }
   return menu;
 }
 
