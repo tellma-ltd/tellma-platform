@@ -74,7 +74,8 @@ namespace Tellma.Identity.Services.Provisioning
         ///     application, and converges the two it names whoever created them. A moved origin
         ///     retires the old one, unless another registration still carries it: it leaves the
         ///     distribution API's audiences — the list the control plane, document clients and the
-        ///     per-tenant pattern are evaluated against — and the platform clients' grants.
+        ///     per-tenant pattern are evaluated against — and the platform clients' grants, and every
+        ///     code and refresh token already granted for it stops being redeemable.
         /// </summary>
         /// <param name="registration">The registration values, secrets included.</param>
         /// <param name="cancellationToken">Aborts the operation.</param>
@@ -86,12 +87,16 @@ namespace Tellma.Identity.Services.Provisioning
 
             string originValue = registration.Origin.GetLeftPart(UriPartial.Authority);
 
-            // The origin the distribution's BFF client carries now, read before its clients are
-            // rewritten: when this convergence moves it, the old one is retired below.
+            // The origin the distribution's BFF client carries now. When this convergence moves it,
+            // the old one is retired before the client is rewritten: until then the client is the
+            // only record that there is an origin to retire, so a convergence that fails on the way
+            // finds it again on its next run.
             string? previousOrigin = await WithRetryAsync(
                 registration.Slug,
                 converger => converger.ReadClientOriginAsync(registration.Slug, cancellationToken),
                 cancellationToken);
+            bool moved = previousOrigin is not null && !string.Equals(previousOrigin, originValue, StringComparison.Ordinal);
+            bool retired = moved && await RetireOriginAsync(registration, previousOrigin!, originValue, cancellationToken);
 
             // Each write point converges, and retries, on its own (see the remarks), so a lost
             // write costs one re-read of that point and never a re-run of the points before it.
@@ -138,12 +143,20 @@ namespace Tellma.Identity.Services.Provisioning
                 }
             }
 
-            bool moved = previousOrigin is not null && !string.Equals(previousOrigin, originValue, StringComparison.Ordinal);
-            string? retiredOrigin = moved && await RetireOriginAsync(registration.Slug, previousOrigin!, originValue, cancellationToken)
-                ? previousOrigin
-                : null;
+            // Another distribution carried the old origin a moment ago. Two that leave it at once
+            // each saw the other there, so it is asked again now that this one's clients have left:
+            // whichever asks last retires it.
+            if (moved && !retired)
+            {
+                retired = await RetireOriginAsync(registration, previousOrigin!, originValue, cancellationToken);
+                if (!retired)
+                {
+                    ClientRegistrationConvergerLog.MovedOriginStillCarried(logger, registration.Slug, previousOrigin!, originValue);
+                }
+            }
 
-            return new DistributionConvergence(client, serviceClient, audienceAdded, grantsAdded, retiredOrigin);
+            return new DistributionConvergence(
+                client, serviceClient, audienceAdded, grantsAdded, retired ? previousOrigin : null);
         }
 
         /// <summary>
@@ -330,42 +343,36 @@ namespace Tellma.Identity.Services.Provisioning
         }
 
         /// <summary>
-        ///     Retires a moved distribution's old origin. The service accounts the distribution
-        ///     created move with it (their owner origin and their audience become the new origin),
-        ///     and the old origin leaves the distribution API's audiences and the grants of the
-        ///     platform clients that call distribution APIs, so no client can mint a new grant for
-        ///     it, nor for a tenant resource under it. An origin another distribution's clients
-        ///     still carry is that distribution's: it stays, with a warning, and so do the service
-        ///     accounts on it, whose owner cannot then be told apart.
+        ///     Retires a moved distribution's old origin. The old origin leaves the distribution
+        ///     API's audiences and is recorded there as retired, which spends every grant made for
+        ///     it; it leaves the grants of the platform clients that call distribution APIs, so no
+        ///     client can mint a new grant for it, nor for a tenant resource under it; and the
+        ///     service accounts the distribution created move with it (their owner origin and their
+        ///     audience become the new origin). An origin another distribution's clients still carry
+        ///     is that distribution's: it stays, and so do the grants made for it and the service
+        ///     accounts on it, whose owner cannot then be told apart. Every step may run again.
         /// </summary>
         /// <returns>Whether the old origin was retired.</returns>
         private async Task<bool> RetireOriginAsync(
-            string slug, string previousOrigin, string origin, CancellationToken cancellationToken)
+            DistributionClientRegistration registration, string previousOrigin, string origin, CancellationToken cancellationToken)
         {
+            string slug = registration.Slug;
             List<(string ClientId, bool ServiceAccount)> carriers = await WithRetryAsync(
                 slug,
                 converger => converger.ListClientsWithOriginAsync(previousOrigin, cancellationToken),
                 cancellationToken);
-            int otherDistributions = carriers.Count(static carrier => !carrier.ServiceAccount);
-            if (otherDistributions > 0)
-            {
-                ClientRegistrationConvergerLog.MovedOriginStillCarried(logger, slug, previousOrigin, origin, otherDistributions);
-                return false;
-            }
 
-            // Ownership is recorded as the owner's origin, so an account left on the old one would
-            // be invisible to its own distribution and mint tokens for a place it no longer is.
-            foreach ((string clientId, _) in carriers)
+            // The moving distribution's own two clients may still carry the origin: they are rewritten next.
+            if (carriers.Any(carrier => !carrier.ServiceAccount
+                && !string.Equals(carrier.ClientId, slug, StringComparison.Ordinal)
+                && !string.Equals(carrier.ClientId, registration.ServiceClientId, StringComparison.Ordinal)))
             {
-                await WithRetryAsync(
-                    clientId,
-                    converger => converger.MoveServiceAccountAsync(clientId, previousOrigin, origin, cancellationToken),
-                    cancellationToken);
+                return false;
             }
 
             await WithRetryAsync(
                 TellmaIdentityConstants.ApiScope,
-                converger => converger.RemoveScopeResourceAsync(TellmaIdentityConstants.ApiScope, previousOrigin, cancellationToken),
+                converger => converger.RetireScopeOriginAsync(previousOrigin, cancellationToken),
                 cancellationToken);
 
             foreach (string clientId in await WithRetryAsync(
@@ -376,6 +383,16 @@ namespace Tellma.Identity.Services.Provisioning
                 await WithRetryAsync(
                     clientId,
                     converger => converger.RevokeResourceAsync(clientId, previousOrigin, cancellationToken),
+                    cancellationToken);
+            }
+
+            // Ownership is recorded as the owner's origin, so an account left on the old one would
+            // be invisible to its own distribution and mint tokens for a place it no longer is.
+            foreach ((string clientId, _) in carriers.Where(static carrier => carrier.ServiceAccount))
+            {
+                await WithRetryAsync(
+                    clientId,
+                    converger => converger.MoveServiceAccountAsync(clientId, previousOrigin, origin, cancellationToken),
                     cancellationToken);
             }
 
@@ -735,11 +752,15 @@ namespace Tellma.Identity.Services.Provisioning
             return true;
         }
 
-        /// <summary>Removes one resource from a scope entity's resource registry.</summary>
-        /// <returns>Whether the scope held the resource.</returns>
-        internal async Task<bool> RemoveScopeResourceAsync(string scopeName, string resource, CancellationToken cancellationToken)
+        /// <summary>
+        ///     Removes one origin from the distribution API's audiences and records it as retired, in
+        ///     one write. An origin that was retired already and has not been used since is left as it
+        ///     is, so running this again does not spend the grants made since.
+        /// </summary>
+        /// <returns>Whether anything was written.</returns>
+        internal async Task<bool> RetireScopeOriginAsync(string origin, CancellationToken cancellationToken)
         {
-            object? scope = await scopeManager.FindByNameAsync(scopeName, cancellationToken);
+            object? scope = await scopeManager.FindByNameAsync(TellmaIdentityConstants.ApiScope, cancellationToken);
             if (scope is null)
             {
                 return false;
@@ -747,11 +768,12 @@ namespace Tellma.Identity.Services.Provisioning
 
             OpenIddictScopeDescriptor descriptor = new();
             await scopeManager.PopulateAsync(descriptor, scope, cancellationToken);
-            if (!descriptor.Resources.Remove(resource))
+            if (!descriptor.Resources.Remove(origin) && OriginRetirements.IsRecorded(descriptor.Properties, origin))
             {
                 return false;
             }
 
+            OriginRetirements.Record(descriptor.Properties, origin);
             await scopeManager.UpdateAsync(scope, descriptor, cancellationToken);
             return true;
         }
@@ -839,14 +861,14 @@ namespace Tellma.Identity.Services.Provisioning
         public static partial void LostConcurrentWrite(
             ILogger logger, string subject, int attempt, int maxAttempts, Exception exception);
 
-        /// <summary>A distribution moved, and its old origin was retired from the audiences and grants.</summary>
+        /// <summary>A distribution is moving, and its old origin was retired from the audiences and grants.</summary>
         /// <param name="logger">The logger.</param>
         /// <param name="slug">The distribution slug.</param>
         /// <param name="previousOrigin">The retired origin.</param>
         /// <param name="origin">The distribution's origin now.</param>
         [LoggerMessage(
             Level = LogLevel.Information,
-            Message = "Distribution {Slug} moved from {PreviousOrigin} to {Origin}; the old origin was retired from the distribution API's audiences and the platform clients' grants.")]
+            Message = "Distribution {Slug} is moving from {PreviousOrigin} to {Origin}; the old origin was retired from the distribution API's audiences and the platform clients' grants, and the refresh tokens granted for it no longer renew.")]
         public static partial void OriginRetired(ILogger logger, string slug, string previousOrigin, string origin);
 
         /// <summary>
@@ -857,11 +879,10 @@ namespace Tellma.Identity.Services.Provisioning
         /// <param name="slug">The distribution slug.</param>
         /// <param name="previousOrigin">The old origin, still an audience.</param>
         /// <param name="origin">The distribution's origin now.</param>
-        /// <param name="carriers">How many other distribution clients carry the old origin.</param>
         [LoggerMessage(
             Level = LogLevel.Warning,
-            Message = "Distribution {Slug} moved from {PreviousOrigin} to {Origin}, but {Carriers} clients of another distribution carry the old origin, so it remains a distribution audience, and the service accounts on it stay where they are.")]
+            Message = "Distribution {Slug} moved from {PreviousOrigin} to {Origin}, but another distribution's clients carry the old origin, so it remains a distribution audience, and the refresh tokens and service accounts on it stay as they are.")]
         public static partial void MovedOriginStillCarried(
-            ILogger logger, string slug, string previousOrigin, string origin, int carriers);
+            ILogger logger, string slug, string previousOrigin, string origin);
     }
 }

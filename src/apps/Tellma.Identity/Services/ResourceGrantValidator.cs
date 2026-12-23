@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
 using System.Collections.Immutable;
+using System.Security.Claims;
 using System.Text.Json;
 using Tellma.Identity.Services.Audit;
 using Tellma.Identity.Services.Provisioning;
@@ -53,6 +54,11 @@ namespace Tellma.Identity.Services
     ///             refresh token) is evaluated against that grant's resources alone.
     ///         </item>
     ///         <item>
+    ///             A stored grant that carries a distribution origin retired since the grant was
+    ///             made, or a tenant's resource under one, is refused whole before that
+    ///             (<see cref="FindRetiredAsync" />).
+    ///         </item>
+    ///         <item>
     ///             Any other request is evaluated against the client's resource permissions. A
     ///             document client is also granted every origin in the distribution-origin list.
     ///         </item>
@@ -94,6 +100,9 @@ namespace Tellma.Identity.Services
         /// <summary>The error description a refused resource is answered with.</summary>
         public const string RefusedDescription = "The requested resource is not granted to this client.";
 
+        /// <summary>The error description a grant for a retired origin is answered with.</summary>
+        public const string RetiredDescription = "An address this grant was made for is no longer in use; authorize again.";
+
         /// <summary>
         ///     The longest requested resource an audit row or log line quotes; a longer value is cut
         ///     there, so a caller cannot fill the audit trail with one oversized parameter.
@@ -126,6 +135,49 @@ namespace Tellma.Identity.Services
             }
 
             return refused;
+        }
+
+        /// <summary>
+        ///     Finds the first resource of a presented grant whose origin was retired after the grant
+        ///     was made, and audits it. Such a grant is spent as a whole, whatever the request names:
+        ///     it is not narrowed to what is left of it, nor moved to the distribution's new origin.
+        /// </summary>
+        /// <param name="clientId">The authenticated client that presented the grant.</param>
+        /// <param name="grantType">The token request's grant type.</param>
+        /// <param name="stored">The principal of the presented code or refresh token.</param>
+        /// <param name="cancellationToken">Aborts the operation.</param>
+        /// <returns>The retired resource, or null when the grant is still good.</returns>
+        public async Task<string?> FindRetiredAsync(
+            string clientId, string? grantType, ClaimsPrincipal stored, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(clientId);
+            ArgumentNullException.ThrowIfNull(stored);
+
+            ImmutableArray<string> resources = stored.GetResources();
+            if (resources.IsEmpty)
+            {
+                return null;
+            }
+
+            OriginRetirements retirements = await OriginRetirements.ReadAsync(scopeManager, cancellationToken);
+            if (retirements.FindRetired(resources, OriginRetirements.SequenceOf(stored)) is not { } retired)
+            {
+                return null;
+            }
+
+            ResourceGrantValidatorLog.Retired(logger, clientId, retired, grantType);
+            await auditLogger.LogAsync(
+                new AuditEventEntry
+                {
+                    Action = AuditActions.RetiredGrantRefused,
+                    Subject = stored.GetClaim(Claims.Subject),
+                    ClientId = clientId,
+                    IpAddress = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString(),
+                    Outcome = "failure",
+                    DetailsJson = JsonSerializer.Serialize(new { resource = retired, grantType }),
+                },
+                cancellationToken);
+            return retired;
         }
 
         /// <summary>Applies the rules of <see cref="ResourceGrantValidator" /> without recording anything.</summary>
@@ -359,5 +411,15 @@ namespace Tellma.Identity.Services
             Level = LogLevel.Information,
             Message = "Refused resource {Resource} for client {ClientId} (grant type {GrantType}).")]
         public static partial void Refused(ILogger logger, string clientId, string resource, string? grantType);
+
+        /// <summary>A stored grant was refused because an origin it carries was retired since it was made.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="clientId">The client that presented the grant.</param>
+        /// <param name="resource">The retired resource.</param>
+        /// <param name="grantType">The token request's grant type.</param>
+        [LoggerMessage(
+            Level = LogLevel.Information,
+            Message = "Refused a grant of client {ClientId} for {Resource}, whose origin was retired after the grant was made (grant type {GrantType}).")]
+        public static partial void Retired(ILogger logger, string clientId, string resource, string? grantType);
     }
 }

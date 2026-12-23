@@ -203,8 +203,25 @@ The distribution-origin list is the `tellma_api` scope's resources, which onboar
 distribution's origin to. Converging a distribution at a new origin retires the old one: the
 service accounts it created move with it (owner origin and audience), and the old origin leaves the
 list and the grants of the clients that call distribution APIs, unless another distribution's clients
-still carry it, which is logged as a Warning. Refresh tokens issued before the move keep their
-grant's audience until they lapse or are revoked. A device request's resources are carried into its codes. A token request
+still carry it, which is logged as a Warning.
+
+What was granted for a retired origin, or for a tenant's resource under it, is spent. The origin
+leaves the list and is recorded as retired in one write to the scope (`OriginRetirements`, property
+`tellma:retired_origins`), with the number of its last retirement counted over all origins. Every
+interactive grant carries the last number it was made after, in a claim that no token exposes
+(`tellma_origin_sequence`) and that its refresh tokens inherit; a device code carries the number of
+its request, not of its approval. The token endpoint compares the two: a code, device code or refresh
+token that carries an origin retired since is refused with `invalid_grant`, whether or not the
+request names a resource, and audited as `RetiredGrantRefused`. The client then authorizes again; no
+grant is ever moved to the new origin. An origin that is used again starts afresh: entries are never
+removed, so a grant or a remembered consent older than the retirement stays spent. A grant that
+carries no number is older than every retirement. Grants for other origins stand, also when the same
+user made them on the same authorization, and so do those for an origin another distribution still
+carries. Access tokens already issued lapse on their own (ten minutes by default), and no
+distribution API request checks any of this. The old origin is retired before the distribution's BFF
+client is rewritten, so a convergence that fails on the way retires it on its next run.
+
+A device request's resources are carried into its codes. A token request
 against a stored grant narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the
 rotated refresh token keeps the grant, so every refresh is evaluated against the original
 authorization.
@@ -228,7 +245,8 @@ origin, and one without a resource for the identity server's own APIs.
 A `Native` seed entry with `ThirdParty` is third-party software, such as a coding agent: it carries
 no `tellma:first_party` marker, so no first-party treatment applies to it, and its consent is always
 explicit. Remembered consent is bound to places: every permanent authorization records the resources
-the user granted the client through it (`AuthorizationResources`, property `tellma:resources`), and
+the user granted the client through it (`AuthorizationResources`, property `tellma:resources`, with
+the last origin retirement they were recorded after in `tellma:resources_sequence`), and
 an explicit-consent request naming a resource its authorization does not cover shows the consent
 page again (`consent_required` under `prompt=none`); accepting adds the resource to that same
 authorization rather than creating a second. Grants of one user to one client may extend that

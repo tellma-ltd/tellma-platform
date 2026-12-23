@@ -84,6 +84,13 @@ namespace Tellma.Identity.Services.Audit
         /// </summary>
         public const string ResourceRefused = "ResourceRefused";
 
+        /// <summary>
+        ///     An authorization code, device code or refresh token was refused because the origin of
+        ///     a resource its grant carries was retired after the grant was made. The details name
+        ///     the resource and the grant type.
+        /// </summary>
+        public const string RetiredGrantRefused = "RetiredGrantRefused";
+
         /// <summary>An SSO session was established.</summary>
         public const string SessionCreated = "SessionCreated";
 

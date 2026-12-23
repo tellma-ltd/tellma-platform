@@ -33,11 +33,16 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
     /// <param name="Scopes">The granted scopes.</param>
     /// <param name="Resources">The explicitly requested resources, when any.</param>
     /// <param name="AllowedMethodsRaw">The tenant's method allow-list snapshot, when carried.</param>
+    /// <param name="OriginSequence">
+    ///     The last origin retirement a stored request was made after; null for a request that is made
+    ///     now.
+    /// </param>
     public sealed record GrantRequest(
         string ClientId,
         IReadOnlyCollection<string> Scopes,
         IReadOnlyCollection<string> Resources,
-        string? AllowedMethodsRaw);
+        string? AllowedMethodsRaw,
+        long? OriginSequence);
 
     /// <summary>
     ///     Builds the <see cref="ClaimsIdentity" /> every interactive grant signs in with — the
@@ -93,7 +98,8 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
                     request.ClientId!,
                     [.. request.GetScopes()],
                     [.. request.GetResources()],
-                    (string?)request[TellmaParameters.AllowedMethods]),
+                    (string?)request[TellmaParameters.AllowedMethods],
+                    OriginSequence: null),
                 application,
                 cancellationToken);
         }
@@ -203,6 +209,18 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
                 return new PrincipalResult(null, Errors.InvalidTarget, audienceError);
             }
 
+            // The grant records which origins were already retired when it was made, so the token
+            // endpoint can tell that one it carries was retired later. Nothing is granted for an
+            // origin that is retired already, or was since a device asked for it: the token endpoint
+            // would refuse the grant anyway, after the user approved it for nothing.
+            OriginRetirements retirements = await OriginRetirements.ReadAsync(scopeManager, cancellationToken);
+            if (retirements.FindRetired(identity.GetResources(), grant.OriginSequence ?? retirements.Current) is not null)
+            {
+                return new PrincipalResult(null, Errors.InvalidTarget, ResourceGrantValidator.RetiredDescription);
+            }
+
+            retirements.Stamp(new ClaimsPrincipal(identity));
+
             // Attach (or create) the permanent authorization backing this grant; it anchors
             // consent memory and lets global logout revoke the client's refresh tokens. It records
             // every resource the user has granted the client, so consent remembered by it covers
@@ -212,7 +230,8 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
             // place. The session registers every authorization a client's grants use under it, and
             // a logout revokes them all.
             string clientObjectId = (await applicationManager.GetIdAsync(application, cancellationToken))!;
-            object? authorization = await AttachAuthorizationAsync(identity, user.Id, clientObjectId, cancellationToken);
+            object? authorization = await AttachAuthorizationAsync(
+                identity, user.Id, clientObjectId, retirements, cancellationToken);
             if (authorization is null)
             {
                 return new PrincipalResult(
@@ -237,7 +256,8 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
         ///     Whether consent is remembered for a grant: a valid permanent authorization of the
         ///     user's for the client holds the requested scopes and covers every requested resource.
         ///     An authorization the user granted for one distribution, or for one tenant of it,
-        ///     therefore never answers for another, and the user is asked again.
+        ///     therefore never answers for another, nor for one whose origin was retired since, and the
+        ///     user is asked again.
         /// </summary>
         /// <param name="subject">The user's subject.</param>
         /// <param name="application">The requesting client's application object.</param>
@@ -259,7 +279,12 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
 
             string clientObjectId = (await applicationManager.GetIdAsync(application, cancellationToken))!;
             (object? covering, _) = await FindAuthorizationAsync(
-                subject, clientObjectId, [.. scopes], resources, cancellationToken);
+                subject,
+                clientObjectId,
+                [.. scopes],
+                resources,
+                await OriginRetirements.ReadAsync(scopeManager, cancellationToken),
+                cancellationToken);
             return covering is not null;
         }
 
@@ -277,13 +302,17 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
         /// </summary>
         /// <returns>The authorization, or null when the grant gave up.</returns>
         private async Task<object?> AttachAuthorizationAsync(
-            ClaimsIdentity identity, string subject, string clientObjectId, CancellationToken cancellationToken)
+            ClaimsIdentity identity,
+            string subject,
+            string clientObjectId,
+            OriginRetirements retirements,
+            CancellationToken cancellationToken)
         {
             ImmutableArray<string> resources = identity.GetResources();
             for (int attempt = 1; ; attempt++)
             {
                 (object? covering, object? existing) = await FindAuthorizationAsync(
-                    subject, clientObjectId, identity.GetScopes(), resources, cancellationToken);
+                    subject, clientObjectId, identity.GetScopes(), resources, retirements, cancellationToken);
                 if (covering is not null)
                 {
                     return covering;
@@ -291,10 +320,11 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
 
                 if (existing is null)
                 {
-                    return await CreateAuthorizationAsync(identity, subject, clientObjectId, resources, cancellationToken);
+                    return await CreateAuthorizationAsync(
+                        identity, subject, clientObjectId, resources, retirements, cancellationToken);
                 }
 
-                if (await TryAddResourcesAsync(existing, resources, cancellationToken))
+                if (await TryAddResourcesAsync(existing, resources, retirements, cancellationToken))
                 {
                     return existing;
                 }
@@ -340,6 +370,7 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
             string clientObjectId,
             ImmutableArray<string> scopes,
             IReadOnlyCollection<string> resources,
+            OriginRetirements retirements,
             CancellationToken cancellationToken)
         {
             // Read the whole list before reading any properties: the store streams this query
@@ -359,7 +390,7 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
             foreach (object candidate in candidates)
             {
                 if (AuthorizationResources.Covers(
-                    await authorizationManager.GetPropertiesAsync(candidate, cancellationToken), resources))
+                    await authorizationManager.GetPropertiesAsync(candidate, cancellationToken), resources, retirements))
                 {
                     return (candidate, candidate);
                 }
@@ -369,19 +400,24 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
         }
 
         /// <summary>
-        ///     Adds resources to an authorization's covered set. When a concurrent grant changed the
+        ///     Adds resources to an authorization's covered set, and drops those whose origin was
+        ///     retired since they were recorded. When a concurrent grant changed the
         ///     same authorization first, this write is lost rather than recorded over a stale copy,
         ///     and the caller reads the authorization again.
         /// </summary>
         /// <returns>Whether the resources were recorded.</returns>
         private async Task<bool> TryAddResourcesAsync(
-            object authorization, IReadOnlyCollection<string> resources, CancellationToken cancellationToken)
+            object authorization,
+            IReadOnlyCollection<string> resources,
+            OriginRetirements retirements,
+            CancellationToken cancellationToken)
         {
             OpenIddictAuthorizationDescriptor descriptor = new();
             await authorizationManager.PopulateAsync(descriptor, authorization, cancellationToken);
             AuthorizationResources.Write(
                 descriptor.Properties,
-                AuthorizationResources.Read(descriptor.Properties).Union(resources, StringComparer.Ordinal));
+                AuthorizationResources.Read(descriptor.Properties, retirements).Union(resources, StringComparer.Ordinal),
+                retirements);
 
             try
             {
@@ -403,6 +439,7 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
             string subject,
             string clientObjectId,
             IReadOnlyCollection<string> resources,
+            OriginRetirements retirements,
             CancellationToken cancellationToken)
         {
             OpenIddictAuthorizationDescriptor descriptor = new()
@@ -415,7 +452,7 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
                 Type = AuthorizationTypes.Permanent,
             };
             descriptor.Scopes.UnionWith(identity.GetScopes());
-            AuthorizationResources.Write(descriptor.Properties, resources);
+            AuthorizationResources.Write(descriptor.Properties, resources, retirements);
 
             return await authorizationManager.CreateAsync(descriptor, cancellationToken);
         }
