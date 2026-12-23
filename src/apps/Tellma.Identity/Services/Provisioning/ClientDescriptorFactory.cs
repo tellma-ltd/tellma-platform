@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using OpenIddict.Abstractions;
+using System.Globalization;
 using Tellma.Identity.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -122,14 +123,16 @@ namespace Tellma.Identity.Services.Provisioning
 
         /// <summary>
         ///     A tenant service account: a confidential client-credentials caller with explicitly
-        ///     named resource permissions and nothing else. The owning distribution's origin is
-        ///     recorded so reads and deletes can be scoped to the distribution that created it.
+        ///     named resource permissions and nothing else. The owning distribution's origin and the
+        ///     tenant it was created for are recorded, so reads and deletes can be scoped to that
+        ///     tenant of the distribution that created it.
         /// </summary>
         /// <param name="clientId">The generated client id.</param>
         /// <param name="displayName">Human-readable name.</param>
         /// <param name="secret">The generated client secret.</param>
         /// <param name="resources">The audiences the account may request.</param>
-        /// <param name="ownerOrigin">The creating distribution's origin (the ownership marker).</param>
+        /// <param name="ownerOrigin">The creating distribution's origin (half of the ownership marker).</param>
+        /// <param name="tenantId">The distribution's tenant the account is for (the other half); positive.</param>
         /// <param name="createdUtc">Creation timestamp recorded on the registration.</param>
         /// <returns>The descriptor.</returns>
         public static OpenIddictApplicationDescriptor ServiceAccount(
@@ -138,11 +141,13 @@ namespace Tellma.Identity.Services.Provisioning
             string secret,
             IEnumerable<string> resources,
             string ownerOrigin,
+            int tenantId,
             DateTimeOffset createdUtc)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
             ArgumentNullException.ThrowIfNull(resources);
             ArgumentException.ThrowIfNullOrWhiteSpace(ownerOrigin);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenantId);
 
             OpenIddictApplicationDescriptor descriptor = new()
             {
@@ -167,6 +172,8 @@ namespace Tellma.Identity.Services.Provisioning
 
             TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.ServiceAccount, "true");
             TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.Origin, ownerOrigin);
+            TellmaClientProperties.Set(
+                descriptor.Properties, TellmaClientProperties.TenantId, tenantId.ToString(CultureInfo.InvariantCulture));
             TellmaClientProperties.Set(descriptor.Properties, TellmaClientProperties.CreatedUtc, createdUtc.ToString("O"));
 
             return descriptor;

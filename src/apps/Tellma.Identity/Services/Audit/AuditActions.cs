@@ -111,6 +111,13 @@ namespace Tellma.Identity.Services.Audit
         /// <summary>A service account was deleted.</summary>
         public const string ServiceAccountDeleted = "ServiceAccountDeleted";
 
+        /// <summary>
+        ///     A read or delete named a service account another tenant or distribution owns, or one
+        ///     that records no tenant, and was answered as for an unknown id. Details name the
+        ///     operation, the caller and both owners; none of it reaches the caller.
+        /// </summary>
+        public const string ServiceAccountRefused = "ServiceAccountRefused";
+
         /// <summary>An OAuth client was created or provisioned.</summary>
         public const string ClientCreated = "ClientCreated";
 

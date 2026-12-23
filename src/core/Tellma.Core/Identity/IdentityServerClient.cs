@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization.Metadata;
 using Tellma.Core.Abstractions.Access;
@@ -116,8 +117,9 @@ namespace Tellma.Core.Identity
         }
 
         /// <inheritdoc />
-        public async Task<IdentityServiceAccount> CreateServiceAccountAsync(string displayName, CancellationToken cancellationToken = default)
+        public async Task<IdentityServiceAccount> CreateServiceAccountAsync(int tenantId, string displayName, CancellationToken cancellationToken = default)
         {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenantId);
             ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
 
             return await RunSingleAsync(
@@ -127,7 +129,7 @@ namespace Tellma.Core.Identity
                     // The audience of the distribution's bearer surface: its public origin.
                     string origin = options.Value.ServiceAccountResource
                         ?? throw new InvalidOperationException("Tellma:PublicOrigin is not set, so a service account has no audience to be issued for.");
-                    CreateServiceAccountRequest body = new(displayName, [origin]);
+                    CreateServiceAccountRequest body = new(tenantId, displayName, [origin]);
 
                     CreateServiceAccountResponse response = (await _transport.SendAsync(
                         authority => Post(authority, ServiceAccountsRoute, body),
@@ -143,17 +145,20 @@ namespace Tellma.Core.Identity
         }
 
         /// <inheritdoc />
-        public async Task DeleteServiceAccountAsync(string clientId, CancellationToken cancellationToken = default)
+        public async Task DeleteServiceAccountAsync(int tenantId, string clientId, CancellationToken cancellationToken = default)
         {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenantId);
             ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
 
             _ = await RunSingleAsync(
                 UsersTelemetryNames.EndpointServiceAccount,
                 async token =>
                 {
-                    // A 404 is success: the server scopes the delete to this distribution's accounts,
-                    // and one it does not find no longer exists for it.
-                    Uri route = new(ServiceAccountsRoute + "/" + Uri.EscapeDataString(clientId), UriKind.Relative);
+                    // A 404 is success: the server scopes the delete to this tenant's accounts, and
+                    // one it does not find no longer exists for it, or never was the tenant's.
+                    Uri route = new(
+                        string.Create(CultureInfo.InvariantCulture, $"{ServiceAccountsRoute}/{Uri.EscapeDataString(clientId)}?tenantId={tenantId}"),
+                        UriKind.Relative);
                     _ = await _transport.SendAsync<CreateServiceAccountResponse>(
                         authority => new HttpRequestMessage(HttpMethod.Delete, new Uri(authority, route)),
                         responseType: null,

@@ -6,6 +6,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 using Tellma.Identity.Controllers.Api;
 using Tellma.Identity.Infrastructure;
 using Tellma.Identity.Services.Provisioning;
@@ -14,8 +15,9 @@ namespace Tellma.Identity.Controllers
 {
     /// <summary>
     ///     The distribution-facing service-account API (machine-to-machine, <c>tellma_identity</c>
-    ///     scope). Creating an account returns its secret exactly once; the lost-secret path is
-    ///     delete and recreate. Mapped under version 1 of the management API
+    ///     scope). Every call names the tenant the account belongs to, and an account is found only
+    ///     for the distribution and the tenant that own it. Creating an account returns its secret
+    ///     exactly once; the lost-secret path is delete and recreate. Mapped under version 1 of the management API
     ///     (<c>api/identity/v1</c>).
     /// </summary>
     /// <param name="provisioning">The client-provisioning service.</param>
@@ -38,29 +40,49 @@ namespace Tellma.Identity.Controllers
             try
             {
                 credentials = await provisioning.CreateServiceAccountAsync(
-                    request.DisplayName, [.. request.Resources], ManagementApiCaller.ClientIdOf(User), HttpContext.RequestAborted);
+                    request.TenantId,
+                    request.DisplayName,
+                    [.. request.Resources],
+                    ManagementApiCaller.ClientIdOf(User),
+                    HttpContext.RequestAborted);
             }
             catch (ProvisioningValidationException exception)
             {
                 return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
             }
 
-            return CreatedAtAction(nameof(Get), new { clientId = credentials.ClientId }, new CreateServiceAccountResponse
-            {
-                ClientId = credentials.ClientId,
-                ClientSecret = credentials.ClientSecret,
-            });
+            return CreatedAtAction(
+                nameof(Get),
+                new { clientId = credentials.ClientId, tenantId = request.TenantId },
+                new CreateServiceAccountResponse
+                {
+                    ClientId = credentials.ClientId,
+                    ClientSecret = credentials.ClientSecret,
+                });
         }
 
         /// <summary>Reads a service account's metadata (never the secret); scoped to the caller's own accounts.</summary>
         /// <param name="clientId">The service-account client id.</param>
-        /// <returns>The metadata, or 404 (including for another distribution's account).</returns>
+        /// <param name="tenantId">The tenant the account belongs to; required of a distribution, optional for the control plane.</param>
+        /// <returns>
+        ///     The metadata, or 404 (including for another tenant's or distribution's account); 400
+        ///     when a distribution names no tenant.
+        /// </returns>
         [HttpGet("service-accounts/{clientId}")]
         [ManagementApiEndpoint(ManagementApiEndpoints.GetServiceAccount)]
-        public async Task<ActionResult<ServiceAccountResponse>> Get(string clientId)
+        public async Task<ActionResult<ServiceAccountResponse>> Get(
+            string clientId, [FromQuery][Range(1, int.MaxValue)] int? tenantId)
         {
-            ServiceAccountDetails? details = await provisioning.GetServiceAccountAsync(
-                clientId, User, HttpContext.RequestAborted);
+            ServiceAccountDetails? details;
+            try
+            {
+                details = await provisioning.GetServiceAccountAsync(clientId, tenantId, User, HttpContext.RequestAborted);
+            }
+            catch (ProvisioningValidationException exception)
+            {
+                return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+
             return details is null
                 ? NotFound()
                 : Ok(new ServiceAccountResponse
@@ -68,18 +90,28 @@ namespace Tellma.Identity.Controllers
                     ClientId = details.ClientId,
                     DisplayName = details.DisplayName,
                     CreatedUtc = details.CreatedUtc,
+                    TenantId = details.TenantId,
                 });
         }
 
         /// <summary>Deletes a service account; scoped to the caller's own accounts.</summary>
         /// <param name="clientId">The service-account client id.</param>
-        /// <returns>204 on success, 404 when the caller owns no such account.</returns>
+        /// <param name="tenantId">The tenant the account belongs to; required of a distribution, optional for the control plane.</param>
+        /// <returns>204 on success, 404 when the caller owns no such account, 400 when a distribution names no tenant.</returns>
         [HttpDelete("service-accounts/{clientId}")]
         [ManagementApiEndpoint(ManagementApiEndpoints.DeleteServiceAccount)]
-        public async Task<IActionResult> Delete(string clientId)
+        public async Task<IActionResult> Delete(string clientId, [FromQuery][Range(1, int.MaxValue)] int? tenantId)
         {
-            bool deleted = await provisioning.DeleteServiceAccountAsync(clientId, User, HttpContext.RequestAborted);
-            return deleted ? NoContent() : NotFound();
+            try
+            {
+                return await provisioning.DeleteServiceAccountAsync(clientId, tenantId, User, HttpContext.RequestAborted)
+                    ? NoContent()
+                    : NotFound();
+            }
+            catch (ProvisioningValidationException exception)
+            {
+                return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
         }
     }
 }

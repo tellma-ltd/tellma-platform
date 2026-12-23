@@ -123,7 +123,7 @@ segment. Version 1 is:
 | Routes | Scope | Audience |
 |---|---|---|
 | `POST invitations`, `POST invitations/delivery-status` | `tellma_identity` | `urn:tellma:identity` |
-| `POST service-accounts`; `GET`, `DELETE service-accounts/{clientId}` | `tellma_identity` | `urn:tellma:identity` |
+| `POST service-accounts`; `GET`, `DELETE service-accounts/{clientId}?tenantId=` | `tellma_identity` | `urn:tellma:identity` |
 | `GET users/{sub}`; `POST users/{sub}/temporary-access-passes` | `tellma_control_plane`, standalone only | `urn:tellma:control-plane` |
 
 Each policy in `ApiPolicies` requires its scope **and** its audience (`ApiPolicies.HasAudience`
@@ -135,9 +135,22 @@ whatever it carries, and no interactive client — the CLI included — is permi
 `tellma_identity` in the first place. Both audiences are fixed
 URNs, never an origin: in-proc the issuer shares the distribution's origin, and an origin-valued
 management audience would make one token valid at both. The two platform scopes converge on exactly
-their URN at every start. A caller reads and deletes
-every service account only with control-plane authority (`ApiPolicies.HasControlPlaneAuthority`:
-the control-plane scope, the control-plane audience and a machine principal).
+their URN at every start.
+
+A service account belongs to one tenant of one distribution. A create names the tenant (`tenantId`,
+required), and the account records it (`tellma:tenant_id`) beside the creating distribution's origin.
+The pair scopes who may manage the account and nothing else: no membership is resolved from it, and no
+token carries it. A read or a delete by a distribution names the tenant too, in the `tenantId` query
+parameter (`400` without it), and finds the account only when both the caller's origin and the tenant
+match its record. Anything else answers the `404` an unknown id answers, changes nothing, and is
+recorded for the operator: a Warning, and a `ServiceAccountRefused` audit row naming the operation, the
+caller and both owners. The tenant id is the distribution's own word, so the check stops a copied
+database and a defect from reaching another tenant's client, not a distribution backend whose service
+credentials are compromised. A caller reads and deletes every service account only with control-plane
+authority (`ApiPolicies.HasControlPlaneAuthority`: the control-plane scope, the control-plane audience
+and a machine principal). It may leave `tenantId` out; a tenant it does name must match. An account
+that records no tenant, created before tenants were recorded, is reachable by the control plane alone,
+and every start logs a Warning naming it.
 
 The version is the API's own integer, not the engine's release. An additive change — a new endpoint,
 response member or optional request member — stays inside a version, and callers ignore response

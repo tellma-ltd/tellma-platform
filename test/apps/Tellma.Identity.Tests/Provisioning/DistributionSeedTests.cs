@@ -244,7 +244,7 @@ namespace Tellma.Identity.Tests.Provisioning
             using (IServiceScope scope = _services.CreateScope())
             {
                 account = await scope.ServiceProvider.GetRequiredService<IClientProvisioningService>().CreateServiceAccountAsync(
-                    "Nightly import", [Origin], "acme-svc", TestContext.Current.CancellationToken);
+                    17, "Nightly import", [Origin], "acme-svc", TestContext.Current.CancellationToken);
             }
 
             TellmaIdentitySeedClientOptions moved = Entry();
@@ -256,6 +256,7 @@ namespace Tellma.Identity.Tests.Provisioning
             Assert.Equal(Origin, convergence.RetiredOrigin);
             InMemoryApplication serviceAccount = Applications.Find(account.ClientId)!;
             Assert.Equal(NewOrigin, TellmaClientProperties.Get(serviceAccount.Properties, TellmaClientProperties.Origin));
+            Assert.Equal(17, TellmaClientProperties.GetTenantId(serviceAccount.Properties));
             Assert.Contains(Permissions.Prefixes.Resource + NewOrigin, serviceAccount.Permissions);
             Assert.DoesNotContain(Permissions.Prefixes.Resource + Origin, serviceAccount.Permissions);
             Assert.DoesNotContain(Origin, Scopes.Find(TellmaIdentityConstants.ApiScope)!.Resources);

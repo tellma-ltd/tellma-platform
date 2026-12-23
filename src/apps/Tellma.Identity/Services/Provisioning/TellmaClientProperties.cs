@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Globalization;
 using System.Text.Json;
 
 namespace Tellma.Identity.Services.Provisioning
@@ -44,6 +45,14 @@ namespace Tellma.Identity.Services.Provisioning
         /// <summary>Marks runtime-provisioned service accounts.</summary>
         public const string ServiceAccount = "tellma:service_account";
 
+        /// <summary>
+        ///     On a service account, the id of the tenant its owning distribution created it for, as
+        ///     an invariant decimal. Beside <see cref="Origin" /> it scopes who may read and delete
+        ///     the account, and nothing else: no membership is ever resolved from it. An account
+        ///     without one is reachable by the control plane alone.
+        /// </summary>
+        public const string TenantId = "tellma:tenant_id";
+
         /// <summary>When the client registration was created (ISO 8601).</summary>
         public const string CreatedUtc = "tellma:created_utc";
 
@@ -79,6 +88,17 @@ namespace Tellma.Identity.Services.Provisioning
             return properties.TryGetValue(key, out JsonElement value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()
                 : null;
+        }
+
+        /// <summary>Reads the tenant a service account was created for (see <see cref="TenantId" />).</summary>
+        /// <param name="properties">The application's properties bag.</param>
+        /// <returns>The tenant id, or null when none is recorded or the recorded value is not a positive integer.</returns>
+        public static int? GetTenantId(IReadOnlyDictionary<string, JsonElement> properties)
+        {
+            return int.TryParse(
+                Get(properties, TenantId), NumberStyles.None, CultureInfo.InvariantCulture, out int tenantId) && tenantId > 0
+                    ? tenantId
+                    : null;
         }
 
         /// <summary>Checks a boolean-ish marker property (stored as the string "true").</summary>

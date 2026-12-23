@@ -47,6 +47,8 @@ namespace Tellma.Core.Users
             }
 
             RequestContext request = context.Context;
+            // The identity server scopes the client by this tenant: the one the scope is bound to,
+            // which no part of the request's body can name.
             int tenantId = request.Tenant?.Id
                 ?? throw new InvalidOperationException("Credentials are issued in a tenant, and the scope's context names none.");
             TUser account = context.Entities.Count == 1
@@ -56,7 +58,7 @@ namespace Tellma.Core.Users
 
             // --- Phase 2: the remote call, with no batch in flight; a failure raises with nothing written ---
             IdentityServiceAccount client = await _dependencies.Identity
-                .CreateServiceAccountAsync(account.Name1, context.CancellationToken).ConfigureAwait(false);
+                .CreateServiceAccountAsync(tenantId, account.Name1, context.CancellationToken).ConfigureAwait(false);
 
             // --- Phase 3 (round trip 2): the account joins on its first credentials, then takes the new
             // client only while it is still active and still names the client loaded in round trip 1 ---
@@ -150,7 +152,7 @@ namespace Tellma.Core.Users
                     await AfterLinkedAsync(userId, previous, clientId, tenantId).ConfigureAwait(false);
                     break;
                 case false:
-                    await DeleteServiceAccountQuietlyAsync(clientId, userId).ConfigureAwait(false);
+                    await DeleteServiceAccountQuietlyAsync(tenantId, clientId, userId).ConfigureAwait(false);
                     break;
                 default:
                     break;
@@ -195,7 +197,7 @@ namespace Tellma.Core.Users
             await RecordMembershipsAsync([new TenantMembershipRecord { TenantId = tenantId, Subject = clientId, IsActive = true }]).ConfigureAwait(false);
             if (previous is not null && !string.Equals(previous, clientId, StringComparison.Ordinal))
             {
-                await DeleteServiceAccountQuietlyAsync(previous, userId).ConfigureAwait(false);
+                await DeleteServiceAccountQuietlyAsync(tenantId, previous, userId).ConfigureAwait(false);
             }
         }
     }

@@ -70,9 +70,10 @@ namespace Tellma.Core.Identity
         string? Reason);
 
     /// <summary>The create-service-account request body.</summary>
+    /// <param name="TenantId">The tenant the account is for.</param>
     /// <param name="DisplayName">The account's display name.</param>
     /// <param name="Resources">The audiences its tokens may carry: the distribution's public origin.</param>
-    internal sealed record CreateServiceAccountRequest(string DisplayName, IReadOnlyList<string> Resources);
+    internal sealed record CreateServiceAccountRequest(int TenantId, string DisplayName, IReadOnlyList<string> Resources);
 
     /// <summary>The create-service-account response body.</summary>
     /// <param name="ClientId">The new account's client id.</param>

@@ -129,7 +129,7 @@ namespace Tellma.Identity.IntegrationTests.Flows
             IClientProvisioningService provisioning =
                 scope.ServiceProvider.GetRequiredService<IClientProvisioningService>();
             return await provisioning.CreateServiceAccountAsync(
-                "Integration test account", resources, distribution.ServiceClientId, TestContext.Current.CancellationToken);
+                1, "Integration test account", resources, distribution.ServiceClientId, TestContext.Current.CancellationToken);
         }
 
         /// <summary>Decodes a JWT's payload segment without validating it (assert-only).</summary>

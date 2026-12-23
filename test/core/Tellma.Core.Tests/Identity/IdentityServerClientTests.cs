@@ -298,14 +298,14 @@ namespace Tellma.Core.Tests.Identity
         // --- Service accounts ---
 
         [Fact]
-        public async Task Creating_a_service_account_posts_its_name_and_the_public_origin_and_answers_its_credentials()
+        public async Task Creating_a_service_account_posts_its_tenant_its_name_and_the_public_origin_and_answers_its_credentials()
         {
-            IdentityServiceAccount account = await _harness.Client.CreateServiceAccountAsync("Nightly import", Cancellation);
+            IdentityServiceAccount account = await _harness.Client.CreateServiceAccountAsync(17, "Nightly import", Cancellation);
 
             Assert.Equal(new IdentityServiceAccount("acme-sa-1", "sa-secret-3b9e"), account);
             RecordedRequest request = Assert.Single(_harness.Server.ApiRequests);
             Assert.Equal((HttpMethod.Post, "https://acme.app.tellma.com/id/api/identity/v1/service-accounts"), (request.Method, request.Uri.AbsoluteUri));
-            Assert.Equal(/*lang=json,strict*/ """{"displayName":"Nightly import","resources":["https://acme.app.tellma.com"]}""", request.Body);
+            Assert.Equal(/*lang=json,strict*/ """{"tenantId":17,"displayName":"Nightly import","resources":["https://acme.app.tellma.com"]}""", request.Body);
         }
 
         [Fact]
@@ -324,7 +324,7 @@ namespace Tellma.Core.Tests.Identity
         {
             _harness.Server.Api = (_, _) => Task.FromResult(FakeIdentityServer.JsonAnswer(HttpStatusCode.Created, JsonNode.Parse(body)!));
 
-            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.CreateServiceAccountAsync("Nightly import", Cancellation));
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.CreateServiceAccountAsync(17, "Nightly import", Cancellation));
         }
 
         [Theory]
@@ -334,12 +334,23 @@ namespace Tellma.Core.Tests.Identity
         {
             _harness.Server.Api = (_, _) => Task.FromResult(new HttpResponseMessage(status));
 
-            await _harness.Client.DeleteServiceAccountAsync("acme sa/1", Cancellation);
+            await _harness.Client.DeleteServiceAccountAsync(17, "acme sa/1", Cancellation);
 
             RecordedRequest request = Assert.Single(_harness.Server.ApiRequests);
             Assert.Equal(HttpMethod.Delete, request.Method);
-            Assert.Equal("https://acme.app.tellma.com/id/api/identity/v1/service-accounts/acme%20sa%2F1", request.Uri.AbsoluteUri);
+            Assert.Equal("https://acme.app.tellma.com/id/api/identity/v1/service-accounts/acme%20sa%2F1?tenantId=17", request.Uri.AbsoluteUri);
             AssertServiceAccountCall(UsersTelemetryNames.OutcomeOk);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public async Task A_service_account_call_without_a_tenant_is_never_sent(int tenantId)
+        {
+            _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _harness.Client.CreateServiceAccountAsync(tenantId, "Nightly import", Cancellation));
+            _ = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _harness.Client.DeleteServiceAccountAsync(tenantId, "acme-sa-1", Cancellation));
+
+            Assert.Empty(_harness.Server.ApiRequests);
         }
 
         [Fact]
@@ -347,7 +358,7 @@ namespace Tellma.Core.Tests.Identity
         {
             _harness.Server.Api = static (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
 
-            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.DeleteServiceAccountAsync("acme-sa-1", Cancellation));
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => _harness.Client.DeleteServiceAccountAsync(17, "acme-sa-1", Cancellation));
         }
 
         /// <summary>Asserts the single <c>IdentityCall</c> log record so far is a service-account call with the outcome.</summary>

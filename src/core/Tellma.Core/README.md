@@ -3031,8 +3031,11 @@ after a tenant's migrations, such as
 
 `IdentityServerClient` is the distribution's client of its identity server's v1 management API:
 the bulk invite, the bulk delivery status, and creating and deleting service accounts. It is one
-singleton per host, tenant-agnostic, registered by `CoreFeature` for the web host and the migrator
-alike. Its options, `IdentityServerClientOptions`, bind from `Tellma:Identity` (the section the web
+singleton per host, registered by `CoreFeature` for the web host and the migrator alike, and holds no
+tenant: the two service-account calls take the tenant id, which `UserService` passes from the tenant
+its scope is bound to, never from a request. The identity server finds an account only for the
+distribution and the tenant it was created for, and a `404` on a delete is success, so a copy of a
+tenant that kept a client id of the original's cannot delete that client. Its options, `IdentityServerClientOptions`, bind from `Tellma:Identity` (the section the web
 host's sign-in options bind from too) and the platform settles them after binding: `ClientId` is
 `<slug>-svc`, and in in-proc identity mode `Authority` is the in-proc engine's issuer,
 `{Tellma:PublicOrigin}/id`, whatever the section says. `core.options` judges them: the authority
