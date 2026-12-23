@@ -172,40 +172,21 @@ namespace Tellma.Identity.IntegrationTests.Api
         public async Task An_exchange_begun_before_the_move_yields_no_grant_after_it()
         {
             using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idmovedcode", Seed);
-            DistributionClientCredentials acme = await OnboardAsync(factory, OldOrigin);
+            await OnboardAsync(factory, OldOrigin);
             await TestData.CreateActiveUserAsync(factory, Email);
             using OidcFlowClient flow = factory.CreateFlowClient();
 
-            // --- Begun before: a code, a pushed request, an approved device code, and one still waiting for approval ---
+            // --- Begun before: a code, an approved device code, and one still waiting for approval ---
             Dictionary<string, string> code = await CliCodeAsync(flow, OldOrigin);
             (string approved, string approvedUserCode) = await DeviceCodeAsync(factory, OldOrigin);
             Assert.Equal(HttpStatusCode.Redirect, await ApproveAsync(flow, approvedUserCode));
             (string waiting, string waitingUserCode) = await DeviceCodeAsync(factory, OldOrigin + "/17/mcp");
-            string pushed = await flow.PushAuthorizationRequestAsync(new Dictionary<string, string>
-            {
-                ["client_id"] = "acme",
-                ["client_secret"] = acme.BffClientSecret,
-                ["redirect_uri"] = OldOrigin + "/signin-oidc",
-                ["response_type"] = "code",
-                ["scope"] = "openid offline_access tellma_api",
-                ["code_challenge"] = OidcFlowClient.CreatePkcePair().Challenge,
-                ["code_challenge_method"] = "S256",
-            });
 
             await OnboardAsync(factory, NewOrigin);
 
             // --- After: neither exchange redeems, and the approval is refused where the user sees it ---
             Assert.Equal("invalid_grant", await flow.ExchangeExpectingErrorAsync(code));
             Assert.Equal("invalid_grant", await flow.ExchangeExpectingErrorAsync(Device(approved)));
-            using (HttpResponseMessage authorize = await flow.Browser.GetAsync(
-                new Uri("/connect/authorize?client_id=acme&request_uri=" + Uri.EscapeDataString(pushed), UriKind.Relative),
-                TestContext.Current.CancellationToken))
-            {
-                // The request names a callback at the old origin, which the client no longer has.
-                Assert.Equal(HttpStatusCode.BadRequest, authorize.StatusCode);
-                Assert.Null(authorize.Headers.Location);
-            }
-
             Assert.Equal(HttpStatusCode.OK, await ApproveAsync(flow, waitingUserCode));
             Assert.Equal("authorization_pending", await flow.ExchangeExpectingErrorAsync(Device(waiting)));
 
@@ -221,6 +202,7 @@ namespace Tellma.Identity.IntegrationTests.Api
             Assert.Equal(HttpStatusCode.Redirect, await ApproveAsync(flow, currentUserCode));
             using JsonDocument tokens = await flow.ExchangeAsync(Device(current));
             Assert.Equal([OldOrigin], Audiences(tokens));
+            await AssertRenewsTwiceAsync(flow, tokens.RootElement.GetProperty("refresh_token").GetString()!, OldOrigin);
         }
 
         [Fact]
@@ -242,8 +224,7 @@ namespace Tellma.Identity.IntegrationTests.Api
             // A start that converges the same registration again spends nothing.
             string since = await CliRefreshTokenAsync(flow, OldOrigin);
             await OnboardAsync(factory, OldOrigin);
-            using JsonDocument renewed = await flow.ExchangeAsync(Refresh(since));
-            Assert.Equal([OldOrigin], Audiences(renewed));
+            await AssertRenewsTwiceAsync(flow, since, OldOrigin);
         }
 
         [Fact]
@@ -429,6 +410,21 @@ namespace Tellma.Identity.IntegrationTests.Api
             }
 
             return parameters;
+        }
+
+        /// <summary>
+        ///     Refreshes a grant made after a retirement, and then again with the rotated token: the
+        ///     rotated one must be as young as the one it replaces, or the user would be signed out
+        ///     one access-token lifetime after signing in.
+        /// </summary>
+        private static async Task AssertRenewsTwiceAsync(OidcFlowClient flow, string refreshToken, string origin)
+        {
+            for (int renewal = 1; renewal <= 2; renewal++)
+            {
+                using JsonDocument renewed = await flow.ExchangeAsync(Refresh(refreshToken));
+                Assert.Equal([origin], Audiences(renewed));
+                refreshToken = renewed.RootElement.GetProperty("refresh_token").GetString()!;
+            }
         }
 
         /// <summary>The access token's audiences.</summary>

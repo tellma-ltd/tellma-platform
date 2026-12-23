@@ -331,6 +331,63 @@ namespace Tellma.Identity.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task A_distribution_whose_move_is_not_finished_is_told_to_try_again()
+        {
+            CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idsvcacctmoving");
+            using HttpClient client = factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", await GetIdentityScopeTokenAsync(factory));
+            string clientId = await CreateAccountAsync(client, Tenant);
+            const string NewOrigin = "https://acme.tellma.example";
+
+            // --- The registrations as a move leaves them that stopped before the distribution's own clients ---
+            int registered;
+            using (IServiceScope scope = factory.Services.CreateScope())
+            {
+                IOpenIddictScopeManager scopes = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
+                object api = (await scopes.FindByNameAsync("tellma_api", cancellationToken))!;
+                OpenIddictScopeDescriptor audiences = new();
+                await scopes.PopulateAsync(audiences, api, cancellationToken);
+                audiences.Resources.Clear();
+                await scopes.UpdateAsync(api, audiences, cancellationToken);
+
+                IOpenIddictApplicationManager applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+                object application = (await applications.FindByClientIdAsync(clientId, cancellationToken))!;
+                OpenIddictApplicationDescriptor account = new();
+                await applications.PopulateAsync(account, application, cancellationToken);
+                account.Properties[TellmaClientProperties.Origin] = JsonSerializer.SerializeToElement(NewOrigin);
+                await applications.UpdateAsync(application, account, cancellationToken);
+                registered = (int)await applications.CountAsync(cancellationToken);
+            }
+
+            // --- No call is answered as if the account were gone, nor leaves one behind ---
+            (HttpStatusCode status, string body) = await SendAsync(client, HttpMethod.Delete, clientId, Tenant);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+            Assert.Equal((status, body), await SendAsync(client, HttpMethod.Delete, "svc_unknown", Tenant));
+            Assert.Equal((status, body), await SendAsync(client, HttpMethod.Get, clientId, Tenant));
+            using (HttpResponseMessage refused = await client.PostAsJsonAsync(
+                new Uri("/api/identity/v1/service-accounts", UriKind.Relative),
+                new { tenantId = Tenant, displayName = "Nightly job" },
+                cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+            }
+
+            // --- The move is finished: the delete finds the account, and no other was added ---
+            using (IServiceScope scope = factory.Services.CreateScope())
+            {
+                Assert.Equal(
+                    registered,
+                    await scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>().CountAsync(cancellationToken));
+                await scope.ServiceProvider.GetRequiredService<IClientProvisioningService>().CreateDistributionAsync(
+                    "acme", new Uri(NewOrigin), backchannelLogoutUri: null, allowTokenExchange: false, cancellationToken);
+            }
+
+            Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(client, HttpMethod.Delete, clientId, Tenant)).Status);
+        }
+
+        [Fact]
         public async Task Create_rejects_a_foreign_distribution_audience()
         {
             using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idsvcacctforeign");

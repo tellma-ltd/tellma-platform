@@ -29,7 +29,10 @@ namespace Tellma.Identity.Controllers
     {
         /// <summary>Creates a service account and returns its credentials once.</summary>
         /// <param name="request">The account details.</param>
-        /// <returns>The created account's client id and one-time secret.</returns>
+        /// <returns>
+        ///     The created account's client id and one-time secret; 503 while the calling distribution
+        ///     is being moved to another origin.
+        /// </returns>
         [HttpPost("service-accounts")]
         [ManagementApiEndpoint(ManagementApiEndpoints.CreateServiceAccount)]
         public async Task<ActionResult<CreateServiceAccountResponse>> Create([FromBody] CreateServiceAccountRequest request)
@@ -50,6 +53,10 @@ namespace Tellma.Identity.Controllers
             {
                 return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
             }
+            catch (DistributionMovingException exception)
+            {
+                return Problem(detail: exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
 
             return CreatedAtAction(
                 nameof(Get),
@@ -66,7 +73,8 @@ namespace Tellma.Identity.Controllers
         /// <param name="tenantId">The tenant the account belongs to; required of a distribution, optional for the control plane.</param>
         /// <returns>
         ///     The metadata, or 404 (including for another tenant's or distribution's account); 400
-        ///     when a distribution names no tenant.
+        ///     when a distribution names no tenant; 503 when the account is not found while the
+        ///     calling distribution is being moved to another origin.
         /// </returns>
         [HttpGet("service-accounts/{clientId}")]
         [ManagementApiEndpoint(ManagementApiEndpoints.GetServiceAccount)]
@@ -81,6 +89,10 @@ namespace Tellma.Identity.Controllers
             catch (ProvisioningValidationException exception)
             {
                 return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            catch (DistributionMovingException exception)
+            {
+                return Problem(detail: exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
             return details is null
@@ -97,7 +109,11 @@ namespace Tellma.Identity.Controllers
         /// <summary>Deletes a service account; scoped to the caller's own accounts.</summary>
         /// <param name="clientId">The service-account client id.</param>
         /// <param name="tenantId">The tenant the account belongs to; required of a distribution, optional for the control plane.</param>
-        /// <returns>204 on success, 404 when the caller owns no such account, 400 when a distribution names no tenant.</returns>
+        /// <returns>
+        ///     204 on success, 404 when the caller owns no such account, 400 when a distribution names
+        ///     no tenant, 503 when the account is not found while the calling distribution is being
+        ///     moved to another origin.
+        /// </returns>
         [HttpDelete("service-accounts/{clientId}")]
         [ManagementApiEndpoint(ManagementApiEndpoints.DeleteServiceAccount)]
         public async Task<IActionResult> Delete(string clientId, [FromQuery][Range(1, int.MaxValue)] int? tenantId)
@@ -111,6 +127,10 @@ namespace Tellma.Identity.Controllers
             catch (ProvisioningValidationException exception)
             {
                 return Problem(detail: exception.Message, statusCode: StatusCodes.Status400BadRequest);
+            }
+            catch (DistributionMovingException exception)
+            {
+                return Problem(detail: exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         }
     }

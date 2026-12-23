@@ -66,6 +66,10 @@ namespace Tellma.Identity.Services.Provisioning
         ///     The tenant id is not positive, the caller has no distribution origin, or a resource is
         ///     not the caller's own audience.
         /// </exception>
+        /// <exception cref="DistributionMovingException">
+        ///     The caller's origin is not in use, because its distribution is being moved or
+        ///     registered. No account is left behind.
+        /// </exception>
         Task<ServiceAccountCredentials> CreateServiceAccountAsync(
             int tenantId,
             string displayName,
@@ -95,6 +99,10 @@ namespace Tellma.Identity.Services.Provisioning
         /// <param name="cancellationToken">Aborts the operation.</param>
         /// <returns>The details, or null when the caller may not see that service account.</returns>
         /// <exception cref="ProvisioningValidationException">A distribution named no tenant.</exception>
+        /// <exception cref="DistributionMovingException">
+        ///     The caller sees no such account, and its distribution is being moved or registered: the
+        ///     account may be on its way, so this is not the answer of an unknown id.
+        /// </exception>
         Task<ServiceAccountDetails?> GetServiceAccountAsync(
             string clientId, int? tenantId, ClaimsPrincipal caller, CancellationToken cancellationToken);
 
@@ -109,6 +117,10 @@ namespace Tellma.Identity.Services.Provisioning
         /// <param name="cancellationToken">Aborts the operation.</param>
         /// <returns>Whether such a service account was visible to the caller and was deleted.</returns>
         /// <exception cref="ProvisioningValidationException">A distribution named no tenant.</exception>
+        /// <exception cref="DistributionMovingException">
+        ///     The caller sees no such account, and its distribution is being moved or registered: the
+        ///     account may be on its way, so this is not the answer of an unknown id.
+        /// </exception>
         Task<bool> DeleteServiceAccountAsync(
             string clientId, int? tenantId, ClaimsPrincipal caller, CancellationToken cancellationToken);
     }

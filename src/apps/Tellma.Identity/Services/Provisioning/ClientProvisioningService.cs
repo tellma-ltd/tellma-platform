@@ -103,10 +103,30 @@ namespace Tellma.Identity.Services.Provisioning
             string clientId = ServiceAccountClientIdPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
             string secret = GenerateSecret();
 
-            await applicationManager.CreateAsync(
+            object account = await applicationManager.CreateAsync(
                 ClientDescriptorFactory.ServiceAccount(
                     clientId, displayName, secret, [callerOrigin], callerOrigin, tenantId, timeProvider.GetUtcNow()),
                 cancellationToken);
+
+            // The caller's distribution may be moving, and an account that lands on the origin it
+            // leaves after its accounts were taken along would stay there, out of its owner's reach
+            // and good for tokens. A move takes the origin off the list before it looks for
+            // accounts, so asking after the insert misses none: either the origin is off the list
+            // and the account is withdrawn, or the move has yet to look and finds it.
+            if (!await converger.IsOriginListedAsync(callerOrigin, cancellationToken))
+            {
+                try
+                {
+                    await applicationManager.DeleteAsync(account, cancellationToken);
+                }
+                catch (OpenIddictExceptions.ConcurrencyException)
+                {
+                    // The move took this very account along. It stays unused: nobody was told its
+                    // id or its secret.
+                }
+
+                throw Moving("create", createdByClientId, callerOrigin);
+            }
 
             await auditLogger.LogAsync(
                 new AuditEventEntry
@@ -189,6 +209,17 @@ namespace Tellma.Identity.Services.Provisioning
             return TellmaClientProperties.Get(properties, TellmaClientProperties.Origin);
         }
 
+        /// <summary>
+        ///     Logs and builds the refusal of a call from a distribution whose origin is not in the
+        ///     distribution-origin list, because its move or its registration is not finished.
+        /// </summary>
+        private DistributionMovingException Moving(string operation, string? callerClientId, string callerOrigin)
+        {
+            ClientProvisioningServiceLog.DistributionMoving(logger, operation, callerClientId, callerOrigin);
+            return new DistributionMovingException(
+                $"The origin '{callerOrigin}' of the calling distribution is not in use while the distribution is being moved or registered; try again once that is done.");
+        }
+
         /// <summary>Generates a 256-bit URL-safe client secret.</summary>
         internal static string GenerateSecret()
         {
@@ -199,8 +230,11 @@ namespace Tellma.Identity.Services.Provisioning
         ///     Finds an application only if it is a runtime-created service account the caller may
         ///     see: one its own distribution created for the named tenant, or — for a control-plane
         ///     caller — any of them. One that exists but belongs to another owner is refused as an
-        ///     unknown id is, and the refusal is recorded for the operator. Its stored properties
-        ///     come back with it, so a caller that needs them (the read path wants the creation
+        ///     unknown id is, and the refusal is recorded for the operator. While the caller's
+        ///     distribution is being moved, its accounts and its own client are on different origins
+        ///     for a moment, so an account it does not find is no answer yet: that is thrown, and
+        ///     never told as an unknown id, which the caller would take for deleted. The application's
+        ///     stored properties come back with it, so a caller that needs them (the read path wants the creation
         ///     timestamp) does not pay for a second round trip to re-read what the visibility check
         ///     already loaded.
         /// </summary>
@@ -235,19 +269,12 @@ namespace Tellma.Identity.Services.Provisioning
                 return invisible;
             }
 
-            object? application = await applicationManager.FindByClientIdAsync(clientId, cancellationToken);
-            if (application is null)
-            {
-                return invisible;
-            }
-
             // The API must never read or delete arbitrary platform clients, whoever asks.
-            ImmutableDictionary<string, JsonElement> properties =
-                await applicationManager.GetPropertiesAsync(application, cancellationToken);
-            if (!TellmaClientProperties.IsSet(properties, TellmaClientProperties.ServiceAccount))
-            {
-                return invisible;
-            }
+            object? application = await applicationManager.FindByClientIdAsync(clientId, cancellationToken);
+            ImmutableDictionary<string, JsonElement> properties = application is null
+                ? []
+                : await applicationManager.GetPropertiesAsync(application, cancellationToken);
+            bool isServiceAccount = TellmaClientProperties.IsSet(properties, TellmaClientProperties.ServiceAccount);
 
             // The tenant: the recorded one, exactly. An account that records none matches no named
             // tenant; only a control-plane caller that names none reaches it.
@@ -263,15 +290,27 @@ namespace Tellma.Identity.Services.Provisioning
                 : await ResolveClientOriginAsync(CallerClientId(caller), cancellationToken);
             bool distributionMatches = isControlPlane
                 || (ownerOrigin is not null && string.Equals(ownerOrigin, callerOrigin, StringComparison.Ordinal));
-            if (tenantMatches && distributionMatches)
+            if (isServiceAccount && tenantMatches && distributionMatches)
             {
                 return (application, properties);
+            }
+
+            // Asked whether or not the account exists, so the answer says nothing about it. The
+            // list is read after the account: a move takes the origin off it before it moves any.
+            string? callerClientId = CallerClientId(caller);
+            if (callerOrigin is not null && !await converger.IsOriginListedAsync(callerOrigin, cancellationToken))
+            {
+                throw Moving(operation, callerClientId, callerOrigin);
+            }
+
+            if (!isServiceAccount)
+            {
+                return invisible;
             }
 
             // The caller is told nothing it would not be told of an unknown id. The operator is:
             // a distribution naming another owner's account is a clone that kept its original's
             // client ids, a defect, or an intrusion.
-            string? callerClientId = CallerClientId(caller);
             ClientProvisioningServiceLog.ServiceAccountRefused(logger, operation, clientId, tenantId, callerClientId);
             await auditLogger.LogAsync(
                 new AuditEventEntry
@@ -309,5 +348,15 @@ namespace Tellma.Identity.Services.Provisioning
             Message = "Refused to {Operation} service account {ClientId} for tenant {TenantId} of client {CallerClientId}: another tenant or distribution owns it. The caller was answered as for an unknown id; the audit row names the owner.")]
         public static partial void ServiceAccountRefused(
             ILogger logger, string operation, string clientId, int? tenantId, string? callerClientId);
+
+        /// <summary>A service-account call was refused for now, because its distribution's origin is not in the distribution-origin list.</summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="operation">What the caller asked for, <c>create</c>, <c>read</c> or <c>delete</c>.</param>
+        /// <param name="callerClientId">The calling client.</param>
+        /// <param name="origin">The caller's origin.</param>
+        [LoggerMessage(
+            Level = LogLevel.Warning,
+            Message = "Refused to {Operation} a service account for client {CallerClientId} for now: its origin {Origin} is not among the distribution API's audiences, because the distribution is being moved or registered. If this persists, that did not finish: run it again.")]
+        public static partial void DistributionMoving(ILogger logger, string operation, string? callerClientId, string origin);
     }
 }

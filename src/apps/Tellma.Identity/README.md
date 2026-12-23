@@ -152,6 +152,13 @@ and a machine principal). It may leave `tenantId` out; a tenant it does name mus
 that records no tenant, created before tenants were recorded, is reachable by the control plane alone,
 and every start logs a Warning naming it.
 
+While a distribution is being moved to another origin, its service accounts and its backend client are
+on different origins for a moment, and for longer if the move failed part way. A distribution whose
+origin is not in the distribution-origin list is therefore answered `503`, with a Warning in the log,
+when it creates an account or names one it is not found to own, so no account is created on the origin
+it is leaving and no delete is mistaken for done. The calls work again once the move is finished: the
+next start finishes a seeded distribution's, and onboarding it again an onboarded one's.
+
 The version is the API's own integer, not the engine's release. An additive change — a new endpoint,
 response member or optional request member — stays inside a version, and callers ignore response
 members they do not know. A breaking change is mapped as the next version beside the current one in
@@ -201,10 +208,12 @@ OpenIddict's own resource checks are turned off, and the refusal of a resource i
 | A control-plane client (one permitted `tellma_control_plane`) | its own permissions exactly, never the tenant pattern; with the control-plane scope on `client_credentials`, also any origin of the distribution-origin list, exactly |
 
 The distribution-origin list is the `tellma_api` scope's resources, which onboarding appends each
-distribution's origin to. Converging a distribution at a new origin retires the old one: the
-service accounts it created move with it (owner origin and audience), and the old origin leaves the
-list and the grants of the clients that call distribution APIs, unless another distribution's clients
-still carry it, which is logged as a Warning.
+distribution's origin to. Converging a distribution at a new origin retires the old one: the old
+origin leaves the list and the grants of the clients that call distribution APIs, and the service
+accounts the distribution created move with it (owner origin and audience), those that appeared
+during the move included. None of it happens while another distribution's clients still carry the
+origin, which is logged as a Warning. A distribution registered at the origin in the very moment it is
+being retired gets it back, also with a Warning.
 
 What was granted for a retired origin, or for a tenant's resource under it, is spent. The origin
 leaves the list and is recorded as retired in one write to the scope (`OriginRetirements`, property
@@ -215,12 +224,19 @@ its request, not of its approval. The token endpoint compares the two: a code, d
 token that carries an origin retired since is refused with `invalid_grant`, whether or not the
 request names a resource, and audited as `RetiredGrantRefused`. The client then authorizes again; no
 grant is ever moved to the new origin. An origin that is used again starts afresh: entries are never
-removed, so a grant or a remembered consent older than the retirement stays spent. A grant that
+removed, so a grant or a remembered consent older than the retirement stays spent, also when the
+origin was put back for a distribution that registered there meanwhile. A grant that
 carries no number is older than every retirement. Grants for other origins stand, also when the same
 user made them on the same authorization, and so do those for an origin another distribution still
 carries. Access tokens already issued lapse on their own (ten minutes by default), and no
-distribution API request checks any of this. The old origin is retired before the distribution's BFF
-client is rewritten, so a convergence that fails on the way retires it on its next run.
+distribution API request checks any of this. The distribution's BFF client is rewritten last, after
+the old origin is retired and its service accounts have moved, so a convergence that fails on the way
+finishes both on its next run.
+
+The authorization and device endpoints read the same record: they stamp each grant, and refuse with
+`invalid_target` a request for an origin that is out of use, one that was pushed before the retirement
+included. Machine requests keep no grant and are not compared with it: they are decided by the
+client's own permissions, which the retirement and the move take away.
 
 A device request's resources are carried into its codes. A token request against a stored grant
 narrows the access token alone (`NarrowAccessTokenAudienceHandler`); the rotated refresh token keeps
