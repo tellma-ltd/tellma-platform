@@ -1285,24 +1285,21 @@ describe('the report studio', () => {
       }
     });
 
-    it('says how to add a parameter only to a user who can, once the checks have found none', async () => {
+    it('says how to add a parameter only to a user who can, without waiting for the checks, whose landing then moves nothing', async () => {
       const hint = (): string | undefined => document.querySelector('[data-section="parameters"] .tm-studio-definition__hint')?.textContent?.trim();
       await readOnly('Chart');
       expect(document.querySelector('[data-section="parameters"]')).not.toBeNull();
       expect(hint()).toBeUndefined();
       TestBed.resetTestingModule();
 
-      // The checks wait for a browser that is never idle, so nothing says yet whether the report has parameters.
+      // The checks wait for a browser that is never idle, and the hint does not wait for them.
       const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
       try {
         await start();
         await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
         await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
         await tmSettle();
-        expect([document.querySelector('tm-studio-checks'), hint()]).toEqual([null, undefined]);
-        await (await studio()).addField('Name', 'Columns');
-        await tmSettleUntil(() => hint() !== undefined, 'the hint shows with the checks');
-        expect(hint()).toBe('Write @Name in the filter or an expression to add a parameter.');
+        expect([document.querySelector('tm-studio-checks'), hint()]).toEqual([null, 'Write @Name in the filter or an expression to add a parameter.']);
       } finally {
         idle.mockRestore();
       }

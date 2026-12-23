@@ -121,8 +121,9 @@ let nextId = 0;
     <!-- Parameters: a card per name the expressions hold, in order of appearance. -->
     <section class="tm-studio-definition__section" data-section="parameters" [attr.aria-labelledby]="id + '-parameters'">
       <ng-container *ngTemplateOutlet="headingTemplate; context: { section: 'parameters' }" />
-      <!-- How to add one, to a user who can, once the checks have found none. -->
-      @if (state.details.mode() !== 'view' && state.checks()?.cards()?.length === 0) {
+      <!-- How to add one, to a user who can. It shows until the checks find a parameter, not once they find none: they
+      land after the panel has drawn, and a hint that came with them would push down everything under it. -->
+      @if ((state.details.mode() !== 'view' || state.details.can.edit()) && (state.checks()?.cards() ?? []).length === 0) {
         <p class="tm-studio-definition__hint">{{ text('parameters.none') }}</p>
       }
       <tm-studio-parameters />

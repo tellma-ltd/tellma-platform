@@ -67,6 +67,10 @@ test.describe('the studio of a report the user may not edit', () => {
     }
 
     // --- The open term's box, which holds the same expression in every engine; a drag in the button may have opened it ---
+    // A click the drag ended in opens or closes the box in the next render: read what it left once that has passed.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
     if ((await term.getAttribute('aria-expanded')) !== 'true') {
       await term.click();
     }
