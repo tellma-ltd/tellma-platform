@@ -35,6 +35,10 @@ export class TmGridCellAnnotations {
     bumpToken(rowId: TmRowId, columnId: string): number;
     clearInvalid(): void;
     currentToken(rowId: TmRowId, columnId: string): number;
+    heldInput(rowId: TmRowId, columnId: string): TmGridInvalidInput | null;
+    heldInputs(): readonly (TmGridCellRef & {
+        readonly entry: TmGridInvalidInput;
+    })[];
     invalidCells(): readonly TmGridCellRef[];
     readonly invalidCount: Signal<number>;
     invalidInput(rowId: TmRowId, columnId: string): TmGridInvalidInput | undefined;

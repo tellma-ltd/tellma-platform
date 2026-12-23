@@ -198,7 +198,12 @@ describe('tm-grid recovery of its editing code', () => {
       rethrowApplicationErrors: false,
     });
     // The chunks load over the real clock; everything after it runs on the fake one.
-    await import('@tellma/core-ui/grid-editing');
+    // Loaded here first, so that the waits below never time a cold load on a busy machine.
+    await Promise.all([
+      import('@tellma/core-ui/grid-editing'),
+      import('./internal/grid-deferred'),
+      import('./internal/grid-recovery'),
+    ]);
     fixture = TestBed.createComponent(RecoveryHost);
     await fixture.whenStable();
     // The band asks for the recovery's own chunk as it renders.
@@ -319,6 +324,26 @@ describe('tm-grid recovery of its editing code', () => {
     expect(fixture.componentInstance.model()[0]!.agentId).toBe(12);
   });
 
+  it('undoing a Discard brings back the text typed first, not a blank cell', async () => {
+    await draft('Bob');
+    press('ArrowUp');
+    await pass();
+    await draft('Dana');
+    await pass(1000);
+    await pass(2000);
+    await pass(4000);
+    button('Discard').click();
+    await pass();
+    const grid = fixture.componentInstance.grid();
+    expect(fixture.componentInstance.model()[0]!.agentId).toBe(11);
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true }),
+    );
+    await pass();
+    expect([fixture.componentInstance.model()[0]!.agentId, cell(0, 0)]).toEqual([null, 'Bob']);
+    expect(grid.heldCells()).toMatchObject([{ rowId: 1, column: 'agentId' }]);
+  });
+
   it('an undone commit is not redone: its lookup is withdrawn, so nothing would hold the cleared value', async () => {
     const chord = (key: string): void => {
       document.activeElement!.dispatchEvent(
@@ -421,13 +446,14 @@ describe('tm-grid recovery when its own chunk fails, or is not wanted', () => {
         : Promise.reject(new Error('The file did not arrive.')),
     );
     const failure = signal<unknown>(new Error('The editing code failed.'));
+    const pendingCount = signal(0);
     @Component({
       imports: [ɵTmGridRecoveryBand],
       template: `<tm-grid-recovery-band [core]="core" />`,
     })
     class BandHost {
       /** The grid, as far as the band reads it. */
-      readonly core = { editingFailure: failure } as unknown as ɵTmGridRecoverySource;
+      readonly core = { editingFailure: failure, pendingCount } as unknown as ɵTmGridRecoverySource;
     }
     // The parts take the grid's loader of lazy files; this one loads what the test says.
     const { recovery } = ɵtmGridDeferredParts((() => load) as unknown as typeof ɵtmReloading);
@@ -442,6 +468,92 @@ describe('tm-grid recovery when its own chunk fails, or is not wanted', () => {
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toBe('Recovered');
+    });
+  });
+});
+
+describe('tm-grid recovery when its chunk and the editing code both fail as the grid opens for editing', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('tries again by itself while entity text waits, one attempt at a time, until the text is looked up', async () => {
+    let online = false;
+    const recovery = vi.fn(() =>
+      online ? import('./internal/grid-recovery') : Promise.reject(new Error('The file did not arrive.')),
+    );
+    await import('./internal/grid-recovery');
+    const loader = new FlakyLoader();
+    TestBed.configureTestingModule({
+      providers: [
+        provideTellmaUi(),
+        {
+          provide: ɵTM_GRID_DEFERRED,
+          useValue: () =>
+            Promise.resolve(ɵtmGridDeferredParts((() => recovery) as unknown as typeof ɵtmReloading)),
+        },
+        { provide: ɵTM_GRID_EDITING_LOADER, useValue: loader.load },
+        { provide: ErrorHandler, useValue: { handleError: () => undefined } },
+      ],
+      rethrowApplicationErrors: false,
+    });
+    // --- A read-only grid with its deferred parts here, then opened for editing with the network down ---
+    const fixture = TestBed.createComponent(RecoveryHost);
+    fixture.componentInstance.readonly.set(true);
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fixture.whenStable();
+    expect([recovery.mock.calls.length, loader.calls]).toEqual([0, 0]);
+    fixture.componentInstance.readonly.set(false);
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(recovery).toHaveBeenCalled();
+      expect(loader.calls).toBe(1);
+    });
+    await fixture.whenStable();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pass = async (ms = 0): Promise<void> => {
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    const root = fixture.nativeElement as HTMLElement;
+    const model = (): readonly Line[] => fixture.componentInstance.model();
+
+    // --- Both failed, and nothing waits: nothing more is asked for ---
+    await pass(60_000);
+    expect(loader.calls).toBe(1);
+
+    // --- Entity text waits: one attempt a round ---
+    root.querySelector<HTMLElement>('.tm-grid__scroller')!.focus();
+    const press = (key: string): void => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    };
+    press('ArrowDown');
+    await pass();
+    press('F2');
+    await pass(); // the draft's own attempt fails before its text is committed
+    const input = root.querySelector<HTMLInputElement>('input[data-tm-draft]')!;
+    input.value = 'Bob';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    // As Save or a click elsewhere commits it, which asks for nothing itself.
+    const typed = loader.calls;
+    fixture.componentInstance.grid().commitEdit();
+    await pass();
+    expect([model()[0]!.agentId, loader.calls]).toEqual([null, typed]);
+    for (let round = 0; round < 3; round++) {
+      await pass(4000);
+      await pass();
+    }
+    expect([loader.calls, loader.most]).toEqual([typed + 3, 1]);
+
+    // --- Both files load again: the text is looked up with no further gesture ---
+    online = true;
+    loader.works = true;
+    await pass(4000);
+    await vi.waitFor(async () => {
+      await pass(100);
+      expect(model()[0]!.agentId).toBe(12);
     });
   });
 });

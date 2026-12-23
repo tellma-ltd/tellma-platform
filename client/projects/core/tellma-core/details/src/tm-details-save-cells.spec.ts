@@ -529,6 +529,19 @@ describe("the details save flow over a child grid's cells", () => {
     expect(written().flatMap((record) => (record['contacts'] as TmJsonObject[]).map((contact) => contact['amount']))).toEqual(['12.50', null]);
   });
 
+  it('a grid that goes away with text rejected over an empty cell leaves the record unchanged: clean, no draft, and nothing to save', async () => {
+    const grid = await editContacts();
+    const key = TmTestCellsLayout.latest!.record.source.draftKey()!;
+    await type(grid, 1, 1, 'abc');
+    await tmSettleUntil(() => TestBed.inject(TmDrafts).load(key) !== undefined, 'the draft is written');
+    TmTestCellsLayout.latest!.shown.set(false);
+    await tmSettle();
+    expect(await (await page()).getNotice()).toBe("1 change couldn't be carried over.");
+    expect([details().dirty(), TestBed.inject(TmDrafts).load(key)]).toEqual([false, undefined]);
+    await details().save();
+    expect([details().mode(), written()]).toEqual(['view', []]);
+  });
+
   it('commits the text of an open editor before it checks, by the shortcut', async () => {
     const grid = await editContacts();
     await grid.openEditor(0, 1, 'type', '99');

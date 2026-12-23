@@ -11,7 +11,7 @@
 // than its types, so the chunk shares nothing with the entry point.
 
 import { NgComponentOutlet } from '@angular/common';
-import { Component, effect, input, signal, untracked, type Type } from '@angular/core';
+import { Component, effect, input, signal, type Type } from '@angular/core';
 
 import { ɵTmGridContextMenu } from './grid-context-menu';
 import type { ɵTmGridRecoverySource } from './grid-core';
@@ -22,12 +22,17 @@ import { ɵTmGridTouchHandles } from './touch-handles';
 /** Loads the recovery's chunk, through the grid's own loader of lazy files, which it hands to the parts. */
 let loadRecovery: () => Promise<typeof import('./grid-recovery')>;
 
+/** The wait, in ms, before the band loads the editing code again itself, as the view waits when these parts failed. */
+const RETRY = 4000;
+
 /**
  * The status band until the editing code arrives: the recovery of a failed
  * load, from a chunk of its own. It asks for that chunk as it renders, which
  * only an editable grid's does, since the chunk has to be in memory before
- * the network fails; if the chunk itself fails, it asks again each time the
- * editing code fails, and the other parts work without it.
+ * the network fails. Opening a grid for editing asks for both files at once,
+ * though, so both can fail: while entity text waits, it then loads the
+ * editing code again itself every few seconds, and asks for its chunk again
+ * after each failure. The other parts work without it.
  */
 @Component({
   selector: 'tm-grid-recovery-band',
@@ -47,13 +52,18 @@ export class ɵTmGridRecoveryBand {
   protected readonly recovery = signal<Type<unknown> | null>(null);
 
   constructor() {
-    effect(() => {
-      this.core().editingFailure();
-      if (untracked(this.recovery) === null) {
+    effect((onCleanup) => {
+      const core = this.core();
+      if (this.recovery() === null) {
         loadRecovery().then(
           (chunk) => this.recovery.set(chunk.ɵTmGridRecovery),
           () => undefined,
         );
+        if (core.editingFailure() !== null && core.pendingCount() > 0) {
+          // Its failure runs this effect again, and so does the recovery's arrival, which ends the wait.
+          const retry = setTimeout(() => core.loadEditing(), RETRY);
+          onCleanup(() => clearTimeout(retry));
+        }
       }
     });
   }

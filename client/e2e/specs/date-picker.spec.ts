@@ -140,6 +140,23 @@ test.describe('the first open on a slow connection', () => {
     });
   }
 
+  test('opened by its button and loading, a second press on it closes it inside a focusable region @cross-engine', async ({
+    page,
+  }) => {
+    await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const { button } = field(page);
+    // An app's main region and a dialog take focus this way. WebKit gives them the focus of a press on
+    // a button that has no tabindex; the calendar's button has one, so it keeps its own.
+    await button.evaluate(
+      (element) => (element.closest('tm-date-picker')!.parentElement!.tabIndex = -1),
+    );
+    await button.click();
+    await expect(shell(page)).toBeVisible();
+    await button.click();
+    await expect(shell(page)).toHaveCount(0);
+  });
+
   test('opened by its button, it closes as Tab moves on, and a late calendar takes no focus', async ({
     page,
   }) => {

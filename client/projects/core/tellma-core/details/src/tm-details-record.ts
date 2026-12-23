@@ -349,6 +349,12 @@ export class TmDetailsRecordState<T> implements TmDetailsContext<T> {
   /** The draft writer, once the draft's chunk has started it in edit or create mode. Internal. */
   ɵdraft: TmDetailsDraftMark | null = null;
 
+  /**
+   * Whether the draft its key holds could not be opened, so nothing of this
+   * record may replace or clear it: it stays for a later open. Internal.
+   */
+  ɵdraftUnopened = false;
+
   /** Whether the record is gone, deleted or discarded with its snapshot, so the page remembers nothing of it. Internal. */
   ɵgone = false;
 

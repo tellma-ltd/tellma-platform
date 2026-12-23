@@ -71,15 +71,18 @@ export interface TmDetailsUnkeptCell {
  * @param model - The working copy.
  * @param base - The server copy when the edit began; `null` for none.
  * @param cells - The cells.
- * @returns The copy with them; the same rows where no cell changed.
+ * @returns The copy with them; the working copy itself when every cell has its earlier value already.
  */
 export function tmDetailsKept(model: TmJsonObject, base: TmJsonObject | null, cells: readonly TmDetailsUnkeptCell[]): TmJsonObject {
-  const kept: Record<string, TmJson> = { ...model };
+  let kept = model;
   const rows = (copy: TmJsonObject | null, json: string): readonly TmJsonObject[] => (copy?.[json] ?? []) as readonly TmJsonObject[];
   for (const { json, rowId, column } of cells) {
-    const stored = rows(base, json).find((row) => row['id'] === rowId);
-    if (stored !== undefined) {
-      kept[json] = rows(kept, json).map((row) => (row['id'] === rowId ? { ...row, [column]: stored[column] ?? null } : row));
+    const at = (copy: TmJsonObject | null): TmJsonObject | undefined => rows(copy, json).find((row) => row['id'] === rowId);
+    const stored = at(base);
+    const value = stored?.[column] ?? null;
+    // An unchanged record has to stay the same object, since that is what says it is unchanged.
+    if (stored !== undefined && (at(kept)?.[column] ?? null) !== value) {
+      kept = { ...kept, [json]: rows(kept, json).map((row) => (row['id'] === rowId ? { ...row, [column]: value } : row)) };
     }
   }
   return kept;
@@ -268,7 +271,8 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
   const write = (staged: readonly TmBlobDescriptor[]): void => {
     const fingerprint = untracked(contract);
     const mode = untracked(record.mode);
-    if (fingerprint === null || mode === 'view') {
+    // A draft that could not be opened is still there for a later open: nothing replaces it.
+    if (fingerprint === null || mode === 'view' || record.ɵdraftUnopened) {
       return;
     }
     const base = untracked(record.base) as TmJsonObject | null;
@@ -330,7 +334,7 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
       if (ready && record.dirty()) {
         written = true;
         untracked(() => write(staged));
-      } else if (written) {
+      } else if (written && !record.ɵdraftUnopened) {
         written = false;
         drafts.clear(key);
       }

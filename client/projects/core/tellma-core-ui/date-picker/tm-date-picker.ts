@@ -678,13 +678,17 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
    * Focus leaving the control, the input or the calendar button. While the
    * calendar's code loads, or once it has failed to, focus is still in one of
    * them. Once it moves on to another control the popup closes, or the
-   * calendar would arrive and take focus away from there.
+   * calendar would arrive and take focus away from there. A press on the
+   * button is not such a move, even in a browser that focuses no button on a
+   * press and gives focus to what the control sits in, such as the page's
+   * main region.
    */
   protected onFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget;
     if (
       next instanceof Element &&
       !this.hostElement.contains(next) &&
+      !next.contains(this.hostElement) &&
       next.closest(`#${this.popupId}`) === null
     ) {
       this.closePopup(false);
@@ -805,7 +809,7 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     if (untracked(this.popupOpen)) {
       this.closePopup(true);
     } else {
-      // Safari gives a pressed button no focus, which would leave Escape and the next Tab unheard
+      // Not every browser focuses a pressed button, which would leave Escape and the next Tab unheard
       // until the calendar arrives. The input is not focused instead: that raises a touch keyboard.
       (event.currentTarget as HTMLElement).focus({ preventScroll: true });
       this.openPopup();

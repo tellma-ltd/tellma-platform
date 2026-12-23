@@ -151,7 +151,8 @@ export class TmGridCellAnnotations {
   /**
    * Marks or unmarks a cell as awaiting an async resolution. `label` is the
    * text being resolved — displayed in the cell for the duration, so the
-   * user keeps seeing what they typed or pasted.
+   * user keeps seeing what they typed or pasted. A cell holds its text once:
+   * one that starts to wait is no longer invalid.
    */
   setPending(rowId: TmRowId, columnId: string, pending: boolean, label: string | null = null): void {
     const key = cellKey(rowId, columnId);
@@ -161,11 +162,31 @@ export class TmGridCellAnnotations {
     }
     const next = new Map(current);
     if (pending) {
+      this.setInvalid(rowId, columnId, null);
       next.set(key, { rowId, columnId, label });
     } else {
       next.delete(key);
     }
     this.pendingMap.set(next);
+  }
+
+  /**
+   * The text a cell holds in place of a value, as an undo restores it: its
+   * invalid input, or the text it waits for, whose lookup the later write
+   * withdraws — so it comes back as one that was never looked up.
+   */
+  heldInput(rowId: TmRowId, columnId: string): TmGridInvalidInput | null {
+    const rawText = this.pendingLabel(rowId, columnId);
+    return rawText === null
+      ? (this.invalidInput(rowId, columnId) ?? null)
+      : { rawText, reason: 'resolutionFailed' };
+  }
+
+  /** Every cell that holds a text in place of a value, invalid or waiting, with it. */
+  heldInputs(): readonly (TmGridCellRef & { readonly entry: TmGridInvalidInput })[] {
+    return [...this.invalidMap().values(), ...this.pendingMap().values()].map(
+      ({ rowId, columnId }) => ({ rowId, columnId, entry: this.heldInput(rowId, columnId)! }),
+    );
   }
 
   /** Drops every invalid input: the text goes, and each cell shows its value. */

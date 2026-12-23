@@ -542,7 +542,7 @@ describe('tm-date-picker while its calendar loads', () => {
       input.focus();
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
     } else {
-      // A scripted click moves no focus, as Safari's own click on a button does not.
+      // A scripted click moves no focus, as a press does not in a browser that focuses no button.
       toggle(input).click();
     }
     fixture.detectChanges();
@@ -630,6 +630,19 @@ describe('tm-date-picker while its calendar loads', () => {
     expect(popup(input)).toBeNull();
     expect(document.activeElement).toBe(next);
     next.remove();
+  });
+
+  it('opened by its button, it stays while focus goes to what the control sits in, so a second press closes it', async () => {
+    const { fixture, input } = await openLoading('button');
+    const region = input.closest('tm-date-picker')!.parentElement!;
+    region.tabIndex = -1;
+    region.focus();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(region);
+    expect(popup(input)).not.toBeNull();
+    toggle(input).click();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
   });
 
   it('opened by its button, it still gives way to the calendar, which takes focus', async () => {

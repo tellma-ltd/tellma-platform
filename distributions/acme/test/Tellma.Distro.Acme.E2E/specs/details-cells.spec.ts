@@ -20,9 +20,9 @@ import {
 // An invoice line whose cell holds no value to save (spec 0031 §4.1, §8.1):
 // an amount that is no number, which Save refuses from another tab and whose
 // summary item goes to; and a center typed while the grid's editing code
-// fails to load, alone or with the chunk of its recovery, which the grid
-// loads again by itself and then looks up. No
-// flow here saves, so every project shares one invoice.
+// fails to load, alone, with its recovery's chunk or with the grid's deferred
+// parts, which the grid loads again by itself and then looks up. No flow here
+// saves, so every project shares one invoice.
 
 /** The open invoice the flows edit, by serial number. */
 const INVOICE = 9;
@@ -30,8 +30,11 @@ const INVOICE = 9;
 /** The compiled definition of the grid's status bar, which marks the chunk that holds its editing code. */
 const EDITING_CODE = 'selectors:[["tm-grid-status-bar"]]';
 
-/** The compiled definition of the grid's context menu, which marks the chunk that also holds the recovery's band. */
+/** The compiled definition of the grid's context menu, which marks the chunk of its deferred parts, the recovery's band among them. */
 const DEFERRED_PARTS = 'selectors:[["tm-grid-context-menu"]]';
+
+/** The compiled definition of the recovery, which marks its own chunk. */
+const RECOVERY = 'selectors:[["tm-grid-recovery"]]';
 
 /** The texts the flows match, in each language. */
 const TEXT: Readonly<Record<AcmeLanguage, { amount: RegExp; discard: string; stalled: RegExp }>> = {
@@ -103,13 +106,18 @@ test.describe('an invoice line that holds no value to save', () => {
      *
      * @param page - The page.
      * @param also - The mark of another chunk to fail with it.
-     * @returns The queries of the requests for the editing code, and what ends the failure.
+     * @returns The queries of the requests for the editing code, how often the other chunk failed, and what ends the failure.
      */
     async function failEditingCode(
       page: Page,
       also?: string,
-    ): Promise<{ readonly asked: string[]; readonly restore: () => void }> {
+    ): Promise<{
+      readonly asked: string[];
+      readonly alsoFailed: () => number;
+      readonly restore: () => void;
+    }> {
       const asked: string[] = [];
+      let failed = 0;
       let down = true;
       await page.route(/\/chunk-[^/]+\.js(?:\?.*)?$/, async (route) => {
         const response = await route.fetch();
@@ -118,12 +126,14 @@ test.describe('an invoice line that holds no value to save', () => {
         if (editing) {
           asked.push(new URL(route.request().url()).search);
         }
-        if (down && (editing || (also !== undefined && text.includes(also)))) {
+        const other = also !== undefined && text.includes(also);
+        if (down && (editing || other)) {
+          failed += other ? 1 : 0;
           return route.abort('internetdisconnected');
         }
         return route.fulfill({ response });
       });
-      return { asked, restore: () => (down = false) };
+      return { asked, alsoFailed: () => failed, restore: () => (down = false) };
     }
 
     /**
@@ -172,21 +182,29 @@ test.describe('an invoice line that holds no value to save', () => {
       await expect(cell).toHaveText('No such center');
     });
 
-    test('the grid finds its way back when the chunk of its recovery failed too', async ({
-      page,
-      cast,
-    }) => {
-      const code = await failEditingCode(page, DEFERRED_PARTS);
-      const { cell } = await typeCenter(page, cast.admin);
-      // --- Neither file arrived: the text waits, and nothing can say so yet ---
-      await expect(page.locator('tm-grid-recovery')).toHaveCount(0);
+    for (const [name, chunk] of [
+      ["its recovery's chunk", RECOVERY],
+      ['its deferred parts', DEFERRED_PARTS],
+    ] as const) {
+      test(`the grid finds its way back when ${name} failed too`, async ({ page, cast }) => {
+        const code = await failEditingCode(page, chunk);
+        const { cell } = await typeCenter(page, cast.admin);
+        // --- Both files failed, and failed again while the text waits: it stays, and nothing can say so yet ---
+        const failures = { editing: code.asked.length, other: code.alsoFailed() };
+        await expect
+          .poll(() => code.asked.length, { timeout: 20_000 })
+          .toBeGreaterThan(failures.editing);
+        await expect.poll(code.alsoFailed, { timeout: 20_000 }).toBeGreaterThan(failures.other);
+        await expect(page.locator('tm-grid-recovery')).toHaveCount(0);
+        await expect(cell).toHaveText('No such center');
 
-      // --- The network is back: the grid gets its deferred chunk by itself, whose recovery loads the code ---
-      code.restore();
-      await expect(page.locator('tm-grid-status-bar')).toBeVisible({ timeout: 20_000 });
-      await expect(cell).toHaveClass(/tm-grid__cell--error/);
-      await expect(cell).toHaveText('No such center');
-    });
+        // --- The network is back: the grid loads both by itself and looks the text up ---
+        code.restore();
+        await expect(page.locator('tm-grid-status-bar')).toBeVisible({ timeout: 20_000 });
+        await expect(cell).toHaveClass(/tm-grid__cell--error/);
+        await expect(cell).toHaveText('No such center');
+      });
+    }
 
     test('once every attempt has failed, Discard puts the center back', async ({
       page,

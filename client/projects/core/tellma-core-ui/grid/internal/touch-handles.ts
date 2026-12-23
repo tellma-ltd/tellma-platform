@@ -29,8 +29,9 @@ interface HandlePositions {
   readonly end: HandlePoint | null;
 }
 
-function samePoint(a: HandlePoint | null, b: HandlePoint | null): boolean {
-  return a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+/** Whether two positions are the same; an absent one is the same as another absent one. */
+function samePoint(a?: HandlePoint | null, b?: HandlePoint | null): boolean {
+  return a?.x === b?.x && a?.y === b?.y;
 }
 
 /**
@@ -151,13 +152,7 @@ export class ɵTmGridTouchHandles {
       }
     }
     const current = untracked(this.positions);
-    const unchanged =
-      current === next ||
-      (current !== null &&
-        next !== null &&
-        samePoint(current.start, next.start) &&
-        samePoint(current.end, next.end));
-    if (!unchanged) {
+    if (!samePoint(current?.start, next?.start) || !samePoint(current?.end, next?.end)) {
       this.positions.set(next);
     }
   }
