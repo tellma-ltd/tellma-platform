@@ -45,12 +45,6 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
     retry: 'إعادة المحاولة',
     stepUp: 'سيطلب منك الحفظ تأكيد هويتك.',
     dismiss: 'إغلاق',
-    discard: {
-      title: 'تجاهل التغييرات؟',
-      message: 'ستُفقد تغييراتك على هذا السجل.',
-      confirm: 'تجاهل التغييرات',
-      keep: 'متابعة التعديل',
-    },
     outsideFilter: 'لا تشمل صلاحية «{permission}» الممنوحة لك هذا السجل.',
     readOnly: 'للقراءة فقط',
     hasErrors: '{label}، يحتوي على أخطاء',
@@ -104,6 +98,12 @@ export const TM_DETAILS_STRINGS_AR: TmStringTree = {
       message: 'في هذا السجل تغييرات غير محفوظة، وستُفقد إذا غادرت الآن.',
       discard: 'تجاهل التغييرات',
       stay: 'البقاء',
+    },
+    discard: {
+      title: 'تجاهل التغييرات؟',
+      message: 'ستُفقد تغييراتك على هذا السجل.',
+      confirm: 'تجاهل التغييرات',
+      keep: 'متابعة التعديل',
     },
   },
   detailsActions: {

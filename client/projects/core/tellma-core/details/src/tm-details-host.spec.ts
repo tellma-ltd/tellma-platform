@@ -12,7 +12,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, ɵTmChunkRecovery } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
@@ -22,6 +22,7 @@ import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/r
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import { injectTmDetails } from './tm-details-context';
 import { TmDetailsController } from './tm-details-controller';
+import { ɵtmDetailsDialogsLoader } from './tm-details-dialogs';
 import { TmDetailsKit } from './tm-details-kit';
 import { TM_DETAILS_RECORD } from './tm-details-record';
 
@@ -411,6 +412,7 @@ describe('the details host', () => {
     expect(await page.getBadges()).toEqual(['Active', 'Unsaved changes']);
 
     await page.click('cancel');
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     let confirm = await root.getHarness(TmConfirmHarness);
     expect([await confirm.getTitle(), await confirm.getMessage()]).toEqual(['Discard changes?', 'Your changes to this record will be lost.']);
     expect(await confirm.getChoiceLabels()).toEqual(['Discard changes', 'Keep editing']);
@@ -420,12 +422,40 @@ describe('the details host', () => {
     expect([await page.getMode(), latest()!.details.dirty()]).toEqual(['edit', true]);
 
     await page.click('cancel');
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     confirm = await root.getHarness(TmConfirmHarness);
     await confirm.choose('Discard changes');
     await tmSettle();
     expect(await page.getMode()).toBe('view');
     expect(latest()!.details.model()['name1']).toBe('Customer 5');
     expect(customerCalls().map((call) => call.route)).toEqual(['customers/get']);
+  });
+
+  it("keeps the edit and says why when Cancel's question cannot load, and asks once it can", async () => {
+    const load = ɵtmDetailsDialogsLoader.load;
+    onTestFinished(() => void (ɵtmDetailsDialogsLoader.load = load));
+    ɵtmDetailsDialogsLoader.load = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    await start();
+    const page = await openCustomer(5);
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    await page.click('edit');
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
+    await tmSettle();
+
+    await page.click('cancel');
+    await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter says why');
+    expect(present.mock.calls[0]).toMatchObject([{ kind: 'offline' }, { kind: 'action' }]);
+    expect([await page.getMode(), latest()!.details.model()['name1']]).toEqual(['edit', 'Renamed']);
+    // The load's failure is no failed write: the page context lists none.
+    expect(TestBed.inject(TmPageContexts).current()?.errors()).toEqual([]);
+
+    ɵtmDetailsDialogsLoader.load = load;
+    await page.click('cancel');
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
+    const confirm = await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmConfirmHarness);
+    expect(await confirm.getTitle()).toBe('Discard changes?');
+    await confirm.choose('Keep editing');
   });
 
   it('holds the record under the bar on Refresh, with Edit disabled, and keeps its layout when the read lands', async () => {

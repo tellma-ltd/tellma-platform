@@ -72,18 +72,8 @@ export class TmGridNav {
 
   /** Re-clamps the active cell after the extents changed (reconcile). */
   reclamp(): void {
-    const active = untracked(this.activeCellSignal);
-    if (active === null) {
-      return;
-    }
-    if (untracked(() => this.model.viewRowCount()) === 0 || untracked(() => this.model.columnCount()) === 0) {
-      this.activeCellSignal.set(null);
-      return;
-    }
-    const clamped = this.clamp(active);
-    if (clamped.row !== active.row || clamped.col !== active.col) {
-      this.activeCellSignal.set(clamped);
-    }
+    this.follow('row', -1);
+    this.follow('col', -1);
   }
 
   /**

@@ -44,7 +44,6 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     linkCopyFailed: 'تعذّر نسخ الرابط',
     results: '{count, plural, one {نتيجة واحدة} two {نتيجتان} few {# نتائج} other {# نتيجة}}',
     resultsAtLeast: '{count}+ نتيجة',
-    offline: 'أنت غير متصل',
     noData: 'لا يوجد شيء هنا بعد',
     noDataMessage: 'أضف واحدًا للبدء.',
     noMatches: 'لا توجد نتائج مطابقة',

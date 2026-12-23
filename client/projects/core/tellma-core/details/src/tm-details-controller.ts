@@ -24,7 +24,6 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type Navigation, Router } from '@angular/router';
-import { TmConfirm } from '@tellma/core-ui/confirm';
 import {
   TmApiError,
   type TmDetailsDeclaration,
@@ -55,6 +54,7 @@ import { TmDrafts } from '@tellma/core/drafts';
 import { ɵtmLoad } from '@tellma/core/entity';
 
 import type { TmDetailsCrumb, TmDetailsEditOptions, TmDetailsMode, TmDetailsRefreshOptions, TmDetailsStatus, TmDetailsUpdateOptions } from './tm-details-context';
+import { TmDetailsDialogs } from './tm-details-dialogs';
 import type { TmDetailsDraftHost } from './tm-details-draft';
 import { tmDetailsChildLink, tmDetailsCloneStrip, tmDetailsCreateModel, type TmDetailsDraftFate, tmDetailsDraftFate } from './tm-details-model';
 import type { TmDetailsPaging, TmDetailsPagingHost } from './tm-details-paging';
@@ -566,6 +566,12 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** The record's mode; `view` while no record shows. */
   readonly mode: Signal<TmDetailsMode> = computed(() => this.#record()?.mode() ?? 'view');
 
+  /** Whether the record on screen is the routed one, with its data. */
+  readonly #shown = computed(() => {
+    const record = this.#record();
+    return record !== null && record.landed() && record.key === this.#routed().key;
+  });
+
   /** The read's state: `loading`, `ready` or `error`. */
   readonly status: Signal<TmDetailsStatus> = computed(() => {
     const record = this.#record();
@@ -577,14 +583,8 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
       // A failed read under the edit of a landed record keeps the edit; any other shows the error state.
       return record !== null && record.landed() && record.mode() !== 'view' ? 'ready' : 'error';
     }
-    if (read === 'error') {
-      // A failure the edit answered: the record stays on screen.
-      return record !== null && record.landed() && record.key === this.#routed().key ? 'ready' : 'loading';
-    }
-    if (read === 'loading' || read === 'reloading') {
-      return 'loading';
-    }
-    return record !== null && record.landed() && record.key === this.#routed().key ? 'ready' : 'loading';
+    // A failure the edit answered counts as no read: the record stays on screen.
+    return read !== 'loading' && read !== 'reloading' && this.#shown() ? 'ready' : 'loading';
   });
 
   /** The read's failure, while the error state shows. */
@@ -592,11 +592,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     if (this.status() !== 'error') {
       return null;
     }
-    const failure = this.#layoutFailure();
-    if (failure !== null) {
-      return failure;
-    }
-    return apiErrorOf(this.#read.error());
+    return this.#layoutFailure() ?? apiErrorOf(this.#read.error());
   });
 
   /** A refresh that failed while the record is edited, which the status strip shows; `null` otherwise. */
@@ -616,10 +612,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * Whether a quiet read runs over the record on screen, which leaves every
    * control as it was, Edit included. Internal.
    */
-  readonly ɵrereading: Signal<boolean> = computed(() => {
-    const record = this.#record();
-    return this.reading() && !this.loud() && record !== null && record.landed() && record.key === this.#routed().key;
-  });
+  readonly ɵrereading: Signal<boolean> = computed(() => this.reading() && !this.loud() && this.#shown());
 
   /** The pager through the search results the page was opened from, once its chunk has loaded; `null` elsewhere. Internal. */
   readonly ɵpaging = signal<TmDetailsPaging | null>(null);
@@ -699,18 +692,13 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /** Focuses the Edit button, once the frame renders it. */
   ɵfocusEdit: () => void = () => undefined;
 
-  /** The server copy's display name, as a signal of parts, for the title. */
+  /** The server copy's display name, as signals of its parts and its text, for the title. */
   readonly #recordName = computed(() => {
     const record = this.#record();
-    const entity = record?.entity();
-    return record === null || entity === undefined ? null : this.#names.parts(record.source.entity, entity as TmJsonObject);
-  });
-
-  /** The server copy's display name, as text. */
-  readonly #recordText = computed(() => {
-    const record = this.#record();
-    const entity = record?.entity();
-    return record === null || entity === undefined ? null : this.#names.of(record.source.entity, entity as TmJsonObject);
+    const entity = record?.entity() as TmJsonObject | undefined;
+    return record === null || entity === undefined
+      ? null
+      : { parts: this.#names.parts(record.source.entity, entity), text: this.#names.of(record.source.entity, entity) };
   });
 
   /** The routed record's cached display name, for a fresh open and the error state. */
@@ -740,14 +728,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     }
     const name = this.#recordName();
     if (name !== null && this.status() !== 'error') {
-      return { parts: name(), text: this.#recordText()?.() ?? '' };
+      return { parts: name.parts(), text: name.text() };
     }
     const cached = this.#cachedName();
     const parts = cached?.parts() ?? null;
     if (parts !== null) {
       return { parts, text: cached?.text() ?? '' };
     }
-    return this.status() === 'error' ? { parts: null, text: this.#entities.label(source.entity)() } : { parts: null, text: '' };
+    return { parts: null, text: this.status() === 'error' ? this.#entities.label(source.entity)() : '' };
   });
 
   /** Why Edit is disabled for a fact the user can act on, or `null`. */
@@ -1786,20 +1774,16 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   /**
    * Asks whether to discard the changes.
    *
-   * @returns Whether the user chose to discard them.
+   * @returns Whether the user chose to discard them; `false` when the question could not load, which the presenter says.
    */
-  async #discard(): Promise<boolean> {
-    const text = (key: string): string => this.#l10n.ɵtext(`tm.details.discard.${key}`)();
-    const answer = await this.#injector.get(TmConfirm).ask<'discard' | 'keep'>({
-      title: text('title'),
-      message: text('message'),
-      choices: [
-        { key: 'discard', label: text('confirm'), variant: 'ghost' },
-        { key: 'keep', label: text('keep'), variant: 'primary' },
-      ],
-      initialFocus: 'keep',
-    });
-    return answer === 'discard';
+  #discard(): Promise<boolean> {
+    return this.#injector
+      .get(TmDetailsDialogs)
+      .ɵdiscard()
+      .catch((error: TmApiError) => {
+        void this.#present(error, 'action');
+        return false;
+      });
   }
 
   /**
@@ -2015,7 +1999,7 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * @param kind - What failed.
    * @param more - Whether a create failed, and what Try again runs, when the dialog offers it.
    */
-  async #present(error: TmApiError, kind: 'read' | 'save', more?: { readonly create?: boolean; readonly retry?: () => void }): Promise<void> {
+  async #present(error: TmApiError, kind: 'read' | 'save' | 'action', more?: { readonly create?: boolean; readonly retry?: () => void }): Promise<void> {
     if (kind === 'save') {
       // Spec 0031 §16: the page context lists the last write's failure, with its trace id.
       this.ɵwrote(error);

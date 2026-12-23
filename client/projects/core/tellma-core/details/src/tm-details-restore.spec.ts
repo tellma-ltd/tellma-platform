@@ -897,6 +897,7 @@ describe('the details restore', () => {
     expect(await harness.getNotice()).toBe('Your last save may have finished. Check the record before saving again.');
 
     await harness.click('cancel');
+    await tmSettleUntil(() => document.querySelector('tm-confirm-content') !== null, 'the question opens');
     await (await TestbedHarnessEnvironment.documentRootLoader(router.fixture).getHarness(TmConfirmHarness)).choose('Discard changes');
     await tmSettleUntil(() => layout().details.mode() === 'view', 'the edit ends');
     await harness.click('edit');
