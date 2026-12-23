@@ -148,9 +148,6 @@ const IGNORE = '';
 /** The modes in the order the step offers them; each one's label's key is its name in lower case. */
 const MODES: readonly ɵTmImportMode[] = ['Insert', 'Update', 'Upsert'];
 
-/** The sheets' statuses with a label of their own, whose key is `sheet` and the status; any other sheet reads as an ignored one. */
-const SHEET_STATUS: readonly string[] = ['Parent', 'Child', 'Manifest', 'Duplicate'];
-
 /** The columns' statuses that import nothing; each one's label's key is `column` and the status. */
 const COLUMN_STATUS: readonly string[] = ['Ignored', 'Duplicate', 'ServerOwned'];
 
@@ -416,7 +413,7 @@ export class ɵTmImportCheck {
   /** The plan of the uploaded file; `null` before the first inspection. */
   protected readonly plan = computed(() => {
     const answer = this.model().answer();
-    return answer === null ? null : planOf(answer);
+    return answer && planOf(answer);
   });
 
   /** The columns table's lines: each column of the imported sheets, with what it imports into or its choice. */
@@ -496,7 +493,8 @@ export class ɵTmImportCheck {
    * @returns The line.
    */
   protected sheetLabel(sheet: TmImportPlanSheet): string {
-    const status = this.text(`sheet${SHEET_STATUS.includes(sheet.status) ? sheet.status : 'Ignored'}`);
+    // Each status has its label, under `sheet` and the status.
+    const status = this.text(`sheet${sheet.status}`);
     return imports(sheet) ? `${status} · ${this.text('sheetRows', { n: sheet.rows })}` : status;
   }
 

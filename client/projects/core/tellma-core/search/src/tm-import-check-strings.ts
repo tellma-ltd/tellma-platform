@@ -45,7 +45,7 @@ export const ɵTM_IMPORT_CHECK_STRINGS_EN = {
   // A large file's import: it runs in the background, whole or in parts, or the file must be split.
   background: 'This file is large, so it imports in the background.',
   parts: 'This file is large, so it imports in the background, and its rows are saved in parts.',
-  split: 'This file is too large. Split it into smaller files.',
+  split: 'This file is too large. Split it into smaller files and import them here.',
   atomic: 'All or nothing',
   atomicHint: 'Save no row unless every row can be saved.',
   // The step's own button.
