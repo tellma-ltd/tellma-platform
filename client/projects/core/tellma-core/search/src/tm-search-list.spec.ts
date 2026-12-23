@@ -96,6 +96,18 @@ class TmTestResults {
   protected readonly search = injectTmSearch();
 }
 
+/**
+ * Makes the tab say whether it can go back, as the browser's own history
+ * would for these entries: the router's are the test's, so the browser knows
+ * none of them.
+ *
+ * @param can - Whether an entry sits before the current one.
+ */
+function tabGoesBack(can: boolean): void {
+  const spy = vi.spyOn(window.navigation, 'canGoBack', 'get').mockReturnValue(can);
+  onTestFinished(() => spy.mockRestore());
+}
+
 /** The rendered search host. */
 function host(): HTMLElement | null {
   return document.querySelector('tm-search-host');
@@ -250,6 +262,7 @@ describe('the drill-through list and the search hatch', () => {
     });
 
     it('shows the crumb of the page the drill came from, keeps it across its own changes, and steps back to it', async () => {
+      tabGoesBack(true);
       // The source page first, then the drill from it, as a report's drill-through opens the list.
       const { rig } = await open(() => '/17/customers?q=Customer');
       // The router follows the mock location's pops, as the app's does once it starts.
@@ -280,6 +293,85 @@ describe('the drill-through list and the search hatch', () => {
       await tmSettleUntil(() => address() === '/17/customers?q=Customer' && settled(), 'the crumb steps back');
       expect(back).toHaveBeenCalledTimes(1);
       expect((TestBed.inject(Location).getState() as { readonly tmDrill?: unknown } | null)?.tmDrill).toBeUndefined();
+    });
+
+    describe('after a change that pushed an entry', () => {
+      const SOURCE = '/17/customers?q=Customer';
+      const DRILL = { from: 42, fromUrl: SOURCE, fromTitle: 'Sales by customer', chips: [{ label: 'Currency', value: 'SAR' }] };
+      const crumb = (): HTMLAnchorElement => host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]')!;
+      const drill = (): unknown => (TestBed.inject(Location).getState() as { readonly tmDrill?: unknown }).tmDrill;
+
+      /**
+       * Opens the source page, drills from it into a list of two pages, and shows the second.
+       *
+       * @returns The rig, the list's first URL and its harness.
+       */
+      async function paged(): Promise<{ readonly rig: TmEntityRig; readonly list: string; readonly page: TmSearchPageHarness }> {
+        tabGoesBack(true);
+        const { rig } = await open(() => SOURCE, {}, undefined, (rig) => rig.api.respond('customers/query', answer(customers(60))));
+        TestBed.inject(Router).setUpLocationChangeListener();
+        const list = `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`;
+        await TestBed.inject(Router).navigateByUrl(list, { state: { tmDrill: DRILL } });
+        await tmSettleUntil(() => address() === list && settled(), 'the list settles');
+        const page = await TestbedHarnessEnvironment.loader(rig.router.fixture).getHarness(TmSearchPageHarness);
+        await (await page.getPager()).next();
+        await tmSettleUntil(() => address().includes('page=2') && settled(), 'the second page shows');
+        return { rig, list, page };
+      }
+
+      it('keeps the drill through a reload, whose crumb and chips stay and whose crumb opens the source page', async () => {
+        await paged();
+        const [url, state] = [address(), TestBed.inject(Location).getState() as TmJsonObject];
+        expect(state['tmDrill']).toEqual({ ...DRILL, back: false });
+
+        // A reload opens the same entry, with its state, in a new document.
+        TestBed.resetTestingModule();
+        const { rig } = await open(() => url, {}, state, (rig) => rig.api.respond('customers/query', answer(customers(60))));
+        expect([crumb().textContent?.trim(), crumb().getAttribute('href')]).toEqual(['Sales by customer', SOURCE]);
+        await tmSettleUntil(() => chipTexts().length === 1, 'the chips show');
+        expect(chipTexts()).toEqual(['Currency: SAR']);
+        expect(rig.api.calls().filter((call) => call.route === 'queryex/discover')).toEqual([]);
+
+        const back = vi.spyOn(TestBed.inject(Location), 'back');
+        crumb().click();
+        await tmSettleUntil(() => address() === SOURCE && settled(), 'the crumb opens the source page');
+        expect(back).not.toHaveBeenCalled();
+      });
+
+      it('opens the source page from the crumb, after a change that replaces the pushed entry too', async () => {
+        const { page } = await paged();
+        await (await page.getGrid())!.sortBy('Name', 'desc');
+        await tmSettleUntil(() => address().includes('order=') && settled(), 'the order lands');
+        expect(drill()).toEqual({ ...DRILL, back: false });
+
+        const back = vi.spyOn(TestBed.inject(Location), 'back');
+        crumb().click();
+        await tmSettleUntil(() => address() === SOURCE && settled(), 'the crumb opens the source page');
+        expect(back).not.toHaveBeenCalled();
+      });
+
+      it("steps through the list's pages on the browser's Back, and back to the source page from the first one's crumb", async () => {
+        const { list } = await paged();
+        const location = TestBed.inject(Location);
+        location.back();
+        await tmSettleUntil(() => address() === list && settled(), "the browser's Back shows the first page");
+        expect(drill()).toEqual(DRILL);
+
+        const back = vi.spyOn(location, 'back');
+        crumb().click();
+        await tmSettleUntil(() => address() === SOURCE && settled(), 'the crumb steps back');
+        expect(back).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('opens the source page from the crumb of a list that is the first entry of its tab, though entries follow it', async () => {
+      // A tab that duplicates the list without its history, then a second page and back: entries after, and none before.
+      tabGoesBack(false);
+      await open(() => `/17/list/customers${tmSearchTestPayload({ filter: 'CreditLimit > 0' })}`, {}, { tmDrill: { fromUrl: '/17/customers?q=Customer', fromTitle: 'Sales' } });
+      const back = vi.spyOn(TestBed.inject(Location), 'back');
+      host()!.querySelector<HTMLAnchorElement>('[data-tm-crumb]')!.click();
+      await tmSettleUntil(() => address() === '/17/customers?q=Customer' && settled(), 'the crumb opens the source page');
+      expect(back).not.toHaveBeenCalled();
     });
 
     it('leads a bare link, or a drill from another origin, to the reports', async () => {

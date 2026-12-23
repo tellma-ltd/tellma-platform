@@ -70,6 +70,9 @@ export interface TmSearchStateCreate {
   readonly label: string;
 }
 
+/** What an empty state's way out clears: the filters, the search text, or the tree, which leaves the rows as a list. */
+export type TmSearchStateClear = 'filters' | 'search' | 'tree';
+
 /** A state of the results region, in place of rows. */
 export type TmSearchRegionState =
   | {
@@ -79,6 +82,10 @@ export type TmSearchRegionState =
       readonly create: TmSearchStateCreate | null;
       /** The key of the message under the heading: the declaration's own, or the generic one. */
       readonly messageKey: string;
+    }
+  | {
+      /** A browse tree with no rows, while the user may read only some of the entity's: those may sit under rows they may not see. */
+      readonly kind: 'no-roots';
     }
   | {
       /** No rows the query matches. */
@@ -138,6 +145,13 @@ export type TmSearchRegionState =
           @if (shown.create; as create) {
             <a tmButton tmEmptyStateActions variant="primary" [routerLink]="create.href">{{ create.label }}</a>
           }
+        </tm-empty-state>
+      }
+      <!-- A tree with no root the user may see: the list shows the rows under the hidden ones. Its strings ship with the tree. -->
+      @case ('no-roots') {
+        <tm-empty-state size="panel" icon="inbox" [heading]="message('tm.searchTree.noRoots')">
+          {{ message('tm.searchTree.noRootsMessage') }}
+          <button tmButton tmEmptyStateActions type="button" (click)="clear.emit('tree')">{{ message('tm.searchTree.switchToList') }}</button>
         </tm-empty-state>
       }
       <!-- Nothing matches: clear the filters, else the search. -->
@@ -234,8 +248,8 @@ export class TmSearchState {
   /** The page's keys, whose live region says the error view once it loads; `null`, it is silent. */
   readonly speaker: InputSignal<TmSearchKeys | null> = input<TmSearchKeys | null>(null);
 
-  /** Emits when the user asks to clear the filters or the search text. */
-  readonly clear: OutputEmitterRef<'filters' | 'search'> = output<'filters' | 'search'>();
+  /** Emits when the user asks to clear the filters or the search text, or to leave the tree for the list. */
+  readonly clear: OutputEmitterRef<TmSearchStateClear> = output<TmSearchStateClear>();
 
   /** Emits when the user asks the error view to try again. */
   readonly retry: OutputEmitterRef<void> = output<void>();
@@ -275,7 +289,7 @@ export class TmSearchState {
 
   /**
    * A message by its key, in the active language: the no-data state's, which
-   * an entity's declaration may name.
+   * an entity's declaration may name, or one of a tree's own.
    *
    * @param key - The message's key.
    * @returns The message.
@@ -362,6 +376,9 @@ export function tmSearchStateMessage(l10n: TmLocalization, shown: TmSearchRegion
       return null;
     case 'no-data':
       return join(text('noData'), l10n.ɵtext(shown.messageKey)());
+    case 'no-roots':
+      // This heading is a sentence already.
+      return ['noRoots', 'noRootsMessage'].map((key) => l10n.ɵtext(`tm.searchTree.${key}`)()).join(' ');
     case 'no-matches':
       return join(text('noMatches'), text('noMatchesMessage'));
     case 'invalid-link':

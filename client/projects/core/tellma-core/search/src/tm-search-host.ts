@@ -88,7 +88,7 @@ import {
   ɵtmRetryInPlace,
   ɵtmRoutedTenant,
 } from '@tellma/core';
-import { TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
+import { TmConfirmations, TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
 import { tmPageStateKey, ɵtmStoredExpansion } from '@tellma/core/memory';
 import { TmBreakpoints, ɵtmControlSize } from '@tellma/core-ui';
 import { TmBadge, type TmBadgeTone } from '@tellma/core-ui/badge';
@@ -169,7 +169,7 @@ import {
 } from './tm-search-read';
 import { tmSearchExtraPaths, tmSearchPlan, tmSearchRequest, type TmSearchRequest } from './tm-search-request';
 import { tmSearchColumnsOf, tmSearchResolve, type TmSearchOpening, type TmSearchResolution } from './tm-search-resolve';
-import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearchRegionState } from './tm-search-state';
+import { TmSearchState as TmSearchStateView, tmSearchStateMessage, type TmSearchRegionState, type TmSearchStateClear } from './tm-search-state';
 import { ɵTM_SEARCH_STRINGS_EN } from './tm-search-strings';
 import { ɵTmSearchTabsMenu } from './tm-search-tabs-menu';
 import { ɵTmSearchTiles } from './tm-search-tiles';
@@ -1958,7 +1958,7 @@ export class TmSearchHost implements OnInit {
       const held = this.held();
       if (held.result !== null) {
         // A page past the end shows nothing while the last page with rows loads.
-        return held.result.set.rows.length > 0 || tmSearchLastPage(held.result) !== null ? null : this.#emptyState(answered(held.result.key));
+        return held.result.set.rows.length > 0 || tmSearchLastPage(held.result) !== null ? null : this.#emptyState(held.result.key);
       }
       // A tree too large to load at once shows nothing while its list loads in its place.
       if (held.failure?.error.kind === 'limit' && held.failure.key.request.tree === 'browse') {
@@ -2449,8 +2449,12 @@ export class TmSearchHost implements OnInit {
     }
     event.preventDefault();
     // The drill navigated here with its state, which the list's own address writes keep (spec 0034 §8.3).
-    // A click comes from a browser's document, so the window is there.
-    if (this.#drillState() && this.#window!.history.length > 1) {
+    // Past an entry the list pushed, the entry before is the list's own, and a tab may hold none before this one: the
+    // crumb then opens the source page. A click comes from a browser's document, so the window is there; only a
+    // browser without the Navigation API falls back on the history's length, which also counts the entries after.
+    const { history, navigation } = this.#window as { readonly history: History; readonly navigation?: Navigation };
+    const drill = this.#drillState();
+    if (drill && drill.back !== false && (navigation?.canGoBack ?? history.length > 1)) {
       this.#location.back();
     } else {
       void this.#router.navigateByUrl(this.#crumbUrl!);
@@ -2523,7 +2527,7 @@ export class TmSearchHost implements OnInit {
     this.lastOpened = this.#rowIdAt(link) ?? this.lastOpened;
     // The page remembers itself before the link opens the row here (spec 0030 §7.2).
     if (!newTab) {
-      this.#returns?.remember();
+      this.#returns?.open();
     }
     this.#reportOpen('link', newTab);
   }
@@ -2668,12 +2672,15 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * Clears what a no-matches state offers to clear: the filters, else the search text.
+   * Clears what an empty state offers to clear: the filters or the search
+   * text, or the tree, which leaves the rows as a list.
    *
    * @param what - What to clear.
    */
-  protected clear(what: 'filters' | 'search'): void {
-    if (what === 'search') {
+  protected clear(what: TmSearchStateClear): void {
+    if (what === 'tree') {
+      this.treeModel()?.setList(true);
+    } else if (what === 'search') {
       // A text change like the field's own, so the anchor restores the page from before the run.
       this.#text('', false);
     } else {
@@ -3285,7 +3292,7 @@ export class TmSearchHost implements OnInit {
       this.#window?.open(url, '_blank', 'noopener');
     } else {
       // The page remembers itself, then opens the row with its way back (spec 0030 §4.4, §15.1).
-      this.#returns?.remember();
+      this.#returns?.open();
       void this.#router.navigateByUrl(url, { state: this.openState() });
     }
     return true;
@@ -3503,19 +3510,22 @@ export class TmSearchHost implements OnInit {
     if (this.#leaving() || canonical === '' || normalize(canonical) === normalize(this.#location.path(true))) {
       return;
     }
-    // A list's replaced entry keeps the drill it came from, so its crumb still steps back to the source page; a pushed one does not.
-    const drill = history === 'replace' ? this.#drillState() : null;
-    void this.#router.navigateByUrl(canonical, { replaceUrl: history === 'replace', ...(drill !== null && { state: { tmDrill: drill } }) });
+    // A list's own entries keep the drill it came from, for the crumb and the chips after a reload too. The entry before a
+    // pushed one is the list's, not the source page, so it says there is no stepping back to it (spec 0034 §8.2).
+    const drill = this.#drillState();
+    const replaceUrl = history === 'replace';
+    void this.#router.navigateByUrl(canonical, { replaceUrl, ...(drill !== null && { state: { tmDrill: replaceUrl ? drill : { ...drill, back: false } } }) });
   }
 
   /**
    * The drill state the history entry carries in a drill-through list: the
-   * page the drill came from, which its crumb returns to, and the report
-   * it came from.
+   * page the drill came from, which its crumb returns to, the report it
+   * came from, and `back: false` on an entry the list pushed, whose entry
+   * before is not the source page.
    *
    * @returns The state, or `null` outside a list or for an entry with none.
    */
-  #drillState(): { readonly fromUrl: string; readonly fromTitle: string; readonly from?: TmJson } | null {
+  #drillState(): { readonly fromUrl: string; readonly fromTitle: string; readonly from?: TmJson; readonly back?: unknown } | null {
     // The entry's `tmDrill` (spec 0034 §8.2).
     const entry = this.mode === 'list' ? (this.#location.getState() as { readonly tmDrill?: unknown } | null) : null;
     const drill = entry?.tmDrill as { readonly fromUrl?: unknown; readonly fromTitle?: unknown } | undefined;
@@ -3601,14 +3611,20 @@ export class TmSearchHost implements OnInit {
   }
 
   /**
-   * The state of a result with no rows: no data when nothing narrows the
+   * The state of a result with no rows: no visible roots when the user may
+   * read only some rows of a browse tree, no data when nothing narrows the
    * query and inactive rows are excluded, else no matches with the way out
    * it offers.
    *
-   * @param query - The query.
+   * @param key - The key of the read the result answered.
    * @returns The state.
    */
-  #emptyState(query: TmSearchQuery): TmSearchRegionState {
+  #emptyState(key: TmSearchReadKey): TmSearchRegionState {
+    // Nothing narrows a browse tree, so only the user's grant can hide its rows; the cached access summary says so (spec 0030 §5.3).
+    if (key.request.tree === 'browse' && this.#permissions.filtered(this.descriptor().name, 'Read')()) {
+      return { kind: 'no-roots' };
+    }
+    const query = answered(key);
     const filtered = query.columnFilters !== undefined || query.filter !== undefined || query.custom !== undefined;
     if (!filtered && query.q === undefined && query.inactive !== true) {
       const create = this.create();
@@ -3915,8 +3931,9 @@ export class TmSearchHost implements OnInit {
   /**
    * Registers one of the declaration's page actions that does not act on
    * the selection: shown while its permission holds, and run in the host's
-   * injection context with the page's context. The host presents the run's
-   * API error, as the selection's run does for an action over the selection.
+   * injection context with the page's context, through the server's warnings
+   * and with the run's API error presented, as an action over the selection
+   * is.
    *
    * @param declared - The declared action.
    */
@@ -3934,7 +3951,15 @@ export class TmSearchHost implements OnInit {
         enabled: permitted,
         invoke: async () => {
           try {
-            await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], []));
+            // A warning the user confirms runs the action again with its key; a decline changes nothing (spec 0031 §9.3).
+            const answer = await this.#injector.get(TmConfirmations).run(
+              async ({ confirmations }) => {
+                await runInInjectionContext(this.#injector, () => declared.run(this.ɵcontext, [], confirmations));
+                return true;
+              },
+              { entity: untracked(this.descriptor).name },
+            );
+            return { outcome: answer ? 'done' : 'cancelled' };
           } catch (error) {
             // The dispatcher leaves an API error to the action (spec 0026 §9.5): the error presenter shows it, and the
             // rows stay as they are. Anything else is a fault the dispatcher reports.
@@ -3944,7 +3969,6 @@ export class TmSearchHost implements OnInit {
             void this.#presentFailure(error);
             return { outcome: 'failed', error };
           }
-          return { outcome: 'done' };
         },
       },
       this.#destroyRef,

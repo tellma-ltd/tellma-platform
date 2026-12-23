@@ -24,6 +24,7 @@ import {
   ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmPageState, tmPageStateKey } from '@tellma/core/memory';
+import { ɵtmDetailsPagingLoader } from '@tellma/core/details';
 import { TmFakeApi, TmFakeDiscover, TmPageContextHarness, TmSearchPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TM_DEVICE_TIME_ZONE, TmBreakpoints, type TmBreakpoint } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
@@ -655,6 +656,63 @@ describe('TmSearchHost', () => {
       await (await page.getGrid())!.activateRow(1);
       await tmSettleUntil(() => address() === '/17/customers/2', 'the second row opens');
       expect(location.getState()).toEqual(expect.objectContaining({ tmFrom: '/17/customers', tmPage: 1 }));
+    });
+
+    describe("the details page's pager", () => {
+      /** Whether a details page was up at each load of the pager's code, in order. */
+      let loads: boolean[];
+
+      beforeEach(() => {
+        loads = [];
+        const { load } = ɵtmDetailsPagingLoader;
+        ɵtmDetailsPagingLoader.load = () => {
+          loads.push(document.querySelector('tm-details-host') !== null);
+          return load();
+        };
+        onTestFinished(() => void (ɵtmDetailsPagingLoader.load = load));
+      });
+
+      it.each([
+        ['the open action', async () => void (await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 }))],
+        ["a click on the row's link", () => host()!.querySelectorAll<HTMLAnchorElement>('a.tm-search-host__link')[1]!.click()],
+      ])('starts loading as a row opens by %s, beside the navigation', async (_, act) => {
+        await open();
+        await tmSearchTestReturnLoads();
+        expect(loads).toEqual([]);
+        await act();
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
+        // The search page started it: no details page was up yet.
+        expect(loads[0]).toBe(false);
+      });
+
+      it('does not load as a declared row link opens', async () => {
+        await open('/17/customers', { customer: { ...CUSTOMER, rowLink: () => '/17/currencies' } });
+        await tmSearchTestReturnLoads();
+        host()!.querySelector<HTMLAnchorElement>('a.tm-search-host__link')!.click();
+        await tmSettleUntil(() => address() === '/17/currencies', 'the declared link opens');
+        expect(loads).toEqual([]);
+      });
+
+      it('does not load for a row the middle button opens in a new tab', async () => {
+        await open();
+        await tmSearchTestReturnLoads();
+        host()!
+          .querySelector('a.tm-search-host__link')!
+          .dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+        await tmSettle();
+        expect([address(), loads]).toEqual(['/17/customers', []]);
+      });
+
+      it('leaves the row opening when the load fails', async () => {
+        ɵtmDetailsPagingLoader.load = () => {
+          loads.push(false);
+          return Promise.reject(new Error('The chunk failed to load.'));
+        };
+        await open();
+        await tmSearchTestReturnLoads();
+        await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
+      });
     });
 
     it('preloads the target of a row under the pointer and of the highlighted row, and the create page', async () => {

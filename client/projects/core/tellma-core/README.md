@@ -1854,7 +1854,8 @@ export default class CustomerDetails {
   `() => import('./customer-rules')`, of a Signal Forms schema function. The page loads it beside
   the layout and renders the layout once both are in hand; the form applies it after the
   platform's rules, so it adds rules and never weakens one, and its imports of
-  `@angular/forms/signals` stay out of the first load. A failed load is the layout's failure.
+  `@angular/forms/signals` stay out of the first load. A load that fails, or that resolves
+  without rules, is the layout's failure: the error state shows, and Try again loads both.
 - **Images and files.** A `tm-field` over an image or a file edits it through the value editor:
   the file is checked against its kind when picked, a cover-square image is cropped, and the file
   uploads at once with a progress ring through the record's `TmUploads`, so Save waits until it
@@ -1967,7 +1968,7 @@ export default class CustomerDetails {
   primary actions stay usable as plain buttons and the trigger says the page is offline.
 - **Paging through search results.** A record the search page opened carries the page's state key
   and its list page in its navigation's state (`tmFrom`, `tmPage`); the host then loads the pager
-  in its own chunk and shows the record's position in the results ("52 / 293", "52 / 10,000+")
+  in its own chunk, which the search page starts loading as it opens the row, and shows the record's position in the results ("52 / 293", "52 / 10,000+")
   with Previous and Next, the page actions `details.previous` and `details.next` (Alt+PageUp,
   Alt+PageDown) in view mode. A step within the page pushes one history entry per record and
   remembers the search snapshot with the record highlighted; a step across an edge reads the

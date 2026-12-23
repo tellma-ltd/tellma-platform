@@ -34,6 +34,10 @@ export interface SearchText {
   readonly noMatches: string;
   /** The region's state when the entity has no rows at all. */
   readonly noData: string;
+  /** What a tree says to a reader who may see none of its roots. */
+  readonly noRoots: string;
+  /** That state's button, which shows the records as a list. */
+  readonly switchToList: string;
   /** The selection bar's count of one selected row, at the wider widths. */
   readonly oneSelected: string;
   /** The region's state when the address's filter expression is not valid. */
@@ -66,6 +70,8 @@ export const SEARCH_TEXT: Readonly<Record<AcmeLanguage, SearchText>> = {
     createdByMe: 'Created by me',
     noMatches: 'No matches',
     noData: 'Nothing here yet',
+    noRoots: 'No items are visible in this tree.',
+    switchToList: 'Switch to List',
     oneSelected: '1 item selected',
     invalidFilter: 'This filter expression is not valid',
     calculation: "A column or filter can't be calculated for some rows",
@@ -86,6 +92,8 @@ export const SEARCH_TEXT: Readonly<Record<AcmeLanguage, SearchText>> = {
     createdByMe: 'من إنشائي',
     noMatches: 'لا توجد نتائج مطابقة',
     noData: 'لا يوجد شيء هنا بعد',
+    noRoots: 'لا توجد عناصر ظاهرة في هذه الشجرة.',
+    switchToList: 'التبديل إلى القائمة',
     oneSelected: 'عنصر واحد محدد',
     invalidFilter: 'تعبير التصفية هذا غير صالح',
     calculation: 'يتعذّر حساب عمود أو عامل تصفية لبعض الصفوف',

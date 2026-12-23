@@ -126,14 +126,13 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     select: 'تحديد الصفوف',
     tooMany: 'حدّد {max, number} عنصر على الأكثر',
     confirmDelete: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}؟',
-    confirmDeleteTree:
-      'حذف {n, plural, one {عنصر واحد وكل ما تحته} two {عنصرين وكل ما تحتهما} few {# عناصر وكل ما تحتها} many {# عنصرًا وكل ما تحتها} other {# عنصر وكل ما تحتها}}؟',
+    confirmDeleteTree: 'حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}} مع الفروع؟',
     cannotUndo: 'لا يمكن التراجع عن ذلك.',
     activated: 'تم تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
     deactivated: 'تم إلغاء تنشيط {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
     deleted: 'تم حذف {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
     ran: 'تم تنفيذ {action} على {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}.',
-    notFound: '{n, plural, one {عنصر واحد لم يعد موجودًا} two {عنصران لم يعودا موجودين} few {# عناصر لم تعد موجودة} many {# عنصرًا لم يعد موجودًا} other {# عنصر لم يعد موجودًا}}',
+    notFound: 'لم يُعثر على {n, plural, one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}',
     notFoundMessage: 'حُذفت، أو لم يعد بإمكانك رؤيتها. لم يتغيّر شيء.',
     inUse: '{n, plural, one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}} قيد الاستخدام',
     inUseMessage: 'تستخدمها سجلات أخرى، لذا لم يُحذف شيء.',
@@ -147,6 +146,9 @@ export const TM_SEARCH_STRINGS_AR: TmStringTree = {
     contextLegend: 'الصفوف الرمادية أصول للنتائج المطابقة.',
     inactive: '(غير نشط)',
     inactiveLegend: 'الصفوف الرمادية غير نشطة، وتظهر لأجل الصفوف النشطة تحتها.',
+    noRoots: 'لا توجد عناصر ظاهرة في هذه الشجرة.',
+    noRootsMessage: 'جرّب التبديل إلى القائمة لرؤية السجلات المتاحة لك.',
+    switchToList: 'التبديل إلى القائمة',
   },
   // Excel export and import: the Export and Import controls, the import
   // dialog with its check step, and the import result view, which the

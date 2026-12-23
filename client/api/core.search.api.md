@@ -66,7 +66,7 @@ export class TmSearchHost implements OnInit {
     protected readonly choosesColumns: boolean;
     protected readonly chunk: WritableSignal<TmRouteErrorKind | null>;
     protected readonly chunkViews: Readonly<Record<"forbidden" | "not-found" | TmRouteErrorKind, _tellma_core.ɵTmRouteErrorView>>;
-    protected clear(what: 'filters' | 'search'): void;
+    protected clear(what: TmSearchStateClear): void;
     protected readonly columnsOpen: Signal<boolean>;
     protected readonly compact: Signal<boolean>;
     protected readonly contentKey: Signal<string>;

@@ -400,6 +400,20 @@ export class ɵTmSearchReturn {
   }
 
   /**
+   * Remembers the page as it opens a row in this tab, and starts loading the
+   * pager of the details page the row opens, so its code comes beside the
+   * navigation and the record's read (spec 0031 §12.1). A declared row link
+   * may lead anywhere, so it starts no load; the details page loads the
+   * pager itself when it is not in yet, and says nothing of one that fails.
+   */
+  open(): void {
+    this.remember();
+    if (untracked(this.#host.descriptor).declaration['rowLink'] === undefined) {
+      import('@tellma/core/details').then((details) => details.ɵtmDetailsPagingLoader.load()).catch(() => undefined);
+    }
+  }
+
+  /**
    * Remembers the page in the tab's page state, keeping a stale mark a
    * write set meanwhile; after a read refused as forbidden or not found,
    * forgets it instead. A list whose link is not valid remembers nothing.

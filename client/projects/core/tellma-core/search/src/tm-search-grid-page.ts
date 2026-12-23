@@ -13,7 +13,7 @@ import type { TmGridRowActivation, TmGridSort } from '@tellma/core-ui/grid';
 import type { TmMenuItem } from '@tellma/core-ui/menu';
 
 import type { TmSearchKeys } from './tm-search-keys';
-import type { TmSearchRegionState } from './tm-search-state';
+import type { TmSearchRegionState, TmSearchStateClear } from './tm-search-state';
 
 // What the search page hands the views and the model that load apart from
 // it (spec 0030 §7.1, §8, §16): the rows on screen and the tree they form;
@@ -189,11 +189,11 @@ export interface ɵTmSearchGridPage {
    */
   activate(activation: TmGridRowActivation<TmPlanRow>): void;
   /**
-   * Clears what a no-matches state offers to clear.
+   * Clears what an empty state offers to clear.
    *
-   * @param what - The filters or the search text.
+   * @param what - The filters, the search text, or the tree, which leaves the rows as a list.
    */
-  clear(what: 'filters' | 'search'): void;
+  clear(what: TmSearchStateClear): void;
   /** Reads the query again: the error view's Try again. */
   retry(): void;
   /** Opens the filter expression's editor: a state's Edit filter. */

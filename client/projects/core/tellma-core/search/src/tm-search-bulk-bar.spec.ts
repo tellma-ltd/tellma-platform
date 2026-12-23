@@ -898,6 +898,53 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
     });
 
+    it.each(['primary', 'menu'] as const)('run a declared %s action through the warnings too, with no rows and the confirmed keys', async (group) => {
+      const sends: { readonly ids: readonly unknown[]; readonly confirmations: readonly string[] }[] = [];
+      const recount: TmSearchPageActionDeclaration = {
+        id: 'acme.customer.recount',
+        labelKey: 'Acme_Recount',
+        group,
+        run: (search, ids, confirmations) => {
+          sends.push({ ids, confirmations });
+          if (confirmations.length === 0) {
+            return Promise.reject(warning('Acme_Customer_Open', [2]));
+          }
+          search.refresh();
+          return Promise.resolve();
+        },
+      };
+      const { api } = await open({ customer: { ...CUSTOMER, pageActions: [recount] }, labels: { en: { Acme_Recount: 'Recount' } } });
+
+      const ended = contexts().invoke('acme.customer.recount', {});
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      expect(document.querySelector('tm-error-dialog-content')).toBeNull();
+      // The action names no rows, so none can be left out of it.
+      const buttons = [...modals()[0]!.querySelectorAll('button')].map((button) => button.textContent?.trim());
+      expect(buttons).not.toContain('Continue without this one');
+      await choose('Continue');
+      expect(await ended).toEqual({ outcome: 'done' });
+      expect(sends).toEqual([
+        { ids: [], confirmations: [] },
+        { ids: [], confirmations: ['Acme_Customer_Open'] },
+      ]);
+      await tmSettleUntil(() => settled() && calls(api, 'customers/query').length === 2, 'the action refreshes the page');
+      expect(modals()).toHaveLength(0);
+    });
+
+    it('change nothing when the user declines the warning of a declared action not over the selection', async () => {
+      const recount: TmSearchPageActionDeclaration = { id: 'acme.customer.recount', labelKey: 'Acme_Recount', run: vi.fn(() => Promise.reject(warning('Acme_Customer_Open', [2]))) };
+      const { api } = await open({ customer: { ...CUSTOMER, pageActions: [recount] }, labels: { en: { Acme_Recount: 'Recount' } } });
+
+      const ended = contexts().invoke('acme.customer.recount', {});
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      await choose('Cancel');
+      expect(await ended).toEqual({ outcome: 'cancelled' });
+      await tmSettle();
+      expect(modals()).toHaveLength(0);
+      expect(recount.run).toHaveBeenCalledTimes(1);
+      expect(calls(api, 'customers/query')).toHaveLength(1);
+    });
+
     it("hide a declared action over the selection while the grant it requires is missing", async () => {
       const declared = (id: string, labelKey: string, requires: readonly [string, string]): TmSearchPageActionDeclaration => ({
         id,

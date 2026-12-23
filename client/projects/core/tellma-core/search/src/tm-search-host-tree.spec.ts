@@ -3,6 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Location } from '@angular/common';
 import type { SpyLocation } from '@angular/common/testing';
 import { computed, signal } from '@angular/core';
@@ -139,6 +140,8 @@ interface TmTreeOpenOptions {
   readonly shows?: 'tree' | 'list' | 'tiles';
   /** The width the page opens at; `xl`, where the tree grid shows, when omitted. */
   readonly width?: TmBreakpoint;
+  /** Whether the user may read only some centers; every one when omitted. */
+  readonly restricted?: boolean;
 }
 
 /** What a spec drives. */
@@ -255,7 +258,8 @@ async function centersRig(options: TmTreeOpenOptions = {}): Promise<TmEntityRig>
     current: width.asReadonly(),
     atLeast: (at) => computed(() => order.indexOf(width()) >= order.indexOf(at)),
   };
-  const rig = await tmEntityRig({ access: { isSystem: true }, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
+  const access = options.restricted === true ? { securables: [{ resource: 'test.Center', action: 'Read', hasFilter: true }] } : { isSystem: true };
+  const rig = await tmEntityRig({ access, providers: [{ provide: TmBreakpoints, useValue: breakpoints }] });
   rig.api.respond('centers/get-by-parent-ids', options.parents ?? byParents(CENTERS));
   rig.api.respond('centers/query', searched(CENTERS));
   return rig;
@@ -434,6 +438,60 @@ describe('tm-search-host, a tree entity', () => {
       await treeShows(2, 'West collapses again');
       expect(await tree.isExpanded(0)).toBe(false);
       expect([...TestBed.inject(TmTreeExpansion).expanded(CENTERS_PAGE)()]).not.toContain(1);
+    });
+  });
+
+  describe('a tree with no visible roots', () => {
+    /** The answer of a read by parent for a user whose rows are all under roots hidden from them. */
+    const hidden = byParents(CENTERS.filter((row) => row['ParentId'] !== null));
+
+    /**
+     * Opens the centers' search page on a tree with no rows.
+     *
+     * @param options - The width, whether the user's read is restricted, and the URL's query.
+     * @returns What the spec drives.
+     */
+    async function openEmpty(options: TmTreeOpenOptions & { readonly query?: string }): Promise<TmTreeOpened> {
+      const rig = await centersRig({ parents: hidden, ...options });
+      await rig.router.navigateByUrl(`/17/centers${options.query ?? ''}`);
+      await tmSettleUntil(() => settled() && host()?.querySelector('tm-search-state') != null, 'the state shows');
+      return { rig, api: rig.api, page: await pageOf(rig) };
+    }
+
+    it.each([
+      ['the tree grid', 'xl', ''],
+      ['the tree of tiles', 'xs', ''],
+      ['a tree with its inactive rows', 'xl', '?inactive=1'],
+    ] as const)('says so in %s to a user who may read only some rows, and Switch to List shows those', async (_, width, query) => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page } = await openEmpty({ restricted: true, width, query });
+      const requests = api.calls().length;
+      expect(await page.getStateHeading()).toBe('No items are visible in this tree.');
+      expect(host()!.querySelector('tm-search-state')!.textContent).toContain('Try switching to List view to see the records available to you.');
+      expect(await page.getStateActions()).toEqual(['Switch to List']);
+      const said = 'No items are visible in this tree. Try switching to List view to see the records available to you.';
+      await tmSettleUntil(() => announce.mock.calls.some(([text]) => text === said), 'the state is announced');
+      // The cached grants decide: the state asked the server nothing, and names nothing of the hidden rows.
+      expect(parentReads(api)).toHaveLength(1);
+      expect([api.calls().length, queries(api).length]).toEqual([requests, 0]);
+
+      await page.clickStateAction('Switch to List');
+      await tmSettleUntil(() => settled() && queries(api).length === 1 && host()!.querySelector('tm-search-state') === null, 'the list shows');
+      expect(await page.getList()).toBe('List');
+      expect(host()!.textContent).toContain('CC-10');
+    });
+
+    it('invites a user who may read every row to add the first one instead', async () => {
+      const { page } = await openEmpty({});
+      expect(await page.getStateHeading()).toBe('Nothing here yet');
+      expect(await page.getStateActions()).not.toContain('Switch to List');
+    });
+
+    it('says a search matches nothing as any search does', async () => {
+      const { page } = await openEmpty({ restricted: true, query: '?q=zzz' });
+      expect(await page.getStateHeading()).toBe('No matches');
+      expect(await page.getStateActions()).toEqual(['Clear search']);
     });
   });
 
