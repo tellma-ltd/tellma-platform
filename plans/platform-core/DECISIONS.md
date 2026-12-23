@@ -394,6 +394,13 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-607 — The spec corrections start on the 23rd, beside the last batches (2026-12-23)
+
+- **PC-SPECS2** takes the open register rows, the sentences PC-FB56, PC-FB57 and PC-FB59 owe, and the 32 rules the spec round left without a figure or a name. It edits docs/ only, which no batch touches, so it runs while PC-FB58, PC-FB60 and PC-FB61 finish. What those three owe follows in a short pass after they land.
+- **PC-FB58's Review 1** found that Confirm could stamp a permission's stored pair while another pair was on screen. The request now carries the pair and the public switch the user read, and the server compares them.
+- **PC-F379** (a dashboard tile whose code is lost offers a Try again that cannot work) joins PC-FB60.
+- **Joining PC-FB56 and PC-FB57** broke the build of the client's tests: one made `hasDirectGrant` required, the other added a test without it. Neither batch's own run could show it. A joined tree gets a build of the tests before it is pushed for CI.
+
 ## D-606 — A lost script inside a page recovers too, on the same integration (2026-12-23)
 
 - CI 51331440246 (3fd04404, pc/PC-FB51) was red on two things. web.json was not regenerated after PC-FB55 reworded two descriptions. warm-launch.spec:865 [chromium, ubuntu] lost a script behind the studio's Definition panel (D-549's bug), and passed on its retry.
