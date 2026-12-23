@@ -498,6 +498,10 @@ namespace Tellma.Core.IntegrationTests.Support
             IReadOnlyList<AdminSupportRequest> below = await AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: second, take: 1, ControlPlane, Token);
             Assert.Equal([first], below.Select(static request => request.Id));
 
+            // --- One request by its number, as the list shows it ---
+            await AssertRequestAsync(tenant, listedFirst);
+            await AssertRequestAsync(tenant, listedSecond);
+
             // --- The document as stored, and the screenshot's bytes under its own type, each an
             // attachment the browser neither caches, sniffs nor frames ---
             await AssertDumpAsync(tenant, first, withPage);
@@ -513,19 +517,20 @@ namespace Tellma.Core.IntegrationTests.Support
             _ = await Assert.ThrowsAsync<NotFoundException>(() => AdminSupportRequests.DumpAsync(fixture.Instance, tenant, int.MaxValue, ControlPlane, Token));
 
             // --- Every read is audited with its tenant, its ids and the client: the list with the ids
-            // it returned, and the page below, the document and the screenshot of the first request ---
+            // it returned, and the page below, the request, the document and the screenshot of the first ---
             List<FakeLogRecord> audits = [.. fixture.Logs.GetSnapshot().Where(record => record.Id.Name == "SupportRequestRead"
                 && record.GetStructuredStateValue("TenantId") == tenant.ToString(CultureInfo.InvariantCulture)
                 && record.GetStructuredStateValue("ClientId") == ControlPlane)];
             string listed = string.Join(",", page.Select(static request => request.Id.ToString(CultureInfo.InvariantCulture)));
             Assert.Contains(audits, record => record.GetStructuredStateValue("RequestIds") == listed);
-            Assert.Equal(4, audits.Count(record => record.GetStructuredStateValue("RequestIds") == first.ToString(CultureInfo.InvariantCulture)));
+            Assert.Equal(5, audits.Count(record => record.GetStructuredStateValue("RequestIds") == first.ToString(CultureInfo.InvariantCulture)));
 
             // --- The states: read-only and frozen serve the support team; the others answer as absent or suspended ---
             try
             {
                 fixture.Registry.Set(tenant, TenantState.ReadOnly);
                 await AssertListAsync(tenant, second);
+                await AssertRequestAsync(tenant, listedFirst);
                 await AssertDumpAsync(tenant, first, withPage);
                 await AssertScreenshotAsync(tenant, first, png);
 
@@ -534,6 +539,7 @@ namespace Tellma.Core.IntegrationTests.Support
                 try
                 {
                     await AssertListAsync(tenant, second);
+                    await AssertRequestAsync(tenant, listedFirst);
                     await AssertDumpAsync(tenant, first, withPage);
                     await AssertScreenshotAsync(tenant, first, png);
                 }
@@ -552,6 +558,9 @@ namespace Tellma.Core.IntegrationTests.Support
                     fixture.Registry.Set(tenant, state);
                     TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(
                         () => AdminSupportRequests.ListAsync(fixture.Instance, tenant, before: null, take: 10, ControlPlane, Token));
+                    Assert.Equal(code, refused.Code);
+                    refused = await Assert.ThrowsAsync<TenantUnavailableException>(
+                        () => AdminSupportRequests.GetAsync(fixture.Instance, tenant, first, ControlPlane, Token));
                     Assert.Equal(code, refused.Code);
                 }
             }
@@ -578,6 +587,34 @@ namespace Tellma.Core.IntegrationTests.Support
                 && record.GetStructuredStateValue("ClientId") == client);
             Assert.Equal(tenant.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("TenantId"));
             Assert.Equal(int.MaxValue.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("RequestIds"));
+        }
+
+        [Fact]
+        public async Task A_request_another_tenant_holds_or_none_does_is_not_found_by_its_number_and_the_read_is_audited()
+        {
+            int tenant = ConnectDatabase.TenantA;
+            (_, string subject) = await fixture.SeedMemberAsync(tenant, "Num Ber");
+            int sent;
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                sent = (await SubmitAsync(scope, Body())).Id;
+            }
+
+            // --- The other tenant holds no request under the number, whoever else sent one ---
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantB,
+                string.Create(CultureInfo.InvariantCulture, $"DELETE FROM [core].[SupportRequests] WHERE [Id] = {sent};"));
+            foreach ((int asked, int number) in new[] { (ConnectDatabase.TenantB, sent), (tenant, int.MaxValue) })
+            {
+                string client = string.Create(CultureInfo.InvariantCulture, $"support-{Guid.NewGuid():N}");
+                _ = await Assert.ThrowsAsync<NotFoundException>(() => AdminSupportRequests.GetAsync(fixture.Instance, asked, number, client, Token));
+
+                // The refusal tells the caller the request does not exist, so it is logged like any read.
+                FakeLogRecord audit = Assert.Single(fixture.Logs.GetSnapshot(), record => record.Id.Name == "SupportRequestRead"
+                    && record.GetStructuredStateValue("ClientId") == client);
+                Assert.Equal(asked.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("TenantId"));
+                Assert.Equal(number.ToString(CultureInfo.InvariantCulture), audit.GetStructuredStateValue("RequestIds"));
+            }
         }
 
         [Fact]
@@ -712,6 +749,20 @@ namespace Tellma.Core.IntegrationTests.Support
             Assert.Equal("no-store", response.Headers.CacheControl.ToString());
             using JsonDocument page = await JsonDocument.ParseAsync(response.Body, cancellationToken: Token);
             Assert.Contains(page.RootElement.EnumerateArray(), request => request.GetProperty("id").GetInt32() == requestId);
+        }
+
+        /// <summary>Asserts the route of one request answers it as the list shows it, as JSON nobody stores.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="listed">The request, as the list returned it.</param>
+        /// <returns>A task that completes when the answer is checked.</returns>
+        private async Task AssertRequestAsync(int tenantId, AdminSupportRequest listed)
+        {
+            HttpResponse response = await AnswerAsync(context => AdminEndpoints.SupportRequestAsync(context, tenantId, listed.Id));
+            Assert.Equal(StatusCodes.Status200OK, response.StatusCode);
+            Assert.StartsWith("application/json", response.ContentType, StringComparison.Ordinal);
+            Assert.Equal("no-store", response.Headers.CacheControl.ToString());
+            using JsonDocument request = await JsonDocument.ParseAsync(response.Body, cancellationToken: Token);
+            Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(listed, TellmaJson.Options), request.RootElement), request.RootElement.GetRawText());
         }
 
         /// <summary>Asserts the dump route answers a request's document as stored, as a JSON attachment.</summary>

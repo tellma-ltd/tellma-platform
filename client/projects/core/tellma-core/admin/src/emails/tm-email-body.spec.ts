@@ -359,7 +359,7 @@ describe('tm-email-body', () => {
     // The bytes are UTF-8, and an opaque-origin frame inherits no encoding: the type names the charset.
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8');
     expect(await response.text()).toBe(ɵtmEmailDocument(`<p dir="rtl">مرحبا</p><img src="${PNG_DATA_URL}" alt="Logo">`));
-    expect(fixture.nativeElement.textContent).toContain("Remote images and links to them aren't loaded.");
+    expect(fixture.nativeElement.textContent).toContain("Remote content isn't loaded in this preview.");
 
     fixture.destroy();
     await expect(fetch(url)).rejects.toThrow();

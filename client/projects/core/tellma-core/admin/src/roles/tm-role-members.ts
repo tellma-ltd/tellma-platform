@@ -208,6 +208,11 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
       padding-block-end: var(--space-3);
     }
 
+    /* The line over the grid, or over its search. */
+    .tm-role-members__line:first-child {
+      padding-block-start: var(--space-3);
+    }
+
     /* A line in the grid's place (a public role's, or one whose members the reader may not read): the room a tab
        with no grid has. */
     .tm-role-members__line:only-child {
@@ -229,76 +234,73 @@ function rowsOf(extra: TmJson | undefined): readonly Readonly<Record<string, TmJ
     }
   `,
   template: `
-    @switch (shown()) {
-      @case ('public') {
-        <!-- A public role holds every active user, so it lists no one -->
-        <p class="tm-role-members__line">{{ publicHint() }}</p>
+    @if (instead(); as key) {
+      <!-- A line in the list's place: a public role's, or a reader's who may read no user -->
+      <p class="tm-role-members__line">{{ text(key) }}</p>
+    } @else {
+      @if (partial() && members().length > 0) {
+        <!-- A reader who may read some users alone: said whether or not the role has members beyond the ones listed -->
+        <p class="tm-role-members__line">{{ text('membersPartial') }}</p>
       }
-      @case ('hidden') {
-        <!-- The reader may read no user -->
-        <p class="tm-role-members__line">{{ hiddenText() }}</p>
+      @if (members().length >= searchFrom) {
+        <!-- A long list's search, by name or email -->
+        <tm-search-field class="tm-role-members__search" [ariaLabel]="text('searchMembers')" [placeholder]="text('searchMembers')" [(value)]="query" />
       }
-      @default {
-        @if (members().length >= searchFrom) {
-          <!-- A long list's search, by name or email -->
-          <tm-search-field class="tm-role-members__search" [ariaLabel]="searchText()" [placeholder]="searchText()" [(value)]="query" />
-        }
 
-        <!-- The frame keeps its height -->
-        <div class="tm-role-members__frame">
-          <tm-grid class="tm-role-members__grid" [gridId]="gridId" [contentKey]="contentKey()" [data]="filtered()" [rowId]="rowId" [readonly]="true" [size]="size()">
-            <!-- The member: avatar and name, linked to the user's page -->
-            <tm-grid-column key="name" [header]="nameHeader()" [width]="240">
-              <ng-container *tmGridDisplay="let value; row as row">
-                @let member = memberOf(row);
-                <span class="tm-role-members__member">
-                  <tm-avatar size="xs" decorative [name]="member.name" [src]="member.imageSrc" [colorKey]="member.colorKey" />
-                  @if (member.href; as href) {
-                    <a class="tm-role-members__name" [routerLink]="href">{{ member.name }}</a>
-                  } @else {
-                    <span class="tm-role-members__name">{{ member.name }}</span>
-                  }
-                </span>
-              </ng-container>
-            </tm-grid-column>
-
-            <!-- Email -->
-            <tm-grid-column key="email" [header]="emailHeader()" [width]="240" />
-
-            <!-- Where the user is in joining the tenant -->
-            <tm-grid-column key="state" [header]="stateHeader()" [format]="stateText()" [width]="120">
-              <ng-container *tmGridDisplay="let value">
-                @if (badgeOf(value); as badge) {
-                  <tm-badge [tone]="badge.tone">{{ badge.text }}</tm-badge>
+      <!-- The frame keeps its height -->
+      <div class="tm-role-members__frame">
+        <tm-grid class="tm-role-members__grid" [gridId]="gridId" [contentKey]="contentKey()" [data]="filtered()" [rowId]="rowId" [readonly]="true" [size]="size()">
+          <!-- The member: avatar and name, linked to the user's page -->
+          <tm-grid-column key="name" [header]="nameHeader()" [width]="240">
+            <ng-container *tmGridDisplay="let value; row as row">
+              @let member = memberOf(row);
+              <span class="tm-role-members__member">
+                <tm-avatar size="xs" decorative [name]="member.name" [src]="member.imageSrc" [colorKey]="member.colorKey" />
+                @if (member.href; as href) {
+                  <a class="tm-role-members__name" [routerLink]="href">{{ member.name }}</a>
+                } @else {
+                  <span class="tm-role-members__name">{{ member.name }}</span>
                 }
-              </ng-container>
-            </tm-grid-column>
+              </span>
+            </ng-container>
+          </tm-grid-column>
 
-            <!-- Whether the user is active -->
-            <tm-grid-column key="isActive" type="boolean" [header]="activeHeader()" [width]="90" />
+          <!-- Email -->
+          <tm-grid-column key="email" [header]="emailHeader()" [width]="240" />
 
-            <!-- The window, as the user page words it -->
-            <tm-grid-column key="endsAt" [header]="periodHeader()" [format]="period()" [width]="280">
-              <span *tmGridDisplay="let value; row as row" [class.tm-role-members__scheduled]="scheduled(row)">{{ period()(value, row) }}</span>
-            </tm-grid-column>
+          <!-- Where the user is in joining the tenant -->
+          <tm-grid-column key="state" [header]="stateHeader()" [format]="stateText()" [width]="120">
+            <ng-container *tmGridDisplay="let value">
+              @if (badgeOf(value); as badge) {
+                <tm-badge [tone]="badge.tone">{{ badge.text }}</tm-badge>
+              }
+            </ng-container>
+          </tm-grid-column>
 
-            <!-- Notes -->
-            <tm-grid-column key="notes" [header]="notesHeader()" [width]="280" />
+          <!-- Whether the user is active -->
+          <tm-grid-column key="isActive" type="boolean" [header]="activeHeader()" [width]="90" />
 
-            <!-- No members, or none the search matches -->
-            <span *tmGridEmpty>{{ emptyText() }}</span>
-          </tm-grid>
-        </div>
+          <!-- The window, as the user page words it -->
+          <tm-grid-column key="endsAt" [header]="periodHeader()" [format]="period()" [width]="280">
+            <span *tmGridDisplay="let value; row as row" [class.tm-role-members__scheduled]="scheduled(row)">{{ period()(value, row) }}</span>
+          </tm-grid-column>
 
-        @if (capped()) {
-          <!-- The server returns the first 500 by name -->
-          <p class="tm-role-members__line">{{ cappedText() }}</p>
-        }
-        <!-- Memberships are edited on the user's page -->
-        <p class="tm-role-members__line">
-          <a [routerLink]="usersPage()">{{ addText() }}</a>
-        </p>
+          <!-- Notes -->
+          <tm-grid-column key="notes" [header]="notesHeader()" [width]="280" />
+
+          <!-- No members, or none the search matches -->
+          <span *tmGridEmpty>{{ text(members().length > 0 ? 'noMatch' : partial() ? 'noneVisible' : 'noMembers') }}</span>
+        </tm-grid>
+      </div>
+
+      @if (members().length >= cap) {
+        <!-- The server returns the first 500 by name -->
+        <p class="tm-role-members__line">{{ text('membersCapped', { n: cap }) }}</p>
       }
+      <!-- Memberships are edited on the user's page -->
+      <p class="tm-role-members__line">
+        <a [routerLink]="usersPage()">{{ text('addMembers') }}</a>
+      </p>
     }
   `,
 })
@@ -313,6 +315,9 @@ export class TmRoleMembers {
 
   /** The rows from which the search box shows. */
   protected readonly searchFrom = SEARCH_FROM;
+
+  /** The most members the server lists. */
+  protected readonly cap = MEMBERS_CAP;
 
   /** The size the grid draws at: the app's control size, `lg` on a narrow screen. */
   protected readonly size = ɵtmControlSize(signal(undefined));
@@ -330,18 +335,6 @@ export class TmRoleMembers {
   protected readonly rows = computed(() => Math.min(MAX_ROWS, Math.max(MIN_ROWS, this.members().length)));
 
   // ---- the words ----
-
-  /** The public role's line. */
-  protected readonly publicHint = this.#l10n.ɵtext('tm.admin.roles.publicHint');
-
-  /** The line of a reader who may read no user. */
-  protected readonly hiddenText = this.#l10n.ɵtext('tm.admin.roles.membersHidden');
-
-  /** The search box's name. */
-  protected readonly searchText = this.#l10n.ɵtext('tm.admin.roles.searchMembers');
-
-  /** The link to the users' page. */
-  protected readonly addText = this.#l10n.ɵtext('tm.admin.roles.addMembers');
 
   /** The Period column's header. */
   protected readonly periodHeader = this.#l10n.ɵtext('tm.admin.memberships.period');
@@ -369,15 +362,19 @@ export class TmRoleMembers {
 
   // ---- the rows ----
 
-  /** What the tab shows: the public line, the hidden line, or the list. */
-  protected readonly shown = computed<'public' | 'hidden' | 'list'>(() => {
+  /** The key of the line shown in the list's place; `null` when the list shows. */
+  protected readonly instead = computed(() => {
     const entity = this.#details.entity() as TmRoleFacts | undefined;
     if (entity?.isPublic === true) {
-      return 'public';
+      // A public role holds every active user, so it lists no one.
+      return 'publicHint';
     }
     // A stored role read without the extra: the server left it out, as it does for a reader who may read no user.
-    return entity !== undefined && this.#details.id() !== null && !Object.hasOwn(this.#details.extras(), MEMBERS) ? 'hidden' : 'list';
+    return entity !== undefined && this.#details.id() !== null && !Object.hasOwn(this.#details.extras(), MEMBERS) ? 'membersHidden' : null;
   });
+
+  /** Whether the reader may read some users alone, themselves included, so the server lists those members alone. */
+  protected readonly partial = this.#permissions.filtered('core.User', 'Read');
 
   /** The members, from the extra. */
   protected readonly members = computed<readonly TmRoleMember[]>(() => {
@@ -413,15 +410,6 @@ export class TmRoleMembers {
     const words = tmSearchNormalize(this.query()).split(/\s+/u).filter((word) => word !== '');
     return words.length === 0 || members.length < SEARCH_FROM ? members : members.filter((member) => words.every((word) => member.folded.includes(word)));
   });
-
-  /** Whether the list may be cut at the cap. */
-  protected readonly capped = computed(() => this.members().length >= MEMBERS_CAP);
-
-  /** The cap's line. */
-  protected readonly cappedText = computed(() => this.#l10n.ɵtext('tm.admin.roles.membersCapped', { n: MEMBERS_CAP })());
-
-  /** The empty grid's text: no members, or none matching the search. */
-  protected readonly emptyText = computed(() => this.#l10n.ɵtext(this.members().length === 0 ? 'tm.admin.roles.noMembers' : 'tm.admin.roles.noMatch')());
 
   /** A State cell's text, as copy and find read it. */
   protected readonly stateText = computed(() => {
@@ -490,8 +478,18 @@ export class TmRoleMembers {
    */
   protected scheduled(row: unknown): boolean {
     this.#boundary();
-    const member = row as TmRoleMember;
-    return tmMembershipWindowAt({ startsAt: member.startsAt, endsAt: member.endsAt }, this.#now()).kind === 'scheduled';
+    return tmMembershipWindowAt(this.memberOf(row), this.#now()).kind === 'scheduled';
+  }
+
+  /**
+   * A string under `tm.admin.roles`.
+   *
+   * @param key - Its key.
+   * @param args - Its arguments.
+   * @returns The text.
+   */
+  protected text(key: string, args?: Readonly<Record<string, number>>): string {
+    return this.#l10n.ɵtext(`tm.admin.roles.${key}`, args)();
   }
 
   /**

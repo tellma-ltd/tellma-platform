@@ -32,6 +32,9 @@ export const TM_ROLE_STRINGS_EN = {
   searchMembers: 'Search members',
   addMembers: "Add a role to a user from the user's page.",
   membersHidden: "You can't see this role's members.",
+  // A reader who may read some users alone: the line over the members they may see, and the text with none of them.
+  membersPartial: 'You can only see members you have permission to view.',
+  noneVisible: 'No members are visible to you.',
   noMembers: 'This role has no members.',
   noMatch: 'No members match.',
 };

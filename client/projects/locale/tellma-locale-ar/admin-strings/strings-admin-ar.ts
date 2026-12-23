@@ -134,7 +134,7 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       html: 'HTML',
       text: 'نص',
       frame: 'محتوى البريد',
-      remote: 'لا تُحمَّل الصور البعيدة ولا الروابط إليها.',
+      remote: 'لا يُحمَّل المحتوى البعيد في هذه المعاينة.',
     },
     schedules: {
       builtIn: 'مدمج',
@@ -264,6 +264,8 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       searchMembers: 'البحث في الأعضاء',
       addMembers: 'أضف دورًا إلى مستخدم من صفحة المستخدم.',
       membersHidden: 'لا يمكنك رؤية أعضاء هذا الدور.',
+      membersPartial: 'يمكنك رؤية الأعضاء الذين لديك صلاحية عرضهم فقط.',
+      noneVisible: 'لا يوجد أعضاء ظاهرون لك.',
       noMembers: 'ليس لهذا الدور أعضاء.',
       noMatch: 'لا يطابق أي عضو.',
     },
