@@ -44,7 +44,7 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('axe floor (menu OPEN, §10)', () => {
   for (const theme of ['light', 'dark'] as const) {
-    test(`menu story with the panel open is axe-clean (${theme})`, async ({ page }) => {
+    test(`@cross-engine menu story with the panel open is axe-clean (${theme})`, async ({ page }) => {
       await page.goto(storyUrl('menu', { theme }));
       await openViaRightClick(page);
       await expectNoAxeViolations(page);
