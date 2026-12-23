@@ -35,7 +35,7 @@ import {
   landed,
 } from '../support/details';
 import { SHELL_TEXT, openSessionMenu, shownFrame, watchFrame } from '../support/shell';
-import { type WatchedTab, openTab, watchHub } from '../support/tabs';
+import { type WatchedTab, hubLock, openTab, recordSends, watchHub } from '../support/tabs';
 
 // The session's flows that end or step up the session (spec 0024 §8.3,
 // §8.4; spec 0031 §8.6, §11.2): a save the server refuses for want of a
@@ -367,7 +367,9 @@ async function dirtyLeader(page: Page, path: string, code: string): Promise<Sign
   await page.goto('/1');
   const id = await customerId(page, (await call).headers()['tellma-client']!, code);
   const leader = await openTab(page.context(), `/1/customers/${id}`);
-  // The first tab's reload lets go of the lead, which the only other tab takes.
+  // One tab leads and the other waits for the lead, so the first tab's reload leaves it with the
+  // other: a reload before the other asked for it would hand it back to the first.
+  await expect.poll(async () => (await hubLock(leader.page)).waiting).toBe(1);
   await page.goto(path);
   await expect.poll(() => leader.hub.connected(), { timeout: HUB_CONNECT_MS }).toBe(true);
   await landed(leader.page);
@@ -635,13 +637,6 @@ test.describe('session sign-out and step-up', () => {
     const overlays = await recordOverlay(page.context(), SIGN_OUT_TEXT[lang].signingOut);
     const { tabs, id } = await threeTabs(page, cast.session, DETAILS_CUSTOMERS[lang].signOut);
     const [a, b, c] = tabs;
-    const order: string[] = [];
-    c.on('request', (request) => {
-      const path = new URL(request.url()).pathname;
-      if (path.endsWith('/api/client-telemetry') || path === '/bff/logout') {
-        order.push(path === '/bff/logout' ? 'logout' : 'telemetry');
-      }
-    });
     // --- The logout held: the other tabs' overlay is drawn in a frame that their departure, a moment
     // after an answered logout, can come before ---
     let release!: () => void;
@@ -659,7 +654,7 @@ test.describe('session sign-out and step-up', () => {
     const save = await held.save;
 
     // --- The sign-out waits for the save, and says so; only the requests from the click on count ---
-    order.length = 0;
+    const sent = await recordSends(c);
     await signOut(c, lang);
     await expect(c.locator('tm-busy-overlay')).toContainText(SIGN_OUT_TEXT[lang].waiting);
 
@@ -677,12 +672,9 @@ test.describe('session sign-out and step-up', () => {
     await allSignedOut(tabs, text);
 
     // --- A telemetry batch left after the click and before the logout ---
-    expect(order).toContain('logout');
-    expect(
-      order.indexOf('telemetry'),
-      `the requests' order: ${order.join(', ')}`,
-    ).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('telemetry')).toBeLessThan(order.indexOf('logout'));
+    const paths = sent.map(({ path }) => path);
+    expect(paths).toContain('/bff/logout');
+    expect(paths.slice(0, paths.indexOf('/bff/logout'))).toContain('/api/client-telemetry');
   });
 
   test("after a sign-out, the ended session's kept identity cookie asks for a sign-in, and the tester signs in again", async ({
