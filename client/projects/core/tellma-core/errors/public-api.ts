@@ -16,6 +16,8 @@
 export { TmErrorPresenter } from './src/tm-error-presenter';
 // The route's client-outdated state, which the primary renders; not for app code.
 export { tmClientOutdatedState as ɵtmClientOutdatedState } from './src/tm-error-presenter';
+// Reload from the toast of a press whose code an update removed, which the primary shows; not for app code.
+export { tmUpdateToast as ɵtmUpdateToast } from './src/tm-update-toast';
 export { TmErrorState } from './src/tm-error-state';
 export type { TmErrorAction, TmErrorContext, TmErrorView } from './src/tm-error-view';
 // The page behind the error views' Reload, which a test replaces, and Reload itself,

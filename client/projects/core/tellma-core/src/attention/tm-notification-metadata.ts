@@ -26,4 +26,6 @@ export interface TmNotificationTypeMetadata {
   readonly inbox: boolean;
   /** The resource a notification of the type links to. */
   readonly targetResource?: string;
+  /** The page a notification of the type opens when it links to no resource, by its path under the tenant. */
+  readonly targetPage?: string;
 }

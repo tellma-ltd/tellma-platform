@@ -11,8 +11,8 @@ import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
 import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TM_API_HOST } from '../api/tm-api-host';
-import { TM_API_UPDATES, TM_UPDATES_LOAD, type TmApiUpdateCheck, type TmUpdatesModule } from '../api/tm-api-seams';
-import { tmAnswer, TmFakeApiHost } from '../api/tm-api.testing.util';
+import { TM_API_UPDATES, TM_ERRORS_LOAD, TM_UPDATES_LOAD, type TmApiUpdateCheck, type TmUpdatesModule } from '../api/tm-api-seams';
+import { tmAnswer, TmFakeApiHost, TmFakeApiUpdates } from '../api/tm-api.testing.util';
 import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import type { TmPageContext } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
@@ -168,11 +168,13 @@ describe('the recovery reload of a chunk that failed to load', () => {
     },
   );
 
-  it('reports nothing for a reload this document starts: two failures before its first page, the first reloading', async () => {
+  it('says and reports nothing for a reload this document starts: two failures before its first page, the first reloading', async () => {
     const host = rig('none');
     void tmChunkFailure(injector(), LOST, 'route');
     await settles(Promise.resolve());
-    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    // The page is on its way out while online, so the second one's caller never gets a view to show; nor does one that is no module's.
+    expect(await settles(tmChunkFailure(injector(), LOST, 'lazy'))).toBe(false);
+    expect(await settles(tmChunkFailure(injector(), new TypeError('Failed to fetch'), 'lazy'))).toBe(false);
     TestBed.inject(TmChunkRecovery).ɵlanded();
     expect(host.reloads).toBe(1);
     expect(TestBed.inject(TmFakeTelemetry).recent()).toEqual([]);
@@ -302,9 +304,24 @@ describe('the recovery reload of a chunk that failed to load', () => {
 });
 
 describe('a press whose code failed to load', () => {
-  /** Starts an app over a worker that answers the update check so, and waits for its strings. */
-  async function start(update: TmApiUpdateCheck): Promise<TmFakeSessionHost> {
-    const host = rig(update, undefined, [provideTellma(tmRouteTestConfig()), provideTellmaStateTesting()]);
+  /** The page behind the error views' Reload, which counts its reloads. */
+  let page: TmFakeApiUpdates;
+
+  /**
+   * Starts an app over a worker that answers the update check so, and waits for its strings.
+   *
+   * @param update - What the update check answers.
+   * @param providers - The app's own providers.
+   */
+  async function start(update: TmApiUpdateCheck, providers: readonly Provider[] = []): Promise<TmFakeSessionHost> {
+    const { ɵTM_RELOAD_HOST } = await import('@tellma/core/errors');
+    page = new TmFakeApiUpdates();
+    const host = rig(update, undefined, [
+      provideTellma(tmRouteTestConfig()),
+      provideTellmaStateTesting(),
+      { provide: ɵTM_RELOAD_HOST, useValue: page },
+      ...providers,
+    ]);
     const retry = TestBed.inject(TmLocalization).ɵtext('tm.errors.retry');
     await vi.waitFor(() => expect(retry()).toBe('Try again'));
     return host;
@@ -378,12 +395,42 @@ describe('a press whose code failed to load', () => {
     expect(toast()).toBeNull();
   });
 
-  it('says the app was updated, with Reload, when a newer version is why', async () => {
+  it("says the app was updated when a newer version is why, with the error views' Reload, which gets that version first", async () => {
     const host = await start('ready');
     await tmPressFailure(injector(), LOST);
     await settle();
     expect(toast()?.text).toMatch(/^.+ was updated Reload to continue\./);
     expect(toast()?.action.textContent?.trim()).toBe('Reload');
+    toast()!.action.click();
+    await vi.waitFor(() => expect(page.reloads).toBe(1));
+    // The update reloaded the page, not the plain reload of Try again.
+    expect(host.reloads).toBe(0);
+  });
+
+  it('keeps saying the app was updated while unsaved work stands in the way of its Reload', async () => {
+    const host = await start('failed');
+    const close = ɵtmModalOpened(document.createElement('div'), () => true);
+    onTestFinished(close);
+    await tmPressFailure(injector(), LOST);
+    await settle();
+    const blocked = /^.+ was updated This needs a reload, which could lose unsaved work\./;
+    expect(toast()?.text).toMatch(blocked);
+    toast()!.action.click();
+    await vi.waitFor(() => (TestBed.tick(), expect(toast()?.text).toMatch(blocked)));
+    expect([host.reloads, page.reloads]).toEqual([0, 0]);
+  });
+
+  it("loads the document again on Reload when the error views' code is lost too, keeping it over unsaved work", async () => {
+    const host = await start('ready', [{ provide: TM_ERRORS_LOAD, useValue: () => Promise.reject(LOST) }]);
+    await tmPressFailure(injector(), LOST);
+    await settle();
+    const close = ɵtmModalOpened(document.createElement('div'), () => true);
+    onTestFinished(close);
+    toast()!.action.click();
+    await settle();
+    expect(toast()?.text).toMatch(/^.+ was updated This needs a reload, which could lose unsaved work\./);
+    expect(host.reloads).toBe(0);
+    close();
     toast()!.action.click();
     await settle();
     expect(host.reloads).toBe(1);

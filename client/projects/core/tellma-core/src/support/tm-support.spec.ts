@@ -349,6 +349,24 @@ describe('TmSupport', () => {
       expect(unsaved).toEqual([false]);
     });
 
+    it("asks for nothing when the dialog closed before its own code was lost", async () => {
+      const lost = new TypeError('Failed to fetch dynamically imported module');
+      let fail!: (error: unknown) => void;
+      const support = await setUp({ load: () => new Promise((_resolve, reject) => (fail = reject)) });
+      const reload = vi.spyOn(TestBed.inject(TmChunkRecovery), 'reload');
+      await tmNavigate('/17');
+      await tmSettle();
+      support.open();
+      await tmSettleUntil(() => document.querySelector('tm-support-host') !== null);
+      document.querySelector('tm-support-host')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', keyCode: 27 }));
+      await tmSettleUntil(() => document.querySelector('tm-support-host') === null);
+      fail(lost);
+      const telemetry = TestBed.inject(TmFakeTelemetry);
+      await tmSettleUntil(() => telemetry.errors().includes(lost));
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
     it("asks for the recovery when a download's code is lost, and says why when it is refused", async () => {
       const lost = new TypeError('Failed to fetch dynamically imported module');
       const support = await setUp({ load: () => Promise.reject(lost) });

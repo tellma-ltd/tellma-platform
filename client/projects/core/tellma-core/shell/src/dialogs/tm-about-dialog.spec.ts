@@ -254,6 +254,22 @@ describe('the About dialog', () => {
     expect([support.panels, support.lines]).toEqual([2, 1]);
   });
 
+  it('asks for nothing when the dialog closed before the panel was lost', async () => {
+    await open();
+    const reload = vi.spyOn(TestBed.inject(ɵTmChunkRecovery), 'reload');
+    const lost = new TypeError('Failed to fetch dynamically imported module');
+    let fail!: (error: unknown) => void;
+    Object.assign(support, { diagnostics: () => new Promise((_resolve, reject) => (fail = reject)) });
+    await (await tabs()).selectTab('Diagnostics');
+    fixture.destroy();
+    fail(lost);
+    const telemetry = TestBed.inject(TmTelemetry) as TmFakeTelemetry;
+    await tmSettleUntil(() => telemetry.errors().includes(lost), 'the failure is reported');
+    await tmSettle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(support.lines).toBe(0);
+  });
+
   it('says the Diagnostics tab could not open when neither the panel nor the offline line can load', async () => {
     const element = await open();
     support.online = false;

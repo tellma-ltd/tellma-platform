@@ -65,7 +65,8 @@ export interface TmAudienceGrant {
   /**
    * Whether the grant's filter reads the current user, or, for a row seen
    * through, one of that row's own grants' does. Such a grant confirms no
-   * one, so its zero says nothing about who has access.
+   * one, so its zero says nothing about who has access. Never set beside a
+   * grant that reaches everyone, whose count leaves nobody out.
    */
   readonly dependsOnViewer: boolean;
 }

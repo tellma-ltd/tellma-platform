@@ -108,10 +108,11 @@ const loaded = new WeakMap<TmLazyComponent, Type<unknown>>();
 
 /**
  * The loads under way, by loader, each settling with why it failed, or
- * `null` once the body is loaded. The tiles of one type that load together
- * share one load, so a chunk they lose asks for one recovery.
+ * `null` once the body is loaded, with the tiles that wait for it. The
+ * tiles of one type that load together share one load, so a chunk they lose
+ * asks for one recovery, and for none once they are all gone.
  */
-const loading = new WeakMap<TmLazyComponent, Promise<ɵTmDashboardChunkFailure | null>>();
+const loading = new Map<TmLazyComponent, { readonly load: Promise<ɵTmDashboardChunkFailure | null>; readonly tiles: Set<TmDashboardTile> }>();
 
 /** The tiles created so far, which number the ids of their descriptions. */
 let tiles = 0;
@@ -543,7 +544,10 @@ export class TmDashboardTile {
 
   /** Loads the body whenever the tile shows one that has not loaded, and takes a return's held run end. */
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.#destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      loading.forEach(({ tiles }) => tiles.delete(this));
+    });
     // A return's held tile shows at once; its due time counts from its held run's end (spec 0035 §11.4),
     // and numbers a run failed over stay marked stale when the body shows them again (§8.5).
     const dashboard = inject(ɵTM_DASHBOARD, { optional: true });
@@ -700,12 +704,14 @@ export class TmDashboardTile {
    * @returns A promise that settles once the body or the failure shows.
    */
   async #load(component: TmLazyComponent): Promise<void> {
-    let load = loading.get(component);
-    if (load === undefined) {
-      load = this.#fetch(component);
-      loading.set(component, load);
+    let shared = loading.get(component);
+    if (shared === undefined) {
+      const tiles = new Set<TmDashboardTile>();
+      shared = { load: this.#fetch(component, tiles), tiles };
+      loading.set(component, shared);
     }
-    const failure = await load;
+    shared.tiles.add(this);
+    const failure = await shared.load;
     if (!this.#destroyed) {
       this.#ended.set({ load: component, failure });
     }
@@ -717,15 +723,16 @@ export class TmDashboardTile {
    * the promise never settles.
    *
    * @param component - The type's loader.
+   * @param tiles - The tiles that wait for it.
    * @returns Why the load failed; `null` once the body is loaded.
    */
-  async #fetch(component: TmLazyComponent): Promise<ɵTmDashboardChunkFailure | null> {
+  async #fetch(component: TmLazyComponent, tiles: ReadonlySet<TmDashboardTile>): Promise<ɵTmDashboardChunkFailure | null> {
     try {
       const module = await component();
       loaded.set(component, typeof module === 'function' ? module : module.default);
       return null;
     } catch (error) {
-      return await this.#chunks.failure(error, 'tm-dashboard-tile');
+      return await this.#chunks.failure(error, 'tm-dashboard-tile', tiles.size > 0);
     } finally {
       loading.delete(component);
     }

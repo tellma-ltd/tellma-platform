@@ -483,6 +483,14 @@ describe('the share dialog', () => {
     );
   });
 
+  it("states an exact total beside an Everyone grant, where the server marks no grant as the viewer's", async () => {
+    const everyone = { kind: 'Everyone', access: 'View', members: 4, cannotRead: [0], dependsOnViewer: false } as const;
+    await open({ audience: audience({ cannotRead: [0], grants: [everyone, { ...CONDITIONAL, dependsOnViewer: false }] }) });
+    await dialog.selectTab('Who can see this');
+    await tmSettle();
+    expect(await dialog.getTotal()).toBe('4 people');
+  });
+
   it('shows a caller who may not read roles the total but no members, and no Show who', async () => {
     await open({ audience: audience({ members: null }) });
     expect(await dialog.getWarnings()).toHaveLength(2);

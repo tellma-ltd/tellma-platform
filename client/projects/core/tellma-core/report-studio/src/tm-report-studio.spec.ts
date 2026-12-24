@@ -512,6 +512,8 @@ describe('the report studio', () => {
 
       const view = document.querySelector('tm-report-studio > tm-studio-chunk-error');
       expect(view?.textContent).toContain("The checks, the parameters and the preview didn't load");
+      // The view's words come from a key, which must not show as the element's tooltip.
+      expect(view?.hasAttribute('title')).toBe(false);
       expect(view?.textContent).toContain('Check your connection, then try again.');
       expect(reload).toHaveBeenCalledExactlyOnceWith(expect.any(Error), 'lazy');
       // With unsaved work, which the lost checks no longer declare themselves, Try again keeps the page and says why.

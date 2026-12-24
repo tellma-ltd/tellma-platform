@@ -162,7 +162,7 @@ let nextId = 0;
     @defer (when idle()) {
       <tm-studio-checks />
     } @error {
-      <tm-studio-chunk-error title="tm.studio.checksFailed" />
+      <tm-studio-chunk-error titleKey="tm.studio.checksFailed" />
     }
 
     <!-- The panel and the preview: side by side with a splitter from md, one at a time below. -->

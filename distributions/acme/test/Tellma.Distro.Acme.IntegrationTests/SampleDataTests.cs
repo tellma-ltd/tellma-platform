@@ -856,6 +856,37 @@ namespace Tellma.Distro.Acme.IntegrationTests
         }
 
         /// <summary>
+        ///     The email of one invoice and the summary of several are two switches: a member who turned
+        ///     on the first alone is emailed an invoice assigned on its own, and nothing for several
+        ///     assigned at once until the second is on too.
+        /// </summary>
+        /// <returns>A task that completes when the invoices are assigned.</returns>
+        [Fact]
+        public async Task A_member_with_the_single_invoice_email_alone_gets_no_email_for_several_invoices()
+        {
+            await using TenantScope scope = await SystemScopeAsync(development.Host, Sandbox);
+            EntityService<SalesInvoice, int> invoices = scope.Services.GetRequiredService<EntityService<SalesInvoice, int>>();
+            string db = development.Acme.TenantConnectionString(Sandbox);
+            int[] targets = [.. await IdsAsync(invoices, "SerialNumber", 5, 6)];
+            int member = await MemberAsync(scope, "SingleInvoiceEmails", "single.invoice.emails@example.com");
+            await EmailAssignmentsToAsync(db, member, AcmeNotifications.InvoiceAssignedType);
+
+            // --- Several at once: an assignment each, and no email ---
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
+            Assert.Equal(2, await ScalarAsync<int>(db, string.Create(CultureInfo.InvariantCulture, $"SELECT COUNT(*) FROM [core].[Assignments] WHERE [Resource] = 'acme.SalesInvoice' AND [State] = 'Open' AND [AssigneeId] = {member};")));
+            Assert.Empty(await ColumnAsync(db, AssignmentEmails(member)));
+
+            // --- One on its own: its email ---
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, [targets[0]], new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
+            Assert.StartsWith(AcmeNotifications.InvoiceAssignedType + "|", Assert.Single(await ColumnAsync(db, AssignmentEmails(member))), StringComparison.Ordinal);
+
+            // --- The second switch on too: the summary ---
+            await EmailAssignmentsToAsync(db, member, AcmeNotifications.InvoicesAssignedType);
+            _ = await invoices.ExecuteActionAsync(SalesInvoiceService.AssignAction, targets, new AssignInvoiceArguments(member, null), new ActionOptions(), Token);
+            Assert.StartsWith(AcmeNotifications.InvoicesAssignedType + "|", (await ColumnAsync(db, AssignmentEmails(member)))[^1], StringComparison.Ordinal);
+        }
+
+        /// <summary>
         ///     A summary names the member who assigned the invoices, counts them in the reader's grammar
         ///     and quotes the comment on a line of its own, in English and in Arabic.
         /// </summary>
@@ -1495,16 +1526,19 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 : element.GetDecimal();
         }
 
-        /// <summary>Turns a user's emails of both assignment notices on.</summary>
+        /// <summary>Turns a user's emails of assignment notices on.</summary>
         /// <param name="db">The tenant database's connection string.</param>
         /// <param name="userId">The user.</param>
+        /// <param name="types">The notices' types; both when none is given.</param>
         /// <returns>A task that completes when the preferences are written.</returns>
-        private static Task EmailAssignmentsToAsync(string db, int userId)
+        private static async Task EmailAssignmentsToAsync(string db, int userId, params string[] types)
         {
-            return SqlServerFixture.ExecuteAsync(db, string.Create(CultureInfo.InvariantCulture, $"""
-                INSERT INTO [core].[NotificationPreferences] ([UserId], [Type], [Channel], [Enabled])
-                VALUES ({userId}, N'{AcmeNotifications.InvoiceAssignedType}', 'email', 1), ({userId}, N'{AcmeNotifications.InvoicesAssignedType}', 'email', 1);
-                """));
+            foreach (string type in types.Length == 0 ? [AcmeNotifications.InvoiceAssignedType, AcmeNotifications.InvoicesAssignedType] : types)
+            {
+                await SqlServerFixture.ExecuteAsync(db, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"INSERT INTO [core].[NotificationPreferences] ([UserId], [Type], [Channel], [Enabled]) VALUES ({userId}, N'{type}', 'email', 1);"));
+            }
         }
 
         /// <summary>The query of the assignment notices a user is sent, one row per delivery job: its type, target, recipients and arguments.</summary>

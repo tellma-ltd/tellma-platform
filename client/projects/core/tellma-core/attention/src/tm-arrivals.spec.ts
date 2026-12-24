@@ -19,6 +19,7 @@ import {
   tmSettle,
   tmSettleUntil,
   TM_T17,
+  TM_TEST_NOTIFICATION_TYPES,
   tmTestAssignment,
   tmTestNotification,
   tmVersion,
@@ -43,8 +44,8 @@ interface TmArrivalsRig extends TmAttentionRig {
 }
 
 /** Starts the app in tenant 17, whose shell starts the arrival engine, in a visible, focused tab. */
-async function setUp(): Promise<TmArrivalsRig> {
-  const rig = await tmAttentionRig();
+async function setUp(metadata: Parameters<typeof tmAttentionRig>[1] = {}): Promise<TmArrivalsRig> {
+  const rig = await tmAttentionRig({}, metadata);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
@@ -260,6 +261,18 @@ describe('TmArrivals', () => {
       expect(flagged?.action?.label).toBe('View');
       flagged?.action?.run();
       expect(rig.navigate).toHaveBeenCalledWith('/17/notifications/3/open');
+    });
+
+    it("open the page the type names when the row has no target, and nothing when neither is there", async () => {
+      const review = { key: 'gl.center.review', category: 'centers', mutable: true, severity: 'Info', toast: true, inbox: true, targetPage: 'approvals' } as const;
+      const rig = await setUp({ notificationTypes: [...TM_TEST_NOTIFICATION_TYPES, review] });
+      await rig.put('inbox', inbox());
+      await rig.put('inbox', inbox(notice(2, 10, { type: 'core.job.failed' }), notice(1, 5, { type: 'gl.center.review' })));
+      const [paged, bare] = await toasted(rig, 2);
+      expect(paged?.action?.label).toBe('View');
+      paged?.action?.run();
+      expect(rig.navigate).toHaveBeenCalledWith('/17/notifications/1/open');
+      expect(bare?.action).toBeUndefined();
     });
 
     it('show more than three arrivals oldest first, so the newest three show and the pill opens the notifications', async () => {

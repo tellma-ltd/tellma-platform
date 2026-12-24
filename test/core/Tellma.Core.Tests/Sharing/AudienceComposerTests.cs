@@ -194,6 +194,26 @@ namespace Tellma.Core.Tests.Sharing
             Assert.Equal([1, 2, 3, 8], audience.Members!.Select(static member => member.UserId).Order());
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void No_grant_depends_on_the_viewer_beside_one_that_reaches_the_whole_audience(bool through)
+        {
+            // An Everyone grant, or a public role's, beside the permission: on the row itself, or on the dashboard it is seen through.
+            AudiencePermission mine = new(90, 4, false, AudienceAccess.View, true, DependsOnViewer: true);
+            foreach (AudienceSubject open in new AudienceSubject[]
+            {
+                new(through ? 77 : null, 1, true, [EveryoneShare(6)], [mine]),
+                new(through ? 77 : null, 1, true, [], [mine, new AudiencePermission(91, 5, true, AudienceAccess.View, false)]),
+            })
+            {
+                AudienceComposition audience = Compose(Facts(10, through ? [new AudienceSubject(null, 1, true, [], []), open] : [open], Roles((4, [6, 7]))));
+
+                Assert.Equal(10, audience.Total);
+                Assert.All(audience.Grants, static grant => Assert.False(grant.DependsOnViewer));
+            }
+        }
+
         [Fact]
         public void The_members_are_cut_at_the_cap_while_the_total_stays_exact()
         {

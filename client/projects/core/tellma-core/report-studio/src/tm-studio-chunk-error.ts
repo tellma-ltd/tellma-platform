@@ -49,7 +49,7 @@ export class TmStudioChunkError {
   readonly #error = new Error('Loading chunk failed: a deferred block did not load.');
 
   /** The key of a title that names what did not load, for a block with no place that says it; the view's own when absent. */
-  readonly title = input<string>();
+  readonly titleKey = input<string>();
 
   /** The view that says why the chunk did not load, once the update check answers. */
   protected readonly view = signal<ɵTmRouteErrorView | null>(null);
@@ -59,7 +59,7 @@ export class TmStudioChunkError {
     inject(TmTelemetry).error(this.#error, { where: 'tm-report-studio' });
     void ɵtmChunkFailure(this.#injector, this.#error).then((kind) => {
       const view = ɵTM_ROUTE_ERROR_VIEWS[kind];
-      this.view.set({ ...view, title: this.title() ?? view.title });
+      this.view.set({ ...view, title: this.titleKey() ?? view.title });
     });
   }
 

@@ -637,7 +637,14 @@ export function ɵtmStudioValues(result: TmReportResult | undefined, column: TmR
   return [...values.values()];
 }
 
-/** What two values share when a label table holds them as one: text matches ignoring case, as SQL groups it (spec 0033 §3.2). */
+// Spec 0033 §3.2: a dimension's values group ignoring case.
+/**
+ * What two values share when a label table holds them as one: text matches
+ * ignoring case, as SQL groups it.
+ *
+ * @param value - The value.
+ * @returns The key both values have; a text never shares one with a value of another type.
+ */
 function foldedValue(value: string | number | boolean): string {
   return typeof value === 'string' ? `s:${value.toLowerCase()}` : `v:${String(value)}`;
 }

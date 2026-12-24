@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, InjectionToken, Injector, input, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, InjectionToken, Injector, input, signal, type Type } from '@angular/core';
 import { TmAppVersion, TmLaunchCache, TmLocalization, TmServerText, TmTelemetry, ɵtmChunkFailure, ɵTmClientMetadataStore } from '@tellma/core';
 import { TmTheme } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
@@ -254,6 +254,7 @@ export class TmAboutDialog {
   readonly #metadata = inject(ɵTmClientMetadataStore);
   readonly #theme = inject(TmTheme);
   readonly #injector = inject(Injector);
+  readonly #life = inject(DestroyRef);
   readonly #errorViews = inject(TM_ABOUT_ERROR_VIEWS);
   readonly #pending = signal(false);
   readonly #anywayPending = signal(false);
@@ -401,6 +402,10 @@ export class TmAboutDialog {
         (panel) => this.#diagnostics.set(panel),
         async (error: unknown) => {
           this.#telemetry.error(error, { where: 'tm.about.diagnostics' });
+          // A dialog closed meanwhile asks for no reload, since nobody waits for the panel.
+          if (this.#life.destroyed) {
+            return undefined;
+          }
           // The document loads again once when that loses nothing. Else, offline or after a deploy
           // removed the chunk, the line shows: the shortcut still copies the diagnostics.
           await ɵtmChunkFailure(this.#injector, error);

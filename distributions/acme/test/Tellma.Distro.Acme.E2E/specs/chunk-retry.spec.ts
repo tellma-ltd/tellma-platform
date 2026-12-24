@@ -38,30 +38,33 @@ interface AcmeRetryWindow {
 /** The JavaScript chunks the build emits, which the route aborts. */
 const CHUNK = /\/chunk-[^/]+\.js$/;
 
+/** Writes the mark of a recovery reload that has just run, in the page. */
+const markSpent = (): void =>
+  sessionStorage.setItem(
+    'tm.recovery',
+    JSON.stringify({ at: Date.now(), kind: 'route', sent: true }),
+  );
+
 /**
  * Spends the tab's one recovery reload, as a reload a moment ago would
- * have, so a chunk that fails now shows its view.
+ * have, so a chunk that fails now shows its view. The mark lasts half a
+ * minute, so spend it just before what fails.
  *
  * @param page - The page, on the app.
  */
 async function spendRecovery(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    sessionStorage.setItem(
-      'tm.recovery',
-      JSON.stringify({ at: Date.now(), kind: 'route', sent: true }),
-    ),
-  );
+  await page.evaluate(markSpent);
 }
 
 /**
- * Opens the tenant's home, so the tab has a document of the app, whose
- * session storage a script may write.
+ * Spends the recovery reload of every document the page opens from now on,
+ * as it starts, for a chunk the page itself asks for: however long the page
+ * took to come, the mark is no older than its document.
  *
- * @param page - The page, signed in.
+ * @param page - The page.
  */
-async function openHome(page: Page): Promise<void> {
-  await page.goto('/1');
-  await expect(attentionButton(page, 'bell')).toBeVisible({ timeout: 20_000 });
+async function spendRecoveryOnLoad(page: Page): Promise<void> {
+  await page.addInitScript(markSpent);
 }
 
 /** How the refusal to reload over unsaved work begins, in each language. */
@@ -237,8 +240,6 @@ test.describe('a chunk that fails to load', () => {
     cast,
   }) => {
     await signInAs(page, cast.user);
-    await openHome(page);
-    await spendRecovery(page);
     const failed = await failChunksWith(page, BELL_PANEL);
     await page.goto('/1/customers');
     // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
@@ -248,6 +249,7 @@ test.describe('a chunk that fails to load', () => {
 
     // --- The press: no panel, and one toast that says so, with Try again ---
     const toast = page.locator('.tm-toast');
+    await spendRecovery(page);
     await attentionButton(page, 'bell').click();
     await expect(toast).toHaveCount(1);
     expect(failed.length).toBeGreaterThan(0);
@@ -280,8 +282,7 @@ test.describe('a chunk that fails to load', () => {
     cast,
   }) => {
     await signInAs(page, cast.admin);
-    await openHome(page);
-    await spendRecovery(page);
+    await spendRecoveryOnLoad(page);
     const failed = await failChunksWith(page, DEFINITION_PANEL);
     await page.goto('/1/reports/new?root=acme.Customer');
 

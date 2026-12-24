@@ -336,14 +336,14 @@
     <value>المبيعات</value>
   </data>
   <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
-    <value>أُسندت إليك فاتورة مبيعات واحدة</value>
+    <value>أُسندت إليك فاتورة مبيعات بمفردها</value>
   </data>
   <data name="Notification_acme_invoice_assigned" xml:space="preserve">
     <value>أُسندت إليك فاتورة المبيعات {number}</value>
   </data>
   <!-- The one notice of several invoices assigned together: who, how many, then the assigner's note on a line of its own -->
   <data name="NotificationType_acme_invoices_assigned" xml:space="preserve">
-    <value>أُسندت إليك عدة فواتير مبيعات دفعة واحدة</value>
+    <value>أُسندت إليك عدة فواتير مبيعات دفعة واحدة: ملخص واحد لها جميعًا</value>
   </data>
   <data name="Notification_acme_invoices_assigned" xml:space="preserve">
     <value>{byUser, select, true {أسند إليك {actorName} {count, plural, zero {# فاتورة مبيعات} one {فاتورة مبيعات واحدة} two {فاتورتي مبيعات} few {# فواتير مبيعات} many {# فاتورة مبيعات} other {# فاتورة مبيعات}}} other {أُسندت إليك {count, plural, zero {# فاتورة مبيعات} one {فاتورة مبيعات واحدة} two {فاتورتا مبيعات} few {# فواتير مبيعات} many {# فاتورة مبيعات} other {# فاتورة مبيعات}}}}{hasComment, select, true {

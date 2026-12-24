@@ -26,7 +26,8 @@ namespace Tellma.Core.Abstractions.Sharing
     ///     grant is a stored permission whose filter reads the current user (<c>me()</c>), or a row seen
     ///     through that such a permission reaches. Such a permission counts no member and gives no member
     ///     a reason: its holders reach the row only when the row satisfies the filter for them. A row
-    ///     seen through counts the users its other grants reach.
+    ///     seen through counts the users its other grants reach. False beside a grant that reaches
+    ///     every audience user, since nobody is then left out of the count.
     /// </param>
     public sealed record AudienceGrant(
         AudienceReasonKind Kind,

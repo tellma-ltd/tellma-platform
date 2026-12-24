@@ -134,12 +134,14 @@ export interface TmErrorsModule {
   }>;
   /** Renders the client-outdated view's inline state into a slot; its Reload gets the new version first. */
   readonly ɵtmClientOutdatedState: (slot: ViewContainerRef) => { ɵact(action: 'reload'): Promise<void> };
+  /** Runs the same Reload from the toast of a press whose code an update removed. */
+  readonly ɵtmUpdateToast: (injector: Injector) => Promise<void>;
 }
 
 /**
  * Loads the error views' entry point. Internal: the loader of the cache
- * refresher's tenant refusals, of the route's Reload and of the zone
- * prompt's inline failure, which a test replaces. The specifier is cast so that the package build does not report
+ * refresher's tenant refusals, of the route's and the press toast's Reload
+ * and of the zone prompt's inline failure, which a test replaces. The specifier is cast so that the package build does not report
  * the import back as a cycle.
  */
 export const TM_ERRORS_LOAD = new InjectionToken<() => Promise<TmErrorsModule>>('TM_ERRORS_LOAD', {

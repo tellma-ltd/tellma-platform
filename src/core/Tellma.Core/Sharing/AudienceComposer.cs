@@ -50,7 +50,8 @@ namespace Tellma.Core.Sharing
                 entries.Add(new Entry(AudienceReasonKind.Through, null, null, null, through, reason, seen, own.Any(static entry => entry.DependsOnViewer)));
             }
 
-            // --- The audience: every grant's users, exact ---
+            // --- The audience: every grant's users, exact. Beside a grant that reaches everyone, no
+            // grant's reach can be more than what is counted, so none is marked ---
             var audience = Reach.Union(entries.Select(static entry => entry.Reach));
             int total = audience.Count(facts.Audience);
             int[] cannotRead = [.. facts.Readers.Select(readers => Lacking(audience, readers, facts.Audience))];
@@ -63,7 +64,7 @@ namespace Tellma.Core.Sharing
                 entry.Reason.Access,
                 entry.Reach.Count(facts.Audience),
                 [.. facts.Readers.Select(readers => Lacking(entry.Reach, readers, facts.Audience))],
-                entry.DependsOnViewer))];
+                entry.DependsOnViewer && !audience.All))];
 
             // --- The users and roles the grants name, which the related projections carry ---
             HashSet<int> users = [.. entries.Select(static entry => entry.UserId).OfType<int>()];

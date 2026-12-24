@@ -557,6 +557,24 @@ describe('the dashboard grid', () => {
     expect(tiles(fixture).map(state)).toEqual(["You're offline", "You're offline"]);
   });
 
+  it('asks for no recovery once every tile that waited for the chunk is gone, and for one while any is left', async () => {
+    const reload = vi.fn(() => true);
+    for (const left of [0, 1]) {
+      let fail!: (error: unknown) => void;
+      const loadFlaky = vi.fn<TmLazyComponent>(() => new Promise((_resolve, reject) => (fail = reject)));
+      const fixture = await render(flakyTiles('one', 'two'), 'hide', loadFlaky, undefined, { providers: recovery(reload) });
+      expect(loadFlaky).toHaveBeenCalledOnce();
+      fixture.componentInstance.widgets.set(flakyTiles('one').slice(0, left));
+      await tmSettle();
+      fail(LOST);
+      await tmSettle();
+      expect(TestBed.inject(TmFakeTelemetry).errors()).toEqual([LOST]);
+      expect(reload.mock.calls).toEqual(left > 0 ? [[LOST, 'lazy']] : []);
+      reload.mockClear();
+      TestBed.resetTestingModule();
+    }
+  });
+
   it("gives a type's body its context: its key, type, size, settings, the dashboard's arguments, view mode and the first tick", async () => {
     const fixture = await render([
       { key: 'ar', type: 'acme.reporting', x: 0, y: 0, w: 6, h: 5, settings: { basis: 'due' } },

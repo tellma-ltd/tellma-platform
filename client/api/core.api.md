@@ -1608,6 +1608,7 @@ export interface TmNotificationTypeMetadata {
     readonly key: string;
     readonly mutable: boolean;
     readonly severity: TmNotificationSeverity;
+    readonly targetPage?: string;
     readonly targetResource?: string;
     readonly toast: boolean;
 }

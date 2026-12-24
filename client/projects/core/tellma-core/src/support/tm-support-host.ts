@@ -171,8 +171,9 @@ export class ɵTmSupportHost {
       },
       async (error: unknown) => {
         injector.get(TmTelemetry).error(error, { where: 'tm.support.load' });
-        await tmChunkFailure(injector, error);
+        // A dialog closed meanwhile asks for no reload, since nobody waits for its content.
         if (alive) {
+          await tmChunkFailure(injector, error);
           this.state.set('failed');
         }
       },

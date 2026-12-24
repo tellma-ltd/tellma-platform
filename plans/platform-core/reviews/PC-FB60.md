@@ -23,8 +23,8 @@ next press can load again in place.
 |---|---|
 | Online, nothing to lose, no recovery reload in the window | The document loads again, once |
 | Offline | A toast, "You're offline", with Try again. While still offline, Try again keeps it |
-| An update is ready, or could not be fetched | A toast that the app was updated, with Reload |
-| A reload could lose unsaved work | A toast that says so. Its action checks again, and reloads once the work is saved |
+| An update is ready, or could not be fetched | A toast that the app was updated. Its Reload downloads the version, says when that failed, and offers Reload anyway from the second failure |
+| A reload could lose unsaved work | A toast that says so, under the update's title when there is one. Its action checks again, and reloads once the work is saved |
 
 Every shell surface that loads code on a press:
 
@@ -131,8 +131,8 @@ and a link to the assignments page. Every invoice still gets its own assignment,
 - The platform's own work names no assigner ("3 sales invoices were assigned to you").
 - The link is a page path on the notification type, `TargetPage: "assignments"`, which `ITellmaLinks.Page` turns into an
   address. The startup check refuses a malformed path, and a page beside a target resource.
-- My settings now tells the two switches apart: "One sales invoice is assigned to you" and "Several sales invoices are
-  assigned to you at once".
+- My settings tells the two switches apart: "A sales invoice is assigned to you on its own" and "Several sales invoices are
+  assigned to you at once: one summary for them all".
 
 ### Tests
 
@@ -161,7 +161,9 @@ Two in `tm-dashboard-grid.spec.ts`, which failed without the fix, and one browse
 ## Deviations, for the owner
 
 1. **The summary is a second notification type** (`acme.invoices.assigned`), as SPEC-AMENDMENTS has it, so My settings shows
-   two switches where it showed one. A person who switched the first off gets summaries until they switch the second off too.
+   two switches where it showed one. Email is off by default for both. **Whoever had turned the first email on gets nothing for
+   a bulk assignment until they turn the second on too**: before, they had one email for each invoice of it. Nothing is
+   copied from the first switch to the second, since no tenant outside development has preferences yet.
 2. **The page is on the notification type, not on the request.** `NotificationTypeDescriptor` gains a last, optional
    `TargetPage`. Nothing passes an address as text, and the startup check can refuse a bad one.
 3. **The summary's arguments** are `count`, `byUser`, `actorName`, `hasComment` and `comment`, where the example in spec 0028
@@ -181,7 +183,11 @@ Two in `tm-dashboard-grid.spec.ts`, which failed without the fix, and one browse
 | 0022 §4 | `link`: "the page the type names" is `ITellmaLinks.Page(tenantId, TargetPage)` |
 | 0011 §5.10 | `ITellmaLinks` gains `Page(tenantId, page)` |
 | 0024 §4.4, Failure | A press that finds no code, where nothing on the page can show a view, follows the same rule and says why in a sticky toast. A preload's failure stays quiet |
+| 0024 §4.4, Failure | Once the document loads again for a lost script, a later loss in it says nothing. Nothing reloads for a dialog or a tile that is gone |
+| 0024 §11, `client-outdated` | In a press's toast, Reload runs the same update as the views, in the toast, which stays under the update's title |
 | 0028 §3.6 | The example's summary arguments, as in deviation 3 |
+| 0028 §10.2, and the arrival toast | A notice with no target opens the page its type names; the toast's View shows for such a type too |
+| 0033 §6 | No grant is marked as depending on the viewer when another grant reaches the whole audience |
 | 0034 (the studio) | The Definition, Preview and checks show the error view in their own place |
 | 0035 (a tile's states) | A tile whose body did not load shows the platform's error view |
 
@@ -276,4 +282,153 @@ anything on Linux.
 
 ### Findings
 
+Read, not run: no build and no test was started. 0 blocking, 1 major, 10 minor. Client paths are under
+`client/projects/core/tellma-core/` unless they start with another top folder.
+
+#### Major
+
+- **R1-1 (PC-F370). Who had turned the assignment email on gets no email for a bulk assignment, and deviation 1 says the
+  opposite.** `distributions/acme/src/Tellma.Distro.Acme/AcmeNotifications.cs:43`,
+  `src/core/Tellma.Core/Composition/CoreFeature.cs:267`. The email channel is off by default, and preferences are stored per
+  type. The one switch used to cover single and bulk assignments. A member who turned it on has a row for
+  `acme.invoice.assigned` alone, so the new `acme.invoices.assigned` falls back to off. Assign two invoices to that member:
+  before, two emails; now, none, with nothing to say so. Deviation 1 warns only of a person who switched the first off, who
+  "gets summaries until they switch the second off too". That cannot happen while the default is off. The owner's open
+  question in issue 127 (is a separate switch acceptable?) would be answered on the wrong facts. The tests hide it:
+  `EmailAssignmentsToAsync` (`distributions/acme/test/Tellma.Distro.Acme.IntegrationTests/SampleDataTests.cs:1502`) turns
+  both types on. *Fix:* correct the deviation and put the question to the owner with this effect. If two switches stay, copy
+  existing preferences to the new type. Add a test with the first type alone on, which pins whichever answer is given.
+
+#### Minor
+
+- **R1-2 (PC-F370, issue 151). The in-app side ignores `TargetPage`.** `attention-pages/src/tm-notification-open-body.ts:252`,
+  `attention/src/tm-arrival-toasts.ts:152`, `src/attention/tm-notification-metadata.ts:14`. A type with `Inbox: true` and a
+  `TargetPage` passes the startup check, and the descriptor's XML documentation says the page is what "a channel's link
+  opens". Its email opens the page. Its inbox row opens the notifications list, and its toast has no View. The server's
+  metadata already carries `targetPage`, but the client's type does not declare it. No type shipped today has both, so
+  nothing shows yet. *Fix:* read `targetPage` in the open route and the toast, or refuse the pair at startup and say so in
+  the documentation until it is built. See "Issue 151" below.
+- **R1-3 (PC-F368). The total reads as doubtful when it is exact.** `sharing/src/tm-share-dialog-body.ts:625`. Any marked
+  grant switches the wording. With an Everyone grant beside it, the server already counts every member, so nobody else can
+  gain access through the marked one. The dialog still says "Additional users may have access". A `Through` entry whose row
+  is shared with everyone, and that also has a marked grant, does the same (`src/core/Tellma.Core/Sharing/AudienceComposer.cs:50`).
+  *Fix:* do not mark, or do not word it so, when an unmarked grant reaches the whole audience. Add a test for each side.
+- **R1-4 (PC-F366). Reload in the press toast does not finish the update.** `src/app/tm-chunk-recovery.ts:182`. Spec 0024
+  §11 has Reload on `client-outdated` run `TmUpdates.update()`, which finishes the download, says when it failed, and offers
+  Reload anyway from the second failure. The error dialog, the error state and About do that. The toast's action goes
+  through `tmRetryInPlace`, a plain `location.reload()`, as the inline route error views already did. After a check that
+  answered `failed`, the user gets no word of the failed download. Also, with unsaved work the title becomes "This needs a
+  reload…", so the toast no longer says that the app was updated. The new test holds only that a reload happens. *Fix:* for
+  `client-outdated`, run the same update, best in one place for the toast and the inline views, and keep the update's title
+  with the unsaved-work text as its detail. If the plain reload is meant, the spec should say so.
+- **R1-5 (PC-F366). A second failure during the recovery reload says "You're offline".** `src/app/tm-chunk-recovery.ts:79`.
+  The first failure writes the 30-second mark and calls `location.reload()`, which does not stop the page at once. Another
+  one that arrives before the page goes finds the mark, gets `offline`, and shows a sticky, announced toast (or an error
+  view) while online and reloading. Two of the new callers can do it alone: opening a panel calls `#call` twice, for the
+  seen and then the read (`attention/src/tm-attention.ts:473` and `:485`), and two `run` presses that wait on one load each
+  report it (`shell/src/tm-deferred-host.ts:89`). *Fix:* have `TmChunkRecovery` remember that it started a reload, and
+  answer true from then on. How long the toast shows needs a browser to tell.
+- **R1-6 (PC-F366, PC-F379). A dialog or a tile that is gone still reloads the document.**
+  `shell/src/session/tm-shell-lazy-content.ts:103`, `src/support/tm-support-host.ts:174`,
+  `shell/src/dialogs/tm-about-dialog.ts:406`, `dashboards/src/tm-dashboard-tile.ts:728`. Each asks for the recovery without
+  checking that it is still there; the support host checks only after the ask. Open Keyboard shortcuts on a slow network,
+  close it, go on reading: when its chunk fails, the page reloads for something nobody waits for. A dashboard left while its
+  tiles load does the same to the next page. The slot popover and the launcher already ask only while someone waits, and
+  the tile's old code ignored a destroyed tile. *Fix:* ask only while the dialog is open, or while a tile of the type is
+  left. Add a test that closes first.
+- **R1-7 (PC-F366). A running upload does not stop the reload.** `src/app/tm-chunk-error.ts:57`,
+  `entity-editing/src/tm-value-editor.ts:689`. `writesInFlight` counts writes, not uploads, and an image or file field is
+  marked dirty only once its blob is staged. Edit a record, pick a large file as the first change, press the bell while it
+  uploads: if the panel's chunk is lost, the reload is judged safe, and the pick, the upload and the edit go, with no draft.
+  The gap is older, but until now it needed a failure on the page itself. This batch lets any press in the shell reach it.
+  *Fix:* count uploads in flight as unsafe, and complete spec 0024 §4.4's sentence. Rows of a child file list are not
+  affected, since a row is added at once.
+- **R1-8 (PC-F366). The studio's view for the lost checks shows a raw string key as a tooltip.**
+  `report-studio/src/tm-report-studio.ts:165`, `report-studio/src/tm-studio-chunk-error.ts:52`. The input is named `title`
+  and is set as a static attribute. Angular also writes a static attribute to the element, so hovering anywhere on the view
+  shows "tm.studio.checksFailed", and assistive technology may read it. *Fix:* rename the input (`titleKey`), which leaves no
+  native attribute of that name. Assert that the element has no `title`.
+- **R1-9 (tests). The two new flows of `chunk-retry.spec.ts` depend on the machine's speed.**
+  `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/chunk-retry.spec.ts:241` and `:284`. The recovery is spent before a
+  navigation that passes every chunk through the test process, with a wait of up to 20 seconds, and the mark lasts 30
+  seconds. When more than 30 pass between the mark and the failure, the app reloads instead of showing the toast or the
+  view, and the flow fails. *Fix:* for the bell, write the mark just before the press. For the studio, write it from an init
+  script, so it is as old as the document.
+- **R1-10 (project rule). A specification is cited in a TSDoc comment.** `report-studio/src/tm-studio-model.ts:640`.
+  `foldedValue`'s comment ends with "(spec 0033 §3.2)". AGENTS.md allows such a reference only in an inline comment, which
+  is where the old code had it. *Fix:* move it to a line comment, and give the function its `@param` and `@returns`, as its
+  neighbours have.
+- **R1-11 (orchestrator, `c1ef516cf`). When the dialogs' chunk is lost, a changed edit can be neither cancelled nor left.**
+  `details/src/tm-details-draft.ts:217`, `details/src/tm-details-controller.ts:1779`. Cancel's question needed no chunk of the
+  details page's own before. It now shares the leave question's, loaded once as the edit starts. The comment says that one
+  that asks after a failed load "loads again". In Chromium a module that failed stays failed for the life of its document,
+  as `tm-chunk-error.ts` explains. So after one lost load, each Cancel answers "You're offline" while the user is online,
+  Try again included, and the leave guard answers the same. Only a reload by hand helps, which nothing on the page
+  suggests. The test passes because its fake loader recovers. *Fix:* after a module's failure, say what the other surfaces say
+  (this needs a reload; the changes come back from the draft), or ask Cancel's question from code already loaded. Correct the
+  comment.
+
+#### Issue 151
+
+Not fully met.
+
+| Point of the issue | State |
+|---|---|
+| A member on the type that names the page | Met: `TargetPage`, with its startup checks |
+| The links service builds the address | Met: `ITellmaLinks.Page` |
+| The email channel uses it without a target | Met, and a type the registry no longer has falls back to the home link |
+| The in-app channel uses it without a target | Missing (R1-2) |
+| Tests: a type with a page, and one without | Met, for the email |
+| Test: a page the recipient may not open | Missing. The assignments page needs no permission, so nothing shows it today |
+
+#### Deviations
+
+2 to 6 are justified. 1 is allowed by the specs, but its stated effect is wrong (R1-1), so the owner should decide it again.
+
+#### Examined, with nothing to report
+
+- **PC-F367.** Every source is authorized before anything loads, on both routes and in the job.
+- **PC-F369.**
+- **The simplified files.** All those listed under "Sizes", `tm-api-wire.ts` first, and the studio's model, state and handoff,
+  were read before and after. No change of behaviour, error path or order of effects was found. The strings that were removed
+  have no reader left, in English or Arabic.
+- **The orchestrator's `0c04bc75b`**, and in `c1ef516cf` the grid's clamp, the search diagnostics and the controller's signals.
+
+#### Not settled by reading
+
+- How long the wrong toast of R1-5 stays before the page goes.
+- Whether the sizes hold.
+- The launcher's search failure in `attention-assignments.spec.ts`, which the "Checks" above call older than this batch.
+
 ### Responses
+
+Ten findings hold. R1-4 holds for the toast and not for the inline views. R1-7 and R1-11 build on what PC-FB56 and PC-FB57
+landed, so their fixes follow the merge of `pc/PC-FB61`, in a commit of their own. Every new or changed test was seen failing
+with its fix taken out: twelve in the client, two in `AudienceComposerTests`. The test of R1-1 pins a behaviour that did not
+change.
+
+- **R1-1. Corrected and pinned.** Two types stay, both off by default, and nothing is copied. Deviation 1 now says what
+  happens, for the owner to decide again. The two switches read "A sales invoice is assigned to you on its own" and "Several
+  sales invoices are assigned to you at once: one summary for them all", in Arabic too. `SampleDataTests` has a member with
+  the first type alone on: nothing for two invoices, an email for one, and the summary once the second is on.
+- **R1-2. Built.** The client's metadata type declares `targetPage`. A row with no target opens its type's page, through the
+  same open route as every row, and the arrival toast shows View for it. No address is passed as text: the page becomes one
+  through `TmUrls.page`. A page the recipient may not open shows the app's own refusal. A test holds that the browser is sent
+  there once and nowhere after. The descriptor's documentation names all three places.
+- **R1-3. Fixed on the server, which has the facts.** It marks no grant while one reaches the whole audience: an Everyone
+  grant, a public role, or a row seen through that has one. The dialog's rule is unchanged, with a test that an unmarked
+  Everyone total reads as exact. `AudienceComposerTests` has both forms on the row itself and on a row seen through.
+- **R1-4. Fixed for the toast.** The inline views already ran the update: `TmRouteError.ngOnInit` loads the error views and
+  shows their client-outdated state, whose Reload is `TmErrorUpdates.update()`, and falls back to the plain reload only when
+  that code cannot load. `tm-route-error.spec.ts` has held this since before the batch. The toast now runs the same service, in
+  `errors/src/tm-update-toast.ts`: busy while the version downloads, the failure said, Reload anyway from the second. It keeps
+  "… was updated" as its title, with the unsaved-work text as its detail. A toast blocks nothing, so it asks about unsaved
+  work at the press and again once the download ends. It has the same fallback.
+- **R1-5. Fixed.** `TmChunkRecovery` remembers that it started a reload, and answers true from then on. The older test
+  "reports nothing for a reload this document starts" expected `offline` for the second failure, which is the fault found
+  here, so that one expectation changed.
+- **R1-6. Fixed in all four places.** The failure is still reported. The tiles that share a load are counted, and one that
+  goes leaves the count, so the page reloads only while a tile is left. Each has a test that closes first.
+- **R1-8. Fixed.** The input is `titleKey`, and the test holds that the element has no `title`.
+- **R1-9. Fixed.** The bell's flow writes the mark just before the press. The studio's writes it from an init script.
+- **R1-10. Fixed.** The reference is a line comment, and the function has its `@param` and `@returns`.

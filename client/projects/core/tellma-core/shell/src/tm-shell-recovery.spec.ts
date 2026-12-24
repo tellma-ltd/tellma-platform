@@ -188,6 +188,22 @@ describe("the tenant shell's lost code", () => {
     expect(unsaved).toEqual([false]);
   });
 
+  it('asks for nothing when the dialog closed before its code was lost, and still reports it', async () => {
+    let fail!: (error: unknown) => void;
+    const load = (): Promise<Type<unknown>> => new Promise((_resolve, reject) => (fail = reject));
+    const shell = await open({ providers: [{ provide: TM_SHELL_DIALOGS_LOAD, useValue: { about: load, shortcuts: load, pins: load } }] });
+    const show = toasts();
+    await (await shell.openSessionMenu()).clickItem('Keyboard shortcuts');
+    await tmSettleUntil(() => document.querySelector('tm-shell-lazy-content') !== null, 'the dialog opens');
+    document.querySelector('tm-shell-lazy-content')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', keyCode: 27 }));
+    await tmSettleUntil(() => document.querySelector('tm-shell-lazy-content') === null, 'the dialog closes');
+    fail(LOST);
+    await tmSettleUntil(() => rig.telemetry.errors().includes(LOST), 'the failure is reported');
+    await tmSettle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  });
+
   it('loads a dialog again in place on Try again after a failure that was no module', async () => {
     let failing = true;
     const { TmShortcutsDialog } = await import('./dialogs/tm-shortcuts-dialog');

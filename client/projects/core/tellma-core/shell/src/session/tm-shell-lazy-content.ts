@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, Injector, signal, type Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, signal, type Type } from '@angular/core';
 import { TmLocalization, TmTelemetry, ɵTM_ROUTE_ERROR_VIEWS, ɵtmChunkFailure, ɵTmRouteError, type ɵTmRouteErrorKind, ɵtmRetryInPlace } from '@tellma/core';
 import { TM_MODAL_DATA } from '@tellma/core-ui/modal';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
@@ -56,6 +56,7 @@ export interface TmShellLazyContentData {
 export class TmShellLazyContent {
   readonly #telemetry = inject(TmTelemetry);
   readonly #injector = inject(Injector);
+  readonly #life = inject(DestroyRef);
   readonly #component = signal<Type<unknown> | null>(null);
   readonly #failed = signal<ɵTmRouteErrorKind | null>(null);
   // What the last load rejected with, which decides what Try again does.
@@ -93,14 +94,20 @@ export class TmShellLazyContent {
     }
   }
 
-  /** Loads the component; a failure is reported, and the update check picks the view when the document does not load again. */
+  /**
+   * Loads the component; a failure is reported, and the update check picks
+   * the view when the document does not load again. A modal closed
+   * meanwhile asks for no reload, since nobody waits for its content.
+   */
   #load(): void {
     this.data.load().then(
       (component) => this.#component.set(component),
       async (error: unknown) => {
         this.#error = error;
         this.#telemetry.error(error, { where: 'tm-shell-lazy-content' });
-        this.#failed.set(await ɵtmChunkFailure(this.#injector, error));
+        if (!this.#life.destroyed) {
+          this.#failed.set(await ɵtmChunkFailure(this.#injector, error));
+        }
       },
     );
   }

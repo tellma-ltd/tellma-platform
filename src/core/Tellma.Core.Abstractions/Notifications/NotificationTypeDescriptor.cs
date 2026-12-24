@@ -43,10 +43,11 @@ namespace Tellma.Core.Abstractions.Notifications
     ///     other channels.
     /// </param>
     /// <param name="TargetPage">
-    ///     The page of the app a channel's link opens for a type that points at no record, as a path in
-    ///     the tenant: <c>assignments</c> for <c>/{tenant}/assignments</c>. One or more segments of
-    ///     lowercase letters, digits and hyphens, each starting with a letter, separated by <c>/</c>, at
-    ///     most 128 characters. Null links to the tenant's home. A type with a
+    ///     The page of the app a type that points at no record opens, from a channel's link, its inbox
+    ///     row and its toast alike, as a path in the tenant: <c>assignments</c> for
+    ///     <c>/{tenant}/assignments</c>. One or more segments of lowercase letters, digits and hyphens,
+    ///     each starting with a letter, separated by <c>/</c>, at most 128 characters. With null, the
+    ///     channel's link opens the tenant's home and the row the notifications. A type with a
     ///     <paramref name="TargetResource" /> leaves it null, since its link opens the record.
     /// </param>
     public sealed record NotificationTypeDescriptor(
