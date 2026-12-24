@@ -79,7 +79,7 @@ import {
   processAlive,
   staleContainers,
 } from './containers.mjs';
-import { creationStatements, instancePipe } from './database-files.mjs';
+import { createDatabasesAhead } from './database-files.mjs';
 import { staleDatabases } from './stale-databases.mjs';
 import { parseEnv } from 'node:util';
 
@@ -131,7 +131,11 @@ const blobRoot =
         `tellma-blobs-${createHash('sha256').update(artifacts.toLowerCase()).digest('hex').slice(0, 12)}`,
       );
 
-/** The children to stop when the host stops, newest first. */
+/**
+ * The children to stop when the host stops, newest first.
+ *
+ * @type {(() => unknown)[]}
+ */
 const cleanups = [];
 let stopping = false;
 
@@ -223,10 +227,15 @@ try {
       command[0],
       (output) => staleDatabases(output, sql, [1, 2, ...provisions.map((tenant) => tenant.id)]),
     );
-  createDatabasesAhead([
+  const names = [
     sql.catalogName,
     ...[1, 2, ...provisions.map((tenant) => tenant.id)].map((id) => `${sql.prefix}.${id}`),
-  ]);
+  ];
+  const folder = process.env['TELLMA_TEST_SQL_DATA'];
+  const created = createDatabasesAhead(sql.server, names, folder);
+  if (created > 0) {
+    log(`created ${created} database(s) in ${folder}`);
+  }
   log(`migrating ${sql.catalogName}`);
   await migrator([], ['migrate']);
 
@@ -453,9 +462,10 @@ async function bringUpSql() {
     .split(';')
     .map((pair) => pair.trim())
     .filter((pair) => pair.includes('='));
-  const isServerKey = (pair) =>
+  const isServerKey = (/** @type {string} */ pair) =>
     /^(server|data source|address|addr|network address)\s*=/i.test(pair);
-  const isDatabaseKey = (pair) => /^(database|initial catalog|max pool size)\s*=/i.test(pair);
+  const isDatabaseKey = (/** @type {string} */ pair) =>
+    /^(database|initial catalog|max pool size)\s*=/i.test(pair);
   const server = pairs.filter(isServerKey).join(';');
   if (!server) {
     fail(
@@ -486,47 +496,6 @@ function databases(server, credential, base, fresh) {
     server: server.replace(/^[^=]*=\s*/, ''),
     fresh,
   };
-}
-
-/**
- * Creates the run's databases, empty, in the folder TELLMA_TEST_SQL_DATA names, on LocalDB alone:
- * another server's default folder is its owner's choice. The migrator then migrates them as it
- * migrates those it creates. With no folder named it does nothing.
- *
- * @param {readonly string[]} names The run's databases.
- */
-function createDatabasesAhead(names) {
-  const folder = process.env['TELLMA_TEST_SQL_DATA'];
-  if (!folder || !/^\(localdb\)\\/i.test(sql.server)) {
-    return;
-  }
-
-  // The instance stops itself when idle, as it may have during a long client build.
-  const instance = sql.server.slice(sql.server.indexOf('\\') + 1);
-  spawnSync('sqllocaldb', ['start', instance], { stdio: 'ignore' });
-  const pipe = instancePipe(
-    spawnSync('sqllocaldb', ['info', instance], { encoding: 'utf8' }).stdout ?? '',
-  );
-  if (!pipe) {
-    fail(`The LocalDB instance ${instance} is not running.`);
-  }
-  const query = (/** @type {string} */ statement) => {
-    const args = ['-S', pipe, '-E', '-d', 'master', '-l', '30', '-b', '-h', '-1', '-W'];
-    const result = spawnSync('sqlcmd', [...args, '-Q', statement], { encoding: 'utf8' });
-    if (result.status !== 0) {
-      fail(
-        `sqlcmd failed on ${statement}: ${result.error?.message ?? result.stdout}${result.stderr ?? ''}`,
-      );
-    }
-    return result.stdout;
-  };
-
-  const existing = query('SELECT [name] FROM sys.databases;').split(/\r?\n/);
-  const statements = creationStatements(names, existing, folder);
-  log(`creating ${statements.length} database(s) in ${folder}`);
-  for (const statement of statements) {
-    query(statement);
-  }
 }
 
 /**
@@ -705,6 +674,7 @@ function parseProvisions(text) {
  * @param {Record<string, string>} env Variables over the host's own.
  * @param {string} [what] What the command does, for the failure's message; its last argument by default.
  * @param {(output: string) => string} [explain] Explains a failure from the command's output, or returns nothing.
+ * @returns {Promise<void>} Settles when the command ended well.
  */
 function run(command, args, env, what = args.at(-1), explain = () => '') {
   return new Promise((settle) => {
@@ -785,7 +755,7 @@ function devPorts() {
 function runCleanups() {
   while (cleanups.length > 0) {
     try {
-      cleanups.pop()();
+      cleanups.pop()?.();
     } catch {
       // A cleanup that fails leaves the others to run.
     }
@@ -796,6 +766,7 @@ function runCleanups() {
  * Stops the host and everything it started.
  *
  * @param {number} code The exit code.
+ * @returns {never}
  */
 function stop(code) {
   stopping = true;

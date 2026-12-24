@@ -49,20 +49,32 @@ LocalDB.
 | 51561179574 | A diagnostic of five routes, the first of them the default on C:. One job started the instance on D: by all four others. In the other, the first route on D: failed, and I cancelled before the rest. I read only the first job's log before the next dispatch. |
 | 51564160537 | The registry route without the grant: 0 of 6 jobs started, "OS error 5: Access is denied" on `master.mdf`. |
 | 51569393120 | The registry route with the grant, on 2ec1863ff: 6 of 6 started on D:, and every job of the run passed. |
+| 51589216800 | Fix 1, on e855008f7: 6 of 6 started on D: again. The four acme-e2e-windows jobs failed by a fault of mine; every other job passed, integration-windows with the Acme databases on D: included. |
 
-**Durations of the last run**, in seconds, beside the two nightlies:
+**The fault in that run.** The browser suite's host stopped with "sql is not defined": the new function read a constant of another
+block. It runs only with `TELLMA_TEST_SQL_DATA` set, and I had not run the host with it set. The function now takes what it needs as
+arguments and has tests of its own, and the E2E package's `typecheck` covers `host/*.mjs`, where the same fault is an error (seen).
+The unmodified host was then run here with the variable set. LocalDB was stopped on this machine and was left alone, so
+`sqllocaldb`, the pipe and the connection string were stubbed to a container; the statements ran for real. The other code that
+the variable turns on, `localdb.ps1` and `AcmeMigrator`, ran in that nightly.
 
-| Job | 2026-12-23 | 2026-12-24 | This branch |
-| --- | --- | --- | --- |
-| integration-windows | 1646 | 1915 (failed) | 1226 |
-| its `Tellma.Core.IntegrationTests` step | 839 | 1538 (failed) | 520 |
-| dotnet-quarantine-windows | 388 | 422 | 436 |
-| acme-e2e-windows, shard 1 | 1516 | 1719 | 1677 |
-| acme-e2e-windows, shard 2 | 1854 | 1791 | 1895 |
-| acme-e2e-windows, shard 3 | 1803 | 1205 | 1676 |
-| acme-e2e-windows, long flows | 1614 | 1625 | 1667 |
+**Durations**, in seconds, beside the two nightlies:
 
-**`CREATE DATABASE` in the last run.** The older logs hold no such figures, so there is nothing to compare with.
+| Job | 2026-12-23 | 2026-12-24 | 51569393120 | 51589216800 |
+| --- | --- | --- | --- | --- |
+| integration-windows | 1646 | 1915 (failed) | 1226 | 1651 |
+| its `Tellma.Core.IntegrationTests` step | 839 | 1538 (failed) | 520 | 813 |
+| its Acme step | not read | not read | 362 | 405 |
+| dotnet-quarantine-windows | 388 | 422 | 436 | 438 |
+| acme-e2e-windows, shard 1 | 1516 | 1719 | 1677 | failed |
+| acme-e2e-windows, shard 2 | 1854 | 1791 | 1895 | failed |
+| acme-e2e-windows, shard 3 | 1803 | 1205 | 1676 | failed |
+| acme-e2e-windows, long flows | 1614 | 1625 | 1667 | failed |
+
+integration-windows took as long in the last run as before the batch, its core step included, which fix 1 does not touch. So
+the 1226 of the run before says little about the drive: the runners differ as much.
+
+**`CREATE DATABASE`.** The logs before this batch hold no such figures, so there is nothing to compare with. In run 51569393120:
 
 | Job | On D: | In the default folder, on C: |
 | --- | --- | --- |
@@ -71,7 +83,16 @@ LocalDB.
 | acme-e2e-windows, long flows | 0 | 12, longest 4,615 ms |
 | dotnet-quarantine-windows | 0 | 0 (no test is quarantined) |
 
-No server reported a file operation over 15 seconds.
+In run 51589216800, after fix 1:
+
+| Job | On D: | In the default folder, on C: |
+| --- | --- | --- |
+| integration-windows | 340, median 307 ms, longest 2,125 ms | 101, median 603 ms, longest 1,907 ms |
+| acme-e2e-windows, all four | 0 (stopped before) | 0 (stopped before) |
+| dotnet-quarantine-windows | 0 | 0 |
+
+Of the 101, 14 are Acme's: the three tests that opt out and the comparison test's own side. The other 87 are the core suites',
+mostly the migrator's own tests. No server reported a file operation over 15 seconds in either run.
 
 **What this does not prove.** The stall comes and goes, and this is one run. It shows that the files moved and that the suites
 pass there, not that the stall is gone. #62 and #24 should stay open until some nightlies have passed.
@@ -157,7 +178,7 @@ No client library or app source changed, so no bundle changed.
 
 ## Checks
 
-The code checked is 2ec1863ff; only this file came after it. "Build succeeded" was read before each .NET run.
+The first table is of 2ec1863ff, the second of fix 1. "Build succeeded" was read before each .NET run.
 
 | Check | Result |
 | --- | --- |
@@ -171,6 +192,21 @@ The code checked is 2ec1863ff; only this file came after it. "Build succeeded" w
 | Client: `lint`, `lint:test`, `typecheck`, `typecheck:emitted`, `build`, `size:check`, `api:check` | clean |
 | Acme client: unit tests, Release build with budgets | 55 passed; built |
 | Nightly on 2ec1863ff, every job | passed |
+
+| Check of fix 1 | Result |
+| --- | --- |
+| Solution build | no warning, no error |
+| `dotnet format` on the changed C# files | clean |
+| `Tellma.Core.Testing.Tests`, in full, on a container | 191 passed, 1 skipped |
+| `Tellma.Distro.Acme.IntegrationTests` with `TELLMA_TEST_SQL_DATA` set to a folder of the container | 66 passed; 124 databases in the folder and, late in the run, 14 in the default one, all of tests that opt out or compare |
+| Its `MigratorTests` with the variable unset | 10 passed |
+| `recovery-reload.spec.ts`, English and Arabic, on a container | 10 passed |
+| The browser suite's host with the variable set, LocalDB stubbed to a container; `recovery-reload.spec.ts` on it | 8 databases made in the folder, none in the default one; 5 passed (English) |
+| E2E package: typecheck with the host's scripts, lint, its own tests | clean; 22 passed |
+| Nightly on e855008f7 | four jobs failed by the host's fault, the rest passed |
+
+**Not run after fix 1:** the four acme-e2e-windows jobs with the corrected host, which the nightly on the joined branch runs;
+the real `sqlcmd` over LocalDB's pipe from the host (`localdb.ps1` makes the same call on the runners).
 
 **Not run:** the client projects' unit tests, since no client project changed; the rest of the two integration projects here
 (the nightly ran `Tellma.Core.IntegrationTests` on LocalDB); the pull-request tier.
@@ -286,8 +322,8 @@ proves what the tests need, and its bound is its sibling's. No time limit was ra
 
 - **R1-1: fixed, the browser suite's host included.** `AcmeMigrator` creates the databases ahead when the variable is set. Three
   tests opt out: the migration from an empty server, the collation one, and the provisioning one that asserts the new database's
-  collation. The comparison test is described above. The host's part came out small: one function and a tested module, away from
-  what PC-FB65 changes. The sighting table is in the notes, updated. `package.json`'s `test` line will conflict with PC-FB63's,
+  collation. The comparison test is described above. The host's part is one call and a tested module, away from what PC-FB65
+  changes; its first version was broken, as the notes say. The sighting table is in the notes, updated. `package.json`'s `test` line will conflict with PC-FB63's,
   which adds a file to the same list: keep both.
 - **R1-2: done, and #111 stays open.** The assertions are unchanged. The test attaches what was lost, what was asked for, by whom,
   and what answered; seen in the output of a run made to fail. The HTTP cache is not the cause: with a route installed it does

@@ -88,8 +88,8 @@ events (accepted, closed, reset, refused, a failed TLS handshake), so a request 
 no answer shows whether the host ever saw it. CI passes
 `--global-timeout` below its step's limit, the host's start included, so a run out of time still
 writes its report for the upload.
-`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck` and `run lint` check the
-sources without a host, and `run test` runs the host's own unit tests; `run format` formats the
+`pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E run typecheck` (the host's scripts
+included, by their JSDoc types) and `run lint` check the sources without a host, and `run test` runs the host's own unit tests; `run format` formats the
 sources with the client's Prettier settings.
 
 ## The smoke
