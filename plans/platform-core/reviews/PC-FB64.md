@@ -208,7 +208,8 @@ After that run only the cold line changed, from 1.5 to 2.4 s, with its README, i
 
 **The run's one failure** is in the Acme cross-engine step, which runs after the figures' steps: `outgoing-emails.spec.ts`, "holds the body's
 place while the email is read", in WebKit. `page.goto` ended with "WebKit encountered an internal error", the open requests and the
-IndexedDB connections failed at the same moment, and the retry passed. The suite's README describes this end of WebKit's network process.
+IndexedDB connections failed at the same moment, and the retry passed. It looks like the loss of WebKit's network process that
+the suite's README describes, but the README says that it was never seen on the Linux runners. That sentence is left for its own fix.
 This batch changes neither that flow nor the app. The gates, the launch probe and all three figures' steps passed.
 
 **Not run here:** the library's unit projects, whose source did not change; the
