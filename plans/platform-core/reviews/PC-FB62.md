@@ -125,8 +125,8 @@ guard taken out: 20 passed, and the host logged no preference write at all.
 tests' times, four came from the import test of `search-axe.spec.ts`: it holds tenant 1, the helper's default, and works in
 tenant 2. The app saved the page visited (`nav.recent`) there while the page was still open. Both holds now cover every tenant, and
 `holdPreferenceWrites` takes no tenant. `page-watch.spec.ts` has "end the writes of a flow held in another tenant too" for each hook;
-both fail with the old hold, in both languages. The import tests of both files then ran eight times
-more, and the host logged no preference write. The keyboard import of `keyboard-only.spec.ts` had held nothing, so a slow run could
+both fail with the old hold, in both languages. With the fix, 12 runs of the two files' import tests
+passed, and the host logged no preference write. The keyboard import of `keyboard-only.spec.ts` had held nothing, so a slow run could
 have stored its Update mode, on which the next run's arrow key would move past Update. It now holds its writes too.
 
 **A finding in the app, not fixed.** The second row of the table is what a user's own page does: as it closes, `TmPreferences` sends
