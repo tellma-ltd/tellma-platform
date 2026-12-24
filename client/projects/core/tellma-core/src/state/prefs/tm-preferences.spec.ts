@@ -829,6 +829,69 @@ describe('TmPreferences', () => {
       expect(rig.items('tm.prefs.dropped')).toEqual([{ reason: 'pagehide-cap' }]);
     });
 
+    it('sends a waiting key once as the page closes: the page going hidden after its pagehide sends nothing', async () => {
+      const rig = await setUp();
+      rig.prefs.set(SIZE, 20);
+      rig.host.fire('window', 'pagehide');
+      rig.host.visibleNow = false;
+      rig.host.fire('document', 'visibilitychange');
+      await flush();
+      expect(rig.writes().map((call) => [call.kind, call.route, call.body])).toEqual([
+        ['send', 'users/me/preferences/set', { items: [{ key: 'search.test.Center.pageSize', value: '20' }] }],
+      ]);
+      // Its answer is never read, so the key is still unsaved as far as this page knows.
+      expect(rig.prefs.ɵdirty()).toEqual(['search.test.Center.pageSize']);
+    });
+
+    it('saves the keys no answer confirmed once the page comes back, and flushes when it next hides', async () => {
+      const rig = await setUp();
+      const saved = (): unknown[] => rig.writes().filter((call) => call.kind === 'write').map((call) => call.body);
+      const hide = async (): Promise<void> => {
+        rig.host.visibleNow = false;
+        rig.host.fire('document', 'visibilitychange');
+        await flush();
+      };
+      rig.prefs.set(SIZE, 20);
+      rig.host.fire('window', 'pagehide');
+      await hide();
+      expect(saved()).toEqual([]);
+
+      // Back from the back/forward cache, where its timers stood still: the key's wait goes on and saves it.
+      rig.host.visibleNow = true;
+      rig.host.fire('document', 'visibilitychange');
+      rig.host.fire('window', 'pageshow');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await flush();
+      expect(saved()).toEqual([{ items: [{ key: 'search.test.Center.pageSize', value: '20' }] }]);
+      expect(rig.prefs.ɵdirty()).toEqual([]);
+
+      // A page only hidden flushes at once again, inside the 10 s between two flushes.
+      rig.prefs.set(THRESHOLD, 80);
+      await hide();
+      expect(saved().slice(1)).toEqual([{ items: [{ key: 'acme.creditReview.threshold', value: '80' }] }]);
+    });
+
+    it('sends the unsaved keys again at each close of a page that came back', async () => {
+      const rig = await setUp();
+      // A curated key whose write never answers, and a write-behind key that still waits.
+      rig.api.respond('users/me/preferences/set', () => new Promise(() => undefined));
+      rig.prefs.set(BAR, false);
+      await flush();
+      rig.prefs.set(SIZE, 20);
+      const sends = (): unknown[] => rig.writes().filter((call) => call.kind === 'send').map((call) => call.body);
+      const both = {
+        items: [
+          { key: 'nav.pinnedBarVisible', value: 'false' },
+          { key: 'search.test.Center.pageSize', value: '20' },
+        ],
+      };
+      rig.host.fire('window', 'pagehide');
+      expect(sends()).toEqual([both]);
+      rig.host.fire('window', 'pageshow');
+      rig.host.fire('window', 'pagehide');
+      expect(sends()).toEqual([both, both]);
+    });
+
     it('keeps both bodies within 16 KB, dropping the older keys with pagehide-cap', async () => {
       const rig = await setUp();
       rig.prefs.set(VIEW, { wide: 'x'.repeat(7_000) });

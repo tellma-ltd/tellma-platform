@@ -202,13 +202,25 @@ export class TmPreferences {
     });
 
     // --- The page: hidden flushes the write-behind keys; pagehide sends what is left ---
+    // A page that ends goes hidden right after its pagehide, which already
+    // sent every key: that hidden flush would send them twice. No answer to
+    // what pagehide sent is ever read, so the keys stay unsaved with their
+    // timers, which save them if the page comes back from the back/forward
+    // cache; its pageshow then lets the hidden flush run again.
+    let left = false;
     const stops = [
       this.#host.listen('document', 'visibilitychange', () => {
-        if (!this.#host.visible()) {
+        if (!left && !this.#host.visible()) {
           hidden();
         }
       }),
-      this.#host.listen('window', 'pagehide', () => this.#pagehide()),
+      this.#host.listen('window', 'pagehide', () => {
+        left = true;
+        this.#pagehide();
+      }),
+      this.#host.listen('window', 'pageshow', () => {
+        left = false;
+      }),
     ];
 
     // --- The bag and the tenant's state, per tenant this tab shows or saves keys of ---
@@ -306,12 +318,12 @@ export class TmPreferences {
     this.#show(t, { [key.key]: text });
     const tenant = this.#tenant(t);
     const dirty = tenant.dirty.get(key.key);
-    const at = this.#now();
+    const newest = { value: text, at: this.#now(), big: size > EAGER_BYTES, retryAt: 0 };
     if (dirty === undefined) {
-      tenant.dirty.set(key.key, { value: text, kind: key.kind, at, big: size > EAGER_BYTES, sending: false, retryAt: 0 });
+      tenant.dirty.set(key.key, { ...newest, kind: key.kind, sending: false });
       this.#version.update((version) => version + 1);
     } else {
-      Object.assign(dirty, { value: text, at, big: size > EAGER_BYTES, retryAt: 0 });
+      Object.assign(dirty, newest);
     }
     this.#bus.post({ type: 'prefs.changed', tenantId: t, values: { [key.key]: text } });
     this.#schedule(t);
@@ -615,19 +627,16 @@ export class TmPreferences {
         this.#drop(tenant, keys, sent, 'key-cap');
         return;
       }
-      const named = new Set<string>();
-      for (const item of errors) {
-        const index = /^(?:items|keys)\[(\d+)\]/.exec(typeof item.path === 'string' ? item.path : '')?.[1];
-        const key = index === undefined ? undefined : keys[Number(index)];
-        if (key !== undefined) {
-          named.add(key);
-        }
-      }
+      // A path that names no key gives no index, and so no key.
+      const named = errors
+        .map((item) => keys[Number(/^(?:items|keys)\[(\d+)\]/.exec(String(item.path))?.[1])])
+        .filter((key) => key !== undefined);
       // A refusal that names no key of the write drops all of them; the
       // keys it does not name are saved again at once.
-      this.#drop(tenant, named.size > 0 ? [...named] : keys, sent, 'rejected');
+      const refused = named.length > 0 ? named : keys;
+      this.#drop(tenant, refused, sent, 'rejected');
       keep(
-        keys.filter((key) => named.size > 0 && !named.has(key)),
+        keys.filter((key) => !refused.includes(key)),
         0,
       );
     } else {
@@ -666,13 +675,14 @@ export class TmPreferences {
   /**
    * Sends every unsaved key, in flight ones included since the unload
    * aborts their writes, newest first and within 16 KB for both bodies
-   * together; nothing of a `Frozen` tenant.
+   * together; nothing of a `Frozen` tenant. The keys stay unsaved, since no
+   * answer is read.
    */
   #pagehide(): void {
-    const pending: { readonly t: number; readonly key: string; readonly value: TmStoredText; readonly at: number }[] = [];
+    const pending: (TmDirty & { readonly t: number; readonly key: string })[] = [];
     this.#tenants.forEach((tenant) => {
       if (!this.#frozen(tenant.t)) {
-        tenant.dirty.forEach((dirty, key) => pending.push({ t: tenant.t, key, value: dirty.value, at: dirty.at }));
+        tenant.dirty.forEach((dirty, key) => pending.push({ ...dirty, t: tenant.t, key }));
       }
     });
     pending.sort((a, b) => b.at - a.at);
