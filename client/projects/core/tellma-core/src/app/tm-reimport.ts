@@ -16,6 +16,22 @@ import { tmLoadOnce } from './tm-load-once';
 /** The address in a loader's source, which the app's build wrote: `() => import('./chunk-ABC.js')`. */
 const ADDRESS = /import\((["'`])(.+?)\1/;
 
+/** How many imports this document has repeated, which gives each an address no other has. */
+let tries = 0;
+
+/**
+ * Imports the file a loader imports again, under an address it has not
+ * failed at. A file that then loads is another copy of its module.
+ *
+ * @param load - The loader, whose first import's address is read from its source.
+ * @returns The module, or `undefined` when the source names no address.
+ */
+export async function tmImportAgain(load: () => Promise<unknown>): Promise<object | undefined> {
+  const address = ADDRESS.exec(String(load))?.[2];
+  // Resolved against this file, which the app's build puts beside the lost one.
+  return address === undefined ? undefined : ((await import(/* @vite-ignore */ `${address}#${++tries}`)) as object);
+}
+
 /**
  * Wraps the import of an entry point so that a later call can recover it:
  * when the browser answers that the module failed, the call imports the file
@@ -27,15 +43,12 @@ const ADDRESS = /import\((["'`])(.+?)\1/;
  * @returns The shared load, which rejects while the module cannot be recovered.
  */
 export function tmReimport<T extends object>(load: () => Promise<T>, name: string & keyof T): () => Promise<T> {
-  let tries = 0;
   return tmLoadOnce(() =>
     // The plain import first: should a browser fetch a failed module again, it stays the one module.
     load().catch(async (error: unknown) => {
-      const address = ADDRESS.exec(String(load))?.[2];
-      // Resolved against this file, which the app's build puts beside the entry point's.
-      const loaded = address && ((await import(/* @vite-ignore */ `${address}#${++tries}`)) as T);
+      const loaded = await tmImportAgain(load);
       if (loaded && name in loaded) {
-        return loaded;
+        return loaded as T;
       }
       throw error;
     }),

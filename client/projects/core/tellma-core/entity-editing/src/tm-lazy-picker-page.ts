@@ -6,7 +6,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, Injector, type Signal, signal, type Type } from '@angular/core';
-import { TmLocalization, TmTelemetry, ɵtmRetryInPlace, ɵtmWithStrings } from '@tellma/core';
+import { TmLocalization, TmTelemetry, ɵtmRetryInPlace, tmWithStrings } from '@tellma/core';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmEmptyState } from '@tellma/core-ui/empty-state';
@@ -59,12 +59,12 @@ interface TmDetailsPickerModule {
  */
 const BUILT_IN: Required<ɵTmPickerPages> = {
   search: () =>
-    ɵtmWithStrings(
+    tmWithStrings(
       () => (import('@tellma/core/search' as string) as Promise<TmSearchPickerModule>).then((search) => search.ɵtmSearchPickerPage()),
       'search',
     ),
   details: () =>
-    ɵtmWithStrings(
+    tmWithStrings(
       () => (import('@tellma/core/details' as string) as Promise<TmDetailsPickerModule>).then((details) => details.ɵtmDetailsPickerPage()),
       'details',
     ),

@@ -33,13 +33,8 @@ const SLOW_4G = {
   uploadThroughput: (750 * 1024 * 0.9) / 8,
 };
 
-/**
- * Whether the published web host serves the app (host/web-host.mjs), as
- * production does, with its files precompressed.
- */
-const PUBLISHED = existsSync(
-  join(process.env['TELLMA_E2E_WEBROOT'] || '.', '..', 'Tellma.Distro.Acme.Web.dll'),
-);
+/** The built app the suite was given, or empty when it builds one from the sources. */
+const WEBROOT = process.env['TELLMA_E2E_WEBROOT'] ?? '';
 
 /** The cold launch's largest-contentful-paint budget, which only warns. */
 const COLD_LCP_MS = 4_000;
@@ -119,7 +114,13 @@ test.describe('nightly gates', () => {
       }));
 
       expect(lcp).not.toBeNull();
-      if (PUBLISHED) {
+      // A given app comes with the published web host (host/web-host.mjs), which serves its files precompressed as
+      // production does. Without that host the measure would be of files four times larger, so it is no measure.
+      if (WEBROOT !== '') {
+        expect(
+          existsSync(join(WEBROOT, '..', 'Tellma.Distro.Acme.Web.dll')),
+          `The app at ${WEBROOT} has no published web host beside it.`,
+        ).toBe(true);
         expect(uncompressed).toEqual([]);
       }
       const measure = `The cold launch's largest paint took ${Math.round(lcp!)} ms after ${redirects} redirects.`;

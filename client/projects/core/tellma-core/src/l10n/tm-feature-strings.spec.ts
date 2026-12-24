@@ -12,21 +12,25 @@ import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 
 import { TM_API_UPDATES } from '../api/tm-api-seams';
 import { provideTellma } from '../app/provide-tellma';
-import type { TmFeatureStrings, TmLanguageDefinition, TmStringTree } from '../app/tm-app-config';
+import type { TmFeatureStrings, TmLanguageDefinition, TmStringTable, TmStringTree } from '../app/tm-app-config';
 import { tmRouteTestConfig, tmSettle, tmSettleUntil } from '../routes/tm-app.testing.util';
 import { TM_STORE_HOST, type TmStoreHost } from '../state/store/tm-store-host';
 import { tmEnglish } from './tm-english';
 import { TmLocalization } from './tm-localization';
-import { ɵtmWithStrings } from './tm-with-strings';
+import { tmWithStrings } from './tm-with-strings';
 
 // Languages whose strings load by feature, in an app outside any tenant:
 // the shared part loads with the language, a feature's with its code, and a
-// switch waits for every feature in use.
+// switch waits for every feature in use. A part the test loses stays lost, as
+// a module does in Chromium for the life of its document.
 
 /** A part of a language whose load the test settles. */
 class Part {
   /** How many times the part's loader ran. */
   loads = 0;
+
+  /** Whether every load fails from now on. */
+  #gone = false;
 
   /** The waiting loads. */
   #waiting: { readonly resolve: () => void; readonly reject: (error: Error) => void }[] = [];
@@ -48,6 +52,9 @@ class Part {
     if (this.held) {
       await new Promise<void>((resolve, reject) => this.#waiting.push({ resolve, reject }));
     }
+    if (this.#gone) {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    }
     return { tm: this.tm };
   };
 
@@ -55,6 +62,17 @@ class Part {
   arrive(): void {
     this.held = false;
     this.#waiting.splice(0).forEach(({ resolve }) => resolve());
+  }
+
+  /** Fails the waiting loads and every later one, as Chromium does with a module it lost. */
+  lose(): void {
+    this.#gone = true;
+    this.arrive();
+  }
+
+  /** Lets later loads through again. */
+  recover(): void {
+    this.#gone = false;
   }
 
   /** Fails the waiting loads. */
@@ -78,7 +96,12 @@ interface Rig {
   readonly frames: string[];
 }
 
-/** Starts an app whose `<html>` names a language, over English and the given others. */
+/** How many times telemetry heard that a feature's strings were lost. */
+function lostStrings(telemetry: TmFakeTelemetry): number {
+  return telemetry.recent().filter((item) => item.props['where'] === 'tm.l10n.strings').length;
+}
+
+/** Starts an app whose `<html>` names a language, over English, which one of the given may replace, and the given others. */
 async function rig(boot: string, ...others: readonly TmLanguageDefinition[]): Promise<Rig> {
   const items = new Map<string, string>();
   const host: TmStoreHost = {
@@ -94,7 +117,7 @@ async function rig(boot: string, ...others: readonly TmLanguageDefinition[]): Pr
     documentLanguage: () => ({ lang: boot, dir: 'ltr' }),
     persist: () => undefined,
   };
-  const languages = [tmEnglish(), ...others];
+  const languages = others.some(({ code }) => code === 'en') ? others : [tmEnglish(), ...others];
   const base = tmRouteTestConfig();
   const metadata = tmTestMetadata({
     languages: languages.map(({ code, dir }) => ({ code, nativeName: code, dir, region: 'SA', regions: ['SA'], nativeDigits: null })),
@@ -128,7 +151,7 @@ async function rig(boot: string, ...others: readonly TmLanguageDefinition[]): Pr
     telemetry: TestBed.inject(TmFakeTelemetry),
     frames,
     open: async (feature) => {
-      const code = await ɵtmWithStrings(() => Promise.resolve(ENGLISH[feature]), feature);
+      const code = await tmWithStrings(() => Promise.resolve(ENGLISH[feature]), feature);
       l10n.ɵregisterStrings(feature, code);
       titles.set(feature, l10n.ɵtext(`tm.${feature}.title`));
       const frame = computed(() => [l10n.language(), ...[...titles.values()].map((title) => title())].join(' | '));
@@ -169,7 +192,7 @@ describe('the strings that load by feature', () => {
     // Both loads start in the call, and the code's result comes only once the strings are in.
     const code = vi.fn(() => Promise.resolve('page'));
     const opened = vi.fn();
-    void ɵtmWithStrings(code, 'search').then(opened);
+    void tmWithStrings(code, 'search').then(opened);
     expect([code.mock.calls.length, parts.search.loads]).toEqual([1, 1]);
     await tmSettle();
     expect(opened).not.toHaveBeenCalled();
@@ -185,21 +208,22 @@ describe('the strings that load by feature', () => {
     const { open, frames } = await rig('ar', byFeature('ar', 'rtl', parts));
     await open('search');
     const code = Promise.resolve('again');
-    expect(ɵtmWithStrings(() => code, 'search')).toBe(code);
+    expect(tmWithStrings(() => code, 'search')).toBe(code);
     await open('search');
     expect(parts.search.loads).toBe(1);
     expect(frames).toEqual(['ar | البحث']);
   });
 
-  it("shows nothing for a feature whose code came by a load that named none, until its strings are in, and English for a key they lack", async () => {
+  it("shows an ellipsis for a feature whose code came by a load that named none, until its strings are in, and English for a key they lack", async () => {
     const parts = arabicParts();
     parts.search.held = true;
     const { l10n } = await rig('ar', byFeature('ar', 'rtl', parts));
     const title = l10n.ɵtext('tm.search.title');
     l10n.ɵregisterStrings('search', ENGLISH.search);
-    expect(title()).toBe('');
+    // Neither English nor empty, which would leave a button with no name.
+    expect(title()).toBe('…');
     parts.search.arrive();
-    await tmSettleUntil(() => title() !== '');
+    await tmSettleUntil(() => title() !== '…');
     expect(title()).toBe('البحث');
     expect(l10n.ɵtext('tm.search.more')()).toBe('More');
   });
@@ -211,7 +235,7 @@ describe('the strings that load by feature', () => {
     const [title, more] = [l10n.ɵtext('tm.search.title'), l10n.ɵtext('tm.search.more')];
     expect(title()).toBe('البحث');
     l10n.ɵregisterStrings('search', ENGLISH.search);
-    expect([title(), more()]).toEqual(['البحث', '']);
+    expect([title(), more()]).toEqual(['البحث', '…']);
   });
 
   it('switches only once the shared strings and those of every feature in use are in, an open dialog included, all in one pass', async () => {
@@ -289,7 +313,7 @@ describe('the strings that load by feature', () => {
     parts.details.held = true;
     await rig('ar', byFeature('ar', 'rtl', parts));
     const opened = vi.fn();
-    void ɵtmWithStrings(() => Promise.resolve('the code'), 'reports').then(opened);
+    void tmWithStrings(() => Promise.resolve('the code'), 'reports').then(opened);
     await tmSettle();
     expect([parts.reports.loads, parts.details.loads]).toEqual([1, 1]);
     expect(opened).not.toHaveBeenCalled();
@@ -323,29 +347,132 @@ describe('the strings that load by feature', () => {
     const { l10n, telemetry } = await rig('ar', byFeature('ar', 'rtl', parts));
     l10n.ɵregisterStrings('search', ENGLISH.search);
     const title = l10n.ɵtext('tm.search.title');
-    expect(title()).toBe('');
-    parts.search.fail();
-    await tmSettleUntil(() => title() !== '');
+    expect(title()).toBe('…');
+    parts.search.lose();
+    await tmSettleUntil(() => title() !== '…');
     expect(title()).toBe('Search');
-    expect(telemetry.recent().map((item) => item.props['where'])).toContain('tm.l10n.strings');
+    expect(lostStrings(telemetry)).toBe(1);
+
+    // Another piece of the feature asks for nothing again, and a page that names it keeps the English while it asks.
+    l10n.ɵregisterStrings('searchFilters', {});
+    expect(parts.search.loads).toBe(1);
+    parts.search.recover();
+    parts.search.held = true;
+    const opened = tmWithStrings(() => Promise.resolve('page'), 'search');
+    expect([parts.search.loads, title()]).toEqual([2, 'Search']);
+    parts.search.arrive();
+    await opened;
+    expect(title()).toBe('البحث');
   });
 
-  it('keeps the language when a switch cannot load a feature in use, and switches on the next try', async () => {
+  it.each(['new', 'already loaded'])("opens a feature that is %s though another feature's strings are lost", async (state) => {
     const parts = arabicParts();
-    parts.search.held = true;
-    const { l10n, open, frames } = await rig('en', byFeature('ar', 'rtl', parts));
+    const { l10n, telemetry, open, frames } = await rig('ar', byFeature('ar', 'rtl', parts));
+    if (state === 'already loaded') {
+      await open('search');
+    }
+    parts.support.lose();
+    await expect(open('support')).rejects.toThrow(TypeError);
+    await open('search');
+    expect(frames.at(-1)).toBe('ar | البحث');
+    // Nor does code that registers its English ask for them again.
+    l10n.ɵregisterStrings('errors', {});
+    l10n.ɵregisterStrings('searchFilters', {});
+    await tmSettle();
+    expect([parts.support.loads, parts.search.loads, lostStrings(telemetry)]).toEqual([1, 1, 0]);
+  });
+
+  it("opens a feature without waiting for another feature's strings, still on their way", async () => {
+    const parts = arabicParts();
+    parts.support.held = true;
+    const { open, frames } = await rig('ar', byFeature('ar', 'rtl', parts));
+    const support = open('support');
+    await open('search');
+    await open('search');
+    expect(frames).toEqual(['ar | البحث']);
+    parts.support.arrive();
+    await support;
+  });
+
+  it('loads a lost file again under another address, and takes it when it holds the strings of the feature', async () => {
+    const lost = (table: object): (() => Promise<never>) => {
+      const url = URL.createObjectURL(new Blob([`export const TABLE = ${JSON.stringify(table)};`], { type: 'text/javascript' }));
+      // As the app's build writes a loader, whose module the browser keeps as failed.
+      return Object.assign(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')), {
+        toString: () => `()=>import("${url}").then(t)`,
+      });
+    };
+    const arabic: TmLanguageDefinition = {
+      code: 'ar',
+      dir: 'rtl',
+      featureStrings: { search: lost({ search: { title: 'البحث' } }), support: lost({ other: { title: 'غيره' } }) },
+    };
+    const { open, frames } = await rig('ar', arabic);
+    await open('search');
+    expect(frames).toEqual(['ar | البحث']);
+    await expect(open('support')).rejects.toThrow(TypeError);
+  });
+
+  it("switches to a language that lost a used feature's strings, with the feature in English, and asks for them again on each switch", async () => {
+    const parts = arabicParts();
+    const { l10n, telemetry, open, frames } = await rig('en', byFeature('ar', 'rtl', parts));
+    await open('search');
+    await open('support');
+    parts.support.lose();
+    const switchTo = async (code: string): Promise<void> => {
+      l10n.setLanguage(code);
+      await tmSettleUntil(() => l10n.language() === code);
+      TestBed.tick();
+      await tmSettle();
+    };
+    await switchTo('ar');
+    expect([frames.at(-1), lostStrings(telemetry)]).toEqual(['ar | البحث | Support', 1]);
+    // Away and back, the way in stays open.
+    await switchTo('en');
+    await switchTo('ar');
+    expect([frames.at(-1), parts.support.loads]).toEqual(['ar | البحث | Support', 2]);
+    await switchTo('en');
+    frames.length = 0;
+    parts.support.recover();
+    await switchTo('ar');
+    expect(frames).toEqual(['ar | البحث | الدعم']);
+  });
+
+  it("enters a language another tab chose only once a used feature's lost strings were asked for again", async () => {
+    const parts = arabicParts();
+    const { l10n, open, frames } = await rig('ar', byFeature('ar', 'rtl', parts));
+    parts.support.lose();
+    await expect(open('support')).rejects.toThrow(TypeError);
+    l10n.setLanguage('en');
+    await tmSettleUntil(() => l10n.language() === 'en');
+    await open('support');
+    parts.support.recover();
+    parts.support.held = true;
+    TestBed.inject(TmFakeTabBus).receive({ type: 'l10n.switched', lang: 'ar' });
+    await tmSettleUntil(() => parts.support.loads > 1);
+    TestBed.tick();
+    expect(l10n.language()).toBe('en');
+    parts.support.arrive();
+    await tmSettleUntil(() => l10n.language() === 'ar');
+    TestBed.tick();
+    expect(frames).toEqual(['en | Support', 'ar | الدعم']);
+  });
+
+  it('keeps the language when a switch cannot load the shared strings, and switches on the next try', async () => {
+    const parts = arabicParts();
+    parts.shared.lose();
+    const { l10n, telemetry, open, frames } = await rig('en', byFeature('ar', 'rtl', parts));
     await open('search');
     l10n.setLanguage('ar');
-    await tmSettleUntil(() => parts.search.loads > 0);
-    parts.search.fail();
+    await tmSettleUntil(() => parts.shared.loads > 0);
     await tmSettle();
     TestBed.tick();
     expect([l10n.language(), document.documentElement.lang]).toEqual(['en', 'en']);
     expect(frames).toEqual(['en | Search']);
+    expect(telemetry.recent().map((item) => item.props['where'])).toContain('tm.l10n.switch');
 
+    parts.shared.recover();
     l10n.setLanguage('ar');
-    await tmSettleUntil(() => parts.search.loads > 1);
-    parts.search.arrive();
     await tmSettleUntil(() => l10n.language() === 'ar');
     TestBed.tick();
     expect(frames).toEqual(['en | Search', 'ar | البحث']);
@@ -385,6 +512,62 @@ describe('the strings that load by feature', () => {
     await tmSettleUntil(() => l10n.language() === 'ar');
     TestBed.tick();
     expect(frames.at(-1)).toBe('ar | البحث | الدعم');
+  });
+
+  it.each(['the feature opens in the language', 'the feature loads first in a switch', '`strings()` loads first in a switch'])(
+    "keeps a text of `strings()` over the feature's own when %s",
+    async (order) => {
+      // A distribution rewords a text by wrapping a language whose features load by themselves.
+      const own = new Part({ search: { title: 'بحث الشركة' } });
+      const search = new Part({ search: { title: 'البحث', more: 'المزيد' } });
+      const [first, second] = order.startsWith('the feature') ? [search, own] : [own, search];
+      const arabic: TmLanguageDefinition = {
+        ...byFeature('ar', 'rtl', { search }),
+        strings: async () => ({ tmUi: {}, ...(await own.load()) }),
+      };
+      const inTheLanguage = order === 'the feature opens in the language';
+      first.held = second.held = !inTheLanguage;
+      const { l10n, open, frames } = await rig(inTheLanguage ? 'ar' : 'en', arabic);
+      await open('search');
+      if (!inTheLanguage) {
+        l10n.setLanguage('ar');
+        await tmSettleUntil(() => own.loads > 0 && search.loads > 0);
+        first.arrive();
+        await tmSettle();
+        second.arrive();
+        await tmSettleUntil(() => l10n.language() === 'ar');
+        TestBed.tick();
+      }
+      expect(frames.at(-1)).toBe('ar | بحث الشركة');
+      expect(l10n.ɵtext('tm.search.more')()).toBe('المزيد');
+    },
+  );
+
+  it("keeps English's own texts over the English that a feature's code registers", async () => {
+    const english = tmEnglish();
+    const worded = async (): Promise<TmStringTable> => {
+      const { tm, tmUi } = await english.strings!();
+      return { tmUi, tm: { ...tm, search: { title: 'Find' } } };
+    };
+    const { l10n, open, frames } = await rig('en', { ...english, strings: worded });
+    await open('search');
+    expect(frames).toEqual(['en | Find']);
+    expect(l10n.ɵtext('tm.search.more')()).toBe('More');
+  });
+
+  it('warns in development, once a feature, of code that shows a feature its load did not name', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const parts = arabicParts();
+    const { l10n, open } = await rig('ar', byFeature('ar', 'rtl', parts));
+    // The support dialog's load names it; a page with a list on it does not name the search.
+    await open('support');
+    expect(warn).not.toHaveBeenCalled();
+    l10n.ɵregisterStrings('search', ENGLISH.search);
+    l10n.ɵregisterStrings('searchFilters', {});
+    await tmSettle();
+    l10n.ɵregisterStrings('searchTiles', {});
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining("tmWithStrings(() => import('…'), 'search')")]);
+    warn.mockRestore();
   });
 
   it("has in Arabic's shared tables every text of the platform's first-frame English, which shows before any feature loads", async () => {

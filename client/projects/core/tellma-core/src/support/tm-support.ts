@@ -21,7 +21,7 @@ import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmLoadOnce } from '../app/tm-load-once';
 import type { TmPageContext } from '../context/tm-page-context';
 import type { TmJson, TmJsonObject } from '../json/tm-json';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { type TmDiagnosticsTrigger, TmRequestLog } from '../requests/tm-request-log';
 import { TmSession } from '../session/tm-session';
@@ -194,7 +194,7 @@ export const TM_SUPPORT_TOOLS_LOAD = new InjectionToken<() => Promise<TmSupportT
         import('@tellma/core/page-snapshot' as string) as Promise<TmPageSnapshotModule>,
       ]).then(([host, pages]) => ({ host, pages }));
     // Asking for support works without the language's strings, in English: it is where a user reports that something failed to load.
-    return ɵtmWithStrings(load, 'support').catch(load);
+    return tmWithStrings(load, 'support').catch(load);
   },
 });
 

@@ -203,8 +203,10 @@ pull-request tier as a job that does not gate the merge.
    is off) with `--webroot` set to the built app; or, when `TELLMA_E2E_WEBROOT` is the `wwwroot` of
    a publish that holds the web host, that published host, run from its own folder as production
    runs it (`host/web-host.mjs`, tested by `run test`). Only the published host sends the scripts
-   and styles precompressed, so the cold launch's figure is worth reading from it alone, and the
-   nightly gate checks there that each arrives compressed. `Tellma__PublicOrigin` is the host's own
+   and styles precompressed, so the cold launch's figure is worth reading from it alone: the
+   nightly gate fails over a given app that has no published host beside it, and checks that each
+   file arrives compressed. The host logs which of the two it runs, and when a published one was
+   built, since a publish from last week runs last week's server. `Tellma__PublicOrigin` is the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
    API's request rates per address and per user, and its per-user export and import slots, are

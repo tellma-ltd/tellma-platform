@@ -79,7 +79,7 @@ import {
   staleContainers,
 } from './containers.mjs';
 import { staleDatabases } from './stale-databases.mjs';
-import { webHostCommand } from './web-host.mjs';
+import { webHostCommand, webHostName } from './web-host.mjs';
 import { parseEnv } from 'node:util';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -288,6 +288,7 @@ try {
   rmSync(mailDrop, { recursive: true, force: true });
   mkdirSync(mailDrop, { recursive: true });
   log(`starting the web host on ${origin} (its log: ${join(artifacts, 'host.log')})`);
+  log(`the web host is ${webHostName(webroot)}`);
   const command = webHostCommand(webroot, {
     project: join(acmeSrc, 'Tellma.Distro.Acme.Web'),
     configuration,

@@ -1,7 +1,11 @@
 /**
- * Font preloading for a Tellma distribution's built output: which font
- * files hold the faces of Latin and the offered scripts, and the step that
- * preloads them in the built `index.html`. `tellma-client build` runs it.
+ * Font preloading for a built app's output: which font files hold the
+ * faces of Latin and the offered scripts, and a step that preloads them in
+ * the built `index.html`. A page that shows every script at once, as a
+ * component showcase does, runs the step. `tellma-client build` finds a
+ * distribution's font files with it and preloads Latin's text face alone;
+ * another script's face loads from its locale pack's stylesheet, in a launch
+ * in that language.
  *
  * ```js
  * import { tmFontFragments, tmInjectFontPreloads } from '@tellma/core-tools/fonts';
@@ -22,10 +26,13 @@ import { join } from 'node:path';
 
 // Font preloading (spec 0024 §2.6, step 3). The application builder copies
 // each font file a stylesheet references into media/ under a hashed name;
-// this module finds those names in the built stylesheets and preloads the
-// faces a first paint needs: Latin, the universal fallback, and the script
-// of each offered language. Other faces stay on demand through their
-// unicode-range. Fontsource names each file after its subset
+// this module finds those names in the built stylesheets, and its step
+// preloads the faces of Latin, the universal fallback, and of the script of
+// each offered language. A distribution's build preloads less
+// (src/output/preloads.ts): a launch must not wait behind the face of a
+// language it does not show, so each locale pack's styles.css asks for its own
+// with a `tm-app:empty:lang(…)::before` rule, as @tellma/locale-ar's does.
+// Other faces stay on demand through their unicode-range. Fontsource names each file after its subset
 // (`noto-sans-arabic-arabic-wght-normal-<hash>.woff2`), so a subset's name
 // fragment, such as `arabic`, finds it; the `-ext` subsets are never
 // preloaded, since they hold characters few pages show.

@@ -4,12 +4,12 @@
 // LICENSE file in the root directory of this source tree.
 
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { publishedHost, webHostCommand } from './web-host.mjs';
+import { publishedHost, webHostCommand, webHostName } from './web-host.mjs';
 
 // Which web host serves a built app: the published one, which delivers it as
 // production does, whenever the app has one beside it.
@@ -49,6 +49,12 @@ describe('the web host of a built app', () => {
         args: [assembly, '--urls', HOST.origin],
         cwd: folder,
       });
+      // The log says how old the server's code is.
+      utimesSync(assembly, new Date(), new Date('2026-01-02T03:04:05Z'));
+      assert.equal(
+        webHostName(webroot),
+        `the published one in ${folder}, built 2026-01-02T03:04:05.000Z`,
+      );
     });
   });
 
@@ -58,6 +64,7 @@ describe('the web host of a built app', () => {
       mkdirSync(webroot);
 
       assert.equal(publishedHost(webroot), null);
+      assert.match(webHostName(webroot), /^the project's/);
       const { args, cwd } = webHostCommand(webroot, HOST);
       assert.equal(cwd, 'repo');
       assert.deepEqual(args.slice(0, 5), ['run', '--project', 'Acme.Web', '-c', 'Release']);

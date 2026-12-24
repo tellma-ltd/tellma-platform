@@ -7,7 +7,7 @@ import type { Type } from '@angular/core';
 
 import { tmPage } from '../declarations/tm-page';
 import { tmEntity } from '../entity/tm-entity-declaration';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 
 // The core feature's attention pages (spec 0028 §10): the Notifications and
 // Jobs search pages, the notification open route and the job details page,
@@ -46,7 +46,7 @@ export interface TmAttentionPageBodies {
  * @returns The lazy component.
  */
 export function tmAttentionPart(pick: (parts: TmAttentionPageBodies) => Type<unknown>): () => Promise<Type<unknown>> {
-  return () => ɵtmWithStrings(() => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then(pick), 'attention', 'details');
+  return () => tmWithStrings(() => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then(pick), 'attention', 'details');
 }
 
 /**

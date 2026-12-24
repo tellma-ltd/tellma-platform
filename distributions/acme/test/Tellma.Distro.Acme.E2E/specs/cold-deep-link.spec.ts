@@ -6,7 +6,15 @@
 import { type Page } from '@playwright/test';
 import { signInAs, tmIsServerPath } from '@tellma/core-testing/e2e';
 
-import { blockServiceWorker, expect, headings, recordHeadings, test } from '../support/acme';
+import {
+  blockServiceWorker,
+  expect,
+  headings,
+  missingTexts,
+  recordHeadings,
+  recordMissingTexts,
+  test,
+} from '../support/acme';
 import { salesCardSettled } from '../support/details';
 
 // Stable layout on a cold deep link (spec 0024 §14): the route skeleton holds
@@ -106,6 +114,7 @@ test.describe('cold deep link', () => {
     );
 
     await recordHeadings(page.context());
+    await recordMissingTexts(page.context());
     await signInAs(page, cast.user);
     await page.goto(`/1/customers/${customer.id}`);
 
@@ -121,6 +130,8 @@ test.describe('cold deep link', () => {
     // The page's sales card runs its report as the page lands: that run lands before the round
     // trip below is recorded, so it is not taken for one the round trip set off.
     await salesCardSettled(page);
+    // The card's report is a feature of its own, whose strings the page's load names: no text of it showed before them.
+    expect(await missingTexts(page)).toEqual([]);
 
     // --- Edit, then Cancel: the record's working copy is the client's own ---
     const edit = page.getByRole('button', { name: text.edit, exact: true });

@@ -139,7 +139,7 @@ export type {
   TmLocaleStored as ɵTmLocaleStored,
 } from './src/l10n/tm-locale-write';
 export { TmServerText, type TmProblemText } from './src/l10n/tm-server-text';
-export { ɵtmWithStrings } from './src/l10n/tm-with-strings';
+export { tmWithStrings } from './src/l10n/tm-with-strings';
 export { tmEnglish } from './src/l10n/tm-english';
 // The device's time zone: the per-device option and the check that offers
 // to follow a change. The check and its prompt are lazily loaded chunks of

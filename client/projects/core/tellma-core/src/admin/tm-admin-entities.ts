@@ -9,7 +9,7 @@ import type { TmJsonObject } from '../json/tm-json';
 import type { TmStringsFeature } from '../app/tm-app-config';
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import { tmEntity, type TmBadgeTones, type TmEntityDeclaration, type TmEntityRules } from '../entity/tm-entity-declaration';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 
 // The core feature's stock entity declarations and the access page (spec
 // 0032 §3): each one's launcher place in Administration (spec 0027 §3.2's
@@ -77,7 +77,7 @@ export interface TmAdminParts {
  * @returns The lazy component.
  */
 export function tmAdminPart(pick: (parts: TmAdminParts) => Type<unknown> | Promise<Type<unknown>>, ...features: readonly TmStringsFeature[]): () => Promise<Type<unknown>> {
-  return () => ɵtmWithStrings(() => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then(pick), 'admin', ...features);
+  return () => tmWithStrings(() => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then(pick), 'admin', ...features);
 }
 
 /**

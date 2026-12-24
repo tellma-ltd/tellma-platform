@@ -34,14 +34,28 @@ export function tmUseStringsLoader(next: TmStringsLoader): () => void {
 }
 
 /**
- * Loads a feature's code and, in parallel, the strings its views show in the
- * active language. Internal to the platform's entry points.
+ * Loads code and, in parallel, the strings that the platform features it
+ * shows need in the active language, so that its views first render with
+ * their texts. Wrap with it the `import()` of a page, a layout or a widget
+ * that shows components of a feature other than the one that opens it, such as a
+ * details layout with a report on it. A details layout need not name
+ * `details`, whose page names it, nor an administration page's part `admin`.
+ * Where the active language loads whole, as English does, it is the import
+ * alone.
  *
+ * @typeParam T - What the code's load settles with.
  * @param code - The code's `import()`.
- * @param features - The features whose strings the code's views show.
- * @returns What the code's load settled with, once both are in. It rejects when either fails.
+ * @param features - The features whose components the code's views show. Those a feature is built from come with it.
+ * @returns What the code's load settled with, once both are in. It rejects when either fails, as for a lost chunk.
+ *
+ * @example
+ * ```ts
+ * tmEntity('acme.Customer', {
+ *   details: () => tmWithStrings(() => import('./customer-details'), 'reports'), // the layout shows <tm-report-host>
+ * });
+ * ```
  */
-export function ɵtmWithStrings<T>(code: () => Promise<T>, ...features: readonly TmStringsFeature[]): Promise<T> {
+export function tmWithStrings<T>(code: () => Promise<T>, ...features: readonly TmStringsFeature[]): Promise<T> {
   const strings = loader?.(features);
   return strings ? Promise.all([code(), strings]).then(([loaded]) => loaded) : code();
 }

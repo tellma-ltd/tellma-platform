@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, Injectable, Injector } from '@angular/core';
-import { ɵtmChunkFailure, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry, ɵtmWithStrings } from '@tellma/core';
+import { ɵtmChunkFailure, type ɵTmRouteErrorKind, ɵtmRetryInPlace, TmTelemetry, tmWithStrings } from '@tellma/core';
 import type * as TmReportsEntry from '@tellma/core/reports';
 
 // The code a dashboard loads beyond its own chunk: the report entry point,
@@ -41,7 +41,7 @@ export class ɵTmDashboardChunks {
    *
    * @returns The entry point.
    */
-  reports = (): Promise<typeof TmReportsEntry> => ɵtmWithStrings(() => import('@tellma/core/reports'), 'reports');
+  reports = (): Promise<typeof TmReportsEntry> => tmWithStrings(() => import('@tellma/core/reports'), 'reports');
 
   /**
    * Reports a failed load, and asks the worker whether an update explains it;

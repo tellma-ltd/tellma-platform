@@ -839,6 +839,48 @@ export function headings(page: Page): Promise<readonly string[]> {
   return page.evaluate(() => (window as { __acmeHeadings?: string[] }).__acmeHeadings ?? []);
 }
 
+/**
+ * Records, in every document of the context, each element that ever showed
+ * the ellipsis that stands for a text whose strings are still loading, as its
+ * text or its accessible name: what a page shows when the load of its code did
+ * not name a feature it shows.
+ *
+ * @param context - The context.
+ * @returns A promise that settles once the recording is installed.
+ */
+export async function recordMissingTexts(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const seen: string[] = [];
+    (window as { __acmeMissingTexts?: string[] }).__acmeMissingTexts = seen;
+    const look = (): void => {
+      for (const element of document.querySelectorAll('body *')) {
+        const text = element.childElementCount === 0 ? element.textContent?.trim() : '';
+        if ([text, element.getAttribute('aria-label')].includes('…')) {
+          seen.push(`${element.localName}.${element.className}`);
+        }
+      }
+    };
+    new MutationObserver(look).observe(document, {
+      attributeFilter: ['aria-label'],
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+}
+
+/**
+ * The elements {@link recordMissingTexts} saw in the page's current document.
+ *
+ * @param page - The page.
+ * @returns Each element's tag and classes, once for each time it was seen.
+ */
+export function missingTexts(page: Page): Promise<readonly string[]> {
+  return page.evaluate(
+    () => (window as { __acmeMissingTexts?: string[] }).__acmeMissingTexts ?? [],
+  );
+}
+
 /** A request the app's document issued, and whether its shell had rendered by then. */
 export interface IssuedRequest {
   /** The request's URL. */

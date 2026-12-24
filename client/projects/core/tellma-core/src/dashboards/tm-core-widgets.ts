@@ -6,7 +6,7 @@
 import type { Type } from '@angular/core';
 
 import type { TmStringsFeature } from '../app/tm-app-config';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 import { tmWidget, type TmWidgetTypeDeclaration } from './tm-widget';
 
 // The widget types Core registers on the server, declared for the client
@@ -34,7 +34,7 @@ interface TmCoreWidgetBodies {
 const tmWidgetPart =
   (pick: (bodies: TmCoreWidgetBodies) => Type<unknown> | Promise<Type<unknown>>, ...features: readonly TmStringsFeature[]) =>
   (): Promise<Type<unknown>> =>
-    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then(pick), 'dashboards', ...features);
+    tmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then(pick), 'dashboards', ...features);
 
 /** The widget types of the platform's implicit `core` feature. */
 export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [

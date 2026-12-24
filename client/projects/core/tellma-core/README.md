@@ -2080,23 +2080,48 @@ Another language's strings may load by feature too. A `TmLanguageDefinition` sup
 through one `strings()` loader, through a loader per feature in `featureStrings` (`shared`, for what
 every page shows, the shell and its pinned bar included, and `admin`, `attention`,
 `dashboardEditor`, `dashboards`, `details`, `queryex`, `reports`, `search`, `studio` and `support`), or through both; a language with
-`strings()` alone loads whole. The shared tables load at startup. An `import()` that leads into a
-feature goes through `ɵtmWithStrings`, which names the feature whose text its views show:
+`strings()` alone loads whole. A key that both hold keeps the text of `strings()`, whichever loads
+first, and in English over what an entry point registers too, so a distribution rewords a text by
+wrapping a language:
 
 ```ts
-details: () => ɵtmWithStrings(() => import('@tellma/core/details').then((m) => m.TmDetailsHost), 'details'),
+const arabic: TmLanguageDefinition = {
+  ...tmArabic(),
+  strings: async () => {
+    const { tm, tmUi } = await tmArabic().strings!();
+    return { tmUi, tm: { ...tm, search: { title: 'بحث الشركة' } } };
+  },
+};
+```
+
+The shared tables load at startup. An `import()` that leads into a feature goes through
+`tmWithStrings`, which names the features whose components its views show:
+
+```ts
+tmEntity('acme.Customer', {
+  // The layout has a <tm-report-host> on it.
+  details: () => tmWithStrings(() => import('./customers/customer-details'), 'reports'),
+});
 ```
 
 The code and the tables load in parallel, and the promise settles once both are in, so no view
-renders before its text. The features that a feature's views are built from load with it, such as
-the details fields with an administration page, and an `import()` names any further one, such as the
-expression editor on a role's page. A table that fails to load fails the call as a lost chunk does, and the
-next call tries again. A loaded table is reused. Where code reaches a feature by an `import()` that
-names none, such as a distribution's page that uses a platform component, registering the feature's
-English starts the load, and its texts are empty until it lands; when it fails, they fall back to
-English and telemetry records it. A language switch loads the shared tables and those of every
-feature used since the app started, which covers the open dialogs and overlays, and only then
-switches everything in one pass. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
+renders before its text. The load waits for the features it names, those they are built from, such as
+the details fields with an administration page, and nothing else: another feature's table, lost or
+on its way, never holds it up. A page of a distribution names what the page that opens it does not:
+a details layout need not name `details`. A table that fails to load is asked for once more under
+another address, since a browser keeps a lost module failed for the life of its document, then fails
+the call as a lost chunk does; the next call tries again.
+
+Where code reaches a feature by an `import()` that names none, registering the feature's English
+starts the load, and its texts are an ellipsis until it lands; when it fails, they fall back to
+English and telemetry records it (`tm.l10n.strings`). In development the console says once which
+feature to name, when the app runs in a language that loads by feature.
+
+A language switch loads the shared tables and those of every feature used since the app started,
+which covers the open dialogs and overlays, and only then switches everything in one pass. Only the
+shared tables can fail it. The platform cannot tell which of the used features are on screen, so it
+waits for each to load or fail, and shows one it cannot load in English, with telemetry; the next
+switch to the language asks for it again. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
 a chunk that loads only for a language with `featureStrings`.
 
 ## Dashboards and the home page

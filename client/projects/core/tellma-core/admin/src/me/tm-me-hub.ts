@@ -39,7 +39,7 @@ import {
   ɵTmPageFocus,
   ɵTmPageSkeleton,
   ɵTmRouteError,
-  ɵtmWithStrings,
+  tmWithStrings,
 } from '@tellma/core';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmButton } from '@tellma/core-ui/button';
@@ -521,7 +521,7 @@ export class TmMeHub {
       return;
     }
     this.notificationsFailed.set(false);
-    ɵtmWithStrings(() => import('@tellma/core/attention-pages') as Promise<TmAttentionPagesModule>, 'attention').then(
+    tmWithStrings(() => import('@tellma/core/attention-pages') as Promise<TmAttentionPagesModule>, 'attention').then(
       (module) => {
         notificationsPage = module.TmNotificationSettingsPage;
         this.notifications.set(notificationsPage);

@@ -31,7 +31,7 @@ import {
   tmPinnedBarVisibleKey,
   TmTelemetry,
   TmUrls,
-  ɵtmWithStrings,
+  tmWithStrings,
 } from '@tellma/core';
 import type { TmNotificationSettings } from '@tellma/core/attention-pages';
 import { TmAlert } from '@tellma/core-ui/alert';
@@ -408,7 +408,7 @@ export class TmUserPreferencesDialog {
    * @returns The entry point.
    */
   ɵsettings(): Promise<{ readonly TmNotificationSettings: TmNotificationSettingsType }> {
-    return ɵtmWithStrings(() => import('@tellma/core/attention-pages'), 'attention');
+    return tmWithStrings(() => import('@tellma/core/attention-pages'), 'attention');
   }
 
   /** Sends the value wanted, unless a save is in flight, which it then follows; a write is never aborted, so one in flight lands after Close. */

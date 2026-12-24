@@ -54,8 +54,10 @@ export type TmFeatureStrings = {
 /**
  * One language the app ships client strings for. The server owns the rest of
  * the language's facts, such as its regions. Its strings come from one
- * loader, from a loader per feature, or from both; a key in none of them
- * falls back to English.
+ * loader, from a loader per feature, or from both. A key that both hold keeps
+ * the text of `strings`, whichever loads first, so a distribution rewords a
+ * text of a language that loads by feature in `strings` alone; a key in none
+ * of them falls back to English.
  *
  * @example
  * ```ts
@@ -72,7 +74,7 @@ export interface TmLanguageDefinition {
   readonly code: string;
   /** The language's text direction. */
   readonly dir: 'ltr' | 'rtl';
-  /** Loads the language's client string tables: all of them, or those no loader of `featureStrings` holds. */
+  /** Loads the language's client string tables: all of them, or those no loader of `featureStrings` holds. Its texts win over theirs. */
   readonly strings?: () => Promise<TmStringTable>;
   /** Loads the strings of each feature that has its own part, when the feature is first used. */
   readonly featureStrings?: TmFeatureStrings;

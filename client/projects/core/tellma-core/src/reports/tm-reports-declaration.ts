@@ -7,7 +7,7 @@ import type { Type } from '@angular/core';
 
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 
 // The stored reports' declaration in the implicit core feature (spec 0034
 // §2.3). It carries the launcher placement, the results region and the
@@ -39,11 +39,11 @@ interface TmReportStudioModule {
 
 /** A loader of a part of the reports, with the strings it shows. */
 const tmReportPart = (pick: (module: TmReportsModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
-  ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then(pick), 'reports');
+  tmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then(pick), 'reports');
 
 /** A loader of a part of the studio, with the strings it shows. */
 const tmStudioPart = (pick: (module: TmReportStudioModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
-  ɵtmWithStrings(() => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then(pick), 'studio');
+  tmWithStrings(() => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then(pick), 'studio');
 
 /**
  * The stored reports: the reports page under Analysis, its All, Mine and

@@ -70,7 +70,7 @@ const PLATFORM_DIALOG_LOADERS: ReadonlySet<string> = new Set(['tmShareDialog', '
  * §7.3). Its first argument is the code's loader, so a call of it is as lazy
  * as that loader.
  */
-const STRINGS_LOADER = 'ɵtmWithStrings';
+const STRINGS_LOADER = 'tmWithStrings';
 
 /**
  * The platform's own part loaders, which its stock declarations call in any

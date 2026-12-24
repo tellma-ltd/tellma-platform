@@ -7,7 +7,7 @@ import { InjectionToken, type Type } from '@angular/core';
 
 import { tmAdminPart } from '../admin/tm-admin-entities';
 import type { TmLazyComponent } from '../declarations/tm-declaration-types';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 
 // The components the route table loads from other entry points: the shells,
 // and the hosts of the page families (spec 0024 §9.2, §4.4): the home page's
@@ -155,19 +155,19 @@ export const TM_ROUTE_HOSTS = {
   // among those every page loads at startup.
   /** The tenant home's host, from `@tellma/core/dashboards`, which picks the `home` hatch or the default home. */
   home: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards'),
+    tmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards'),
   /**
    * The search host, from `@tellma/core/search`: an entity's search page and
    * a drill-through list, which hosts the entity's `search` hatch.
    */
   search: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost), 'search'),
+    tmWithStrings(() => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost), 'search'),
   /** The details host, from `@tellma/core/details`, which hosts an entity's `details` page, for create and view. */
   details: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost), 'details'),
+    tmWithStrings(() => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost), 'details'),
   /** The coded report page, from `@tellma/core/reports`: a coded report by its key, under its own header. */
   report: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage), 'reports'),
+    tmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage), 'reports'),
   /** The settings page, from `@tellma/core/admin`. */
   settings: tmAdminPart((module) => module.TmSettingsPage),
   /** The My settings hub, from `@tellma/core/admin`. */

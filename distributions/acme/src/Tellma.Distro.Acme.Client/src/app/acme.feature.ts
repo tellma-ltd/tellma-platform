@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { TM_LAUNCHER_PROVIDERS, tmEntity, tmFeature, tmPage } from '@tellma/core';
+import { TM_LAUNCHER_PROVIDERS, tmEntity, tmFeature, tmPage, tmWithStrings } from '@tellma/core';
 
 import { AcmeInvoiceSearch } from './invoices/acme-invoice-search';
 import { creditExposureReport } from './reports/credit-exposure.report';
@@ -36,8 +36,8 @@ export const acmeFeature = tmFeature({
       section: 'sales',
       order: 10,
       synonymsKey: 'Acme_Customer_Plural_Synonyms',
-      // --- The layout loads with the first customer's page, in a chunk of its own ---
-      details: () => import('./customers/customer-details'),
+      // --- The layout loads with the first customer's page, in a chunk of its own, and the reports' strings with it, which its sales card shows ---
+      details: () => tmWithStrings(() => import('./customers/customer-details'), 'reports'),
       // --- The search page's columns, tiles and filters, and the form's own rules, load with the entity metadata ---
       lazy: () => import('./acme.parts').then((parts) => parts.acmeCustomersPart),
     }),

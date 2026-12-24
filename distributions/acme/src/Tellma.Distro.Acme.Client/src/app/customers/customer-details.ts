@@ -51,7 +51,8 @@ import { customerSales } from './customer-sales.report';
     </tm-details-card>
     <!-- The customer's sales by month: an inline report bound to the record, in card mode, shown only to a user who may read
          the invoice lines it sums, so no other user meets a card that can only refuse them. Its code loads apart from the
-         layout's, so the details route never carries the reports' entry point; a new customer shows "Available after saving". -->
+         layout's, so the details route never carries the reports' entry point, while the reports' strings load with the layout, whose
+         declaration names them (acme.feature.ts); a new customer shows "Available after saving". -->
     @if (readsSales()) {
       <tm-details-card titleKey="Acme_Customer_SalesByMonth" flush>
         @defer (on immediate) {

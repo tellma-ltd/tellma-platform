@@ -70,7 +70,7 @@ describe('tm/lazy-layouts', () => {
         // The platform's stock declarations load a part's strings beside it.
         {
           code: `tmPage('x', {
-            component: () => ɵtmWithStrings(() => (import('@tellma/core/search' as string) as Promise<M>).then((m) => m.X), 'search'),
+            component: () => tmWithStrings(() => (import('@tellma/core/search' as string) as Promise<M>).then((m) => m.X), 'search'),
             titleKey: 'X',
           });`,
         },
@@ -79,11 +79,11 @@ describe('tm/lazy-layouts', () => {
       invalid: [
         // The strings loader and the part loaders are only as lazy as what they are given.
         {
-          code: "tmPage('x', { component: () => ɵtmWithStrings(() => Eager, 'search'), titleKey: 'X' });",
+          code: "tmPage('x', { component: () => tmWithStrings(() => Eager, 'search'), titleKey: 'X' });",
           errors: [{ messageId: 'notLazy', data: { member: 'component' } }],
         },
         {
-          code: "tmPage('x', { component: () => ɵtmWithStrings(load, 'search'), titleKey: 'X' });",
+          code: "tmPage('x', { component: () => tmWithStrings(load, 'search'), titleKey: 'X' });",
           errors: [{ messageId: 'notLazy', data: { member: 'component' } }],
         },
         {

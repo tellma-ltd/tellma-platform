@@ -6,7 +6,7 @@
 import type { Type } from '@angular/core';
 
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
-import { ɵtmWithStrings } from '../l10n/tm-with-strings';
+import { tmWithStrings } from '../l10n/tm-with-strings';
 
 // The Support requests pages (spec 0026 §12.5): a stock search page and a
 // details page on the page frameworks, declared in the implicit core
@@ -41,7 +41,7 @@ export const tmSupportRequests: TmEntityDeclaration = tmEntity('core.SupportRequ
   // Shown only while the distribution accepts support requests (spec 0027 §3.1).
   visibleWhen: ({ distribution }) => distribution.support.enabled,
   details: () =>
-    ɵtmWithStrings(
+    tmWithStrings(
       () => (import('@tellma/core/support' as string) as Promise<TmSupportRequestParts>).then((m) => m.TmSupportRequestDetails),
       'support',
       'details',

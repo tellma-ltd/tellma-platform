@@ -52,7 +52,7 @@ test.describe('launch', () => {
       expect((await tmBootFacts(page)).cold).toBe(true);
     });
 
-    test("a cold launch fetches its own language's font before the app runs, and no other's before the first paint", async ({
+    test("a cold launch fetches its own language's font before the app runs, and no other's before the first paint @cross-engine", async ({
       page,
       text,
       lang,
@@ -80,12 +80,17 @@ test.describe('launch', () => {
       release();
 
       await expect(page.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible();
-      const early = await page.evaluate(() => {
-        const paint = performance.getEntriesByName('first-contentful-paint')[0]!.startTime;
+      // The browser records the paint once it has presented the frame, which may come after the text is there.
+      const firstPaint = (): Promise<number> =>
+        page.evaluate(
+          () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0,
+        );
+      await expect.poll(firstPaint).toBeGreaterThan(0);
+      const early = await page.evaluate((paint) => {
         return (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
           .filter((entry) => entry.startTime < paint && entry.name.endsWith('.woff2'))
           .map((entry) => new URL(entry.name).pathname);
-      });
+      }, await firstPaint());
       expect(early.filter((font) => /-mono-/.test(font))).toEqual([]);
       expect(early.some((font) => arabic.test(font))).toBe(lang === 'ar');
     });
