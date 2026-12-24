@@ -287,9 +287,12 @@ export function tmWatchPage(page: Page): TmPageWatch {
       }
 
       // --- The document: the boot's decision, the worker in control, what rendered ---
-      // The title comes from a script world Playwright keeps apart from the page's, asked at the same
-      // time: it tells a page that stands still from one whose own world Playwright has lost.
-      const titled = within(async () => ({ title: await page.title() }));
+      // A locator's text is read in a script world Playwright keeps apart from the page's. Asked at
+      // the same time, it tells a page that stands still from one whose own world Playwright lost.
+      // The page's title would not do: Playwright makes one up for a page that is navigating.
+      const apart = within(async () => ({
+        text: await page.locator('body').innerText({ timeout: 0 }),
+      }));
       const facts = await within(() =>
         page.evaluate((): TmDocumentFacts => {
           const boot = (window as { __tmBoot?: { state?: string; cold?: boolean } }).__tmBoot;
@@ -311,7 +314,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
         }),
       );
       if (typeof facts === 'string') {
-        state.push(tmSilentDocument(facts, await titled));
+        state.push(tmSilentDocument(facts, await apart));
       } else {
         state.push(
           `document: ${facts.ready}; boot ${facts.boot ?? 'not run'}${facts.cold === null ? '' : facts.cold ? ' (cold)' : ' (warm)'}; app root children ${facts.rendered ?? 'none'}`,

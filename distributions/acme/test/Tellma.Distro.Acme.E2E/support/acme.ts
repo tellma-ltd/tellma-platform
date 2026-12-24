@@ -434,11 +434,24 @@ export async function quietDepartures(context: BrowserContext): Promise<void> {
 }
 
 /**
+ * Leaves the app for an empty page, so that no app runs while the flow
+ * changes the user or drops what it held. A flow Firefox runs leaves this
+ * way and not for `about:blank`: the app has a process of its own there, and
+ * a new process starts at `about:blank`, which Playwright takes for a second
+ * navigation that interrupts the one asked for.
+ *
+ * @param page - The page to leave the app in.
+ */
+export async function leaveApp(page: Page): Promise<void> {
+  await page.goto('data:,');
+}
+
+/**
  * Leaves a flow's page so that none of the writes its context's routes hold
  * unanswered reaches the server, nor any write the app still had queued:
  * when the test failed, has the page watch read the page first; then stops
  * the app's own departure listeners (see {@link quietDepartures}), leaves
- * the page for `about:blank` with the held writes still unanswered, and
+ * the app (see {@link leaveApp}) with the held writes still unanswered, and
  * only then aborts them and any such write sent later. The caller closes
  * the page and drops the routes.
  *
@@ -479,7 +492,7 @@ export async function leaveHeldWrites(
     // --- The page leaves with its held writes unanswered ---
     // A held write the page sent itself ends with its document. A page that cannot leave (crashed,
     // closed, or hung) is left as it is: its departure is quiet, and the aborts below still run.
-    await page.goto('about:blank').catch(() => undefined);
+    await leaveApp(page).catch(() => undefined);
   } finally {
     // --- Only then are the held writes aborted, and any such write sent later ---
     // One the service worker sent for the page fails once no app is left to take the failure for

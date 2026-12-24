@@ -40,14 +40,19 @@ describe('the page watch report', () => {
   });
 
   // --- A document that does not answer ---
-  it("tells a page that runs, though no script in its own world is answered, from one that stands still", () => {
-    expect(tmSilentDocument('no answer in 5 s', { title: 'Home "1"' })).toBe(
+  it('tells a page that runs, though no script in its own world is answered, from one that stands still', () => {
+    expect(tmSilentDocument('no answer in 5 s', { text: 'Good\n  afternoon' })).toBe(
       'document: no answer in 5 s; ' +
-        `Playwright's own script world gave the title "Home \\"1\\"", so the page runs`,
+        "Playwright's own script world read the page's text, so the page runs: Good afternoon",
     );
+    const long = tmSilentDocument('no answer in 5 s', { text: 'x'.repeat(500) });
+    expect(long).toMatch(/x…$/);
+    expect(long.length).toBeLessThan(300);
+    const empty = tmSilentDocument('no answer in 5 s', { text: '' });
+    expect(empty).toMatch(/so the page runs: \(none\)$/);
     expect(tmSilentDocument('no answer in 5 s', 'no answer in 5 s')).toBe(
       'document: no answer in 5 s; ' +
-        "Playwright's own script world gave no title either: no answer in 5 s",
+        "Playwright's own script world did not read the page's text either: no answer in 5 s",
     );
   });
 

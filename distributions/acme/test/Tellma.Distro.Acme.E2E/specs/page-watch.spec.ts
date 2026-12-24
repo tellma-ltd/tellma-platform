@@ -106,7 +106,7 @@ test.describe('the page watch', () => {
     page.evaluate = () => new Promise<never>(() => undefined);
     try {
       expect(await watch.report()).toMatch(
-        /^ {2}document: no answer in 5 s; Playwright's own script world gave the title ".+", so the page runs$/m,
+        /^ {2}document: no answer in 5 s; Playwright's own script world read the page's text, so the page runs: \S.*$/m,
       );
     } finally {
       watch.stop();

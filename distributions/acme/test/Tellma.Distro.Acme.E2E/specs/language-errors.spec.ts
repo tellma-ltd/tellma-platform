@@ -12,6 +12,7 @@ import {
   type AcmeLanguage,
   blockServiceWorkerOffChromium,
   expect,
+  leaveApp,
   test,
 } from '../support/acme';
 import {
@@ -501,7 +502,7 @@ test.describe('time zones', () => {
 
     // --- A relative time: its text carries no label, and its tooltip's absolute time the zone's ---
     // The administrator reads users in both projects; the app is left before the user changes.
-    await page.goto('about:blank');
+    await leaveApp(page);
     await signInAs(page, cast.admin);
     await page.goto('/1/users');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

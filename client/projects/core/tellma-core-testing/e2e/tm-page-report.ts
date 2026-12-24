@@ -77,6 +77,9 @@ const MAX_WORKER_HEAD_CHARS = 1_500;
 /** The most characters one line keeps. */
 const MAX_LINE_CHARS = 300;
 
+/** The most characters of the text a report keeps of a document that did not answer the watch's script. */
+const MAX_SILENT_TEXT_CHARS = 120;
+
 /** The start of an entry of the worker's debug log: its age in brackets, such as `[2s752u]`. */
 const DEBUG_ENTRY = /^\[[0-9a-z]+\] /;
 
@@ -182,23 +185,20 @@ export function tmPageGone(closed: boolean, url: string): string | null {
 /**
  * The report's line for a document that did not answer the watch's script.
  * The watch asks the page twice at once: in the page's own script world,
- * where a test evaluates its scripts, and for its title, which Playwright
- * reads in a world it keeps apart. A page that stands still answers neither.
- * One that gives its title runs, so what is lost is Playwright's hold on the
- * page's own world, not the app.
+ * where a test evaluates its scripts, and for its visible text, which
+ * Playwright reads in a world it keeps apart. A page that stands still
+ * answers neither. One whose text is read runs, so what is lost is
+ * Playwright's hold on the page's own world, not the app.
  *
  * @param facts - Why the page's own world gave no answer.
- * @param title - The title Playwright's own world gave, or why it gave none.
+ * @param read - The text Playwright read in its own world, or why it read none.
  * @returns The line.
  */
-export function tmSilentDocument(
-  facts: string,
-  title: { readonly title: string } | string,
-): string {
+export function tmSilentDocument(facts: string, read: { readonly text: string } | string): string {
   const apart =
-    typeof title === 'string'
-      ? `gave no title either: ${title}`
-      : `gave the title ${JSON.stringify(title.title)}, so the page runs`;
+    typeof read === 'string'
+      ? `did not read the page's text either: ${read}`
+      : `read the page's text, so the page runs: ${tmOneLine(read.text, MAX_SILENT_TEXT_CHARS) || '(none)'}`;
   return `document: ${facts}; Playwright's own script world ${apart}`;
 }
 

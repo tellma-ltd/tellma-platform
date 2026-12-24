@@ -430,17 +430,22 @@ the development host on `ACME_WEB` or with another worktree.
   - At a first load without the setting, the new context stays in the blank page's process.
     Playwright takes the two channels for one, though each numbers its messages from 1. When the
     old channel's last acknowledgement is lost in the change, Playwright drops the new channel's
-    message of the same number as a repeat, and that is the one that names the page's script world.
+    message of the same number as a repeat, and that is the one that names the page's script world
+    (reported to Playwright as [issue 42731](https://github.com/microsoft/playwright/issues/42731)).
   - At a reload without the setting, the page moves through other processes, and Playwright can end
     up on the channel of one that is discarded.
 
   The page itself runs on, but nothing a test evaluates in it is answered again; asking again or
   waiting longer does not help, and only another load does. With the setting the app has a process
   of its own, and a reload keeps its channel. `firefox-process.spec.ts` checks both in what the
-  browser reports, so it fails when the setting is lost or a Playwright update ignores it. When a
-  page does not answer, the page watch also asks for its title, which Playwright reads in a script
-  world of its own: a title means the page runs and only the channel to its scripts is lost; no
-  title either means the page stands still, or the whole channel is gone.
+  browser reports, so it fails when the setting is lost or a Playwright update ignores it. One
+  thing the setting asks of a flow Firefox runs: leave the app with `leaveApp(page)`, never with
+  `page.goto('about:blank')`, which Playwright then reports every time as interrupted by another
+  navigation to `about:blank`, the one a new process starts at.
+
+  When a page does not answer, the page watch also asks for its visible text, which Playwright reads
+  in a script world of its own: a text means the page runs and only the hold on its scripts is
+  lost; no text either means the page stands still, or the whole channel is gone.
 - Playwright's WebKit now and then loses its network process in the middle of a flow: on Windows in
   3 of 43 local runs of `warm-launch.spec.ts`'s coded report flow, and once so far on the Linux
   runners, where CI runs WebKit. Every load in flight then fails with
