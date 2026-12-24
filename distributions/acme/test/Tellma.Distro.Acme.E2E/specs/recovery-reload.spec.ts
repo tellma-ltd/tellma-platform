@@ -159,17 +159,18 @@ function dropChunksWith(page: Page, marker: string): Promise<number> {
  * service's entry point, which a new document then asks the worker for.
  *
  * @param page - A page the worker controls.
- * @returns How many on-demand chunks, and how many update entry points, were dropped.
+ * @returns The paths of the on-demand chunks, and of the update entry points, that were dropped.
  */
-function dropStudioAndUpdates(page: Page): Promise<{ onDemand: number; updates: number }> {
+function dropStudioAndUpdates(page: Page): Promise<{ onDemand: string[]; updates: string[] }> {
   return page.evaluate(
     async ({ pattern, marker }) => {
       const chunk = new RegExp(pattern);
-      const dropped = { onDemand: 0, updates: 0 };
+      const dropped: { onDemand: string[]; updates: string[] } = { onDemand: [], updates: [] };
       for (const name of (await caches.keys()).filter((key) => key.includes(':assets:'))) {
         const cache = await caches.open(name);
         for (const request of await cache.keys()) {
-          if (!chunk.test(new URL(request.url).pathname)) {
+          const path = new URL(request.url).pathname;
+          if (!chunk.test(path)) {
             continue;
           }
           // The on-demand group's chunks all go; of the shell's, only the one with the marker.
@@ -179,7 +180,7 @@ function dropStudioAndUpdates(page: Page): Promise<{ onDemand: number; updates: 
               ? 'updates'
               : null;
           if (kind !== null && (await cache.delete(request))) {
-            dropped[kind]++;
+            dropped[kind].push(path);
           }
         }
       }
@@ -281,13 +282,13 @@ test.describe('the recovery reload', () => {
         if (!failing) {
           return route.fallback();
         }
-        aborted.push(route.request().url());
+        aborted.push(new URL(route.request().url()).pathname);
         return route.abort('aborted');
       },
     );
     const dropped = await dropStudioAndUpdates(page);
-    expect(dropped.onDemand).toBeGreaterThan(0);
-    expect(dropped.updates).toBe(1);
+    expect(dropped.onDemand.length).toBeGreaterThan(0);
+    expect(dropped.updates).toHaveLength(1);
     // The studio's own document is the first navigation; the reload is the second.
     let navigations = 0;
     page.on('request', (request) => {
@@ -301,7 +302,11 @@ test.describe('the recovery reload', () => {
     // --- One reload, which lands on the studio, its picker drawn ---
     await expect(picker.first()).toBeVisible();
     expect(navigations).toBe(2);
-    expect(aborted.length).toBeGreaterThan(1);
+    // This reload depends on two losses, named rather than counted, since the page may ask for a lost file
+    // more than once: the update service's entry point, and a chunk of the page. Which on-demand chunks
+    // the page asks for is its own affair.
+    expect(aborted).toContain(dropped.updates[0]);
+    expect(aborted.filter((path) => dropped.onDemand.includes(path))).not.toHaveLength(0);
     await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
   });
 
