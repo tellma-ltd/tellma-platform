@@ -38,7 +38,7 @@ created.
 | .NET (xUnit) | `[Trait("Category", "Quarantine")]` | A flaky test taken out of the PR tier. Runs in the nightly tier in a job of its own, so the flake stays visible. Add it beside the test's own categories, never instead of them. No effect on a `Live=true` suite. See [Flaky tests](#flaky-tests). |
 | Playwright | `@nightly` | Runs in the nightly tier only, on Chromium. |
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
-| Playwright | `@throttled` | A rendering probe on a CPU slowed four times. Always beside `@perf`, which keeps it out of the PR tier. It reports its figures and judges no time, and the nightly tier runs it after the other tests, alone on one worker, so that nothing else shows in them. |
+| Playwright | `@throttled` | A probe on a CPU slowed four times: the rendering probes, and the warm launch of a stored dashboard. Always beside `@perf`, which keeps it out of the PR tier. It reports its figures and judges no time, and the nightly tier runs it after the other tests, alone on one worker, so that nothing else shows in them. |
 | Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
 | Playwright | `@cross-engine` | Runs on Chromium in the PR tier, and on Chromium, Firefox and WebKit in the nightly tier. Combine it with `@nightly` or `@perf` to run a nightly-only test on every engine. |
 | Playwright | `@visual` | A pixel comparison with a committed baseline (the showcase's report renderers). Runs in the nightly tier only, on Chromium. Its baselines are written on CI's Linux runner by a nightly-tier dispatch with `visual-baselines` set, never locally; a comparison whose baseline is not committed yet is skipped. |
@@ -366,10 +366,12 @@ the tiles and the pivot. Their figures are those of a production build, so set `
 them with a night's.
 
 The Acme browser suite's nightly gates (installability, the cold launch on Slow 4G and the warm
-chrome under CPU throttling, and the figures of a stored dashboard's warm launch), from the repository root with Chromium installed:
+chrome under CPU throttling), then the figures of a stored dashboard's warm launch, alone on one
+worker, from the repository root with Chromium installed:
 
 ```bash
-node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine|@throttled" --pass-with-no-tests
+node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --workers 1 --grep "@throttled" --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
 Then its `@cross-engine` flows in Firefox and WebKit, whose projects select those flows themselves

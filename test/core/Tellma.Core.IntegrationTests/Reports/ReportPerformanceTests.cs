@@ -12,6 +12,8 @@ using System.Text.Json;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.IntegrationTests.Infrastructure;
 using Tellma.Testing.Support.Performance;
+using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Tellma.Core.IntegrationTests.Reports
 {
@@ -28,12 +30,20 @@ namespace Tellma.Core.IntegrationTests.Reports
     ///     <para>
     ///         The time budget is two seconds, and every one of several warm runs is held to it. On a
     ///         developer's machine the environment variable <c>TELLMA_REPORT_PIVOT_BUDGET_MS</c> may
-    ///         name another, in milliseconds, for diagnostics; on CI it has no effect. The cold first
-    ///         run, which compiles and fills the caches, is reported on its own and never fails.
+    ///         name another, in milliseconds, for diagnostics; on CI it has no effect.
     ///     </para>
     ///     <para>
-    ///         Each test writes its figures through <see cref="PerformanceFigures" />, before it judges
-    ///         them, so a night that fails still shows what it measured.
+    ///         The cold first run is reported on its own and never fails. It is the first report this
+    ///         process runs, so it covers compiling the reports' code, reading their metadata, and the
+    ///         first plan of the statement here and on the server. It does not cover reading the rows
+    ///         from disk: the generator has just written them through the same server, whose memory
+    ///         may still hold them. Nor does it cover the data access code that seeding the databases,
+    ///         or an earlier suite of the same process, has already run. The timed test therefore
+    ///         runs first in its class, and fails when another report ran before it.
+    ///     </para>
+    ///     <para>
+    ///         Each test writes its figures through <see cref="PerformanceFigures" /> and judges them
+    ///         whether or not that succeeds, so a night that fails still shows what it measured.
     ///     </para>
     /// </remarks>
     /// <param name="fixture">The tenant databases with their generated load.</param>
@@ -41,6 +51,7 @@ namespace Tellma.Core.IntegrationTests.Reports
     [Trait("Category", "Integration")]
     [Trait("Category", "Nightly")]
     [Collection(SerialSuites.Name)]
+    [TestCaseOrderer(typeof(ColdRunFirst))]
     public sealed class ReportPerformanceTests(ReportLoadDatabase fixture, SqlServerFixture sql) : IClassFixture<ReportLoadDatabase>
     {
         /// <summary>The environment variable that overrides the time budget off CI, in milliseconds.</summary>
@@ -49,11 +60,13 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The time budget of the gate.</summary>
         private static readonly TimeSpan GateBudget = TimeSpan.FromSeconds(2);
 
+        // The nightly's Linux runner took 512 ms. That is one night's figure, so the line is to be
+        // reviewed with the next ones.
         /// <summary>
-        ///     The line a cold run is watched against, which warns and never fails: twice the slowest
-        ///     cold run measured on a development machine, 3.8 seconds.
+        ///     The line a cold run is watched against, which warns and never fails: about three times
+        ///     the first cold run measured on the nightly's runner.
         /// </summary>
-        private static readonly TimeSpan ColdRunLine = TimeSpan.FromSeconds(7.6);
+        private static readonly TimeSpan ColdRunLine = TimeSpan.FromSeconds(1.5);
 
         /// <summary>The managed heap a pivot at the caps must stay under.</summary>
         private const long HeapBudget = 512L * 1024 * 1024;
@@ -77,12 +90,18 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The partials each cell of the pivot at the caps holds, one per measure.</summary>
         private const int CapPartials = 10;
 
+        /// <summary>Whether a test of this class has run a report, after which no run of the process is cold.</summary>
+        private static bool s_reportRan;
+
         /// <summary>A pivot over a million lines, a six-level tree by two column dimensions, runs within the budget.</summary>
         /// <returns>A task that completes when the runs were timed.</returns>
         [Fact]
         public async Task A_pivot_over_a_million_lines_with_a_six_level_tree_and_two_column_dimensions_runs_within_the_budget()
         {
+            Assert.False(s_reportRan, "Another report ran in this process first, so the first run timed here would not be a cold one.");
+            s_reportRan = true;
             string subject = await fixture.SeedReaderAsync("Timed");
+            Dictionary<string, string> conditions = await ConditionsAsync();
             const string Document = /*lang=json,strict*/ """
                 {
                   "formatVersion": 2,
@@ -118,24 +137,26 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             // --- The figures, the cold run apart from the warm ones ---
             (TimeSpan budget, string? refused) = TimeBudget.Resolve(GateBudget, BudgetVariable);
-            Dictionary<string, string> conditions = await ConditionsAsync();
             if (refused is not null)
             {
                 conditions["override refused on CI"] = refused;
             }
 
-            _ = PerformanceFigures.Write(
-                "Report pivot over a million lines",
-                conditions,
-                [
-                    new PerformanceFigure("Cold run", "ms", [cold.TotalMilliseconds], new FigureLimit(ColdRunLine.TotalMilliseconds, FigureRule.Warning)),
-                    new PerformanceFigure("Warm runs", "ms", [.. warm.Select(static elapsed => elapsed.TotalMilliseconds)], new FigureLimit(budget.TotalMilliseconds, FigureRule.Enforced)),
-                ]);
             string timings = string.Create(
                 CultureInfo.InvariantCulture,
                 $"cold {cold.TotalMilliseconds:0} ms, warm {string.Join(", ", warm.Select(static elapsed => elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)))} ms, budget {budget.TotalMilliseconds:0} ms");
             TestContext.Current.SendDiagnosticMessage($"Pivot over {ReportLoadDatabase.Lines.ToString(CultureInfo.InvariantCulture)} lines: {timings}.");
-            Assert.True(warm.TrueForAll(elapsed => elapsed < budget), $"A warm run took longer than the budget: {timings}.");
+
+            // --- Recorded and judged, each whatever becomes of the other: a file that cannot be written must not hide the verdict ---
+            Assert.Multiple(
+                () => PerformanceFigures.Write(
+                    "Report pivot over a million lines",
+                    conditions,
+                    [
+                        new PerformanceFigure("Cold run", "ms", [cold.TotalMilliseconds], new FigureLimit(ColdRunLine.TotalMilliseconds, FigureRule.Warning)),
+                        new PerformanceFigure("Warm runs", "ms", [.. warm.Select(static elapsed => elapsed.TotalMilliseconds)], new FigureLimit(budget.TotalMilliseconds, FigureRule.Enforced)),
+                    ]),
+                () => Assert.True(warm.TrueForAll(elapsed => elapsed < budget), $"A warm run took longer than the budget: {timings}."));
         }
 
         /// <summary>
@@ -147,7 +168,9 @@ namespace Tellma.Core.IntegrationTests.Reports
         [Fact]
         public async Task A_pivot_at_the_caps_keeps_the_managed_heap_under_its_budget()
         {
+            s_reportRan = true;
             string subject = await fixture.SeedReaderAsync("At the caps");
+            Dictionary<string, string> conditions = await ConditionsAsync();
             string document = $$"""
                 {
                   "formatVersion": 2,
@@ -182,12 +205,13 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(cube.RowMembers.Count * cube.ColumnMembers.Count, cube.Cells.Count);
             Assert.InRange(cube.Cells.Count, 1, caps.MaxPivotCells);
             Assert.InRange((long)cube.Cells.Count * CapPartials, caps.MaxPivotCellPartials * 95L / 100, caps.MaxPivotCellPartials);
-            _ = PerformanceFigures.Write(
-                "Report pivot at the caps",
-                await ConditionsAsync(),
-                [new PerformanceFigure("Managed heap peak", "MB", [peak / Megabyte], new FigureLimit(HeapBudget / Megabyte, FigureRule.Enforced))]);
             TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Pivot at the caps: {cube.Cells.Count} cells, managed heap peak {peak / (1024 * 1024)} MB, budget {HeapBudget / (1024 * 1024)} MB."));
-            Assert.True(peak < HeapBudget, string.Create(CultureInfo.InvariantCulture, $"The managed heap peaked at {peak / (1024 * 1024)} MB, over the budget of {HeapBudget / (1024 * 1024)} MB."));
+            Assert.Multiple(
+                () => PerformanceFigures.Write(
+                    "Report pivot at the caps",
+                    conditions,
+                    [new PerformanceFigure("Managed heap peak", "MB", [peak / Megabyte], new FigureLimit(HeapBudget / Megabyte, FigureRule.Enforced))]),
+                () => Assert.True(peak < HeapBudget, string.Create(CultureInfo.InvariantCulture, $"The managed heap peaked at {peak / (1024 * 1024)} MB, over the budget of {HeapBudget / (1024 * 1024)} MB.")));
         }
 
         /// <summary>An inline pivot over the links, the default page.</summary>
@@ -229,6 +253,21 @@ namespace Tellma.Core.IntegrationTests.Reports
             return element.ValueKind == JsonValueKind.String
                 ? decimal.Parse(element.GetString()!, NumberStyles.Float, CultureInfo.InvariantCulture)
                 : element.GetDecimal();
+        }
+
+        /// <summary>
+        ///     Runs the timed test before the class's others, whose order is otherwise free to change
+        ///     with every build: its first run is cold only in a process that has run no report.
+        /// </summary>
+        private sealed class ColdRunFirst : ITestCaseOrderer
+        {
+            /// <inheritdoc />
+            public IReadOnlyCollection<TTestCase> OrderTestCases<TTestCase>(IReadOnlyCollection<TTestCase> testCases)
+                where TTestCase : notnull, ITestCase
+            {
+                return [.. testCases.OrderByDescending(static testCase =>
+                    testCase.TestMethod?.MethodName == nameof(A_pivot_over_a_million_lines_with_a_six_level_tree_and_two_column_dimensions_runs_within_the_budget))];
+            }
         }
 
         /// <summary>Samples the managed heap on a thread of its own until stopped, keeping the peak.</summary>

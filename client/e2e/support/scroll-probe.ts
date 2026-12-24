@@ -59,15 +59,23 @@ export async function wheelScreensForLongTasks(
 
 /** What a scroll under {@link measureScroll} measured, each apart from the others, in milliseconds. */
 export interface ScrollMeasures {
-  /** The time between each two consecutive frames, from the first wheel to the frame that showed the last one. */
-  readonly frameIntervals: readonly number[];
+  /**
+   * For each wheel step, the longest time between two consecutive frames
+   * from the browser's receipt of the wheel to the step's answer: how long
+   * the picture stood still. The frames at rest between steps are left out.
+   */
+  readonly longestFrames: readonly number[];
   /**
    * For each wheel step, the time from the browser's receipt of the wheel to
    * the end of the first frame that shows the rows it scrolled to, its paint
    * included.
    */
   readonly responses: readonly number[];
-  /** The duration of each long task (over 50 ms, the browser's own threshold) that started while it scrolled. */
+  /**
+   * The duration of each long task (over 50 ms, the browser's own threshold)
+   * from the first wheel until the page settled after the last one. The work
+   * that follows an answered step, such as the overscan's, counts here.
+   */
   readonly longTasks: readonly number[];
 }
 
@@ -78,11 +86,23 @@ export interface MeasuredScroll {
   /** The wheel steps: one screen each, in this many screens across and down. */
   readonly steps: readonly { readonly across: number; readonly down: number }[];
   /**
+   * Waits for what the scroller still loads once a scroll is over, such as
+   * its photos, when it loads any: awaited after every step.
+   */
+  readonly settled?: () => Promise<void>;
+  /**
    * How long a step may take to show, in milliseconds: a bound on a scroll
    * that never answers, not a budget. 30 s when omitted.
    */
   readonly timeout?: number;
 }
+
+/**
+ * How long a scroller stands still before its next step, in milliseconds:
+ * longer than the 100 ms after which the components count a scroll as over
+ * and render what they held back during it.
+ */
+const SCROLL_OVER_MS = 150;
 
 /** The page-side state of a measured scroll. */
 interface ScrollProbeWindow {
@@ -90,15 +110,15 @@ interface ScrollProbeWindow {
   tmScrollProbe: {
     /** When the scroll began, on the page's clock. */
     startedAt: number;
-    /** Each frame's time, on the page's clock. */
-    readonly frames: number[];
+    /** Each answered step's longest time between two frames, in ms. */
+    readonly longestFrames: number[];
     /** Each answered step's response, in ms. */
     readonly responses: number[];
     /** The long tasks observed, buffered. */
     readonly longTasks: { readonly start: number; readonly duration: number }[];
-    /** Expects the next wheel, from where the scroller stands now. */
-    arm(): void;
-    /** Resolves once the armed wheel's rows were painted. */
+    /** Expects the next wheel, by so many pixels from where the scroller stands now. */
+    arm(across: number, down: number): void;
+    /** Resolves once the armed wheel's rows were painted and the frame after them began. */
     answered(): Promise<void>;
     /** What the armed wheel has come to, for the error of a step that never showed. */
     progress(): string;
@@ -108,14 +128,19 @@ interface ScrollProbeWindow {
 }
 
 /**
- * Wheels a scroller a screen at a time, each step once the one before it has
- * shown, and measures three things apart: the frames' intervals, each step's
+ * Wheels a scroller a screen at a time, each step from a page at rest, and
+ * measures three things apart: the longest frame of each step, each step's
  * response, and the long tasks. It measures and never judges a time.
  *
- * A step has shown when the scroller has moved and the places that held a
- * cell before the scroll hold one again: the browser scrolls ahead of the
- * page, and a windowed component leaves the scrolled-to place blank until it
- * has rendered its rows.
+ * A step has shown when the scroller has gone the step's whole distance, or
+ * as far as its end allows, and the places that held a cell before the
+ * scroll hold one again: the browser scrolls ahead of the page, and a
+ * windowed component leaves the scrolled-to place blank until it has
+ * rendered its rows.
+ *
+ * The next step waits until the page has settled: the windowed components
+ * render the rows beyond the view after the visible ones, and that work must
+ * not count in the next step's response.
  *
  * Long-task timing is a Chromium API: callers skip other engines.
  *
@@ -163,8 +188,35 @@ export async function measureScroll(
       throw new Error(`The scroller shows no '${content}' before the scroll.`);
     }
 
-    // The step under way: where the scroller stood before it, and when its wheel arrived.
-    let step: { top: number; left: number; wheelAt: number | null } | null = null;
+    // The step under way: where the scroller stood before it, how far it can go, when its wheel
+    // arrived, when the frame that shows it was painted, and its longest frame so far.
+    let step: {
+      top: number;
+      left: number;
+      across: number;
+      down: number;
+      wheelAt: number | null;
+      shownAt: number | null;
+      longestFrame: number;
+    } | null = null;
+
+    // How far a wheel can take the scroller: its own distance, or what is left up to the end.
+    const reach = (by: number, at: number, end: number): number =>
+      by > 0 ? Math.min(by, end - at) : Math.max(by, -at);
+
+    // Whether the scroller has gone the step's whole distance, to within the pixel that rounding
+    // takes. A part of the way is not an answer, and neither is a step with nowhere to go.
+    const arrived = (): boolean => {
+      if (step === null || Math.max(Math.abs(step.across), Math.abs(step.down)) <= 1) {
+        return false;
+      }
+      const gone = (moved: number, by: number): boolean =>
+        moved * Math.sign(by) >= Math.abs(by) - 1;
+      return (
+        gone(element.scrollLeft - step.left, step.across) &&
+        gone(element.scrollTop - step.top, step.down)
+      );
+    };
     let answer: () => void = () => undefined;
     let answered: Promise<void> = Promise.resolve();
     let running = true;
@@ -188,10 +240,8 @@ export async function measureScroll(
     // the first task after it: the paint is done.
     const painted = new MessageChannel();
     painted.port1.onmessage = () => {
-      if (step?.wheelAt != null) {
-        probe.responses.push(performance.now() - step.wheelAt);
-        step = null;
-        answer();
+      if (step !== null) {
+        step.shownAt ??= performance.now();
       }
     };
 
@@ -206,7 +256,8 @@ export async function measureScroll(
     const frameLaidOut = new ResizeObserver(() => {
       if (
         step?.wheelAt != null &&
-        (element.scrollTop !== step.top || element.scrollLeft !== step.left) &&
+        step.shownAt === null &&
+        arrived() &&
         held.every(({ x, y }) => filled(x, y))
       ) {
         painted.port2.postMessage(null);
@@ -216,17 +267,27 @@ export async function measureScroll(
 
     const probe: ScrollProbeWindow['tmScrollProbe'] = {
       startedAt: performance.now(),
-      frames: [],
+      longestFrames: [],
       responses: [],
       longTasks,
-      arm: () => {
-        step = { top: element.scrollTop, left: element.scrollLeft, wheelAt: null };
+      arm: (across, down) => {
+        const { scrollLeft: left, scrollTop: top } = element;
+        step = {
+          top,
+          left,
+          across: reach(across, left, element.scrollWidth - element.clientWidth),
+          down: reach(down, top, element.scrollHeight - element.clientHeight),
+          wheelAt: null,
+          shownAt: null,
+          longestFrame: 0,
+        };
         answered = new Promise((resolve) => (answer = resolve));
       },
       answered: () => answered,
       progress: () =>
         `the wheel ${step?.wheelAt == null ? 'never arrived' : 'arrived'}, the scroller went from ` +
-        `${step?.left}, ${step?.top} to ${element.scrollLeft}, ${element.scrollTop}, and ` +
+        `${step?.left}, ${step?.top} to ${element.scrollLeft}, ${element.scrollTop}, of the ` +
+        `${step?.across}, ${step?.down} it could go, and ` +
         `${held.filter(({ x, y }) => filled(x, y)).length} of ${held.length} places in it are filled`,
       stop: () => {
         running = false;
@@ -243,9 +304,21 @@ export async function measureScroll(
     };
     (window as unknown as ScrollProbeWindow).tmScrollProbe = probe;
 
+    // The frames of a step: every interval that overlaps the time from its wheel to its answer. The
+    // answer falls within the interval that its own frame began, so the step ends a frame later.
+    let previous = performance.now();
     const frame = (at: number): void => {
       if (running) {
-        probe.frames.push(at);
+        if (step?.wheelAt != null && at > step.wheelAt) {
+          step.longestFrame = Math.max(step.longestFrame, at - previous);
+          if (step.shownAt !== null && at >= step.shownAt) {
+            probe.responses.push(step.shownAt - step.wheelAt);
+            probe.longestFrames.push(step.longestFrame);
+            step = null;
+            answer();
+          }
+        }
+        previous = at;
         sentinel.style.inlineSize = sentinel.style.inlineSize === '2px' ? '1px' : '2px';
         requestAnimationFrame(frame);
       }
@@ -253,36 +326,40 @@ export async function measureScroll(
     requestAnimationFrame(frame);
   }, scroll.content);
 
-  // Section: the wheel, a screen at a time, each step once the last one has shown.
+  // Section: the wheel, a screen at a time, each step once the page has settled from the last one.
+  // The scroller stands still until the components count its scroll as over, then the page renders
+  // and loads what waited for that.
+  const settle = async (): Promise<void> => {
+    await page.evaluate(
+      (still) => new Promise((resolve) => setTimeout(resolve, still)),
+      SCROLL_OVER_MS,
+    );
+    await appStable(page);
+    await scroll.settled?.();
+    await appStable(page);
+  };
   const box = (await scroller.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await appStable(page);
+  await settle();
   await page.evaluate(() => {
-    const probe = (window as unknown as ScrollProbeWindow).tmScrollProbe;
-    probe.startedAt = performance.now();
-    probe.frames.length = 0;
-    probe.arm();
+    (window as unknown as ScrollProbeWindow).tmScrollProbe.startedAt = performance.now();
   });
-  for (const [index, { across, down }] of scroll.steps.entries()) {
-    await page.mouse.wheel(across * box.width, down * box.height);
-    const shown = await page.evaluate(
-      ({ timeout, last }) => {
-        const probe = (window as unknown as ScrollProbeWindow).tmScrollProbe;
-        let timer: ReturnType<typeof setTimeout>;
-        const late = new Promise<boolean>((resolve) => {
-          timer = setTimeout(() => resolve(false), timeout);
-        });
-        return Promise.race([probe.answered().then(() => true), late]).then((shown) => {
-          clearTimeout(timer);
-          // The next step is expected from here, one round trip before its wheel.
-          if (shown && !last) {
-            probe.arm();
-          }
-          return shown;
-        });
-      },
-      { timeout, last: index === scroll.steps.length - 1 },
-    );
+  for (const [index, screens] of scroll.steps.entries()) {
+    const by = { across: screens.across * box.width, down: screens.down * box.height };
+    await page.evaluate(({ across, down }) => {
+      (window as unknown as ScrollProbeWindow).tmScrollProbe.arm(across, down);
+    }, by);
+    await page.mouse.wheel(by.across, by.down);
+    const shown = await page.evaluate((timeout) => {
+      const probe = (window as unknown as ScrollProbeWindow).tmScrollProbe;
+      let timer: ReturnType<typeof setTimeout>;
+      const late = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeout);
+      });
+      return Promise.race([probe.answered().then(() => true), late]).finally(() =>
+        clearTimeout(timer),
+      );
+    }, timeout);
     if (!shown) {
       const progress = await page.evaluate(() =>
         (window as unknown as ScrollProbeWindow).tmScrollProbe.progress(),
@@ -291,22 +368,22 @@ export async function measureScroll(
         `No frame showed the scroll of step ${index + 1} within ${timeout} ms, so the probe measured nothing: ${progress}.`,
       );
     }
+    await settle();
   }
 
-  // Section: the frames up to the last step's, then the long tasks once the page has settled.
-  const frames = await page.evaluate(() => [
-    ...(window as unknown as ScrollProbeWindow).tmScrollProbe.frames,
-  ]);
-  await appStable(page);
-  const { responses, longTasks } = await page.evaluate(() => {
+  // Section: what was measured, a sample of each step's figures per step.
+  const { longestFrames, responses, longTasks } = await page.evaluate(() => {
     const probe = (window as unknown as ScrollProbeWindow).tmScrollProbe;
-    return { longTasks: probe.stop(), responses: probe.responses };
+    return {
+      longTasks: probe.stop(),
+      longestFrames: probe.longestFrames,
+      responses: probe.responses,
+    };
   });
-  const frameIntervals = frames.slice(1).map((at, index) => at - frames[index]!);
-  if (frameIntervals.length === 0 || responses.length !== scroll.steps.length) {
+  if (responses.length === 0 || responses.length !== scroll.steps.length) {
     throw new Error(
-      `The scroll drew ${frames.length} frames and answered ${responses.length} of ${scroll.steps.length} steps: the probe measured nothing.`,
+      `The scroll answered ${responses.length} of ${scroll.steps.length} steps: the probe measured nothing.`,
     );
   }
-  return { frameIntervals, responses, longTasks };
+  return { longestFrames, responses, longTasks };
 }

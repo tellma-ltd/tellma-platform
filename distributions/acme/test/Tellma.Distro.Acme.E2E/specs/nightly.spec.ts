@@ -169,8 +169,9 @@ test.describe('nightly gates', () => {
 
   // The launch of a landing page other than the home (spec 0024 §12, spec 0035 §17). It reports
   // and judges no time, while the runners' figures are established; it fails only when it measured
-  // nothing, such as a CPU that was not slowed.
-  test('a warm launch of a stored dashboard, with the CPU slowed four times, reports when its title row and its skeleton show @perf', async ({
+  // nothing, such as a CPU that was not slowed. Its figures compare nights, so on the Linux runner
+  // that records them it runs after the other gates, alone on one worker, by its @throttled tag.
+  test('a warm launch of a stored dashboard, with the CPU slowed four times, reports when its title row and its skeleton show @perf @throttled', async ({
     page,
     cast,
   }) => {

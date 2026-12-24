@@ -39,7 +39,8 @@
 #     Linux runner and uploads them as the `visual-baselines` artifact, to be committed.
 #   - The probes of the windowed components on a CPU slowed four times (@perf @throttled), which
 #     report and judge no time: after the battery above, alone and on one worker, since anything
-#     running beside them would show in their figures.
+#     running beside them would show in their figures. The Acme suite's one, the warm launch of a
+#     stored dashboard, runs the same way after that suite's gates.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded, in four legs: the long multi-tab flows (the
 #     hidden-leader soak, multi-tab and multi-tab-polling files) in one, and every other flow in
@@ -400,8 +401,8 @@ jobs:
           if-no-files-found: ignore
 
   # The Acme browser suite's nightly gates on Linux (spec 0024 §12): installability, the cold
-  # launch on Slow 4G and the warm chrome under CPU throttling, with the figures of a stored
-  # dashboard's warm launch beside them, all through Chromium's DevTools
+  # launch on Slow 4G and the warm chrome under CPU throttling, then the figures of a stored
+  # dashboard's warm launch, alone on one worker, all through Chromium's DevTools
   # protocol, on the e2e host over a SQL Server container and the published app; then the
   # cross-engine flows in Firefox and WebKit (spec 0029 §17: a field dropped into an expression and
   # its undo, which each engine implements natively; spec 0025 §14: the hung-leader rule over each
@@ -435,19 +436,8 @@ jobs:
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
-          TELLMA_FIGURES_DIR: ${{ runner.temp }}/figures
-        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
-      - name: Summarise the launch figures
-        if: ${{ !cancelled() && steps.gates.outcome != 'skipped' }}
-        run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
-      - name: Upload the launch figures
-        if: ${{ !cancelled() && steps.gates.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: nightly-figures-launch
-          path: ${{ runner.temp }}/figures/figures.json
-          if-no-files-found: ignore
-      # Uploaded before the cross-engine run, whose host rewrites the host's log in the same folder.
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine|@throttled" --pass-with-no-tests
+      # Uploaded before the runs below, whose host rewrites the host's log in the same folder.
       - name: Upload the Playwright report on failure
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
@@ -456,6 +446,40 @@ jobs:
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
           if-no-files-found: ignore
           # The report's folder is hidden, which the action skips unless told otherwise.
+          include-hidden-files: true
+      # The warm launch of a stored dashboard on a CPU slowed four times. It reports and judges no
+      # time, and its figures compare nights, so it runs after the gates, alone on one worker. As the
+      # cross-engine flows below, it runs even when the gates failed, needs the published app, and
+      # writes to folders of its own.
+      - name: Dashboard launch probe on a slowed CPU
+        id: launch
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env:
+          TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
+          TELLMA_E2E_CONFIGURATION: Release
+          TELLMA_FIGURES_DIR: ${{ runner.temp }}/figures
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .artifacts/throttled/report
+        run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --workers 1 --grep "@throttled" --grep-invert "@quarantine" --pass-with-no-tests --output .artifacts/throttled/results
+      - name: Summarise the launch figures
+        if: ${{ !cancelled() && steps.launch.outcome != 'skipped' }}
+        run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
+      - name: Upload the launch figures
+        if: ${{ !cancelled() && steps.launch.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-figures-launch
+          path: ${{ runner.temp }}/figures/figures.json
+          if-no-files-found: ignore
+      # Its own results and report, with the host's log of its run.
+      - name: Upload the launch probe's report on failure
+        if: ${{ !cancelled() && steps.launch.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-acme-launch-report
+          path: |
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/throttled
+            distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/host/host.log
+          if-no-files-found: ignore
           include-hidden-files: true
       # The Firefox and WebKit projects select the @cross-engine flows themselves. It runs after
       # the gates even when they failed, so one night reports both, and writes its results and

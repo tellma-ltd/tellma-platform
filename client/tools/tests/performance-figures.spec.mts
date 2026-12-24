@@ -58,7 +58,7 @@ const REPORT = {
   probe: 'Report pivot',
   conditions: { 'SQL Server': '16.0' },
   figures: [
-    { name: 'Cold run', unit: 'ms', samples: [7700.04], limit: { value: 7600, rule: 'warning' } },
+    { name: 'Cold run', unit: 'ms', samples: [1600.04], limit: { value: 1500, rule: 'warning' } },
     { name: 'Warm runs', unit: 'ms', samples: [900, 2100, 950], limit: { value: 2000, rule: 'enforced' } },
   ],
 };
@@ -149,7 +149,7 @@ describe('the summary of a job’s figures', () => {
     expect(status).toBe(0);
     const text = readFileSync(summary, 'utf8');
     expect(output).toContain(text.trim());
-    expect(text).toContain('| Report pivot | Cold run | ms | 1 | 7,700.0 | 7,700.0 | 7,700.0 | 7,600, warns |');
+    expect(text).toContain('| Report pivot | Cold run | ms | 1 | 1,600.0 | 1,600.0 | 1,600.0 | 1,500, warns |');
     expect(text).toContain('| Report pivot | Warm runs | ms | 3 | 950.0 | 2,100.0 | 2,100.0 | 2,000, enforced |');
     expect(text).toContain('| Flat grid, scroll | Frame interval | ms | 4 | 25.0 | 50.0 | 50.0 |  |');
     expect(text).toContain('| Flat grid, scroll | Long tasks | ms | 0 | no task over 50 ms |  |  | 50, target |');
@@ -177,7 +177,7 @@ describe('the summary of a job’s figures', () => {
           probe: 'Report pivot',
           conditions: { 'SQL Server': '16.0' },
           figures: [
-            { name: 'Cold run', samples: [7700.04], median: 7700.04 },
+            { name: 'Cold run', samples: [1600.04], median: 1600.04 },
             { name: 'Warm runs', samples: [900, 2100, 950], median: 950, p95: 2100, highest: 2100 },
           ],
         },
@@ -188,6 +188,21 @@ describe('the summary of a job’s figures', () => {
     expect(recorded.runner.os).not.toBe('');
   });
 
+  it('tells the 95th percentile from the highest sample', () => {
+    // 1 to 20 in no order: 19 of the 20 samples do not exceed 19.
+    const samples = [7, 20, 3, 12, 19, 1, 16, 5, 10, 14, 2, 18, 9, 4, 13, 6, 17, 8, 15, 11];
+    writeProbe('scroll', {
+      ...REPORT,
+      figures: [{ name: 'Wheel to painted frame', unit: 'ms', samples }],
+    });
+
+    const { output } = summarise(folder);
+
+    const recorded = JSON.parse(readFileSync(join(folder, 'figures.json'), 'utf8'));
+    expect(recorded.probes[0].figures[0]).toMatchObject({ samples, median: 10.5, p95: 19, highest: 20 });
+    expect(output).toContain('| Wheel to painted frame | ms | 20 | 10.5 | 19.0 | 20.0 |  |');
+  });
+
   it('warns of a figure over a line that only warns, and of no other, without failing', () => {
     writeProbe('report', REPORT);
 
@@ -195,13 +210,13 @@ describe('the summary of a job’s figures', () => {
 
     expect(status).toBe(0);
     expect(output.match(/^::warning .*$/gm)).toEqual([
-      '::warning title=Performance figure over its line::Report pivot: Cold run reached 7,700.0 ms, over the 7,600 ms line it is watched against.',
+      '::warning title=Performance figure over its line::Report pivot: Cold run reached 1,600.0 ms, over the 1,500 ms line it is watched against.',
     ]);
   });
 
   it('warns of nothing while a cold run stays within its line', () => {
     const [cold, warm] = REPORT.figures;
-    writeProbe('report', { ...REPORT, figures: [{ ...cold, samples: [7600] }, warm] });
+    writeProbe('report', { ...REPORT, figures: [{ ...cold, samples: [1500] }, warm] });
 
     expect(summarise(folder).output).not.toContain('::warning');
   });
