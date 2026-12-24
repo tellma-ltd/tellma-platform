@@ -315,7 +315,12 @@ test.describe('language, formats and errors', () => {
       requests: (window as SwitchProbe).__acmeSwitchRequests ?? [],
     }));
     test.info().annotations.push({ type: 'language switch', description: `${Math.round(ms)} ms` });
-    expect(requests.filter(tmIsServerPath)).toEqual([]);
+    // The launch documents' sync is left out: the cache refresher runs it on its own schedule (a hub event, a
+    // response header, a poll), not for the switch, and one can fall in the measured moment.
+    const caused = requests.filter(
+      (path) => tmIsServerPath(path) && !path.endsWith('/client/sync'),
+    );
+    expect(caused).toEqual([]);
     expect(ms).toBeLessThanOrEqual(SWITCH_MS * ACME_PERF_MULTIPLIER);
   });
 
