@@ -343,4 +343,25 @@ describe("another user's Preferences dialog", () => {
       load.mockRestore();
     }
   });
+
+  it("asks for no reload when the dialog closed before the section's code was lost, and still reports it", async () => {
+    const reload = vi.fn(() => false);
+    await start({ providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+    const { TmUserPreferencesDialog } = await import('./tm-user-preferences-dialog');
+    const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+    let fail!: (error: unknown) => void;
+    const load = vi.spyOn(TmUserPreferencesDialog.prototype, 'ɵsettings').mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    try {
+      const closed = TestBed.inject(TmEntityActions).dialog('core.User', PREFERENCES, [7]);
+      await settleCold(() => load.mock.calls.length > 0, 'the section starts to load');
+      modal().querySelector<HTMLButtonElement>('[tmModalFooter] button')!.click();
+      await closed;
+      fail(lost);
+      await tmSettleUntil(() => rig.telemetry.errors().includes(lost), 'the failure is reported');
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      load.mockRestore();
+    }
+  });
 });

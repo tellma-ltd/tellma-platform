@@ -63,7 +63,8 @@ export class TmChunkLoad {
   /**
    * Loads the chunk, unless a load is in flight, and hands it on while the
    * shell lasts. A failure is reported, and the worker's update check picks
-   * the view that says why.
+   * the view that says why. A shell torn down meanwhile asks for no reload,
+   * since nobody waits for its body.
    *
    * @param load - Loads the chunk.
    * @param loaded - Takes the chunk once it loads.
@@ -85,6 +86,9 @@ export class TmChunkLoad {
       (error: unknown) => {
         this.#error = error;
         this.#telemetry.error(error, { where: this.#where });
+        if (this.#ended) {
+          return;
+        }
         // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
         // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
         void ɵtmChunkFailure(this.#injector, error).then((kind) => {

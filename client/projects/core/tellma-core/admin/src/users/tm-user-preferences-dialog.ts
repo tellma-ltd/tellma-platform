@@ -390,6 +390,10 @@ export class TmUserPreferencesDialog {
       },
       (error: unknown) => {
         this.#telemetry.error(error, { where: 'tm-user-preferences-dialog' });
+        // Nobody waits for the section of a closed dialog, so its loss asks for no reload.
+        if (this.#ended) {
+          return;
+        }
         // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
         // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
         void ɵtmChunkFailure(this.#injector, error).then((kind) => {

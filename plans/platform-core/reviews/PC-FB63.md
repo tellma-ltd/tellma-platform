@@ -531,6 +531,14 @@ The rules, each taken out to see its test fail (`tm-feature-strings.spec.ts` unl
 | A waiting text is an ellipsis | "shows an ellipsis for a feature…" |
 | One warning a feature | "warns in development, once a feature…" |
 
+### PC-F387
+
+A load nobody waits for asks for no recovery reload. The two loads that still did, the attention pages' bodies
+(`attention-pages/src/tm-chunk-load.ts`) and the Notifications section of another user's Preferences dialog
+(`admin/src/users/tm-user-preferences-dialog.ts`), now report the error and stop there when their owner has ended. One test each, "asks for no
+reload when the page went before its body's module was lost, and still reports it" and "…when the dialog closed before
+the section's code was lost…". Both failed with the check taken out.
+
 ## For issue 58
 
 > The cold launch, measured against what production sends: a Release publish served by its own host, on slow 4G. All

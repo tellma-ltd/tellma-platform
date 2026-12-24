@@ -174,6 +174,28 @@ describe('tm-job-details', () => {
     expect([page.reloads, load.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it("asks for no reload when the page went before its body's module was lost, and still reports it", async () => {
+    const lost = new TypeError('Failed to fetch dynamically imported module');
+    let fail!: (error: unknown) => void;
+    const load = vi.fn(() => new Promise<never>((_resolve, reject) => (fail = reject)));
+    const reload = vi.fn(() => false);
+    const rig = await tmAttentionRig({}, { jobHandlers: HANDLERS }, [
+      { provide: TM_JOB_DETAILS_LOAD, useValue: load },
+      { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+    ]);
+    await TestBed.inject(TmEntities).load();
+    const details = TestBed.runInInjectionContext(() => tmFakeDetails<TmJsonObject>({ entity: 'core.Job', record: { entity: job(), related: {}, extras: {} } }));
+    const fixture = TestBed.createComponent(TmTestJobHost);
+    fixture.componentRef.setInput('layout', TmJobDetails);
+    fixture.componentRef.setInput('injector', Injector.create({ providers: details.providers, parent: TestBed.inject(Injector) }));
+    await tmSettleUntil(() => load.mock.calls.length > 0, 'the body starts to load');
+    fixture.destroy();
+    fail(lost);
+    await tmSettleUntil(() => rig.telemetry.errors().includes(lost), 'the failure is reported');
+    await tmSettle();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('shows the status, the bar and the percent while running, and "Waiting to start" with no bar before', async () => {
     const { details, fixture } = await setUp(job());
 
