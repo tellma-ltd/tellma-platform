@@ -448,6 +448,18 @@ async function post(
 }
 
 /**
+ * Deletes a preference the user has stored in tenant 1, so a flow whose
+ * page depends on its default starts from it, whatever an earlier flow left
+ * with the user.
+ *
+ * @param page - A page of the signed-in context.
+ * @param key - The preference's key.
+ */
+export async function clearStoredPreference(page: Page, key: string): Promise<void> {
+  await post(page, 'users/me/preferences/delete', { keys: [key] });
+}
+
+/**
  * Clears the user's two pin preferences in tenant 1, so the pinned bar is
  * empty and shown, as a user who never pinned finds it.
  *
