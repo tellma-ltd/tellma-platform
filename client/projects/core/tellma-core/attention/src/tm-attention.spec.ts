@@ -3,8 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { Injector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { TmApiError, type TmInboxRunningJob, TmLeader, type TmReadOptions } from '@tellma/core';
+import { TmApiError, type TmInboxRunningJob, TmLeader, type TmReadOptions, ɵTM_UNIQUE_LEADER_DOCUMENTS, ɵTmChunkRecovery } from '@tellma/core';
 import { tmFakeAssignmentsSummary, tmFakeInboxSummary, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmToasts } from '@tellma/core-ui/toast';
 
@@ -127,6 +128,40 @@ describe('TmAttention', () => {
   });
 
   describe('the verbs', () => {
+    it("ask for the recovery when their code is lost, never for a refresh's, and say why when it is refused", async () => {
+      const reload = vi.fn(() => false);
+      const rig = await tmAttentionRig({}, {}, [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }]);
+      await rig.put('inbox', inbox(5));
+      const attention = TestBed.inject(TmAttention);
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      // A test cannot lose the module itself: what the module creates fails to resolve, as a lost module does.
+      await import('./tm-attention-calls');
+      const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+      const injector = TestBed.inject(Injector);
+      const get = injector.get.bind(injector) as (...args: readonly unknown[]) => unknown;
+      vi.spyOn(injector, 'get').mockImplementation((...args: readonly unknown[]) => {
+        if (args[0] === ɵTM_UNIQUE_LEADER_DOCUMENTS) {
+          throw lost;
+        }
+        return get(...args);
+      });
+
+      // --- A refresh, which no press asked for, is reported alone ---
+      await attention.refresh('assignments');
+      // Another chunk an idle moment loads may meet the lost module too, so only the model's own report counts.
+      expect(rig.telemetry.recent().filter((item) => item.props['where'] === 'tm-attention')).toHaveLength(1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(show).not.toHaveBeenCalled();
+
+      // --- A press's verb: the recovery, then why, with the row as it was ---
+      await attention.read([3]);
+      await tmSettleUntil(() => show.mock.calls.length > 0, 'the toast shows');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+      expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tone: 'warning', title: "You're offline", duration: 'sticky' }));
+      expect(rows(attention)).toEqual(['3', '2', '1 read']);
+      expect(callsTo(rig, 'inbox/read')).toEqual([]);
+    });
+
     it('apply read in the same frame, and keep it over a copy read before the verb committed but saved after its response', async () => {
       const rig = await setUp();
       await rig.put('inbox', inbox(5));

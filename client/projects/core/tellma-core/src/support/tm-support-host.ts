@@ -11,7 +11,7 @@ import {
   DOCUMENT,
   effect,
   inject,
-  type Injector,
+  Injector,
   signal,
   type Type,
   untracked,
@@ -22,6 +22,7 @@ import { TM_MODAL_DATA, TmModal, TmModalFooter, TmModalRef } from '@tellma/core-
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
 import type { TmApiError } from '../api/tm-api-error';
+import { tmChunkFailure } from '../app/tm-chunk-recovery';
 import { TM_NOW } from '../app/tm-now';
 import type { TmPageContext } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
@@ -37,7 +38,8 @@ import { ɵTmSupportOffline, tmRegisterSupportHostStrings } from './tm-support-o
 // that the support facade preloads at idle: it snapshots the page contexts
 // synchronously, opens the dialog in the press's frame with a placeholder in
 // the dialog's final size, and then loads @tellma/core/support into it. When
-// that entry point cannot load, the dialog shows the line that names Copy
+// that entry point cannot load, the app's recovery loads the document again
+// once when that loses nothing; else the dialog shows the line that names Copy
 // diagnostics' shortcut. A download goes the same way without a dialog.
 // The chunk also hands that line to the About dialog's Diagnostics tab,
 // which shows it when the entry point cannot load there (spec 0026 §8.4),
@@ -157,7 +159,9 @@ export class ɵTmSupportHost {
   constructor() {
     let alive = true;
     inject(DestroyRef).onDestroy(() => (alive = false));
-    const telemetry = inject(TmTelemetry);
+    const injector = inject(Injector);
+    // Nothing is typed here yet, so the dialog never stops the recovery; the entry point's own dialog says for itself.
+    this.#ref.unsaved = () => false;
     inject(TM_SUPPORT_LOAD)().then(
       (module) => {
         if (alive) {
@@ -165,9 +169,11 @@ export class ɵTmSupportHost {
           this.state.set('ready');
         }
       },
-      (error: unknown) => {
-        telemetry.error(error, { where: 'tm.support.load' });
+      async (error: unknown) => {
+        injector.get(TmTelemetry).error(error, { where: 'tm.support.load' });
+        // A dialog closed meanwhile asks for no reload, since nobody waits for its content.
         if (alive) {
+          await tmChunkFailure(injector, error);
           this.state.set('failed');
         }
       },

@@ -7,9 +7,12 @@ import { Component, createEnvironmentInjector, DestroyRef, EnvironmentInjector, 
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TmFakeApi, TmFakeSession, TmFakeTelemetry, TmSupportOfflineHarness } from '@tellma/core-testing';
+import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { TmModalHarness } from '@tellma/core-ui-testing';
 
 import { TmApiError } from '../api/tm-api-error';
+import { TmChunkRecovery } from '../app/tm-chunk-recovery';
 import { tmDevModeProvider } from '../app/tm-dev-mode.testing.util';
 import type { TmJsonObject } from '../json/tm-json';
 import { TmRequestLog } from '../requests/tm-request-log';
@@ -313,6 +316,66 @@ describe('TmSupport', () => {
       support.open();
       await tmSettleUntil(() => document.querySelector('.tm-test-support-dialog') !== null);
       expect(loads).toBe(3);
+    });
+
+    it("asks for the recovery when a press's support host is lost, never for the startup's preload, and says why when it is refused", async () => {
+      const lost = new TypeError('Failed to fetch dynamically imported module');
+      const tools = vi.fn(() => Promise.reject(lost));
+      const support = await setUp({ tools });
+      const reload = vi.spyOn(TestBed.inject(TmChunkRecovery), 'reload');
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      await tmNavigate('/17');
+      await tmSettleUntil(() => tools.mock.calls.length === 1);
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+      for (const [index, press] of [() => support.open(), () => void support.downloadDump()].entries()) {
+        press();
+        await tmSettleUntil(() => show.mock.calls.length === index + 1);
+        expect(reload.mock.calls).toEqual(Array.from({ length: index + 1 }, () => [lost, 'lazy']));
+        expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'warning', title: "You're offline" }));
+      }
+    });
+
+    it("asks for the recovery when the dialog's own code is lost, which holds no input before it is in", async () => {
+      const lost = new TypeError('Failed to fetch dynamically imported module');
+      const support = await setUp({ load: () => Promise.reject(lost) });
+      const unsaved: (boolean | undefined)[] = [];
+      const reload = vi.spyOn(TestBed.inject(TmChunkRecovery), 'reload').mockImplementation(() => (unsaved.push(...ɵtmModalsUnsaved()), false));
+      await tmNavigate('/17');
+      await tmSettle();
+      support.open();
+      await tmSettleUntil(() => document.querySelector('tm-support-offline') !== null);
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+      expect(unsaved).toEqual([false]);
+    });
+
+    it("asks for nothing when the dialog closed before its own code was lost", async () => {
+      const lost = new TypeError('Failed to fetch dynamically imported module');
+      let fail!: (error: unknown) => void;
+      const support = await setUp({ load: () => new Promise((_resolve, reject) => (fail = reject)) });
+      const reload = vi.spyOn(TestBed.inject(TmChunkRecovery), 'reload');
+      await tmNavigate('/17');
+      await tmSettle();
+      support.open();
+      await tmSettleUntil(() => document.querySelector('tm-support-host') !== null);
+      document.querySelector('tm-support-host')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape', keyCode: 27 }));
+      await tmSettleUntil(() => document.querySelector('tm-support-host') === null);
+      fail(lost);
+      const telemetry = TestBed.inject(TmFakeTelemetry);
+      await tmSettleUntil(() => telemetry.errors().includes(lost));
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("asks for the recovery when a download's code is lost, and says why when it is refused", async () => {
+      const lost = new TypeError('Failed to fetch dynamically imported module');
+      const support = await setUp({ load: () => Promise.reject(lost) });
+      const reload = vi.spyOn(TestBed.inject(TmChunkRecovery), 'reload');
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      await tmNavigate('/17');
+      await support.downloadDump();
+      await tmSettleUntil(() => show.mock.calls.length > 0);
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
     });
   });
 

@@ -26,9 +26,11 @@ import {
   type TmFeature,
   TmUrls,
   ɵTmLeaveChecks,
+  ɵTmChunkRecovery,
 } from '@tellma/core';
 import { TmLauncherHarness, TmTenantShellHarness, tmWarmTenant } from '@tellma/core-testing';
 import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
+import { TmToasts } from '@tellma/core-ui/toast';
 import { TmModalHarness } from '@tellma/core-ui-testing';
 import { page } from 'vitest/browser';
 
@@ -1597,6 +1599,49 @@ describe('the launcher', () => {
       failing = false;
       const harness = await shell.openLauncher('menu');
       expect(await harness.getSurface()).toBe('sheet');
+    });
+
+    it("asks for the recovery when an open's chunk is lost, never for a preload's, and says why when it is refused", async () => {
+      const reload = vi.fn(() => false);
+      const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+      const load = vi.fn(() => Promise.reject(lost));
+      await start({ load, providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      launcher().ɵprefetch();
+      await tmSettleUntil(reported, 'the preload fails');
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+
+      menu().click();
+      await tmSettleUntil(() => show.mock.calls.length > 0, 'the toast shows');
+      expect(launcher().state()).toBe('closed');
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+      expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tone: 'warning', title: "You're offline" }));
+    });
+
+    it("asks for the recovery when the Menu modal's chunk is lost, never for its preload's", async () => {
+      const reload = vi.fn(() => false);
+      const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+      const load = (): Promise<TmLauncherChunk> =>
+        Promise.all([import('./tm-launcher-panel'), import('./tm-launcher-icons'), import('@tellma/core/recents')]).then(([chunk, icons, recents]) => ({
+          create: (injector) =>
+            chunk.tmCreateLauncherSurface(injector, icons.tmRegisterLauncherIcons, recents.TmRecents, {
+              sheet: () => Promise.reject(lost),
+              runs: () => import('./tm-launcher-runs'),
+            }),
+        }));
+      await start({ width: 420, load, providers: [{ provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } }] });
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      await landed();
+      await tmSettleUntil(reported, "the modal's preload fails");
+      await tmSettle();
+      expect(reload).not.toHaveBeenCalled();
+
+      menu().click();
+      await tmSettleUntil(() => show.mock.calls.length > 0, 'the toast shows');
+      expect(launcher().state()).toBe('closed');
+      expect(await shell.isLauncherSkeletonShown()).toBe(false);
+      expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
     });
 
     it("lets a dialog that opens while the Menu modal's chunk loads win", async () => {

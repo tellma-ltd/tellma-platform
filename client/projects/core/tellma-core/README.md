@@ -29,10 +29,10 @@ own.
 | `@tellma/core/import-result` | `tm-import-result-view` (`TmImportResultView`), what an import came to: a completed import's counts, its child rows' counts and its warnings, or a refused or failed import's errors (the first 100, the count of the rest, and Copy errors), and the rows a stopped import saved; it reads an import's outcome, a refused import's problem body and a background import's stored result, and registers `tm.importResult` with its first view | with the code that imports it |
 | `@tellma/core/reports` | The report host (`tm-report-host`, `TmReportHost`), which runs one report in a page, a card, a widget or the assistant: its run (one per change, a superseded run aborted), the reloading bar, the states (fill in, no data, too much, needs fixing, a calculation error, stopped), the footer and Export; the parameter bar, whose fields commit one at a time and which below `sm` is a Parameters button with a summary over a drawer; `tm-report-parameter-field` (`TmReportParameterField`), one parameter's field; `tmReportArgsFromUrl` and `tmReportArgsToUrl`, a page's arguments as `p.*` query parameters; the list and summary renderers over the grid, and the pivot and chart renderers, each in a chunk of its own that loads with the first result of its kind; drill-through from a summary row, a pivot cell or a chart point to the drill-through list, and Export to Excel, each loaded with its first use; `tm-report-cell` (`TmReportCell`), one value as the built-in tables render it; `injectTmReportHost()`, which a coded report's own component reads; and the report pages the reports declaration loads: `TmReportPage`, a stored report's page inside the details host (its About popover, its parameter band and its actions: Share, Refresh, Export, Show as table, Edit, Expand all, Collapse all and Copy link), `TmCodedReportPage`, a coded report's page at `/:t/reports/:key` under its own header (and the forbidden view for a user without its permission), and `TmReportsPage`, the reports page's results region (the kinds' icons, the Standard badge, each tab's empty state and the launcher line), each page's body in a chunk of its own; it registers `tm.report` with its first host | lazy, through `import()` |
 | `@tellma/core/report-studio` | The report studio, a stored report's definition in a dark panel beside its preview, the details host's body in both modes: `TmReportStudio`, the stored reports' create hatch at `/{t}/reports/new` (with `?root=` and `?clone=`), and `TmReportStudioPage`, the edit page at `/{t}/reports/{id}/studio` with its own draft key; the definition column (with the parameter cards), the item editor and the preview each load in a chunk of their own, and the checks in another at idle. It registers `tm.studio` with its first studio | lazy, through `import()`, when a route opens |
-| `@tellma/core/sharing` | The sharing dialogs a shareable entity's actions declare through the primary's `tmShareDialog()` and `tmTransferDialog()`: `TmShareDialog`, which reads a row's grants and audience, stages user grants, role grants and the Everyone grant, warns who among them can't read the data, lists who can see the row and why, and saves at most one `share` and one `publish`, its body in a chunk of its own; and `TmTransferDialog`, Change owner's one field of active individual members. It loads none of `@tellma/core/reports` | lazy, through `import()`, when a dialog opens |
+| `@tellma/core/sharing` | The sharing dialogs a shareable entity's actions declare through the primary's `tmShareDialog()` and `tmTransferDialog()`: `TmShareDialog`, which reads a row's grants and audience, stages user grants, role grants and the Everyone grant, warns who among them can't read the data, lists who can see the row and why (confirmed viewers only, and says so, when a grant's filter depends on the viewer), and saves at most one `share` and one `publish`, its body in a chunk of its own; and `TmTransferDialog`, Change owner's one field of active individual members. It loads none of `@tellma/core/reports` | lazy, through `import()`, when a dialog opens |
 | `@tellma/core/leader` | The leader election of the routed tenant over a Web Lock, and the leader tab's work: its realtime connection, the relay of hub events, the leader documents' reads and the polls of degraded mode; the app loads it with `import()` after its first render, and `TmLeader` reports what it decides | lazy, through `import()` after first render |
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
-| `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
+| `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version, the update banner, and the toast of a press whose code an update removed; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
 | `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
@@ -824,6 +824,16 @@ context's `form`; one that says neither counts as holding nothing, so a custom p
 its own must publish it, beside its `tmLeaveGuard`. Unless
 it is safe the view stays and a toast says why; the entity picker's modal says it in place, beside
 its Close.
+
+A panel, menu or dialog that a press opens, and that has no place on the page to show a view in,
+follows the same rule through `ɵtmPressFailure`: the bell's and the tray's panels and their verbs,
+the session menu, the marker's and a slot's popover, the pins' overlays, the launcher and its Menu
+sheet, and the support tools. The document loads again once when that loses nothing, and the user
+presses again. Otherwise a sticky toast says why: offline, client-outdated, or a reload that could
+lose unsaved work. Its action, Reload or Try again, does what the views' does; after an update the
+toast is the update service's, which downloads the new version first, as the error dialog does. A preload that fails
+stays quiet, whatever it was for: only a press asks. A drawer, a dialog of the shell, the report
+studio's definition, preview and checks, and a dashboard's tile show the views in their own place.
 Each page gets its own page scope and leave checks, which a
 navigation away runs, a move between My settings sections or into another tenant included; a
 settings section change keeps the page and runs none. On every page route, the host registers a
@@ -1876,7 +1886,9 @@ export default class CustomerDetails {
   text that is not in the copy yet, or while a picked file is held that no field has yet: one that
   still uploads, or whose upload failed and waits for a retry. Cancel asks "Discard changes?" when
   dirty, from the dialogs' chunk, which loads as the edit starts, then puts the base back and sends
-  nothing; if that chunk cannot load, the edit stays and `TmErrorPresenter` says why.
+  nothing. If that chunk cannot load, the edit stays: offline, `TmErrorPresenter` says so; online, the
+  press's toast says that a reload is needed, once the changes are saved, and the next Cancel loads
+  the chunk again under another address, so no new document is needed when the network is back.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page
@@ -2145,8 +2157,9 @@ the geometry is the global stylesheet's `styles/tm-dashboard.css`, which the hom
 A tile is a labelled section on a flush card whose body fills it and scrolls inside it. A type no
 declaration knows renders "This widget isn't available."; a type whose permission the user lacks
 leaves the grid, or shows its lock with `denied="show"`, and never loads its body; a body loads
-behind five skeleton rows in a busy section (`aria-busy`), and one whose chunk fails offers to try
-again. A tile takes what the grid resolved for it (`TmTileModel`) and shows one view of it
+behind five skeleton rows in a busy section (`aria-busy`). Tiles of one type load its chunk once
+between them, so one that fails is reported, and asks for its recovery, once; each tile that needed
+it then shows client-outdated (Reload) or offline (Try again), which follow the route host's rule. A tile takes what the grid resolved for it (`TmTileModel`) and shows one view of it
 (`TmTileView`); the grid reports each tile's state in `tiles`. The header never changes with
 state: a list type shows its count and "View all", any other type its options menu (Refresh; none
 on a denied tile or while presented), and a type with the status line reserves its row, which
@@ -2469,9 +2482,14 @@ Each entry point's gzipped weight, as a production app ships it after the Angula
 ceiling in `package.json` (`"tellma".budgetsInKb`), checked by `pnpm run size:check`; every raise
 carries a note beside it.
 
-The primary entry point also has the platform's cap of 50 KB at gzip level 9 on that same weight,
+The primary entry point also has the platform's cap of 58 KB at gzip level 9 on that same weight,
 which `size:check` holds it to: the whole entry point, every member counted whether or not an app
-uses it, its `import()`-only chunks apart. Raising it takes `"tellma".capsInKb` with a note,
-`{ ".": { "error": 52, "note": "…" } }`; the product owner has raised this package's to 55 KB. A distribution's `tellma-client build` also prints the
-primary's code on its own app's first frame (`corePrimaryFirstFrame`), held to the same 55 KB: a
-lower bound of this weight, since an app ships only the members it uses.
+uses it, its `import()`-only chunks apart. The product owner sets that cap, and raising it takes a
+decision of theirs. The specs' shares of it are planning estimates, which may move between the
+parts within the cap; they sum to 57.5 KB, with 0.5 KB unassigned. A distribution's
+`tellma-client build` also prints the primary's code on its own app's first frame
+(`corePrimaryFirstFrame`), with a level of its own: a lower bound of this weight, since an app
+ships only the members it uses.
+
+Every chunk an entry point loads with `import()`, a `@defer` block's included, has a ceiling on its
+own code in `"tellma".lazyChunkBudgetsInKb`; `size:check` fails on a chunk without one.

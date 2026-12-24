@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { LocationStrategy, NgComponentOutlet } from '@angular/common';
+import { NgComponentOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,7 +21,7 @@ import {
   type Signal,
   type Type,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   TM_NOW,
   TmLocalization,
@@ -33,6 +33,8 @@ import {
   type TmReportResult,
   type TmSecurableRef,
   type TmWidgetSize,
+  ɵTM_ROUTE_ERROR_VIEWS,
+  ɵTmRouteError,
 } from '@tellma/core';
 import { TmL10n } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
@@ -43,6 +45,7 @@ import { TmMenu, TmMenuTrigger, type TmMenuEntry } from '@tellma/core-ui/menu';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
+import { ɵTmDashboardChunks, type ɵTmDashboardChunkFailure } from './tm-dashboard-chunks';
 import { ɵTM_DASHBOARD, ɵTM_REPORT_TILE, type TmHeldTile, type TmTileReport, type ɵTmReportTile, type ɵTmReportTileCommands } from './tm-dashboard-context';
 import type { TmTileList } from './tm-list-tiles';
 import type { TmPlacement } from './tm-pack-dashboard';
@@ -56,7 +59,8 @@ import { TM_WIDGET_CONTEXT, type TmWidgetContext, type TmWidgetRun, type TmWidge
 // its body's absence: a type no declaration knows is not available, and a
 // type whose permission the user lacks is denied and never loads its body.
 // Otherwise the body loads from its type's declaration, behind five
-// skeleton rows, reads its context through injectTmWidget(), and reports
+// skeleton rows (a chunk that did not load says so in its place, with the
+// way back), reads its context through injectTmWidget(), and reports
 // its runs back, which the status line shows. The tile keeps when its
 // body's last run ended and whether one is under way, which the scheduler
 // times its next refresh by (spec 0035 §11.1), and its menu offers what a
@@ -102,6 +106,14 @@ const FIRST_TICK: TmWidgetTick = { generation: 0, clear: false, background: fals
 /** The bodies already loaded, by loader, so a later tile of a type renders its body in its first frame. */
 const loaded = new WeakMap<TmLazyComponent, Type<unknown>>();
 
+/**
+ * The loads under way, by loader, each settling with why it failed, or
+ * `null` once the body is loaded, with the tiles that wait for it. The
+ * tiles of one type that load together share one load, so a chunk they lose
+ * asks for one recovery, and for none once they are all gone.
+ */
+const loading = new Map<TmLazyComponent, { readonly load: Promise<ɵTmDashboardChunkFailure | null>; readonly tiles: Set<TmDashboardTile> }>();
+
 /** The tiles created so far, which number the ids of their descriptions. */
 let tiles = 0;
 
@@ -116,7 +128,7 @@ let tiles = 0;
  */
 @Component({
   selector: 'tm-dashboard-tile',
-  imports: [NgComponentOutlet, TmButton, TmCard, TmEmptyState, TmIcon, TmMenu, TmMenuTrigger, TmSkeleton, TmTooltip],
+  imports: [NgComponentOutlet, RouterLink, TmButton, TmCard, TmEmptyState, TmIcon, TmMenu, TmMenuTrigger, ɵTmRouteError, TmSkeleton, TmTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The card's own elements are filled to the tile's height, so the rules
   // reach into its markup, each one through child combinators so a card
@@ -134,7 +146,7 @@ let tiles = 0;
         <!-- The header's end: a list's "View all", or the options menu; neither on a denied tile, nor in present mode.
              Each branch has one root, which the card projects into its actions. -->
         @if (viewAllUrl(); as url) {
-          <a tmCardActions class="tm-dashboard-tile__view-all" [href]="href(url)" [attr.aria-label]="viewAllLabel()" (click)="viewAll($event, url)">{{ viewAllText() }}</a>
+          <a tmCardActions class="tm-dashboard-tile__view-all" [routerLink]="url" [attr.aria-label]="viewAllLabel()" (click)="viewAll()">{{ viewAllText() }}</a>
         } @else if (menuShown()) {
           <ng-container ngProjectAs="[tmCardActions]">
             <button
@@ -187,10 +199,8 @@ let tiles = 0;
             <tm-empty-state size="panel" icon="puzzle" [heading]="unavailable()" />
           }
           @case ('error') {
-            <!-- The body's chunk did not load. -->
-            <tm-empty-state size="panel" icon="wifi-off" [heading]="loadFailed()">
-              <button tmButton tmEmptyStateActions type="button" (click)="retry()">{{ retryLabel() }}</button>
-            </tm-empty-state>
+            <!-- The body's chunk did not load: client-outdated with Reload, or offline with Try again. -->
+            <tm-route-error [view]="errorViews[failed()!.kind]" (retry)="retry()" />
           }
           @default {
             <!-- The body's chunk is loading: five list rows, as the home skeleton draws. -->
@@ -323,8 +333,8 @@ export class TmDashboardTile {
   readonly #formats = inject(TmL10n);
   readonly #permissions = inject(TmPermissions);
   readonly #router = inject(Router);
-  readonly #location = inject(LocationStrategy);
   readonly #telemetry = inject(TmTelemetry);
+  readonly #chunks = inject(ɵTmDashboardChunks);
   readonly #home = inject(TM_HOME_SURFACE);
   readonly #now = inject(TM_NOW);
 
@@ -380,14 +390,17 @@ export class TmDashboardTile {
   /** The generation whose clear has dropped the held numbers, so a later run in it keeps the next ones. */
   #cleared = -1;
 
-  /** The body loaded for this tile, with the loader it came from. */
-  readonly #body = signal<{ readonly load: TmLazyComponent; readonly type: Type<unknown> } | null>(null);
+  /** How the tile's last load ended: its loader, and why it failed, or `null` when it loaded; `null` before one ends, and once tried again. */
+  readonly #ended = signal<{ readonly load: TmLazyComponent; readonly failure: ɵTmDashboardChunkFailure | null } | null>(null);
 
-  /** The loader whose chunk failed to load, until the user tries again. */
-  readonly #failed = signal<TmLazyComponent | null>(null);
+  /** Why the body's chunk did not load; `null` while it loads or has loaded. */
+  protected readonly failed = computed(() => {
+    const ended = this.#ended();
+    return ended !== null && ended.load === this.tile().component ? ended.failure : null;
+  });
 
-  /** The loader whose chunk is loading. */
-  #loading: TmLazyComponent | null = null;
+  /** The inline views of a chunk that did not load. */
+  protected readonly errorViews = ɵTM_ROUTE_ERROR_VIEWS;
 
   /** Whether the tile has been destroyed, so a late load renders nothing. */
   #destroyed = false;
@@ -400,8 +413,8 @@ export class TmDashboardTile {
     key: '',
     type: '',
     settings: computed(() => this.tile().settings),
-    parameters: computed(() => this.parameters()),
-    mode: computed(() => this.mode()),
+    parameters: this.parameters,
+    mode: this.mode,
     size: computed(() => this.tile().size, { equal: (a, b) => a.w === b.w && a.h === b.h }),
     tick: this.#tick.asReadonly(),
     report: (state) => this.#report(state),
@@ -425,7 +438,7 @@ export class TmDashboardTile {
     if (tile.denied !== null) {
       return 'denied';
     }
-    if (this.#failed() === tile.component) {
+    if (this.failed() !== null) {
       return 'error';
     }
     return this.body() === null ? 'loading' : 'ready';
@@ -455,18 +468,19 @@ export class TmDashboardTile {
   /** The body to render: the one loaded for this tile's type, by any tile. */
   protected readonly body: Signal<Type<unknown> | null> = computed(() => {
     const component = this.tile().component;
-    if (component === undefined) {
-      return null;
-    }
-    const held = this.#body();
-    return loaded.get(component) ?? (held?.load === component ? held.type : null);
+    // Read again once this tile's load ends.
+    this.#ended();
+    return (component && loaded.get(component)) ?? null;
   });
 
   /** Whether the options menu shows: a type that is not a list, in view mode, not denied, not presented. */
   protected readonly menuShown = computed(() => this.tile().list === null && this.tile().denied === null && !this.presenting());
 
   /** A list's "View all" page, when it shows: in view mode, not denied, not presented; else `null`. */
-  protected readonly viewAllUrl = computed(() => (this.tile().denied === null && !this.presenting() ? (this.tile().list?.viewAll ?? null) : null));
+  protected readonly viewAllUrl = computed(() => {
+    const url = this.tile().denied === null && !this.presenting() && this.tile().list?.viewAll;
+    return url ? this.#router.parseUrl(url) : null;
+  });
 
   /** The options menu's accessible name: "Widget options for {title}". */
   protected readonly optionsLabel: Signal<string> = computed(() => this.#l10n.ɵtext('tm.dashboard.options', { title: this.tile().title })());
@@ -511,33 +525,28 @@ export class TmDashboardTile {
 
   /** The status line's tooltip: the full description, then the omitted-totals sentence. */
   protected readonly statusTooltip: Signal<string> = computed(() =>
-    [this.tile().description, this.updated()?.totals ? this.#l10n.ɵtext('tm.dashboard.totalsOmittedHint')() : null]
-      .filter((part): part is string => part !== null && part !== '')
+    [this.tile().description, this.updated()?.totals && this.#l10n.ɵtext('tm.dashboard.totalsOmittedHint')()]
+      .filter(Boolean)
       .join(' '),
   );
 
   /** The no-access state's heading. */
   protected readonly forbiddenTitle = this.#l10n.ɵtext('tm.errors.forbidden.title');
 
-  /** The no-access state's message, naming the permission the type needs. */
-  protected readonly forbiddenMessage: Signal<string> = computed(() => {
-    const denied = this.tile().denied;
-    const permission = denied === null ? '' : this.#permissions.label(denied[0], denied[1])();
-    return this.#l10n.ɵtext('tm.errors.forbidden.message', { permission })();
-  });
+  /** The no-access state's message, naming the permission the type needs; only a denied tile reads it. */
+  protected readonly forbiddenMessage: Signal<string> = computed(() =>
+    this.#l10n.ɵtext('tm.errors.forbidden.message', { permission: this.#permissions.label(...this.tile().denied!)() })(),
+  );
 
   /** The not-available state's heading. */
   protected readonly unavailable = this.#l10n.ɵtext('tm.dashboard.unavailable');
 
-  /** The failed load's heading. */
-  protected readonly loadFailed = this.#l10n.ɵtext('tm.dashboard.loadFailed');
-
-  /** The failed load's action. */
-  protected readonly retryLabel = this.#l10n.ɵtext('tm.errors.retry');
-
   /** Loads the body whenever the tile shows one that has not loaded, and takes a return's held run end. */
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.#destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      loading.forEach(({ tiles }) => tiles.delete(this));
+    });
     // A return's held tile shows at once; its due time counts from its held run's end (spec 0035 §11.4),
     // and numbers a run failed over stay marked stale when the body shows them again (§8.5).
     const dashboard = inject(ɵTM_DASHBOARD, { optional: true });
@@ -590,38 +599,17 @@ export class TmDashboardTile {
     return held === undefined || endedAt === null ? undefined : { ...held, endedAt, ...(untracked(this.#stale) && { stale: true }) };
   }
 
-  /** Tries the failed body's load again. */
+  /** Offline's Try again: loads the body again, or the document after a module that failed. */
   protected retry(): void {
-    this.#failed.set(null);
+    this.#chunks.retry(this.failed()!, () => this.#ended.set(null));
   }
 
-  /**
-   * A link's `href`, under the app's base.
-   *
-   * @param url - The app URL.
-   * @returns The `href`.
-   */
-  protected href(url: string): string {
-    return this.#location.prepareExternalUrl(url);
-  }
-
-  /**
-   * Follows "View all" in the app, and reports it on the home page; a click
-   * that opens a new tab or window stays the browser's.
-   *
-   * @param event - The click.
-   * @param url - The list's page.
-   */
-  protected viewAll(event: MouseEvent, url: string): void {
+  /** Reports that "View all" was followed on the home page. */
+  protected viewAll(): void {
     const list = this.tile().list?.list;
     if (this.#home && (list === 'to-me' || list === 'by-me')) {
       this.#telemetry.event('tm.home.view-all', { list });
     }
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    event.preventDefault();
-    void this.#router.navigateByUrl(url);
   }
 
   /**
@@ -648,24 +636,22 @@ export class TmDashboardTile {
     }
     this.#run.set(state);
     const tick = untracked(this.#tick);
-    if (state.executedAt) {
+    const result = state.executedAt || null;
+    // A cleared refresh drops the held numbers once, and the line waits
+    // again; a later run in the same generation (a parameter change, say)
+    // keeps whatever the refresh brought back.
+    const cleared = result === null && state.status === 'loading' && tick.clear && tick.generation !== this.#cleared;
+    if (cleared) {
+      this.#cleared = tick.generation;
+    }
+    if (result !== null || cleared) {
       // A result replaces the held numbers, and clears the stale marker; the
       // stale numbers a return or a swap of mode handed over, shown again
       // (and while a run over them loads), keep it.
-      const handedStale = state.executedAt === this.#staleAt;
-      this.#executedAt.set(state.executedAt);
+      const handedStale = result !== null && result === this.#staleAt;
+      this.#executedAt.set(result);
       this.#stale.set(handedStale);
-      if (!handedStale) {
-        this.#staleAt = null;
-      }
-    } else if (state.status === 'loading' && tick.clear && tick.generation !== this.#cleared) {
-      // A cleared refresh drops the held numbers once, and the line waits
-      // again; a later run in the same generation (a parameter change, say)
-      // keeps whatever the refresh brought back.
-      this.#cleared = tick.generation;
-      this.#executedAt.set(null);
-      this.#stale.set(false);
-      this.#staleAt = null;
+      this.#staleAt = handedStale ? result : null;
     } else if (state.status === 'error' && untracked(this.#executedAt) !== null) {
       // A failure over held numbers marks them stale until a run succeeds;
       // a run that starts meanwhile keeps the marker (0035 §8.5).
@@ -688,29 +674,43 @@ export class TmDashboardTile {
   }
 
   /**
-   * Loads a type's body, once at a time.
+   * Loads a type's body, with every other tile that is loading it.
    *
    * @param component - The type's loader.
    * @returns A promise that settles once the body or the failure shows.
    */
   async #load(component: TmLazyComponent): Promise<void> {
-    if (this.#loading === component) {
-      return;
+    let shared = loading.get(component);
+    if (shared === undefined) {
+      const tiles = new Set<TmDashboardTile>();
+      shared = { load: this.#fetch(component, tiles), tiles };
+      loading.set(component, shared);
     }
-    this.#loading = component;
+    shared.tiles.add(this);
+    const failure = await shared.load;
+    if (!this.#destroyed) {
+      this.#ended.set({ load: component, failure });
+    }
+  }
+
+  /**
+   * Loads a type's body for every tile. A failure is reported, and follows
+   * the platform's rule for a lost chunk: when the document reloads for it,
+   * the promise never settles.
+   *
+   * @param component - The type's loader.
+   * @param tiles - The tiles that wait for it.
+   * @returns Why the load failed; `null` once the body is loaded.
+   */
+  async #fetch(component: TmLazyComponent, tiles: ReadonlySet<TmDashboardTile>): Promise<ɵTmDashboardChunkFailure | null> {
     try {
       const module = await component();
-      const body = typeof module === 'function' ? module : module.default;
-      loaded.set(component, body);
-      if (!this.#destroyed) {
-        this.#body.set({ load: component, type: body });
-      }
-    } catch {
-      if (!this.#destroyed) {
-        this.#failed.set(component);
-      }
+      loaded.set(component, typeof module === 'function' ? module : module.default);
+      return null;
+    } catch (error) {
+      return await this.#chunks.failure(error, 'tm-dashboard-tile', tiles.size > 0);
     } finally {
-      this.#loading = null;
+      loading.delete(component);
     }
   }
 }

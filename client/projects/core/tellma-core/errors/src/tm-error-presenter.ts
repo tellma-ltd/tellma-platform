@@ -405,7 +405,9 @@ export class TmErrorPresenter {
     const dialog = this.#injector.get(TmErrorDialog);
     const actions = untracked(view.actions);
     const text = (key: string): string => this.#l10n.ɵtext(`tm.errors.${key}`)();
-    const state = { failures: 0, next: null as Promise<TmErrorDialogResult> | null };
+    let failures = 0;
+    let shown: Promise<TmErrorDialogResult>;
+    const show = (): void => void (shown = dialog.show(options()));
     // --- The support actions (spec 0026 §12.1); the dialog stays open beneath the support dialog ---
     const facade = this.#injector.get(TmSupport);
     const enabled = untracked(this.#injector.get(TmLaunchCache).distribution)?.support.enabled === true && untracked(this.#urls.tenantId) !== null;
@@ -421,8 +423,8 @@ export class TmErrorPresenter {
         if (result === 'ready' || result === 'disabled') {
           return reloading();
         }
-        state.failures++;
-        state.next = dialog.show(options());
+        failures++;
+        show();
         return false;
       },
     };
@@ -435,7 +437,7 @@ export class TmErrorPresenter {
     };
     const options = (): TmErrorDialogOptions => ({
       title: untracked(view.title),
-      message: state.failures > 0 ? text('updateFailed') : untracked(view.message),
+      message: failures > 0 ? text('updateFailed') : untracked(view.message),
       reference: view.traceId ?? undefined,
       details: this.#details(error, view),
       actions: support,
@@ -444,21 +446,18 @@ export class TmErrorPresenter {
         : actions.includes('retry') && retry !== undefined
           ? { primary: { label: text('retry') } }
           : {}),
-      ...(state.failures > 1 ? { secondary: reloadAnyway } : {}),
+      ...(failures > 1 ? { secondary: reloadAnyway } : {}),
     });
     // A failed download replaces the dialog with the next one, which is then awaited.
-    let shown = dialog.show(options());
-    for (;;) {
-      const answer = await shown;
-      if (answer === 'replaced' && state.next !== null) {
-        shown = state.next;
-        state.next = null;
-        continue;
-      }
-      if (answer === 'primary' && actions.includes('retry')) {
-        retry?.();
-      }
-      return;
+    show();
+    let current;
+    let answer;
+    do {
+      current = shown!;
+      answer = await current;
+    } while (current !== shown!);
+    if (answer === 'primary' && actions.includes('retry')) {
+      retry?.();
     }
   }
 

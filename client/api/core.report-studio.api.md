@@ -45,14 +45,13 @@ export class TmReportStudio {
     protected chooseRoot(root: string | undefined): Promise<void>;
     readonly clone: InputSignal<string | undefined>;
     protected readonly closeGlyph: TmIconSource;
+    protected collapse(column: 'definition' | 'fields', collapsed: boolean): void;
     protected readonly copyUrl: Signal<_angular_router.UrlTree | null>;
-    protected readonly definitionId: string;
-    protected readonly fieldsId: string;
     protected readonly idle: _angular_core.WritableSignal<boolean>;
+    protected readonly ids: string;
     protected openAddTo(node: TmPathNode): void;
     protected readonly openGlyph: TmIconSource;
     protected readonly panelSize: Signal<number>;
-    protected rail(column: 'definition' | 'fields', collapsed: boolean): void;
     readonly root: InputSignal<string | undefined>;
     protected readonly state: ɵTmStudioState;
     protected text(key: string, params?: Readonly<Record<string, unknown>>): string;

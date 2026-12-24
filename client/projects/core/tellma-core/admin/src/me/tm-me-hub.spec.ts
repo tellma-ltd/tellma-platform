@@ -12,6 +12,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import {
   TmApiError,
+  TmCacheRefresher,
   TmDeviceZone,
   type TmJsonObject,
   type TmLaunchDocs,
@@ -525,6 +526,43 @@ describe('the My settings hub', () => {
       expect([me.contactEmail, me.modifiedAt]).toEqual(['farah@example.com', LATER]);
       expect(rig.telemetry.recent().filter((item) => item.name === 'tm.admin.profile.saved').map((item) => item.props)).toEqual([{ outcome: 'ok' }]);
     });
+
+    for (const outcome of ['lands', 'is refused']) {
+      it(`counts as an own write of the tab, so one that ${outcome} after a later write's result asks for one sync`, async () => {
+        await start();
+        await open('/17/me/profile', 'Profile');
+        await landed();
+        let finish!: () => void;
+        const held = new Promise<void>((resolve) => (finish = resolve));
+        rig.api.respond('users/me/save', async (call: TmFakeApiCall) => {
+          // The server's answer, whose bag is older than the write below.
+          const answer = saved({ ...(call.body as TmJsonObject), modifiedAt: LATER } as Partial<TmUserProfileView>);
+          await held;
+          if (outcome === 'is refused') {
+            throw conflict();
+          }
+          return answer;
+        });
+        await (await profile()).click('edit');
+        await tmSettleUntil(() => record().mode() === 'edit', 'edit mode');
+        record().model.update((model) => ({ ...model, gender: 'Female' }));
+        await tmSettle();
+        await manualChangeDetection(async () => (await profile()).click('save'));
+        await tmSettleUntil(() => calls('users/me/save').length === 1, 'the save is sent');
+
+        // --- A preferences write starts later and ends first ---
+        const refresher = TestBed.inject(TmCacheRefresher);
+        const end = refresher.ɵwriting(17);
+        refresher.adopt(17, { preferences: { preferences: { 'nav.pinned': '[9]' }, preferencesTag: 'P9' } });
+        end();
+        await tmSettle();
+        expect(calls('client/sync')).toEqual([]);
+
+        finish();
+        await tmSettleUntil(() => calls('client/sync').length > 0, 'the sync is sent');
+        expect(calls('client/sync')).toHaveLength(1);
+      });
+    }
 
     it('never disables Edit while the stored profile moves under it, and a press at that moment edits the moved row', async () => {
       await start();

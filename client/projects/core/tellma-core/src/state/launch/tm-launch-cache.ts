@@ -7,7 +7,6 @@ import {
   afterEveryRender,
   computed,
   DestroyRef,
-  DOCUMENT,
   effect,
   inject,
   Injectable,
@@ -132,7 +131,6 @@ export class TmLaunchCache {
     });
 
     // --- Once the shell rendered: the deferred tenants read; at idle, the user documents this launch has not read yet ---
-    const window = inject(DOCUMENT).defaultView;
     const router = inject(Router);
     const shell = afterEveryRender(
       () => {
@@ -150,11 +148,7 @@ export class TmLaunchCache {
             void this.#revalidate((['tenants', 'distribution'] as const).filter((name) => !this.#fetched.has(name)));
           }
         };
-        if (window?.requestIdleCallback) {
-          window.requestIdleCallback(read);
-        } else {
-          setTimeout(read);
-        }
+        (globalThis.requestIdleCallback ?? setTimeout)(read);
       },
       { injector: this.#injector },
     );

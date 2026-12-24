@@ -273,6 +273,7 @@ describe('the report pages', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     TestBed.resetTestingModule();
     await browser.viewport(...viewport);
   });
@@ -596,6 +597,21 @@ describe('the report pages', () => {
       await tmSettleUntil(() => document.querySelector('[data-tm-about-panel]') !== null, 'About opens');
       expect(document.querySelector('[data-tm-about-panel]')!.textContent).toContain('Built-in');
       expect(document.querySelector('[data-tm-who]')).toBeNull();
+    });
+
+    it('offers Export to a user who holds its own permission alone, and downloads by its key', async () => {
+      // No grant on the stored reports, which the server asks for a stored or an inline report only.
+      await start({ access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
+      await open('/17/reports/acme-credit-exposure', 'acme-reports/credit-exposure');
+      const saved: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement): void {
+        saved.push(this.download);
+      });
+      rig.api.respond('reports/export', { fileName: 'Credit exposure.xlsx', contentType: 'application/octet-stream', blob: new Blob(['x']) });
+      await TestBed.inject(TmPageContextHarness).invoke('report.export');
+      await tmSettleUntil(() => saved.length > 0, 'the workbook downloads');
+      expect(saved).toEqual(['Credit exposure.xlsx']);
+      expect(calls('reports/export').map((call) => call.body)).toEqual([{ key: 'acme-credit-exposure', arguments: {} }]);
     });
 
     it("shows its parameters in its header's band", async () => {

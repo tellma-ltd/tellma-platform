@@ -24,9 +24,6 @@ export interface TmDashboardModel {
   readonly widgets: readonly TmDashboardWidgetModel[];
 }
 
-/** What a stored JSON text that does not parse reads as. */
-const INVALID = Symbol();
-
 /** The widgets whose settings did not parse, which the grid renders as not available. */
 const invalid = new WeakSet<TmDashboardWidgetModel>();
 
@@ -45,17 +42,37 @@ export function ɵtmWidgetInvalid(widget: TmDashboardWidgetModel): boolean {
  * A stored JSON text, parsed.
  *
  * @param text - The text; `null` or absent for none.
- * @returns The value; `undefined` for none; {@link INVALID} when the text does not parse.
+ * @param failed - Hears that the text does not parse.
+ * @returns The value; `undefined` for none, and for a text that does not parse.
  */
-function parse(text: unknown): TmJson | typeof INVALID | undefined {
-  if (typeof text !== 'string') {
+function parse(text: unknown, failed?: () => void): TmJson | undefined {
+  try {
+    return typeof text === 'string' ? (JSON.parse(text) as TmJson) : undefined;
+  } catch {
+    failed?.();
     return undefined;
   }
-  try {
-    return JSON.parse(text) as TmJson;
-  } catch {
-    return INVALID;
-  }
+}
+
+/**
+ * A stored value that is a number.
+ *
+ * @param value - The value.
+ * @returns The number; `null` for anything else.
+ */
+function numberOf(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
+/**
+ * An optional member of a widget's model, which is absent rather than `undefined`.
+ *
+ * @param name - The member's name.
+ * @param value - Its value; `undefined` for none.
+ * @returns The member alone, or an empty object.
+ */
+function optional<T>(name: string, value: T | undefined): Record<string, T> {
+  return value === undefined ? {} : { [name]: value };
 }
 
 /**
@@ -89,29 +106,30 @@ export function tmDashboardModel(entity: TmJsonObject): TmDashboardModel {
   const rows = Array.isArray(entity['widgets']) ? (entity['widgets'] as readonly TmJsonObject[]) : [];
   return {
     parameters: Array.isArray(parameters) ? (parameters as unknown as TmDashboardParameter[]) : [],
-    refreshMinutes: typeof entity['refreshMinutes'] === 'number' ? entity['refreshMinutes'] : null,
+    refreshMinutes: numberOf(entity['refreshMinutes']),
     widgets: rows.map((row, index) => {
       // --- Each widget: its key, report, texts, place and settings ---
-      const id = row['id'];
-      const reportId = row['reportId'];
+      const id = numberOf(row['id']) ?? 0;
+      const reportId = numberOf(row['reportId']);
       const reportKey = row['reportKey'];
-      const settings = parse(row['settingsJson']);
-      const report: TmReportRef | undefined =
-        typeof reportId === 'number' ? { id: reportId } : typeof reportKey === 'string' ? { key: reportKey } : undefined;
+      const place = (name: string): number => Number(row[name]);
+      let broken = false;
+      const settings = parse(row['settingsJson'], () => (broken = true));
+      const report: TmReportRef | undefined = reportId !== null ? { id: reportId } : typeof reportKey === 'string' ? { key: reportKey } : undefined;
       const widget: TmDashboardWidgetModel = {
-        key: typeof id === 'number' && id > 0 ? `w${id}` : `n${index}`,
+        key: id > 0 ? `w${id}` : `n${index}`,
         type: String(row['type']),
-        ...(report && { report }),
-        ...(slots(row, 'title') && { title: slots(row, 'title') }),
-        ...(slots(row, 'description') && { description: slots(row, 'description') }),
-        x: Number(row['x']),
-        y: Number(row['y']),
-        w: Number(row['w']),
-        h: Number(row['h']),
-        refreshMinutes: typeof row['refreshMinutes'] === 'number' ? row['refreshMinutes'] : null,
-        ...(settings !== undefined && settings !== INVALID && { settings }),
+        ...optional('report', report),
+        ...optional('title', slots(row, 'title')),
+        ...optional('description', slots(row, 'description')),
+        x: place('x'),
+        y: place('y'),
+        w: place('w'),
+        h: place('h'),
+        refreshMinutes: numberOf(row['refreshMinutes']),
+        ...optional('settings', settings),
       };
-      if (settings === INVALID) {
+      if (broken) {
         invalid.add(widget);
       }
       return widget;

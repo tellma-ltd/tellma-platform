@@ -258,6 +258,19 @@ export class TmNavigation {
       });
     };
 
+    // An entry that a declaration derives, under its own path.
+    const derive = (
+      kind: TmNavItem['kind'],
+      members: Parameters<typeof pick>[0],
+      id: string,
+      labelKey: string,
+      path: string,
+      icon: string,
+      passes: boolean,
+      fallback?: string,
+      extra?: Parameters<typeof add>[5],
+    ): void => add(kind, { ...pick(members), id, labelKey, url: (tenant) => `/${tenant}/${path}` }, this.#label(labelKey, fallback), icon, passes, extra);
+
     // --- Stacks with a segment and a query operation, whose search page the entry opens ---
     for (const [name, declaration] of declarations.entities) {
       const summary = this.#entities.summary(name);
@@ -265,45 +278,32 @@ export class TmNavigation {
       if (summary?.kind !== 'stack' || summary.segment == null || !summary.operations.includes('query') || hidden.has(name)) {
         continue;
       }
-      const members = declaration as TmEntityDeclarationInput;
-      const url = (tenant: number): string => `/${tenant}/${summary.segment}`;
       const create = this.#permissions.allows(name, 'save')() && this.#entities.ɵhasDetailsPage(summary);
-      add(
+      derive(
         'entity',
-        { ...pick(members), id: name, labelKey: summary.pluralLabelKey, url },
-        this.#label(summary.pluralLabelKey, summary.labelFallback),
+        declaration as TmEntityDeclarationInput,
+        name,
+        summary.pluralLabelKey,
+        summary.segment,
         'file-text',
         this.#permissions.allows(name, 'query')(),
-        { entity: name, createHref: create ? `${url(t)}/new` : null },
+        summary.labelFallback,
+        { entity: name, createHref: create ? `/${t}/${summary.segment}/new` : null },
       );
     }
 
     // --- Pages without a path parameter: an entry under the page's path ---
     for (const page of declarations.pages) {
-      if (page.path.includes(':') || hidden.has(page.path)) {
-        continue;
+      if (!page.path.includes(':') && !hidden.has(page.path)) {
+        derive('page', page, page.path, page.titleKey, page.path, 'square-dashed', page.securable === undefined || this.#passes([page.securable]));
       }
-      add(
-        'page',
-        { ...pick(page), id: page.path, labelKey: page.titleKey, url: (tenant) => `/${tenant}/${page.path}` },
-        this.#label(page.titleKey),
-        'square-dashed',
-        page.securable === undefined || this.#passes([page.securable]),
-      );
     }
 
     // --- Coded reports, each with its features' patches merged in ---
     for (const report of declarations.reports) {
-      if (hidden.has(report.key)) {
-        continue;
+      if (!hidden.has(report.key)) {
+        derive('report', report, report.key, report.titleKey, `reports/${report.key}`, 'chart-column', this.#passes([report.securable]));
       }
-      add(
-        'report',
-        { ...pick(report), id: report.key, labelKey: report.titleKey, url: (tenant) => `/${tenant}/reports/${report.key}` },
-        this.#label(report.titleKey),
-        'chart-column',
-        this.#passes([report.securable]),
-      );
     }
 
     // --- Feature entries, `hide` already applied by the merge ---

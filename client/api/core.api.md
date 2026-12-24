@@ -1615,6 +1615,7 @@ export interface TmNotificationTypeMetadata {
     readonly key: string;
     readonly mutable: boolean;
     readonly severity: TmNotificationSeverity;
+    readonly targetPage?: string;
     readonly targetResource?: string;
     readonly toast: boolean;
 }
@@ -2950,6 +2951,9 @@ export interface TmWidgetTypeDeclaration {
     readonly [member: string]: unknown;
     readonly key: string;
 }
+
+// @public
+export function tmWithStrings<T>(code: () => Promise<T>, ...features: readonly TmStringsFeature[]): Promise<T>;
 
 // @public
 export interface TmWriteOptions {

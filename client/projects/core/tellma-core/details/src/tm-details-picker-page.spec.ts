@@ -20,13 +20,14 @@ import { page as browser } from 'vitest/browser';
 import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
 import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { injectTmDetails } from './tm-details-context';
+import { ɵtmDetailsDialogsLoader } from './tm-details-dialogs';
 import { TmDetailsKit } from './tm-details-kit';
 
 // The entity picker's Create and Edit page over a customer's routed page,
 // whose layout holds a customer field of its own: Create… with the typed
 // text, saved into the field, and into the Arabic slot for an Arabic user;
 // Edit… in edit mode at once; a record gone; dismissing and cancelling with
-// changes; each page's child grids under its own ids, a nested page's by its
+// changes, also while the question's code cannot load; each page's child grids under its own ids, a nested page's by its
 // depth, and the modal's band sized; and the page contexts each page
 // publishes, with the routed page's form, the assistant's proposals and
 // their glyph. The entity field and the error presenter are entry points
@@ -450,6 +451,28 @@ describe('the details picker page', () => {
     await leave('Discard changes');
     await tmSettleUntil(() => !modalOpen(), 'the modal closes');
     expect([routed().parent(), saves()]).toEqual([null, []]);
+  });
+
+  it("keeps a changed page and says why when the question before the changes are lost cannot load, by Cancel and by the close button", async () => {
+    const load = ɵtmDetailsDialogsLoader.load;
+    onTestFinished(() => void (ɵtmDetailsDialogsLoader.load = load));
+    await openCustomer();
+    await create('Zed');
+    picked()!.details.update((model) => ({ ...model, name1: 'Zed Trading' }));
+    await tmSettle();
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const present = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined);
+    ɵtmDetailsDialogsLoader.load = () => Promise.reject(new Error('The chunk failed to load.'));
+
+    document.querySelector<HTMLButtonElement>('.tm-details-picker-page__cancel')!.click();
+    await tmSettleUntil(() => present.mock.calls.length === 1, 'Cancel says why');
+    await (await root().getHarness(TmModalHarness)).close();
+    await tmSettleUntil(() => present.mock.calls.length === 2, 'the close button says why');
+    expect(present.mock.calls.map(([error, context]) => [error.kind, context.kind])).toEqual([
+      ['offline', 'action'],
+      ['offline', 'action'],
+    ]);
+    expect([modalOpen(), picked()!.details.model()['name1']]).toEqual([true, 'Zed Trading']);
   });
 
   it('keeps each page’s child grid under its own id, and gives the modal’s band its height', async () => {

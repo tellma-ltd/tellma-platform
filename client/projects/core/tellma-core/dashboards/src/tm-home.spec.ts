@@ -624,7 +624,7 @@ describe('the tenant home', () => {
     // A plain click follows the list's page in the app: the by-me tab.
     await byMe.viewAll();
     await tmSettle();
-    expect(navigate.mock.calls.map(([url]) => url)).toEqual(['/17/assignments?tab=by-me']);
+    expect(navigate.mock.calls.map(([url]) => String(url))).toEqual(['/17/assignments?tab=by-me']);
     expect(views()).toEqual([{ list: 'to-me' }, { list: 'by-me' }]);
   });
 

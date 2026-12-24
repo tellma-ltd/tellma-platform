@@ -3,20 +3,25 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, Injectable, Injector, signal } from '@angular/core';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, type EnvironmentProviders, Injectable, Injector, type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
+import { provideTellmaStateTesting, provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
 import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TM_API_HOST } from '../api/tm-api-host';
 import { TM_API_UPDATES, TM_UPDATES_LOAD, type TmApiUpdateCheck, type TmUpdatesModule } from '../api/tm-api-seams';
-import { tmAnswer, TmFakeApiHost } from '../api/tm-api.testing.util';
+import { tmAnswer, TmFakeApiHost, TmFakeApiUpdates } from '../api/tm-api.testing.util';
 import { TM_RECOVERY_KEY, TM_RECOVERY_WINDOW_MS, tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import type { TmPageContext } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
+import { TmLocalization } from '../l10n/tm-localization';
+import { tmRouteTestConfig } from '../routes/tm-app.testing.util';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmFakeSessionHost } from '../session/tm-session.testing.util';
-import { tmChunkFailure, TmChunkRecovery } from './tm-chunk-recovery';
+import { provideTellma } from './provide-tellma';
+import { tmChunkFailure, TmChunkRecovery, tmPressFailure } from './tm-chunk-recovery';
 
 /** What a module that failed to load rejects with in Chromium. */
 const LOST = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
@@ -41,17 +46,20 @@ let network: TmFakeApiHost;
  * @param update - What the worker's update check answers; `null` keeps the
  *   app's own update check, which loads the update service's entry point.
  * @param load - What loading the update service's entry point settles with; it loads when omitted.
+ * @param providers - The app's own providers; none but the test providers' when omitted.
  * @returns The fake browser, whose reloads, session storage and navigator the test reads and sets.
  */
 function rig(
   update: TmApiUpdateCheck | null = 'none',
   load: () => Promise<TmUpdatesModule | null> = () => Promise.resolve(null),
+  providers: readonly (Provider | EnvironmentProviders)[] = [],
 ): TmFakeSessionHost {
   const host = new TmFakeSessionHost();
   network = new TmFakeApiHost();
   network.responder = () => tmAnswer(200);
   TestBed.configureTestingModule({
     providers: [
+      ...providers,
       provideTellmaTesting(),
       // The real recovery, in place of the test providers' one that declines.
       { provide: TmChunkRecovery, useClass: TmChunkRecovery },
@@ -192,11 +200,13 @@ describe('the recovery reload of a chunk that failed to load', () => {
     },
   );
 
-  it('reports nothing for a reload this document starts: two failures before its first page, the first reloading', async () => {
+  it('says and reports nothing for a reload this document starts: two failures before its first page, the first reloading', async () => {
     const host = rig('none');
     void tmChunkFailure(injector(), LOST, 'route');
     await settles(Promise.resolve());
-    expect(await tmChunkFailure(injector(), LOST, 'lazy')).toBe('offline');
+    // The page is on its way out while online, so the second one's caller never gets a view to show; nor does one that is no module's.
+    expect(await settles(tmChunkFailure(injector(), LOST, 'lazy'))).toBe(false);
+    expect(await settles(tmChunkFailure(injector(), new TypeError('Failed to fetch'), 'lazy'))).toBe(false);
     TestBed.inject(TmChunkRecovery).ɵlanded();
     expect(host.reloads).toBe(1);
     expect(TestBed.inject(TmFakeTelemetry).recent()).toEqual([]);
@@ -322,5 +332,106 @@ describe('the recovery reload of a chunk that failed to load', () => {
     expect(TestBed.inject(TmFakeTelemetry).recent().map((item) => [item.name, item.props])).toEqual([
       ['tm.sw.recovery-reload', { kind: 'main', loaded: false }],
     ]);
+  });
+});
+
+describe('a press whose code failed to load', () => {
+  /**
+   * Starts an app over a worker that answers the update check so, and waits for its strings.
+   *
+   * @param update - What the update check answers.
+   * @param load - What loading the update service's entry point settles with; nothing when omitted.
+   */
+  async function start(update: TmApiUpdateCheck, load?: () => Promise<TmUpdatesModule | null>): Promise<TmFakeSessionHost> {
+    const host = rig(update, load, [provideTellma(tmRouteTestConfig()), provideTellmaStateTesting()]);
+    const retry = TestBed.inject(TmLocalization).ɵtext('tm.errors.retry');
+    await vi.waitFor(() => expect(retry()).toBe('Try again'));
+    return host;
+  }
+
+  /** The open toast's text and its action, or `null` with none. */
+  const toast = (): { text: string; action: HTMLButtonElement } | null => {
+    const card = document.querySelector('.tm-toast');
+    return card && { text: card.textContent!.replace(/\s+/g, ' ').trim(), action: card.querySelector<HTMLButtonElement>('.tm-toast__action')! };
+  };
+
+  /** Draws what changed, and lets a closed toast's action run. */
+  async function settle(): Promise<void> {
+    TestBed.tick();
+    await settles(Promise.resolve());
+    TestBed.tick();
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('reloads the document once, and says nothing', async () => {
+    const host = await start('none');
+    expect(await settles(tmPressFailure(injector(), LOST))).toBe(false);
+    expect(host.reloads).toBe(1);
+    await settle();
+    expect(toast()).toBeNull();
+  });
+
+  it('says the browser is offline, keeps saying it while Try again is pressed offline, and reloads on Try again once back online', async () => {
+    const host = await start('unreachable');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockResolvedValue();
+    await tmPressFailure(injector(), LOST);
+    await settle();
+    expect(toast()?.text).toContain("You're offline Check your connection, then try again.");
+    expect(toast()?.action.textContent?.trim()).toBe('Try again');
+
+    toast()!.action.click();
+    await settle();
+    expect(announce).toHaveBeenCalledExactlyOnceWith("You're offline");
+    expect(toast()?.text).toContain('Check your connection, then try again.');
+    expect(host.reloads).toBe(0);
+
+    online.mockReturnValue(true);
+    toast()!.action.click();
+    await settle();
+    expect(host.reloads).toBe(1);
+    expect(toast()).toBeNull();
+  });
+
+  it('says at once that a reload could lose unsaved work, keeps saying it while it could, and reloads on Try again once it could not', async () => {
+    const host = await start('none');
+    const close = ɵtmModalOpened(document.createElement('div'), () => true);
+    onTestFinished(close);
+    await tmPressFailure(injector(), LOST);
+    await settle();
+    const blocked = 'This needs a reload, which could lose unsaved work.';
+    expect(toast()?.text).toContain(blocked);
+    toast()!.action.click();
+    await settle();
+    expect(toast()?.text).toContain(blocked);
+    expect(host.reloads).toBe(0);
+
+    close();
+    toast()!.action.click();
+    await settle();
+    expect(host.reloads).toBe(1);
+    expect(toast()).toBeNull();
+  });
+
+  it("shows the update service's own toast when a newer version is why, whose Reload gets that version first", async () => {
+    const toastOf = vi.fn();
+    const host = await start('ready', () => Promise.resolve({ TmUpdates: TmFakeApiUpdates, ɵtmUpdateToast: toastOf }));
+    const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+    await tmPressFailure(injector(), LOST);
+    expect(toastOf).toHaveBeenCalledExactlyOnceWith(injector());
+    expect(show).not.toHaveBeenCalled();
+    expect(host.reloads).toBe(0);
+  });
+
+  it('does nothing for a failure that is no module: the next press loads again in place', async () => {
+    const host = await start('none');
+    const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+    await tmPressFailure(injector(), new Error('The chunk threw as it ran.'));
+    expect(host.reloads).toBe(0);
+    expect(show).not.toHaveBeenCalled();
   });
 });

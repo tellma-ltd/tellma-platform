@@ -22,6 +22,7 @@ import {
   type TmStoredDoc,
   TmTelemetry,
   tmWithStrings,
+  ɵtmPressFailure,
 } from '@tellma/core';
 import { TM_UI_TRANSLATE, TmL10n } from '@tellma/core-ui';
 
@@ -334,7 +335,7 @@ export class TmAttention {
   refresh(document: 'inbox' | 'assignments'): Promise<void> {
     const partition = untracked(this.#partition);
     const life = this.#tenantLife.signal;
-    return partition === null ? Promise.resolve() : this.#call((calls) => calls.read(partition, document, life)).then(() => undefined);
+    return partition === null ? Promise.resolve() : this.#call((calls) => calls.read(partition, document, life), true).then(() => undefined);
   }
 
   /**
@@ -431,8 +432,12 @@ export class TmAttention {
     );
   }
 
-  /** Runs a server call once the calls' chunk has loaded; a chunk that cannot load is reported, answers `null` and loads again next time. */
-  #call<T>(run: (calls: TmAttentionCalls) => Promise<T>): Promise<T | null> {
+  /**
+   * Runs a server call once the calls' chunk has loaded. A chunk that cannot
+   * load is reported, answers `null` and loads again next time; one a press
+   * needed is the app's to recover or to explain, a quiet call's is not.
+   */
+  #call<T>(run: (calls: TmAttentionCalls) => Promise<T>, quiet = false): Promise<T | null> {
     this.#calls ??= tmWithStrings(() => import('./tm-attention-calls'), 'attention').then(({ TmAttentionCalls, tmApplyOverlays: apply }) => {
       this.#apply.set(apply);
       return runInInjectionContext(this.#injector, () => new TmAttentionCalls());
@@ -440,6 +445,9 @@ export class TmAttention {
     return this.#calls.then(run, (error: unknown) => {
       this.#calls = null;
       this.#telemetry.error(error, { where: 'tm-attention' });
+      if (!quiet) {
+        void ɵtmPressFailure(this.#injector, error);
+      }
       return null;
     });
   }

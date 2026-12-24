@@ -19,6 +19,7 @@ import {
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 import type { TmJson, TmJsonObject } from '@tellma/core';
 
+import { tmIsJsonObject } from './tm-details-model';
 import { injectTmDetailsRecord } from './tm-details-record';
 
 // The record's extras in a layout (spec 0031 §6, §5.1): a structural
@@ -201,7 +202,7 @@ export class TmDetailsHeaderBand {
  * @returns The rows, or the value.
  */
 function rowsOf(value: TmJson): TmJson | readonly TmJsonObject[] {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+  if (!tmIsJsonObject(value)) {
     return value;
   }
   const { columns, rows } = value as { readonly columns?: unknown; readonly rows?: unknown };

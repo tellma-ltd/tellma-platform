@@ -86,6 +86,16 @@ a prototype or `URL`, at the end of the test that made it (`onTestFinished(() =>
 or a `finally`). `src/tm-unit-runner.spec.ts` in `@tellma/core`, and its copy in the reference
 distribution's client, fail if the restore stops reaching their project.
 
+After each test the preset takes focus out of the field the test left it in, and gives what that
+starts a few tasks to land. Some fields act as focus leaves them, as an entity picker looks up the
+text typed in it. The TestBed's reset removes the app's elements, and Chromium fires `focusout` on
+a focused element being removed, so without this the field would act once its injector is gone:
+Angular's NG0205, thrown outside any test, which fails the run though every test passes. The hook
+runs before the reset the unit-test builder makes after every test, and after a spec's own
+`afterEach` hooks. A spec therefore doesn't call `TestBed.resetTestingModule()` in one; a clean-up
+that must follow the reset goes in the function `beforeEach` returns, which Vitest calls last. The
+same two specs fail if the release stops reaching their project.
+
 The browser server listens first on port 31315 (`TM_VITEST_BROWSER_PORT`), and moves on to the
 next port when another run, in a parallel worktree say, holds it. Vitest's own default, 63315,
 lies in Windows' default range of ephemeral ports, from which Windows reserves blocks for Hyper-V,
@@ -255,9 +265,9 @@ page's selection bar, whose new lazy chunks split the shared chunks further: 86.
 86.78 with the stock users pages; then for the page hatch, the compact header and the page action
 bar's element: 88.83 on a local Release build of Acme; then for the record that follows its
 entity's shape and the one list URL: 89.17 on a local Release build of Acme; then for the
-human-testing fixes to the details page: 89.63 on the fixture's build), `echartsEngine` (200, raised from the 170 the platform's budgets set, pending the product owner's
-ruling: no build reached the engine until the coded reports' route joined the route table, and the
-first that did measured it at 199.83 KB),
+human-testing fixes to the details page: 89.63 on the fixture's build), `echartsEngine` (200, approved by the product owner: the engine loads with the first chart drawn,
+and measured 199.83 KB on the first build that reached it), the four interactions below
+(`editableGrid` 165.5, `reportStudio` 106, `firstChart` 209, `dashboardEditor` 19),
 `workerShell` (warn 1,536), `corePrimaryFirstFrame` (56, raised from 55 for the stock admin
 pages' declarations: 55.07 KB measured on Acme's build; then for the Assignments page's
 declaration joining the core feature: 55.58 on a local Release build of Acme; then to 56.5 for the
@@ -277,10 +287,39 @@ A route's figure is what its first visit loads before it renders, beyond the ini
 static imports of the chunk its host loads with `import()` (`@tellma/core/search` or
 `@tellma/core/details`), and of each of the distribution's own lazily loaded chunks that uses that
 entry point, such as a details layout. A chunk the platform loads on use from there, such as an
-entity's action dialog, is not on the route; it prints on a lazy line of its own. So does a
+entity's action dialog, is not on the route; its lazy line is its only figure. The same holds for a
 settings tab's body, the target of an `import()` under a feature's `settingsTabs`: it uses the
 details kit, but it is part of the settings page, not a details route. A layout that reuses the
 admin pages' parts (`@tellma/core/admin`), such as a locale field, stays on the details route.
+
+An interaction's figure is what it adds to a page that is already open: the static imports of the
+chunks it loads, beyond the initial set and what the page has loaded.
+
+| Budget | Starts from | Loads |
+| --- | --- | --- |
+| `editableGrid` | the details route | a child grid, its editors, its editing code and its on-demand parts |
+| `reportStudio` | the reports route | the studio with its definition, preview and checks, on the details host |
+| `firstChart` | a report's page showing no chart | the chart renderer and the ECharts engine |
+| `dashboardEditor` | a dashboard's page | the dashboard editor |
+
+The pages are the platform's own: a distribution's layouts on the details route are left out, so a
+layout that loads a grid itself doesn't hide the grid's growth. A string table of another language
+is left out too. A failure names the interaction and what grew since the platform's level was set:
+an entry point's code, a chunk the entry point loads with `import()`, or another package's module.
+The names are the same in an app built on the published packages and in this workspace, and carry no
+hash:
+
+```
+budget-exceeded budget:dashboardEditor acme - 19.80 KB gzip is over the budget's error level of 19 KB. Grown since the platform's level was set: tellma-core/dashboards/tm-dashboard-editor 13.09 KB (+1.02).
+```
+
+Those weights are each budget's `baseline` in `src/checks/budgets.ts`, taken from Acme's Release
+build; a level that changes takes new ones. A build that lacks one of an interaction's chunks,
+because it was renamed or no longer loads on its own, reports `budget-unmeasurable`. So does one in
+which an interaction's files load a platform chunk with `import()` that `INTERACTIONS` doesn't list
+for it: code moved behind a new `import()` would otherwise leave the figure while the user still
+downloads it. The message says to add the chunk to the interaction's `opens`, when it loads without
+another action of the user's, or to its `later`, when it waits for one.
 
 `corePrimaryFirstFrame` is the `@tellma/core` primary entry point's code on this app's first frame:
 what its modules (the module it starts at and every module reached from it through relative
@@ -288,17 +327,19 @@ imports, whether from the built package or its sources) contribute to the initia
 out of those files through their hidden source maps and compressed alone. Primary code the app
 never uses is shaken out first, and primary code that loads with `import()` later is not on the
 first frame, so the figure is a lower bound of the primary's own weight, not its cap: the
-platform's `size:check` holds the whole entry point to its 55 KB cap (the product owner raised it
-from the platform's 50 KB), and this line lets a distribution check the same level on its own app. A build in which no module is the primary's, no
+platform's `size:check` holds the whole entry point to its 58 KB cap, which the product owner sets,
+and this line has a lower level of its own. A build in which no module is the primary's, no
 initial file holds its code, or a file's source map disagrees with the stats' count of its primary
 bytes (beyond 0.5% under or 1% over, plus 16 bytes) reports `budget-unmeasurable`; a file holding
 primary code without a source map fails the build. The figure is cut through the maps, which Rollup
 composes from esbuild's down to each source; the stats' count is the optimizer's estimate, each
 esbuild chunk's rendered bytes split among its modules in proportion to what esbuild gave them, so
 the band also bounds that estimate. Every other figure sums whole files. Every
-lazily loaded chunk no budget covers, a `@defer` block's or a distribution route's, prints on a
-line of its own, `lazy:<the module it starts at>`, with no level: its static imports beyond the
-initial set. A distribution sets a level in `package.json`; a raise needs a note:
+lazily loaded chunk, a `@defer` block's or a route's, prints on a line of its own, whether or not a
+budget covers it: `lazy:<module>`, its static imports beyond the initial set. The module is the one
+the chunk starts at, or the largest it holds when the build merged it with others. The line has no level, because shared code can move from one chunk to another between builds; each platform
+chunk's own code has a ceiling in its package (`"tellma".lazyChunkBudgetsInKb`), which the
+platform's `size:check` holds. A distribution sets a level in `package.json`; a raise needs a note:
 
 ```json
 { "tellma": { "budgets": { "initialJs": { "error": 280, "note": "Why the raise is worth it." } } } }

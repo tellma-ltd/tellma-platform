@@ -217,17 +217,121 @@ export function sessionButton(page: Page, lang: AcmeLanguage): Locator {
   return page.getByRole('button', { name: SHELL_TEXT[lang].account });
 }
 
+/** What the page saw of a press on the session button, for the report of a menu that did not show. */
+interface AcmePressRecord {
+  /** When the record began, on the page's clock. */
+  readonly from: number;
+  /** Each half of the press and its click: when, what took it, and whether the overlays' chunk had landed. */
+  readonly events: string[];
+  /** When the menu's panel joined the page, or `null` while it has not. */
+  panelAt: number | null;
+  /** Ends the recording. */
+  readonly stop: () => void;
+}
+
+/** The window with the record of the last press on the session button. */
+interface AcmePressWindow extends Window {
+  /** The record, there from the first press on. */
+  __acmeSessionPress?: AcmePressRecord;
+}
+
 /**
- * Opens the session menu from the session button.
+ * Records, in the page, what takes the next press on the session button and
+ * when the menu's panel shows. The button's avatar arrives with the
+ * overlays' chunk, so its presence says whether the chunk had landed.
+ *
+ * @param page - The page.
+ */
+async function recordSessionPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const host = window as AcmePressWindow;
+    host.__acmeSessionPress?.stop();
+    const listening = new AbortController();
+    const observer = new MutationObserver(() => {
+      if (record.panelAt === null && document.querySelector('.tm-session-menu') !== null) {
+        record.panelAt = performance.now() - record.from;
+      }
+    });
+    const record: AcmePressRecord = {
+      from: performance.now(),
+      events: [],
+      panelAt: null,
+      stop: () => {
+        listening.abort();
+        observer.disconnect();
+      },
+    };
+    host.__acmeSessionPress = record;
+    for (const type of ['pointerdown', 'pointerup', 'click']) {
+      document.addEventListener(
+        type,
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const landed = document.querySelector('.tm-app-bar__session tm-session-avatar') !== null;
+          record.events.push(
+            `${type} at ${Math.round(performance.now() - record.from)} ms on <${target?.localName} class="${target?.getAttribute('class')}">, the chunk ${landed ? 'in' : 'not in'}`,
+          );
+        },
+        { capture: true, signal: listening.signal },
+      );
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/**
+ * What the page says of the recorded press, once the menu did not show.
+ *
+ * @param page - The page.
+ * @returns The report's lines.
+ */
+async function sessionPressReport(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const record = (window as AcmePressWindow).__acmeSessionPress;
+    if (record === undefined) {
+      return 'The page is not the one that was pressed: it loaded again.';
+    }
+    const button = document.querySelector('.tm-app-bar__session');
+    const list = document.querySelector('.tm-session-menu [role="menu"]');
+    return [
+      `The press, read after ${Math.round(performance.now() - record.from)} ms:`,
+      ...(record.events.length > 0 ? record.events : ['no part of it reached the page']),
+      `the panel ${record.panelAt === null ? 'never joined the page' : `joined the page at ${Math.round(record.panelAt)} ms`}; now ${list === null ? 'there is no menu' : `the menu is named "${list.getAttribute('aria-label')}"`}`,
+      `the button says expanded ${button?.getAttribute('aria-expanded')}, the chunk ${button?.querySelector('tm-session-avatar') ? 'in' : 'not in'}; focus on <${document.activeElement?.localName}>`,
+    ].join('\n  ');
+  });
+}
+
+/**
+ * Opens the session menu from the session button, with one press. When the
+ * menu does not show, the failure says what took the press, whether the
+ * overlays' chunk had landed, and whether the menu came late.
  *
  * @param page - The page.
  * @param lang - The project's language.
  * @returns The open menu.
  */
 export async function openSessionMenu(page: Page, lang: AcmeLanguage): Promise<Locator> {
-  await sessionButton(page, lang).click();
+  const button = sessionButton(page, lang);
+  await button.waitFor();
+  await recordSessionPress(page);
+  await button.click();
   const menu = page.getByRole('menu', { name: SHELL_TEXT[lang].menu });
-  await expect(menu).toBeVisible();
+  try {
+    await expect(menu).toBeVisible();
+  } catch (error) {
+    if (error instanceof Error) {
+      // A page that stands still never answers, and the failure must not wait for it.
+      const silence = 'The page did not answer.';
+      const report = await Promise.race([
+        sessionPressReport(page).catch(() => silence),
+        new Promise<string>((resolve) => setTimeout(resolve, 3_000, silence)),
+      ]);
+      error.message += `\n\n${report}`;
+    }
+    throw error;
+  }
+  await page.evaluate(() => (window as AcmePressWindow).__acmeSessionPress?.stop());
   return menu;
 }
 
@@ -341,6 +445,18 @@ async function post(
     true,
   );
   return response;
+}
+
+/**
+ * Deletes a preference the user has stored in tenant 1, so a flow whose
+ * page depends on its default starts from it, whatever an earlier flow left
+ * with the user.
+ *
+ * @param page - A page of the signed-in context.
+ * @param key - The preference's key.
+ */
+export async function clearStoredPreference(page: Page, key: string): Promise<void> {
+  await post(page, 'users/me/preferences/delete', { keys: [key] });
 }
 
 /**
@@ -522,26 +638,27 @@ export async function servePins(
       await route.fulfill({ response, json });
     },
   );
-  await holdPreferenceWrites(page, tenant);
+  await holdPreferenceWrites(page);
 }
 
 /**
- * Holds every write of the user's preferences in a tenant the context's
- * pages send, unanswered, so a flow that pins or hides the bar changes the
+ * Holds every write of the user's preferences the context's pages send, in
+ * any tenant, unanswered, so a flow that pins or hides the bar changes the
  * device alone. Of the pages the app loads after this, none sends what it
  * still had queued as {@link closeHeld} leaves it.
  *
  * @param page - A page of the context.
- * @param tenant - The tenant, 1 when omitted.
+ * @returns The held writes so far, which the flow may read.
  */
-export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void> {
+export async function holdPreferenceWrites(page: Page): Promise<readonly Route[]> {
   const context = page.context();
   const held = HELD_WRITES.get(context) ?? [];
   HELD_WRITES.set(context, held);
   await quietDepartures(context);
-  await context.route(preferenceWrites(tenant), (route) => {
+  await context.route(preferenceWrites, (route) => {
     held.push(route);
   });
+  return held;
 }
 
 /**
@@ -552,13 +669,14 @@ export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void
 const HELD_WRITES = new WeakMap<BrowserContext, Route[]>();
 
 /**
- * Matches the writes of the user's preferences in a tenant.
+ * Matches the writes of the user's preferences, in every tenant: a hold on
+ * one tenant alone lets a flow that works in another store what it changes.
  *
- * @param tenant - The tenant.
- * @returns The matcher, for a route.
+ * @param url - The request's URL.
+ * @returns True for such a write.
  */
-function preferenceWrites(tenant: number): (url: URL) => boolean {
-  return (url) => url.pathname.startsWith(`/${tenant}/api/web/users/me/preferences/`);
+function preferenceWrites(url: URL): boolean {
+  return /^\/\d+\/api\/web\/users\/me\/preferences\//.test(url.pathname);
 }
 
 /**
@@ -579,7 +697,7 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
 export async function closeHeld(page: Page, tenant = 1, outcome?: AcmeTestOutcome): Promise<void> {
   // --- No held write, nor any the app had queued, reaches the server ---
   const context = page.context();
-  await leaveHeldWrites(page, preferenceWrites(tenant), HELD_WRITES.get(context) ?? [], outcome);
+  await leaveHeldWrites(page, preferenceWrites, HELD_WRITES.get(context) ?? [], outcome);
 
   // --- Nothing the flow pinned stays with the user ---
   const response = await context.request.post(`/${tenant}/api/web/users/me/preferences/delete`, {

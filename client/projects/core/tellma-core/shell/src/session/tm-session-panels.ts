@@ -11,6 +11,7 @@ import {
   DestroyRef,
   inject,
   InjectionToken,
+  Injector,
   signal,
   type Type,
   untracked,
@@ -18,9 +19,9 @@ import {
   ViewEncapsulation,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { TmLaunchCache, TmLocalization, type TmShellSlot, TmShortcuts, TmUrls } from '@tellma/core';
+import { TmLaunchCache, TmLocalization, type TmShellSlot, TmShortcuts, TmTelemetry, TmUrls, ɵtmPressFailure } from '@tellma/core';
 import { TmBreakpoints } from '@tellma/core-ui';
-import { TmModal, type TmModalRef } from '@tellma/core-ui/modal';
+import { TmModal, type TmModalConfig, type TmModalRef } from '@tellma/core-ui/modal';
 import { TmPopover, TmPopoverContent } from '@tellma/core-ui/popover';
 import { TmSkeleton } from '@tellma/core-ui/skeleton';
 
@@ -48,7 +49,9 @@ import { tmRegisterShellOverlaysStrings } from './tm-shell-overlays-strings';
 //
 // Every overlay closes on Escape or an outside click and returns focus to
 // its button. A slot's panel loads on first open, or on the first hover or
-// focus of its button.
+// focus of its button. When it cannot load, the popover closes and the
+// app's recovery loads the document again or says why it does not; a drawer
+// and a dialog show that in their own place.
 
 export { TmSessionAvatar } from './tm-session-avatar';
 export type { TmSessionMenu } from './tm-session-menu';
@@ -76,9 +79,6 @@ const DIALOG_HEIGHTS: Readonly<Record<TmShellDialog, string>> = {
   shortcuts: '30rem',
   pins: '26rem',
 };
-
-/** Each dialog's modal pane class, which About's heights hang on. */
-const DIALOG_PANES: Readonly<Record<TmShellDialog, string | undefined>> = { about: 'tm-session-panels__about', shortcuts: undefined, pins: undefined };
 
 /** A slot panel's loaded component. */
 async function slotComponent(slot: TmShellSlot): Promise<Type<unknown>> {
@@ -125,11 +125,8 @@ async function slotComponent(slot: TmShellSlot): Promise<Type<unknown>> {
               }}</a>
             }
           }
-          @case ('readOnly') {
-            <p class="tm-session-panels__message">{{ text('readOnly', { tenant: tenantName() }) }}</p>
-          }
-          @case ('maintenance') {
-            <p class="tm-session-panels__message">{{ text('maintenance', { tenant: tenantName() }) }}</p>
+          @default {
+            <p class="tm-session-panels__message">{{ text(marker() ?? 'readOnly', { tenant: tenantName() }) }}</p>
           }
         }
       </ng-template>
@@ -203,12 +200,14 @@ export class TmSessionPanels implements TmShellPanels {
   readonly #slots = inject(TmShellSlots).items;
   readonly #wide = inject(TmBreakpoints).atLeast('lg');
   readonly #identity = inject(TmShellIdentity);
+  readonly #telemetry = inject(TmTelemetry);
+  readonly #injector = inject(Injector);
   readonly #panels = new Map<string, Promise<Type<unknown>>>();
   readonly #triggers = new Map<HTMLElement, () => void>();
-  readonly #modals = new Set<TmModalRef<void>>();
+  /** The open drawers and dialogs, each with its slot's id, or `null` for a dialog. */
+  readonly #modals = signal<ReadonlyMap<TmModalRef<void>, string | null>>(new Map());
   readonly #slotPanel = signal<Type<unknown> | null>(null);
   readonly #slot = signal<TmShellSlot | null>(null);
-  readonly #drawers = signal<ReadonlyMap<string, TmModalRef<void>>>(new Map());
   readonly #marker = signal<TmShellMarker | null>(null);
   /** The session menu. */
   private readonly menu = viewChild.required(TmSessionMenu);
@@ -236,10 +235,7 @@ export class TmSessionPanels implements TmShellPanels {
   });
 
   /** The slot popover's name: the slot's label. */
-  protected readonly slotLabel = computed(() => {
-    const id = this.#slot()?.id;
-    return this.#slots.find((item) => item.slot.id === id)?.label() ?? null;
-  });
+  protected readonly slotLabel = computed(() => this.#label(this.#slot()));
 
   /** The tenant's name, which the state markers' messages name. */
   protected readonly tenantName = computed(() => this.#identity.tenantName() ?? '');
@@ -247,11 +243,8 @@ export class TmSessionPanels implements TmShellPanels {
   /** A sandbox's live tenant, when it is in the user's list: its name and home. */
   protected readonly live = computed(() => {
     const id = this.#identity.liveTenantId();
-    const membership = id === null ? undefined : this.#cache.tenants()?.find((tenant) => tenant.id === id);
-    if (id === null || membership === undefined) {
-      return null;
-    }
-    return { name: tmTenantNames(membership, this.#l10n.language()).name.text, href: this.#urls.forTenant(id).home() };
+    const membership = this.#cache.tenants()?.find((tenant) => tenant.id === id);
+    return membership ? { name: tmTenantNames(membership, this.#l10n.language()).name.text, href: this.#urls.forTenant(membership.id).home() } : null;
   });
 
   /** Creates the host, whose buttons it releases and whose drawers and dialogs it closes at its end. */
@@ -314,28 +307,34 @@ export class TmSessionPanels implements TmShellPanels {
       popover.open(button);
       this.#panel(slot).then(
         (component) => untracked(this.#slot) === slot && this.#slotPanel.set(component),
-        // The skeleton stays; the next open tries again.
-        () => undefined,
+        (error: unknown) => {
+          this.#telemetry.error(error, { where: 'tm-session-panels' });
+          // The next open tries again; one closed or replaced meanwhile asks for nothing.
+          if (untracked(this.#slot) === slot && untracked(this.slotAnchor) !== null) {
+            popover.close();
+            void ɵtmPressFailure(this.#injector, error);
+          }
+        },
       );
       return;
     }
     // --- Below lg, or from the session menu: the end drawer ---
-    const open = untracked(this.#drawers).get(slot.id);
-    if (open !== undefined) {
-      open.close();
-      return;
+    for (const [open, id] of untracked(this.#modals)) {
+      if (id === slot.id) {
+        open.close();
+        return;
+      }
     }
-    const label = this.#slots.find((item) => item.slot.id === slot.id)?.label() ?? slot.id;
-    const data: TmShellLazyContentData = { load: () => this.#panel(slot), height: '100%' };
-    const ref = this.#track(this.#modal.open(TmShellLazyContent, { placement: 'end', title: label, data }));
-    this.#drawers.update((drawers) => new Map(drawers).set(slot.id, ref));
-    void ref.closed.then(() =>
-      this.#drawers.update((drawers) => {
-        const next = new Map(drawers);
-        next.delete(slot.id);
-        return next;
-      }),
-    );
+    const data: TmShellLazyContentData = {
+      load: () =>
+        this.#panel(slot).then((panel) => {
+          // The slot's own panel, in from here on, says for itself whether it holds input.
+          ref.unsaved = undefined;
+          return panel;
+        }),
+      height: '100%',
+    };
+    const ref = this.#open({ placement: 'end', title: this.#label(slot) ?? slot.id, data }, slot.id);
   }
 
   /** {@inheritDoc TmShellPanels.openDialog} */
@@ -345,7 +344,8 @@ export class TmSessionPanels implements TmShellPanels {
     const inputs = dialog === 'shortcuts' ? { registered: untracked(this.#shortcuts.active) } : dialog === 'about' ? { support: this.#support } : {};
     const title = this.#l10n.ɵtext(dialog === 'pins' ? 'tm.pins.manage' : `tm.shellOverlays.dialogs.${dialog}`)();
     const data: TmShellLazyContentData = { load: this.#dialogs[dialog], inputs, height: DIALOG_HEIGHTS[dialog] };
-    this.#track(this.#modal.open(TmShellLazyContent, { size: 'md', title, data, panelClass: DIALOG_PANES[dialog], ...(dialog !== 'pins' && { unsaved: () => false }) }));
+    // Manage pins, the one that takes input, says for itself once it is in.
+    this.#open({ size: 'md', title, data, panelClass: `tm-session-panels__${dialog}` });
   }
 
   /** {@inheritDoc TmShellPanels.isOpenFor} */
@@ -354,7 +354,7 @@ export class TmSessionPanels implements TmShellPanels {
       this.menu().isOpenFor(button) ||
       (this.markerPopover().isOpen() && this.markerAnchor() === button) ||
       (this.slotPopover().isOpen() && this.slotAnchor() === button) ||
-      [...this.#drawers().keys()].some((id) => button.dataset['tmSlot'] === id)
+      [...this.#modals().values()].some((id) => button.dataset['tmSlot'] === id)
     );
   }
 
@@ -368,7 +368,14 @@ export class TmSessionPanels implements TmShellPanels {
     this.menu().close();
     this.markerPopover().close();
     this.slotPopover().close();
-    this.#modals.forEach((ref) => ref.close());
+    for (const ref of untracked(this.#modals).keys()) {
+      ref.close();
+    }
+  }
+
+  /** A slot's label, or `null` for none; it reads signals. */
+  #label(slot: TmShellSlot | null): string | null {
+    return this.#slots.find((item) => item.slot.id === slot?.id)?.label() ?? null;
   }
 
   /** A slot's panel, loaded once; a failed load is tried again next time. */
@@ -389,10 +396,14 @@ export class TmSessionPanels implements TmShellPanels {
     }
   }
 
-  /** Keeps a modal until it closes, so a tenant switch can close it. */
-  #track(ref: TmModalRef<void>): TmModalRef<void> {
-    this.#modals.add(ref);
-    void ref.closed.then(() => this.#modals.delete(ref));
+  /**
+   * Opens a drawer, with its slot's id, or a dialog, and keeps it until it closes, so a tenant switch can close
+   * it. Until its content is in, it holds no input a reload would lose, and says so.
+   */
+  #open(config: TmModalConfig, slotId: string | null = null): TmModalRef<void> {
+    const ref: TmModalRef<void> = this.#modal.open(TmShellLazyContent, { ...config, unsaved: () => false });
+    this.#modals.update((modals) => new Map(modals).set(ref, slotId));
+    void ref.closed.then(() => this.#modals.update((modals) => new Map([...modals].filter(([open]) => open !== ref))));
     return ref;
   }
 }

@@ -5,9 +5,13 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Assignments;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
+using Tellma.Core.Abstractions.Settings;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Distro.Acme.Entities;
 
@@ -16,7 +20,8 @@ namespace Tellma.Distro.Acme.Services
     // Spec 0018 §1.4: close is the reference action without arguments. The assign and post actions
     // are spec 0028 §3.5's example of what a distribution writes for an assignable document: one call
     // where the invoices are handed on, and one where the work ends; assign also emails the assignee
-    // through the channel-only acme.invoice.assigned (spec 0028 §3.6).
+    // through the channel-only acme.invoice.assigned, or once for several invoices through
+    // acme.invoices.assigned (spec 0028 §3.6).
     /// <summary>
     ///     The sales invoices' stack service: the standard operations and the <c>close</c>,
     ///     <c>assign</c> and <c>post</c> actions.
@@ -50,7 +55,8 @@ namespace Tellma.Distro.Acme.Services
 
         /// <summary>
         ///     Hands the target invoices to a user, with an optional comment, and emails the assignee
-        ///     when they turned that on, one email per invoice. Requires the <c>Assign</c> action on the
+        ///     when they turned that on: the invoice when there is one, else one summary of them all.
+        ///     Requires the <c>Assign</c> action on the
         ///     invoices; an assignee who is not an active individual member rolls the action back with
         ///     <see cref="AssignmentsValidationCodes.AssigneeInvalid" />. Assigning an invoice to its
         ///     current assignee hands it on again.
@@ -65,28 +71,40 @@ namespace Tellma.Distro.Acme.Services
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(arguments);
 
-            // --- The invoices, whose serial numbers caption the assignments ---
+            // --- The invoices, whose serial numbers caption the assignments, and the assigner a summary names, in one round trip ---
+            int? assigner = context.Context.IsSystem || context.Ids.Count == 1 ? null : context.Context.UserId;
+            ContextRef<IReadOnlyDictionary<int, User>> assigners = context.Loader.ByIds<User, int>([.. new[] { assigner }.OfType<int>()], NamesOf(context.Context));
             await context.Loader.LoadAsync().ConfigureAwait(false);
-            List<AssignmentTarget> targets = new(context.Entities.Count);
-            List<NotificationRequest> emails = new(context.Entities.Count);
-            foreach (SalesInvoice invoice in context.Entities)
-            {
-                string number = invoice.SerialNumber.ToString(CultureInfo.InvariantCulture);
-                targets.Add(new AssignmentTarget(invoice.Id, new AssignmentCaption(Code: number)));
+            List<AssignmentTarget> targets = [.. context.Entities.Select(static invoice => new AssignmentTarget(invoice.Id, new AssignmentCaption(Code: Number(invoice))))];
 
-                // --- The assignee's email of the invoice, by the channel-only type ---
-                emails.Add(new NotificationRequest(
+            // --- The assignee's one email: the invoice when it is alone, else a summary, so a bulk assignment raises one delivery ---
+            User? actor = assigner is int id ? assigners.Value.GetValueOrDefault(id) : null;
+            context.Notify(context.Entities is [SalesInvoice only]
+                ? new NotificationRequest(
                     AcmeNotifications.InvoiceAssignedType,
                     [arguments.AssigneeId],
-                    new { number, comment = arguments.Comment },
+                    new { number = Number(only), comment = arguments.Comment },
                     AcmeNotifications.InvoiceAssigned.TargetResource,
-                    invoice.Id,
+                    only.Id,
+                    context.Context.UserId,
+                    DedupKey: null)
+                : new NotificationRequest(
+                    AcmeNotifications.InvoicesAssignedType,
+                    [arguments.AssigneeId],
+                    new
+                    {
+                        count = targets.Count,
+                        byUser = actor is not null,
+                        actorName = actor is null ? null : LocalizedText.Names(actor),
+                        hasComment = !string.IsNullOrWhiteSpace(arguments.Comment),
+                        comment = arguments.Comment,
+                    },
+                    TargetResource: null,
+                    TargetId: null,
                     context.Context.UserId,
                     DedupKey: null));
-            }
 
-            // --- Every invoice handed on, and every email raised, each by one statement in the same batch ---
-            context.Notify(emails);
+            // --- Every invoice handed on, by one statement in the same batch as the email ---
             context.Assignments.Assign(targets, arguments.AssigneeId, arguments.Comment);
         }
 
@@ -106,6 +124,24 @@ namespace Tellma.Distro.Acme.Services
             context.Update(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(SalesInvoice.IsPosted)] = true });
             context.Assignments.Complete([.. context.Ids.Select(static id => (long)id)]);
             return Task.CompletedTask;
+        }
+
+        /// <summary>The select of a user's names: one per content language of the tenant, whose queries know no other.</summary>
+        /// <param name="context">The request's context.</param>
+        /// <returns>The select.</returns>
+        private static string NamesOf(RequestContext context)
+        {
+            // The shape's value is the number of content languages.
+            int languages = (int)(context.TenantSettings?.Shape ?? MultilingualShape.Primary);
+            return string.Join(',', new[] { nameof(User.Name1), nameof(User.Name2), nameof(User.Name3) }.Take(languages));
+        }
+
+        /// <summary>An invoice's serial number, in digits alone.</summary>
+        /// <param name="invoice">The invoice.</param>
+        /// <returns>The number.</returns>
+        private static string Number(SalesInvoice invoice)
+        {
+            return invoice.SerialNumber.ToString(CultureInfo.InvariantCulture);
         }
     }
 }

@@ -34,11 +34,16 @@ namespace Tellma.Core.Reports
     // report without an export refuses both routes. export/start checks what it can before it
     // queues a job (the report loads, the caller may read it, the arguments bind), so a job rarely
     // fails on what the request could have been told, and labels the job with the report's title.
+    // The routes admit any member, so the source authorizes here, on both routes and again in the
+    // job: a key resolves first, for every caller alike; a coded report asks for its action's own
+    // securable and nothing of core.Report; a stored or an inline report asks for core.Report's Read
+    // before its document is bound or its row is read, and the engine then checks the data.
     /// <summary>Runs reports' exports: synchronous, started in the background, and run in a job. Scoped.</summary>
     /// <param name="engine">The report engine, which pages stored and inline reports.</param>
     /// <param name="registry">The coded reports, by key, with their report and export actions.</param>
     /// <param name="invoker">Invokes a coded report's action under its securable.</param>
-    /// <param name="unattended">Checks the caller's read of a coded report before its job is queued.</param>
+    /// <param name="access">Checks the source's securable: the reports' read, or a coded report's own.</param>
+    /// <param name="unattended">Checks the same securable before a job is queued, which cannot sign in again.</param>
     /// <param name="workbooks">Writes the pages as a workbook.</param>
     /// <param name="contexts">Builds a workbook's context from the request's.</param>
     /// <param name="starts">Queues the background export.</param>
@@ -49,6 +54,7 @@ namespace Tellma.Core.Reports
         ReportEngine engine,
         CodedReportRegistry registry,
         IApiActionInvoker invoker,
+        IAccessEvaluator access,
         UnattendedWork unattended,
         ReportWorkbooks workbooks,
         ExcelContextFactory contexts,
@@ -69,6 +75,9 @@ namespace Tellma.Core.Reports
         /// <summary>The member a request's arguments sit under, which an argument's refusal names.</summary>
         private const string ArgumentsProperty = nameof(ReportExportRequest.Arguments);
 
+        /// <summary>What a stored or an inline report's export requires before the report is loaded.</summary>
+        private static readonly SecurableRef ReadReports = new(CoreResources.Report, AccessActions.Read);
+
         /// <summary>The report engine.</summary>
         private readonly ReportEngine _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 
@@ -77,6 +86,9 @@ namespace Tellma.Core.Reports
 
         /// <summary>The action invoker.</summary>
         private readonly IApiActionInvoker _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
+
+        /// <summary>The caller's access decisions.</summary>
+        private readonly IAccessEvaluator _access = access ?? throw new ArgumentNullException(nameof(access));
 
         /// <summary>Checks the grant of work a job runs as the caller.</summary>
         private readonly UnattendedWork _unattended = unattended ?? throw new ArgumentNullException(nameof(unattended));
@@ -107,6 +119,7 @@ namespace Tellma.Core.Reports
         /// <param name="cancellationToken">Stops the export.</param>
         /// <returns>The workbook.</returns>
         /// <exception cref="BadRequestException">The request names no report or more than one, an unknown key, or a coded report without an export.</exception>
+        /// <exception cref="ForbiddenException">The caller holds no grant to read reports, for a stored or an inline one, or none on a coded report's securable.</exception>
         /// <exception cref="LimitExceededException">The rows exceed the synchronous cap, or a pivot's sheet a worksheet.</exception>
         public async Task<ExportOutcome> ExportAsync(ReportExportRequest request, CancellationToken cancellationToken)
         {
@@ -127,7 +140,8 @@ namespace Tellma.Core.Reports
                 };
             }
 
-            // --- A stored or an inline report, page by page within the cap ---
+            // --- A stored or an inline report, once the caller may read reports, page by page within the cap ---
+            await RequireAsync(ReadReports, cancellationToken).ConfigureAwait(false);
             return await _workbooks.WriteAsync(_engine.PagesAsync(Source(request), request.Arguments, cap, cancellationToken), run, cancellationToken).ConfigureAwait(false);
         }
 
@@ -146,6 +160,7 @@ namespace Tellma.Core.Reports
         ///     A required argument is missing, or an argument does not convert, at <c>arguments.&lt;key&gt;</c>;
         ///     or the report reads under a sensitive securable, so it exports only while the caller waits.
         /// </exception>
+        /// <exception cref="ForbiddenException">The caller holds no grant to read reports, for a stored or an inline one, or none on a coded report's securable.</exception>
         public async Task<JobAccepted> StartAsync(ReportExportRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -176,11 +191,12 @@ namespace Tellma.Core.Reports
             }
             else
             {
-                // --- A stored or an inline report: loaded, and its root's read checked ---
+                // --- A stored or an inline report: once the caller may read reports, loaded, and its root's read checked ---
+                await _unattended.RequireGrantAsync(ReadReports, cancellationToken).ConfigureAwait(false);
                 ReportSource source = Source(request);
                 (ReportKind kind, string? described, IReadOnlyList<string> reads) = await _engine.DescribeAsync(source, request.Arguments, cancellationToken).ConfigureAwait(false);
                 title = described ?? (source is ReportSource.Inline inline ? inline.Title ?? inline.Root : kind.ToString());
-                pairs = reads.Select(static entity => new SecurableRef(entity, AccessActions.Read));
+                pairs = reads.Select(static entity => new SecurableRef(entity, AccessActions.Read)).Prepend(ReadReports);
             }
 
             ReportExportJobArguments arguments = new(CoreResources.Report, _starts.Culture, request);
@@ -194,6 +210,7 @@ namespace Tellma.Core.Reports
         /// <param name="cancellationToken">Stops the export.</param>
         /// <returns>The workbook.</returns>
         /// <exception cref="BadRequestException">The report can no longer be exported in the background.</exception>
+        /// <exception cref="ForbiddenException">The requester no longer holds the grant the start checked.</exception>
         /// <exception cref="LimitExceededException">The rows exceed the background cap, or a pivot's sheet a worksheet.</exception>
         public async Task<ExportOutcome> RunAsync(ReportExportRequest request, ExportRun run, CancellationToken cancellationToken)
         {
@@ -201,11 +218,18 @@ namespace Tellma.Core.Reports
             ArgumentNullException.ThrowIfNull(run);
             int cap = BackgroundCap;
             ReportWorkbookRun export = new(run.Context, cap, Remedy: null, ReportMetrics.BackgroundMode, Title: null, run.Progress);
-            // --- A coded report's platform export over its one page, else a stored or an inline report's pages ---
-            IAsyncEnumerable<ReportResult> pages = Coded(request) is CodedReportDescriptor coded
-                ? coded.Export == CodedReportExport.Platform ? CodedPageAsync(coded, request.Arguments, cancellationToken) : throw NoExport(coded)
-                : _engine.PagesAsync(Source(request), request.Arguments, cap, cancellationToken);
-            return await _workbooks.WriteAsync(pages, export, cancellationToken).ConfigureAwait(false);
+
+            // --- A coded report's platform export over its one page ---
+            if (Coded(request) is CodedReportDescriptor coded)
+            {
+                return coded.Export == CodedReportExport.Platform
+                    ? await _workbooks.WriteAsync(CodedPageAsync(coded, request.Arguments, cancellationToken), export, cancellationToken).ConfigureAwait(false)
+                    : throw NoExport(coded);
+            }
+
+            // --- A stored or an inline report's pages, the reports' read checked again: it may be gone since the start ---
+            await RequireAsync(ReadReports, cancellationToken).ConfigureAwait(false);
+            return await _workbooks.WriteAsync(_engine.PagesAsync(Source(request), request.Arguments, cap, cancellationToken), export, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>Binds a request's arguments into a coded report's arguments record.</summary>
@@ -329,6 +353,7 @@ namespace Tellma.Core.Reports
         {
             ApiActionDescriptor export = _registry.ExportActionOf(report.Key)
                 ?? throw new InvalidOperationException($"The coded report '{report.Key}' exports through an action the registry does not hold.");
+            await RequireAsync(export.Securable, cancellationToken).ConfigureAwait(false);
             object? answered = await _invoker.InvokeAsync(export, Bind(report, export, arguments), cancellationToken).ConfigureAwait(false);
             return answered as ExportOutcome ?? throw new InvalidOperationException($"The export action of the coded report '{report.Key}' answered no workbook.");
         }
@@ -344,8 +369,24 @@ namespace Tellma.Core.Reports
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             ApiActionDescriptor action = ActionOf(report);
+            await RequireAsync(action.Securable, cancellationToken).ConfigureAwait(false);
             object? answered = await _invoker.InvokeAsync(action, Bind(report, action, arguments), cancellationToken).ConfigureAwait(false);
             yield return answered as ReportResult ?? throw new InvalidOperationException($"The coded report '{report.Key}' answered no report result.");
+        }
+
+        // The invoker checks a coded report's action again as it runs it; this check comes before the
+        // arguments bind, so a caller without the grant is refused as such, whatever they sent.
+        /// <summary>Requires the caller's grant on a source's securable.</summary>
+        /// <param name="securable">The securable; null for an action that has none.</param>
+        /// <param name="cancellationToken">Cancels the check.</param>
+        /// <returns>A task that completes when the caller holds the grant.</returns>
+        /// <exception cref="ForbiddenException">The caller holds no grant on the securable.</exception>
+        private async Task RequireAsync(SecurableRef? securable, CancellationToken cancellationToken)
+        {
+            if (securable is not null)
+            {
+                _ = await _access.RequireAsync(securable.Resource, securable.Action, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         /// <summary>The coded report a request names, refusing a request that names none or more than one report.</summary>

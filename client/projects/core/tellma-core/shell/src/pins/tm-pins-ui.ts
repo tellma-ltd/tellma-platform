@@ -198,9 +198,10 @@ export class TmPinsUi implements TmPinControls {
    * Runs an action on the overlays: at once when their chunk is in, else as soon as it lands.
    *
    * @param action - What to do with them.
+   * @param quiet - Whether no gesture asked, so a failed load says nothing.
    */
-  run(action: (overlays: TmPinOverlays) => void): void {
-    this.#chunk.run(action);
+  run(action: (overlays: TmPinOverlays) => void, quiet?: boolean): void {
+    this.#chunk.run(action, quiet);
   }
 
   /**
@@ -238,7 +239,7 @@ export class TmPinsUi implements TmPinControls {
       if (this.#bar === bar) {
         this.#detachBar = overlays.attachBar(bar);
       }
-    });
+    }, true);
     return () => {
       if (this.#bar === bar) {
         this.#detachBar?.();

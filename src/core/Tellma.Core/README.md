@@ -138,7 +138,8 @@ the startup gate validates.
   sweep's, the storage key's and the staging quota's indexes.
 - **Standalone table types**: every `contribution.TableType<T>()` class, in `dbo` under its class
   name unless its `[TableType]` says otherwise. `CoreFeature` contributes `IdList`, `BigIdList`,
-  `GuidList`, `StringList`, `DateList`, `IdStampList`, `VersionTagList` and `UserPreferenceList`.
+  `GuidList`, `StringList`, `DateList`, `IdStampList`, `BigIdStampList`, `VersionTagList` and
+  `UserPreferenceList`.
 - **The platform collation** (`DatabaseCollations.Platform`) and named default constraints.
 
 Standalone types follow the entity rules: enums by name, timestamps `datetimeoffset(3)` unless
@@ -547,8 +548,10 @@ it.
 `Tellma:PublicOrigin`: `Tenant(42)` is `{origin}/42`, and `Target(42, "acme.SalesInvoice", 17)` is
 `{origin}/42/sales-invoices/17` when the resource names a stack whose operations include `Details`,
 and the tenant link otherwise (a null resource or id, an unknown resource, a stack without a details
-page). Which resources name a stack is answered through `IStackRouteSource`, which the stack
-registry implements (see [Entity stacks](#entity-stacks)); a host may register its own first.
+page). `Page(42, "assignments")` is `{origin}/42/assignments`, a page of the tenant that belongs to
+no record: a notification type names one in `TargetPage`, and its emails then link there. Which
+resources name a stack is answered through `IStackRouteSource`, which the stack registry implements
+(see [Entity stacks](#entity-stacks)); a host may register its own first.
 
 ## Blobs: the file-system store
 
@@ -1231,7 +1234,7 @@ registries into the Core chunk of the client metadata as the sections `notificat
 
 | Check | Fails when | Needs infrastructure |
 |---|---|---|
-| `core.notification-types` | a key is not two or more dot-separated lower-case segments of at most 64 characters; a category is not one such segment of at most 32; a key is registered twice; a severity is undefined; a channel-only type (`Inbox = false`) is mutable or a toast; a target is neither a stack resource (an entity a feature contributed with `Entity<T>()`, named by its leaf's metadata) nor a registered securable resource, both matched as spelled, or names a stack resource whose key is neither `int` nor `long` | no |
+| `core.notification-types` | a key is not two or more dot-separated lower-case segments of at most 64 characters; a category is not one such segment of at most 32; a key is registered twice; a severity is undefined; a channel-only type (`Inbox = false`) is mutable or a toast; a target is neither a stack resource (an entity a feature contributed with `Entity<T>()`, named by its leaf's metadata) nor a registered securable resource, both matched as spelled, or names a stack resource whose key is neither `int` nor `long`; a target page is not lower-case segments joined by `/`, of at most 128 characters, or stands beside a target resource | no |
 | `core.notification-channels` | a key is not one lower-case segment of at most 16 characters; a key is registered twice; `inbox` or `email` is missing; an `INotificationChannel` sender cannot be created in the gate's tenantless scope, names an unregistered channel or `inbox`, or shares its channel with another sender | no |
 | `core.client-events` | a name breaks the type-key grammar, or is registered twice | no |
 
@@ -1981,8 +1984,7 @@ no row and every id is not found.
   check and the validators' first round.
 - **A delete by ids** compares the stamps it is given, parallel to the ids (a null one is
   `Concurrency.StampRequired` at `Ids[<i>]`, another count than the ids' is `BadRequestException`), and
-  a stale stamp is `ConcurrencyException`. A stack whose keys are `long` compares no stamps: a delete
-  of it given stamps is `BadRequestException` before any round trip. **With descendants**, the roots are checked under the
+  a stale stamp is `ConcurrencyException`. **With descendants**, the roots are checked under the
   Read filter and the whole closure under the Delete grant: a subtree holding a row outside it is
   refused whole.
 - **A delete by query** refuses a blank filter and a negative expected count (`BadRequestException`),
@@ -2417,6 +2419,11 @@ loads, the caller may read its root and the arguments bind; the job writes an ex
 `export` carries the `tellma-reports` rate policy; `export/start` only enqueues, so it carries none,
 as no stack's `export/start` does.
 
+- **Who may export.** Both routes admit any member, and the source the request names decides, before
+  anything is loaded, on both routes and again when the job runs. A stored or an inline report asks
+  for `core.Report` × `Read`, then for the data it reads. A coded report asks for its own securable
+  and its data, and for nothing of `core.Report`: a role that opens a coded report also exports it.
+  A key no report has is a bad request for every caller.
 - **Pages.** `IReportEngine.PagesAsync` reads a list or a summary as every page of `MaxTake` rows.
   The first page of a list or a summary counts the rows up to the export's cap (`ExcelOptions.MaxSynchronousExportRows`
   synchronously; `MaxExportRows`, within one worksheet, in a job), so an export past it is refused

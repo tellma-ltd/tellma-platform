@@ -49,13 +49,14 @@ export class ɵTmDashboardChunks {
    *
    * @param error - What the load rejected with.
    * @param where - Where it failed, as its telemetry names it, such as `tm-dashboard-page`.
+   * @param shown - Whether anything still waits for the load; a failure nobody sees asks for no reload.
    * @returns Why it failed.
    */
-  async failure(error: unknown, where: string): Promise<ɵTmDashboardChunkFailure> {
+  async failure(error: unknown, where: string, shown = true): Promise<ɵTmDashboardChunkFailure> {
     this.#telemetry.error(error, { where });
     // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated; else the
     // recovery reload, a workaround for a Chromium bug (@tellma/core's boot/tm-script-recovery.ts).
-    return { kind: await ɵtmChunkFailure(this.#injector, error), error };
+    return { kind: await ɵtmChunkFailure(this.#injector, error, shown && 'lazy'), error };
   }
 
   /**

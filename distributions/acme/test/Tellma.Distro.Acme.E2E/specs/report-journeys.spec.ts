@@ -277,8 +277,8 @@ test.describe('report journeys', () => {
   }) => {
     const text = REPORT_TEXT[lang];
     const sent = await recordTelemetry(page.context());
-    // Another flow may post an invoice meanwhile, and none unposts one, so the open run's
-    // customers lie between the counts read before and after it.
+    // Another flow may post an invoice in this tenant meanwhile, and none unposts, closes or
+    // deletes one here, so the open run's customers lie between the counts read before and after it.
     const before = await exposedCustomers(page);
 
     // --- The launcher finds the coded report Acme's patch places, and Enter opens it ---
@@ -514,8 +514,10 @@ test.describe('report journeys', () => {
     await firstRow.locator('[role="gridcell"]').last().click();
     await expect(page).toHaveURL(/\/1\/list\/sales-invoice-lines#d=/);
     const line = page.locator('main tm-search-host [role="row"]:has([role="gridcell"]) a').first();
+    // The page takes `child` off its URL once the line shows, so the wait starts before the click.
+    const opened = page.waitForURL(/\/1\/sales-invoices\/\d+\?child=/);
     await line.click();
-    await expect(page).toHaveURL(/\/1\/sales-invoices\/\d+\?child=/);
+    await opened;
 
     // --- Back returns to the list, then to the studio of the saved report ---
     await page.goBack();

@@ -24,6 +24,7 @@ import {
   TmApiError,
   type TmEntityType,
   type TmId,
+  ɵTmClientMetadataStore,
   ɵTM_ROUTE_ERROR_VIEWS,
   ɵTmPageSkeleton,
   ɵTmRouteError,
@@ -44,7 +45,8 @@ import { TmChunkLoad } from './tm-chunk-load';
 //   3. replace the URL with the row's target: a held-jobs notice opens the
 //      user's jobs; a failed or confirmation-waiting job's notice opens the
 //      record that owns the job, else the job; any other notice its target,
-//      else the Notifications page.
+//      else the page its type names, else the Notifications page. A page
+//      the user may not open says so itself, as from any other link.
 // A row gone or hidden shows spec 0024 §11's not-found view in place, a
 // read that never reached the server the offline view with Try again, and
 // any other failure the error views' description of it.
@@ -116,6 +118,9 @@ export class TmNotificationOpenBody {
 
   /** The attention model, whose inbox holds the latest rows and marks them read. */
   readonly #attention = inject(TmAttention);
+
+  /** The client metadata, whose types may name a page. */
+  readonly #metadata = inject(ɵTmClientMetadataStore);
 
   /** The app's URLs. */
   readonly #urls = inject(TmUrls);
@@ -249,7 +254,12 @@ export class TmNotificationOpenBody {
         return owner;
       }
     }
-    return target ?? this.#urls.search('core.Notification');
+    if (target !== null) {
+      return target;
+    }
+    // A type that points at no record may name a page of the app instead.
+    const page = this.#metadata.current()?.notificationTypes.find((candidate) => candidate.key === type)?.targetPage;
+    return page === undefined ? this.#urls.search('core.Notification') : this.#urls.page(page);
   }
 
   /**

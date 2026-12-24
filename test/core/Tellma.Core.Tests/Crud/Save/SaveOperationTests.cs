@@ -358,6 +358,59 @@ namespace Tellma.Core.Tests.Crud.Save
         }
 
         [Fact]
+        public async Task A_child_row_the_hook_adds_never_takes_the_path_of_a_row_the_caller_sent()
+        {
+            Warm();
+            PsDocument document = New(-1, "A");
+            PsLine kept = new() { SubLines = [new PsSubLine(), new PsSubLine()] };
+
+            // The category is a temporary id no row of the payload defines: refused, at its row's path, after the hook.
+            PsLine alsoKept = new() { CategoryId = -7 };
+            document.Lines = [new PsLine(), kept, alsoKept];
+            _preprocess = static context =>
+            {
+                // --- The first line goes, one is added between those kept and one after them ---
+                List<PsLine> lines = context.Entities[0].Lines!;
+                lines.RemoveAt(0);
+                lines.Insert(1, new PsLine { CategoryId = -7, SubLines = [new PsSubLine()] });
+                lines.Add(new PsLine { CategoryId = -7 });
+
+                // --- Of a kept line's sub-lines the first goes, and one is added ahead of the other ---
+                List<PsSubLine> subLines = lines[0].SubLines!;
+                subLines.RemoveAt(0);
+                subLines.Insert(0, new PsSubLine());
+                return Task.CompletedTask;
+            };
+            List<string> paths = [];
+            _validation.Validate = context =>
+            {
+                foreach (PsLine line in context.Entities[0].Lines!)
+                {
+                    paths.Add(context.PathOf(line)!.ToString());
+                    paths.AddRange((line.SubLines ?? []).Select(subLine => context.PathOf(subLine)!.ToString()));
+                }
+
+                return Task.CompletedTask;
+            };
+
+            ValidationException refused = await RefusedAsync(document);
+
+            // Three lines were sent, so the added ones are the fourth and the fifth, wherever the hook put
+            // them; of the kept line's sub-lines two were sent, and of an added line's none.
+            Assert.Equal(
+                [
+                    "[0].Lines[1]", "[0].Lines[1].SubLines[2]", "[0].Lines[1].SubLines[1]",
+                    "[0].Lines[3]", "[0].Lines[3].SubLines[0]",
+                    "[0].Lines[2]",
+                    "[0].Lines[4]",
+                ],
+                paths);
+            Assert.Equal(
+                ["[0].Lines[2].CategoryId Entity.NotFound", "[0].Lines[3].CategoryId Entity.NotFound", "[0].Lines[4].CategoryId Entity.NotFound"],
+                Lines(refused).Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
         public async Task An_import_refuses_a_language_the_tenant_lacks_and_a_defaulted_value_the_hook_left_empty_is_required()
         {
             Warm();

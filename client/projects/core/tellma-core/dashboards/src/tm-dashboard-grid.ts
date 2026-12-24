@@ -34,7 +34,7 @@ import { TmAttention } from '@tellma/core/attention';
 
 import { ɵTM_DASHBOARD, type TmHeldTile } from './tm-dashboard-context';
 import { tmPrepareDashboards } from './tm-dashboard-setup';
-import { TmDashboardTile, type TmTileModel, type TmTileView } from './tm-dashboard-tile';
+import { TmDashboardTile, type TmTileModel } from './tm-dashboard-tile';
 import { tmTileList } from './tm-list-tiles';
 import { tmPackDashboard, type TmPlacement } from './tm-pack-dashboard';
 import { ɵtmTileResolver } from './tm-tile-resolver';
@@ -78,15 +78,6 @@ interface TmGridTile {
   /** Where it sits. */
   readonly placement: TmPlacement;
 }
-
-/** A tile's body state as the page context names it, before its body reports a run. */
-const STATUS: Readonly<Record<TmTileView, TmTileState['status']>> = {
-  loading: 'loading',
-  ready: 'ready',
-  error: 'error',
-  denied: 'denied',
-  unavailable: 'unavailable',
-};
 
 /**
  * A grid of dashboard widgets. Each widget's type renders its body inside
@@ -207,7 +198,8 @@ export class TmDashboardGrid {
         key: tile.key,
         title: tile.title,
         executedAt: view?.executedAt() ?? null,
-        status: view === undefined ? 'loading' : (view.run()?.status ?? STATUS[view.view()]),
+        // Before the body reports a run, the tile's own state, which the page context names alike.
+        status: view === undefined ? 'loading' : (view.run()?.status ?? view.view()),
         stale: view?.ɵstale() ?? false,
       };
     });

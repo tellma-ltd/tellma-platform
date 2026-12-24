@@ -11,17 +11,17 @@ import {
   Component,
   computed,
   DestroyRef,
-  DOCUMENT,
   ElementRef,
   inject,
   InjectionToken,
+  Injector,
   type Signal,
   type Type,
   untracked,
   viewChild,
   ViewContainerRef,
 } from '@angular/core';
-import { TmShortcuts, TmTelemetry, tmWithStrings } from '@tellma/core';
+import { ɵtmPressFailure, TmShortcuts, TmTelemetry, tmWithStrings } from '@tellma/core';
 import { TmCounter } from '@tellma/core-ui/counter';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { tmAriaKeyShortcuts, type TmKeys } from '@tellma/core-ui/keys';
@@ -42,8 +42,10 @@ import { tmRegisterInboxIcon } from './tm-inbox-icon';
 // browser is first idle after the button renders, and on the first hover or
 // focus, so a press finds it in memory and the panel opens in the press's
 // frame; a press that beats it opens the panel as soon as it lands, since
-// the host follows the model's open panel. The shortcuts toggle the same
-// way.
+// the host follows the model's open panel. A chunk that fails to load after a
+// press goes to the app's recovery, which loads the document again or says
+// why it does not; one that fails before any press stays quiet. The
+// shortcuts toggle the same way.
 
 /** What the panels' chunk exports. Internal. */
 export interface TmAttentionPanelsChunk {
@@ -128,12 +130,18 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
 
     /* Paint hover on the same full-height surface that receives pointer events.
        Isolation keeps this layer behind the icon and counter without escaping the button. */
-    button::before {
+    button::before,
+    button::after {
       position: absolute;
       z-index: -1;
       inset: var(--tm-app-bar-hit-inset, 0) 0;
       border-radius: inherit;
       content: '';
+    }
+
+    /* Lies over the contents and takes every press: a browser makes no click of one whose target leaves the page before the release, as the job ring may. */
+    button::after {
+      z-index: 1;
     }
 
     button:is(:hover, [aria-expanded='true'])::before {
@@ -153,7 +161,7 @@ export class TmAttentionButton {
   readonly #attention = inject(TmAttention);
   readonly #load = inject(TM_ATTENTION_PANELS_LOAD);
   readonly #telemetry = inject(TmTelemetry);
-  readonly #window = inject(DOCUMENT).defaultView;
+  readonly #injector = inject(Injector);
   /** The button's element. */
   private readonly buttonRef = viewChild.required<ElementRef<HTMLButtonElement>>('button');
   /** Where the panels' host is created. */
@@ -197,8 +205,7 @@ export class TmAttentionButton {
         { ...SHORTCUTS[this.#panel], scope: 'global', inFields: true, overModals: false, run: () => this.toggle('shortcut') },
         destroyRef,
       );
-      const idle = (run: () => void): unknown => (this.#window?.requestIdleCallback ? this.#window.requestIdleCallback(run) : setTimeout(run));
-      idle(() => this.preload());
+      (globalThis.requestIdleCallback ?? setTimeout)(() => this.preload());
     });
   }
 
@@ -220,11 +227,13 @@ export class TmAttentionButton {
       },
       (error: unknown) => {
         // Offline, or after a deploy removed the chunk: a panel the press
-        // opened closes again, so the next hover, focus or press tries again.
+        // opened closes again, so the next hover, focus or press tries again,
+        // and the press's failure is the app's to recover or to explain.
         this.#telemetry.error(error, { where: 'tm-attention-buttons' });
         this.#loading = null;
         if (untracked(this.#attention.open) === this.#panel) {
           this.#attention.toggle(this.#panel, 'click');
+          void ɵtmPressFailure(this.#injector, error);
         }
       },
     );

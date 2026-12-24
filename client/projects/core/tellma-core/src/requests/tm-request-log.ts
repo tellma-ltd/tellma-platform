@@ -180,13 +180,19 @@ export class TmAppRequestLog extends TmRequestLog {
     }
     // --- The outcome, toasted once ---
     const toasts = this.#injector.get(TmToasts);
-    const title = (key: 'copied' | 'copyFailed'): string => untracked(this.#injector.get(TmLocalization).ɵtext(`tm.diagnostics.${key}`));
+    const say = (copied: boolean): unknown =>
+      toasts.show({
+        tone: copied ? 'success' : 'error',
+        title: untracked(this.#injector.get(TmLocalization).ɵtext(copied ? 'tm.diagnostics.copied' : 'tm.diagnostics.copyFailed')),
+        duration: copied ? TM_TOAST_FEEDBACK_MS : 'sticky',
+        key: TOAST_KEY,
+      });
     written.then(
       () => {
-        toasts.show({ tone: 'success', title: title('copied'), duration: TM_TOAST_FEEDBACK_MS, key: TOAST_KEY });
+        say(true);
         this.#injector.get(TmTelemetry).event('tm.support.diagnostics-copied', { via: trigger });
       },
-      () => toasts.show({ tone: 'error', title: title('copyFailed'), duration: 'sticky', key: TOAST_KEY }),
+      () => say(false),
     );
   }
 

@@ -492,15 +492,15 @@ export {
 } from './src/routes/tm-route-error';
 // Try again after a lazy load that failed, which the entry points' views
 // share with the route host: a module reloads the document, anything else
-// loads again in place; not for app code.
-export { tmRetryInPlace as ɵtmRetryInPlace } from './src/app/tm-chunk-error';
+// loads again in place; and whether that reload would lose work; not for app code.
+export { tmReloadSafety as ɵtmReloadSafety, tmRetryInPlace as ɵtmRetryInPlace } from './src/app/tm-chunk-error';
 // A scrolling region the keyboard always reaches, which the shell's main and
 // the details page's band share; not for app code.
 export { tmScrollReach as ɵtmScrollReach } from './src/app/tm-scroll-reach';
 // What a lazy load that failed shows: the update check, then the one-time
 // recovery reload of a lost script, else the offline view; and the recovery
 // itself, which a test replaces; not for app code.
-export { tmChunkFailure as ɵtmChunkFailure, TmChunkRecovery as ɵTmChunkRecovery } from './src/app/tm-chunk-recovery';
+export { tmChunkFailure as ɵtmChunkFailure, TmChunkRecovery as ɵTmChunkRecovery, tmPressFailure as ɵtmPressFailure } from './src/app/tm-chunk-recovery';
 export type { TmRouteDataInternal as ɵTmRouteDataInternal } from './src/routes/tm-routes';
 export {
   TM_DRAFT_KEY_PREFIX as ɵTM_DRAFT_KEY_PREFIX,

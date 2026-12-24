@@ -20,6 +20,7 @@ import {
 import type { TmEntityDescriptor, TmPropertyDescriptor } from '@tellma/core';
 
 import type { TmDetailsMode } from './tm-details-context';
+import { TM_SERVER_WRITTEN } from './tm-details-model';
 
 // The platform schema (spec 0031 §7.1): what the metadata knows, as Signal
 // Forms rules over the wire-shaped record and, through applyEach, over
@@ -51,9 +52,6 @@ export interface TmDetailsSchemaOptions {
   /** The descriptor of a child collection's entity, by name; a collection whose entity it does not give takes no rules. */
   readonly child?: (entity: string) => TmEntityDescriptor | undefined;
 }
-
-/** The ownerships the server, the database or a derivation writes. */
-const SERVER_WRITTEN: ReadonlySet<string> = new Set(['server-owned', 'derived', 'database-owned']);
 
 /** No uploads in flight. */
 const NO_UPLOADS: { readonly running: Signal<ReadonlySet<string>> } = { running: signal<ReadonlySet<string>>(new Set()).asReadonly() };
@@ -159,7 +157,7 @@ function entityRules(p: SchemaPathTree<unknown>, descriptor: TmEntityDescriptor,
  */
 function propertyRules(path: SchemaPath<unknown>, property: TmPropertyDescriptor, options: TmDetailsSchemaOptions): void {
   // --- Read-only: what the client never writes, and a write-once value once created ---
-  if (SERVER_WRITTEN.has(property.ownership)) {
+  if (TM_SERVER_WRITTEN.has(property.ownership)) {
     readonly(path);
     return;
   }

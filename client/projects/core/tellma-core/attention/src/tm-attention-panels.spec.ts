@@ -6,7 +6,7 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TestBed } from '@angular/core/testing';
-import { type TmInboxRunningJob, TmLeader, TmPageActions, TmPageContexts, TmSupport } from '@tellma/core';
+import { type TmInboxRunningJob, TmLeader, TmPageActions, TmPageContexts, TmSupport, ɵTmChunkRecovery } from '@tellma/core';
 import {
   TmBellPanelHarness,
   tmFakeAssignmentsSummary,
@@ -17,8 +17,8 @@ import {
 import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { provideTellmaIcons, type TmIconSource } from '@tellma/core-ui/icon';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
-import type {} from '@vitest/browser-playwright';
-import { cdp, page } from 'vitest/browser';
+import { TmToasts } from '@tellma/core-ui/toast';
+import { page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
 import { TM_ATTENTION_PANELS_LOAD } from './tm-attention-buttons';
@@ -33,6 +33,7 @@ import {
 } from '../../src/attention/tm-attention.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmAnimationsEnded, tmEndInset, tmGapOf, tmSpaceBetween } from '../../src/routes/tm-layout.testing.util';
+import { tmPressAt } from '../../src/routes/tm-press.testing.util';
 
 // The bell's and the tray's panels in a whole test app entered into tenant
 // 17, through the app bar's buttons and their shortcuts: the badges from
@@ -186,28 +187,6 @@ function assignmentLink(id: number): HTMLElement | null {
   return document.querySelector<HTMLElement>(`tm-tray-panel [data-tm-id="${id}"] [data-tm-row-control]`);
 }
 
-/** Presses the middle of an element with a mouse or a finger, through the browser's own input, and returns the release at the same place. */
-async function pressAt(element: Element, input: 'mouse' | 'touch'): Promise<() => Promise<void>> {
-  // The browser takes the outer page's coordinates, where the runner draws the test's frame, scaled to fit.
-  const box = element.getBoundingClientRect();
-  const frame = window.frameElement!.getBoundingClientRect();
-  const scale = frame.width / window.innerWidth;
-  const x = frame.x + (box.x + box.width / 2) * scale;
-  const y = frame.y + (box.y + box.height / 2) * scale;
-  const mouse = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased'): Promise<unknown> =>
-    cdp().send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
-  const touch = (type: 'touchStart' | 'touchEnd'): Promise<unknown> => cdp().send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ x, y }] : [] });
-  if (input === 'mouse') {
-    await mouse('mouseMoved');
-    await mouse('mousePressed');
-  } else {
-    await touch('touchStart');
-  }
-  return async () => {
-    await (input === 'mouse' ? mouse('mouseReleased') : touch('touchEnd'));
-  };
-}
-
 /** The heading focus falls back to: the panel's heading from lg, the panel itself in the drawer. */
 function fallbackOf(name: 'bell' | 'tray', width: number): Element {
   return width >= 992 ? panelOf(name).querySelector('.tm-attention-panel__heading')! : panelOf(name);
@@ -247,6 +226,22 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => document.querySelector('tm-bell-panel') === null, "the bell's panel closes");
       expect(rig.attention.open()).toBeNull();
       expect(button('bell').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('open their panel for a press during which the job ring leaves', async () => {
+      // The design tokens, which give the ring its stroke.
+      onTestFinished(tmUseTokens());
+      const rig = await setUp();
+      await rig.put('inbox', inbox([job(1, 'Running', 0)]));
+      await tmSettle();
+      const ring = button('bell').querySelector('tm-progress-ring')!;
+
+      // On the ring's stroke, at its top; its middle is the icon's.
+      const lift = await tmPressAt(ring, 'mouse', 0.03);
+      await rig.put('inbox', inbox());
+      await tmSettleUntil(() => !ring.isConnected, 'the ring leaves');
+      await lift();
+      await tmSettleUntil(() => rig.attention.open() === 'bell', 'the panel opens');
     });
 
     it("keep a feature's own icons through the arrivals, the buttons and both panels, which add only names the app lacks", async () => {
@@ -696,6 +691,33 @@ describe("the bell's and the tray's panels", () => {
       await tmSettleUntil(() => document.querySelector('tm-bell-panel') !== null, "the bell's panel opens");
       expect(attention.open()).toBe('bell');
     });
+
+    for (const panel of ['bell', 'tray'] as const) {
+      it(`asks for the recovery on a press of the ${panel} whose panel is lost, never for its preloads, and says why when it is refused`, async () => {
+        const lost = new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js');
+        const load = vi.fn(() => Promise.reject(lost));
+        const reload = vi.fn(() => false);
+        await tmAttentionRig({}, {}, [
+          { provide: TM_ATTENTION_PANELS_LOAD, useValue: load },
+          { provide: ɵTmChunkRecovery, useValue: { reload, ɵlanded: () => undefined } },
+        ]);
+        const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+        // --- The idle loads of both buttons and a hover's fail quietly ---
+        await tmSettleUntil(() => load.mock.calls.length >= 2, 'the idle loads fail');
+        await tmSettle();
+        button(panel).dispatchEvent(new PointerEvent('pointerenter'));
+        await tmSettle();
+        expect(reload).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+
+        button(panel).click();
+        await tmSettleUntil(() => show.mock.calls.length > 0, 'the toast shows');
+        expect(reload).toHaveBeenCalledExactlyOnceWith(lost, 'lazy');
+        expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tone: 'warning', title: "You're offline", duration: 'sticky' }));
+        expect(button(panel).getAttribute('aria-expanded')).toBe('false');
+      });
+    }
+
     it('shows each notification as a link to its open route, with an export\'s Download, its time and Clear', async () => {
       const rig = await setUp();
       await rig.put('inbox', inbox());
@@ -945,7 +967,7 @@ describe("the bell's and the tray's panels", () => {
         // The top row, which the panel shows whole in an unscrolled list at every size.
         const pressed = assignmentLink(5)!;
         const top = pressed.getBoundingClientRect().top;
-        let release = await pressAt(pressed, input);
+        let release = await tmPressAt(pressed, input);
         await rig.put('assignments', assigned(6, 5, 4, 3, 2));
         await tmSettle();
         expect(assignmentLink(6)!.getBoundingClientRect().top).toBeCloseTo(top, 0);
@@ -956,7 +978,7 @@ describe("the bell's and the tray's panels", () => {
         expect(rig.attention.open()).toBe('tray');
 
         // --- With no copy between, the same press opens the row there ---
-        release = await pressAt(assignmentLink(6)!, input);
+        release = await tmPressAt(assignmentLink(6)!, input);
         await release();
         await tmSettleUntil(() => rig.attention.open() === null, 'the panel closes');
         expect(rig.router.url).toBe('/17/centers/106');

@@ -141,15 +141,15 @@ export class TmArrivalToasts {
     const id = row['id'];
     const argumentsJson = textOf(row, 'argumentsJson') ?? null;
     const { title, detail } = this.#text.notification(type, argumentsJson)();
-    const declared = this.#metadata.current()?.notificationTypes.find((candidate) => candidate.key === type)?.severity;
-    const severity = (textOf(row, 'severity') as TmNotificationSeverity | undefined) ?? declared ?? 'Info';
+    const declared = this.#metadata.current()?.notificationTypes.find((candidate) => candidate.key === type);
+    const severity = (textOf(row, 'severity') as TmNotificationSeverity | undefined) ?? declared?.severity ?? 'Info';
     const urls = this.#urls.forTenant(tenantId);
-    // The panel row's activation: an export downloads its file; any other notice with a target opens through its route.
+    // The panel row's activation: an export downloads its file; any other notice with a target, or a page of its type's, opens through its route.
     const fileId = type === 'core.export.ready' ? tmIcuArguments(argumentsJson)?.['fileId'] : undefined;
     const action =
       typeof fileId === 'number'
         ? { label: this.#string('download'), run: () => this.#download(urls.blob('export-file', fileId, { download: true })) }
-        : textOf(row, 'targetResource') !== undefined && row['targetId'] !== undefined && row['targetId'] !== null
+        : (textOf(row, 'targetResource') !== undefined && row['targetId'] !== undefined && row['targetId'] !== null) || declared?.targetPage !== undefined
           ? { label: this.#string('view'), run: () => this.#go(urls.page(`notifications/${String(id)}/open`)) }
           : undefined;
     this.#show('notification', {

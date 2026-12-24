@@ -12,7 +12,7 @@ import type { TmDetailsDraft, TmEntityDescriptor, TmId, TmJson, TmJsonObject } f
 // descriptors, so the unit tests read them without a page.
 
 /** The ownerships a write never sends: the server or the database writes them, or they are derived. */
-const SERVER_WRITTEN: ReadonlySet<string> = new Set(['server-owned', 'database-owned', 'derived']);
+export const TM_SERVER_WRITTEN: ReadonlySet<string> = new Set(['server-owned', 'database-owned', 'derived']);
 
 /** The ownerships a new record's values may set. */
 const CLIENT_WRITTEN: ReadonlySet<string> = new Set(['editable', 'write-once']);
@@ -86,7 +86,7 @@ export function tmDetailsComplete(
     }
     let changed = false;
     const completed = rows.map((row) => {
-      if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+      if (!tmIsJsonObject(row)) {
         return row;
       }
       const next = tmDetailsComplete(row, target, childDescriptor, child.parentKey);
@@ -127,7 +127,7 @@ export function tmDetailsSaveBody(
     if (!Array.isArray(rows) || target === undefined) {
       continue;
     }
-    const sent = rows.map((row) => (row !== null && typeof row === 'object' && !Array.isArray(row) ? tmDetailsSaveBody(row, target, childDescriptor) : row));
+    const sent = rows.map((row) => (tmIsJsonObject(row) ? tmDetailsSaveBody(row, target, childDescriptor) : row));
     if (sent.some((row, index) => row !== rows[index])) {
       body = { ...body, [child.json]: sent };
     }
@@ -162,10 +162,10 @@ export function tmDetailsCloneStrip(
   // A child row takes its fresh id before its own children do, so the ids
   // run in reading order down the whole tree.
   const strip = (row: Record<string, TmJson>, entity: TmEntityDescriptor, id?: number): void => {
-    const key = jsonOf(entity, entity.key.property);
+    const key = tmJsonNameOf(entity, entity.key.property);
     delete row[key];
     for (const property of entity.properties) {
-      if (SERVER_WRITTEN.has(property.ownership)) {
+      if (TM_SERVER_WRITTEN.has(property.ownership)) {
         delete row[property.json];
       } else if (property.blob !== undefined && property.json in row) {
         row[property.json] = null;
@@ -180,9 +180,9 @@ export function tmDetailsCloneStrip(
         continue;
       }
       const target = childDescriptor(child.entity);
-      const parentKey = jsonOf(target, child.parentKey);
+      const parentKey = tmJsonNameOf(target, child.parentKey);
       for (const item of rows) {
-        if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+        if (tmIsJsonObject(item)) {
           const childRow = item as Record<string, TmJson>;
           delete childRow[parentKey];
           strip(childRow, target, --next);
@@ -205,8 +205,18 @@ export function tmDetailsCloneStrip(
  * @param name - The property's name, such as `CustomerId`.
  * @returns The wire name, such as `customerId`.
  */
-function jsonOf(entity: TmEntityDescriptor, name: string): string {
+export function tmJsonNameOf(entity: TmEntityDescriptor, name: string): string {
   return entity.property(name)?.json ?? name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+/**
+ * Whether a value is an object with members: neither `null` nor an array.
+ *
+ * @param value - The value.
+ * @returns True for one.
+ */
+export function tmIsJsonObject(value: unknown): value is TmJsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
@@ -253,15 +263,7 @@ export function tmDetailsDraftFate(stored: TmJson | undefined, route: { readonly
     return { fate: 'none' };
   }
   const draft = stored as Partial<Record<keyof TmDetailsDraft, unknown>>;
-  const readable =
-    typeof stored === 'object' &&
-    !Array.isArray(stored) &&
-    draft.v === 1 &&
-    typeof draft.contract === 'string' &&
-    draft.model !== null &&
-    typeof draft.model === 'object' &&
-    !Array.isArray(draft.model);
-  if (!readable) {
+  if (!tmIsJsonObject(stored) || draft.v !== 1 || typeof draft.contract !== 'string' || !tmIsJsonObject(draft.model)) {
     return { fate: 'discard' };
   }
   const resumed = { fate: 'apply', draft: stored as unknown as TmDetailsDraft } as const;
@@ -311,9 +313,9 @@ export function tmDetailsRefused(extras: Readonly<Record<string, TmJson>>, id: T
     return NONE;
   }
   for (const row of rows) {
-    if (row !== null && typeof row === 'object' && !Array.isArray(row) && String(row['id']) === String(id)) {
+    if (tmIsJsonObject(row) && String(row['id']) === String(id)) {
       const refused = row['refused'];
-      return refused !== null && typeof refused === 'object' && !Array.isArray(refused) ? (refused as Readonly<Record<string, string>>) : NONE;
+      return tmIsJsonObject(refused) ? (refused as Readonly<Record<string, string>>) : NONE;
     }
   }
   return NONE;

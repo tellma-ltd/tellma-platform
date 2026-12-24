@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Injectable } from '@angular/core';
-import type { TmReportDocument, TmReportKind, TmReportParameter, TmReportResult } from '@tellma/core';
+import type { TmReportDocument, TmReportParameter, TmReportResult } from '@tellma/core';
 
 import type { ɵTmStudioList } from './tm-studio-model';
 
@@ -32,10 +32,10 @@ export interface ɵTmStudioHandoffEntry {
   readonly rails: ɵTmStudioRails;
   /** Whether the preview runs as the definition changes. */
   readonly autoPreview: boolean;
-  /** Each report type's document blocks, as the session kept them, the saved type's among them. */
-  readonly kindTerms: Readonly<Partial<Record<TmReportKind, TmReportDocument>>>;
+  /** The document, with the block of each report type the session kept, the saved type's among them. */
+  readonly document: TmReportDocument;
   /** The parameter cards' settings for names no expression holds any more, by name ignoring case. */
-  readonly parameterCards: Readonly<Record<string, TmReportParameter>>;
+  readonly parameterCards: ReadonlyMap<string, TmReportParameter>;
   /** The open item, as its list and index, or `null`. */
   readonly openItem: { readonly list: ɵTmStudioList; readonly index: number } | null;
   /** The preview's last result, which the edit studio holds; `undefined` when none ran. */

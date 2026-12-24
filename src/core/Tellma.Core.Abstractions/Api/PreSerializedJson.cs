@@ -17,10 +17,13 @@ namespace Tellma.Core.Abstractions.Api
     ///     <para>
     ///         Only the platform builds one, from bytes it serialized itself under
     ///         <see cref="TellmaJson.Options" />, so the bytes are written without being validated
-    ///         again. A contract description describes the member as <typeparamref name="T" />, the
-    ///         shape its bytes have.
+    ///         again. A contract description and the web surface's OpenAPI document describe the
+    ///         member as <typeparamref name="T" />, the shape its bytes have.
     ///     </para>
-    ///     <para>A JSON schema describes the member as any value.</para>
+    ///     <para>
+    ///         A JSON schema exported from the serializer's own options describes the member as any
+    ///         value, since the exporter cannot see through the converter.
+    ///     </para>
     /// </remarks>
     /// <typeparam name="T">The type the bytes are the JSON of.</typeparam>
     [JsonConverter(typeof(PreSerializedJsonConverterFactory))]

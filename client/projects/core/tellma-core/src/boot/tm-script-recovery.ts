@@ -31,7 +31,9 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 //   - route: a route's chunk, on the document's first or a later navigation
 //     (TmNavigationFailure in tm-app.ts, and the route host);
 //   - lazy: a chunk inside a page (the chunk-error views, and TmErrorHandler for
-//     a `@defer` block without an `@error` block, through tmChunkFailure).
+//     a `@defer` block without an `@error` block, through tmChunkFailure), or
+//     one a press needed for a panel, menu or dialog of the shell, which
+//     tmPressFailure hears of, never a preload's.
 // Under the CSP no inline script runs, so each of tm-boot.js and the main
 // bundle can only hear the other's loss. When every first-party script is
 // lost, nothing runs to recover: the page stays blank until the user reloads.
@@ -60,7 +62,7 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 // view, or the page the boot script drew). In the app no reload runs while
 // a write is in flight, or while the page or a dialog over it holds unsaved
 // changes, as its context's state or form says; those show the chunk-error
-// view, whose Try again reloads on the user's press.
+// view, or a press's toast, whose Try again reloads on the user's press.
 //
 // The report. Each reload is reported once, as `tm.sw.recovery-reload` with
 // the lost file's kind and whether the reloaded document loaded: it did

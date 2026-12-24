@@ -120,7 +120,7 @@ namespace Tellma.Core.Tests.Crud.Writes
         public string Code { get; set; } = null!;
     }
 
-    /// <summary>The model's long-keyed row, whose deletes compare no stamps.</summary>
+    /// <summary>The model's long-keyed row.</summary>
     [Table("Bigs", Schema = "pw")]
     [TableType]
     public class PwBig : TopLevelEntity<long>

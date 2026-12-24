@@ -57,7 +57,7 @@ export function tmTileList(type: string, attention: TmAttention, urls: TmTenantU
   const count = computed(() => {
     const summary = attention.assignments();
     const value = list === 'to-me' ? summary?.open : summary?.openByMe;
-    return value ? value : null;
+    return value || null;
   });
   // While the server routes no assignments there is no page to view them all on.
   const routed = !!entities.summary('core.Assignment')?.segment;

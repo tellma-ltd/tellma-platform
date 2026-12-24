@@ -71,6 +71,23 @@ test.describe('the shell by keyboard', () => {
     await expect(skip).toBeFocused();
     await expect(skip).toBeVisible();
 
+    // A press on it, as a voice control sends, reaches it and no button of
+    // the bar under it, on a phone's bar too.
+    const size = page.viewportSize()!;
+    for (const width of [size.width, 390]) {
+      await page.setViewportSize({ ...size, width });
+      await expect
+        .poll(() =>
+          skip.evaluate((link) => {
+            const { x, y, width, height } = link.getBoundingClientRect();
+            return document.elementFromPoint(x + width / 2, y + height / 2) === link;
+          }),
+        )
+        .toBe(true);
+    }
+
+    await page.setViewportSize(size);
+    await expect(skip).toBeFocused();
     await page.keyboard.press('Enter');
     // The focus is in the page now, past the app bar and the pinned bar.
     await expect

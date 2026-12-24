@@ -605,7 +605,13 @@ export class ɵTmShareDialogBody {
     );
   });
 
-  /** "431 people, 12 of them can't read Sales invoice lines"; on a dashboard, who can't see each securable's tiles, one securable after another. */
+  /**
+   * "431 people, 12 of them can't read Sales invoice lines"; on a dashboard,
+   * who can't see each securable's tiles, one securable after another. When
+   * a grant's filter reads the current user, the server counts only those
+   * another grant reaches: they are confirmed viewers, and others may have
+   * access.
+   */
   protected readonly total: Signal<string> = computed(() => {
     const audience = this.audience();
     if (audience === null) {
@@ -616,8 +622,10 @@ export class ɵTmShareDialogBody {
     const parts = audience.cannotRead.flatMap((n, index) =>
       n > 0 && data[index] !== undefined ? [this.text(key, { n: this.#l10n.formatNumber(n), data: data[index] })] : [],
     );
-    const people = this.text('audience.people', { total: audience.total });
-    return parts.length === 0 ? people : [people, parts.join(this.text('audience.dataSeparator'))].join(', ');
+    return this.text(audience.grants.some((grant) => grant.dependsOnViewer) ? 'audience.confirmed' : 'audience.people', {
+      total: audience.total,
+      lacking: parts.length === 0 ? '' : `, ${parts.join(this.text('audience.dataSeparator'))}`,
+    });
   });
 
   /** Every listed member's row. */

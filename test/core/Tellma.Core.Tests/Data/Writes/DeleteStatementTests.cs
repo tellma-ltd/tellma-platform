@@ -3,11 +3,14 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient.Server;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using System.Data;
 using System.Diagnostics.Metrics;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Queryex;
@@ -260,6 +263,58 @@ namespace Tellma.Core.Tests.Data.Writes
         }
 
         [Fact]
+        public void A_long_key_compares_its_stamps_through_the_big_stamp_list()
+        {
+            DataBatch batch = _harness.Batch(BatchPurpose.Persist);
+            const long id = int.MaxValue + 1L;
+
+            _ = batch.Delete(new DeleteSpec<Ledger>.ByIds([id, 4L], null, null, [DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddTicks(1)]));
+
+            // --- The capture joins the stamp list for its ids ---
+            Assert.Equal(2, batch.Statements.Count);
+            Assert.Equal(
+                """
+                DECLARE @tb0_keys TABLE ([Id] bigint PRIMARY KEY);
+                INSERT INTO @tb0_keys ([Id])
+                SELECT t.[Id] FROM [sv].[Ledgers] AS t WITH (UPDLOCK, ROWLOCK) JOIN @tb0_t0 AS s ON s.[Id] = t.[Id];
+                SELECT s.[Id] FROM @tb0_t0 AS s WHERE s.[Id] NOT IN (SELECT [Id] FROM @tb0_keys);
+                IF @@ROWCOUNT > 0 THROW 50404, N'Entity.NotFound', 1;
+
+                """,
+                batch.Statements[0].Text,
+                ignoreLineEndingDifferences: true);
+
+            // --- The delete compares the list's stamps before it deletes ---
+            Assert.Equal(
+                """
+                DECLARE @tb1_conflicts TABLE ([Id] bigint PRIMARY KEY);
+                INSERT INTO @tb1_conflicts ([Id]) SELECT t.[Id] FROM [sv].[Ledgers] AS t JOIN @tb0_t0 AS s ON s.[Id] = t.[Id] WHERE t.[ModifiedAt] <> s.[ModifiedAt];
+                IF EXISTS (SELECT 1 FROM @tb1_conflicts)
+                BEGIN
+                    SELECT c.[Id], 'C' AS [Reason], t.[ModifiedAt], t.[ModifiedById], u.[Name1], u.[Name2], u.[Name3]
+                    FROM @tb1_conflicts AS c JOIN [sv].[Ledgers] AS t ON t.[Id] = c.[Id] LEFT JOIN [core].[Users] AS u ON u.[Id] = t.[ModifiedById];
+                    DECLARE @tb1_msg nvarchar(2048) = N'{"count":' + CAST((SELECT COUNT(*) FROM @tb1_conflicts) AS nvarchar(10))
+                        + N',"conflicts":[' + ISNULL((SELECT STRING_AGG(CAST([Id] AS nvarchar(20)), ',') WITHIN GROUP (ORDER BY [Id]) FROM (SELECT TOP (50) [Id] FROM @tb1_conflicts ORDER BY [Id]) AS c), N'')
+                        + N'],"missing":[]}';
+                    THROW 50409, @tb1_msg, 1;
+                END;
+                DELETE t
+                OUTPUT deleted.[Id]
+                FROM [sv].[Ledgers] AS t WHERE t.[Id] IN (SELECT [Id] FROM @tb0_keys);
+
+                """,
+                batch.Statements[1].Text,
+                ignoreLineEndingDifferences: true);
+
+            // --- The parameter's type and rows: 64-bit ids, each with its stamp's seven digits ---
+            SqlParameter list = Assert.Single(batch.Statements[0].Parameters).Create();
+            Assert.Equal(_harness.Executor.Binder.Binding(typeof(BigIdStampList)).TypeName, list.TypeName);
+            Assert.Equal(
+                [(id, DateTimeOffset.UnixEpoch), (4L, DateTimeOffset.UnixEpoch.AddTicks(1))],
+                Assert.IsAssignableFrom<IEnumerable<SqlDataRecord>>(list.Value).Select(static record => (record.GetInt64(0), record.GetDateTimeOffset(1))));
+        }
+
+        [Fact]
         public void A_sibling_with_a_blob_column_is_deleted_before_its_owner_and_its_blobs_captured()
         {
             // The sibling's table belongs to another stack: the delete still needs no authority over it.
@@ -390,7 +445,8 @@ namespace Tellma.Core.Tests.Data.Writes
 
             _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<Crate>.ByIds([1, 2], null, null, [DateTimeOffset.UnixEpoch])));
             _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<Crate>.ByIds([1], null, null, [null])));
-            _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<Ledger>.ByIds([1L], null, null, [DateTimeOffset.UnixEpoch])));
+            _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<Ledger>.ByIds([1L, 2L], null, null, [DateTimeOffset.UnixEpoch])));
+            _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<Ledger>.ByIds([1L], null, null, [null])));
             _ = Assert.Throws<ArgumentException>(() => batch.Delete(new DeleteSpec<CrateExtra>.ByIds([1], null, null, [DateTimeOffset.UnixEpoch])));
             Assert.Empty(batch.Statements);
         }

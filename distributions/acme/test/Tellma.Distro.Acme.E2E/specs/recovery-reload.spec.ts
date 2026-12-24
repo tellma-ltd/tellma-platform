@@ -7,6 +7,14 @@ import type { Page, Route } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
+import { attentionButton, attentionPanel } from '../support/attention';
+import {
+  DASHBOARD,
+  deleteDashboards,
+  saveSalesOverview,
+  tilesSettled,
+} from '../support/dashboards';
+import { openTenant } from '../support/details';
 
 // The recovery reload (spec 0024 §4.4): a script the service worker fails
 // to answer while the browser is online, with no newer version to blame,
@@ -22,7 +30,11 @@ import { expect, test } from '../support/acme';
 // the bug can: the check then cannot ask the worker, and a probe past the
 // worker finds the server in reach, so the document still reloads once. A
 // third loses the code of one panel of a page that otherwise loaded, whose
-// place would stay empty with nothing to say so.
+// place would stay empty with nothing to say so. A fourth loses the bell's
+// panel, which the app loads ahead of any press: that load's failure stays
+// quiet, and the press that then finds no panel reloads the document once. A
+// fifth loses the one chunk every report tile of a dashboard shares: the
+// tiles fail together, and the document reloads once for all of them.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -105,6 +117,12 @@ function dropUnloadedChunks(page: Page): Promise<number> {
 
 /** A class name only the studio's Definition panel holds, which finds its file. */
 const DEFINITION_MARKER = 'tm-studio-definition__';
+
+/** The compiled definition of the bell's panel, which marks the chunk that holds it. */
+const BELL_MARKER = 'selectors:[["tm-bell-panel"]]';
+
+/** The compiled definition of a report tile's body, which marks the chunk that holds it. */
+const TILE_MARKER = 'selectors:[["tm-report-widget"]]';
 
 /**
  * Drops from the worker's caches the chunks that hold a text.
@@ -329,5 +347,106 @@ test.describe('the recovery reload', () => {
     expect(navigations).toBe(2);
     expect(aborted.length).toBeGreaterThan(0);
     await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+  });
+
+  test("reloads once when the bell is pressed after its panel's code was lost, and never for the load ahead of the press", async ({
+    page,
+    text,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await warmUp(page, '/1/customers');
+    await page.goto('/1/customers');
+    await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(await recoveryMark(page)).toBeNull();
+
+    // --- The worker's fetch of the panel's chunk fails with ERR_ABORTED until the reload starts ---
+    let failing = true;
+    const aborted: string[] = [];
+    await page.context().route(
+      (url) => CHUNK.test(url.pathname),
+      (route: Route) => {
+        if (!failing) {
+          return route.fallback();
+        }
+        aborted.push(route.request().url());
+        return route.abort('aborted');
+      },
+    );
+    expect(await dropChunksWith(page, BELL_MARKER)).toBe(1);
+    // A document of its own, which loads the panel's chunk ahead of any press: it fails, and nothing says so.
+    let navigations = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        navigations++;
+        failing = navigations < 2;
+      }
+    });
+    await page.goto('/1/customers');
+    await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+    await expect.poll(() => aborted.length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(page.locator('.tm-toast')).toHaveCount(0);
+    expect(navigations).toBe(1);
+
+    // --- The press: one reload, after which the bell opens ---
+    await attentionButton(page, 'bell').click();
+    await expect.poll(() => navigations, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+    await attentionButton(page, 'bell').click();
+    await expect(attentionPanel(page, 'bell')).toBeVisible();
+    expect(navigations).toBe(2);
+  });
+
+  test('reloads once when the chunk every report tile of a dashboard shares is lost, and shows its reports', async ({
+    page,
+    cast,
+  }) => {
+    const client = await openTenant(page, cast.admin);
+    const saved = await saveSalesOverview(page, client);
+    try {
+      // The dashboard once, so the device has seen its chunks; then a new document of it, below.
+      const url = `/1/dashboards/${saved.id}?p.Year=2024`;
+      await page.goto(url);
+      await tilesSettled(page);
+      await page.waitForLoadState('networkidle');
+      expect(await recoveryMark(page)).toBeNull();
+
+      // --- The worker's fetch of the tiles' chunk fails with ERR_ABORTED until the reload starts ---
+      let failing = true;
+      const aborted: string[] = [];
+      await page.context().route(
+        (address) => CHUNK.test(address.pathname),
+        (route: Route) => {
+          if (!failing) {
+            return route.fallback();
+          }
+          aborted.push(route.request().url());
+          return route.abort('aborted');
+        },
+      );
+      expect(await dropChunksWith(page, TILE_MARKER)).toBe(1);
+      // The dashboard's own document is the first navigation; the reload is the second.
+      let navigations = 0;
+      page.on('request', (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+          navigations++;
+          failing = navigations < 2;
+        }
+      });
+      await page.goto(url, { waitUntil: 'commit' });
+
+      // --- One reload for the two report tiles, which lands on the dashboard with its reports ---
+      await expect.poll(() => navigations, { timeout: 20_000 }).toBe(2);
+      await tilesSettled(page);
+      await expect(page.locator(`${DASHBOARD.tile} tm-report-widget`)).toHaveCount(2);
+      await expect(page.locator('tm-route-error')).toHaveCount(0);
+      expect(navigations).toBe(2);
+      expect(aborted.length).toBeGreaterThan(0);
+      await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+    } finally {
+      await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+      await deleteDashboards(page, client, [saved.id]);
+    }
   });
 });

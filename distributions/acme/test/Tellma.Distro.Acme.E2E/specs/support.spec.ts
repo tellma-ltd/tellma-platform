@@ -125,10 +125,10 @@ test.describe('support', () => {
     await signInAs(page, cast[SUPPORT_SENDER[lang]]);
 
     // --- Run review fails with a server error, whose dialog offers Report this problem ---
-    // The fake goes in before the page loads, which reads no customers until Run review. Chromium can
+    // The fake goes in before the page loads, which runs no report until Run review. Chromium can
     // miss a read from a page that the fresh service worker claimed just before the route was added,
     // and the run then reaches the server.
-    const stop = await fakeProblem(page, 'web/customers/query', {
+    const stop = await fakeProblem(page, 'web/acme-reports/credit-exposure', {
       status: 500,
       code: 'server.internal',
       title: 'Internal error.',

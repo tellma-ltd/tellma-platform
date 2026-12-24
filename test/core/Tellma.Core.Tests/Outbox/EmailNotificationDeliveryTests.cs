@@ -60,6 +60,12 @@ namespace Tellma.Core.Tests.Outbox
         private static readonly NotificationRequest Shipped = new(
             "fixture.shipment.shipped", [1, 2, 3, 4], JsonSerializer.SerializeToElement(new { number = "SO-7" }), "fixture.Shipment", 42, null, null);
 
+        /// <summary>A notification that points at no record, of a type that names a page.</summary>
+        private static readonly NotificationRequest Digest = new("fixture.shipments.late", [1], null, null, null, null, null);
+
+        /// <summary>A notification that points at no record, of a type that names no page.</summary>
+        private static readonly NotificationRequest Closed = new("fixture.warehouse.closed", [1], null, null, null, null, null);
+
         /// <summary>The metrics the localizer factory's meter comes from, and the logs the channel writes.</summary>
         private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().AddLogging().AddFakeLogging().BuildServiceProvider();
 
@@ -149,6 +155,20 @@ namespace Tellma.Core.Tests.Outbox
             Assert.Contains("<p>Tom &amp; &lt;Jerry&gt;<br>Shipped</p>", message.HtmlBody, StringComparison.Ordinal);
             Assert.Contains("href=\"https://app.test/7/fixture.Shipment/42\"", message.HtmlBody, StringComparison.Ordinal);
             Assert.StartsWith("Tom & <Jerry>\nShipped\n\n", message.TextBody, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_notification_that_points_at_no_record_links_to_the_page_its_type_names_or_to_the_tenant()
+        {
+            NotificationRecipient[] recipients = [Recipient(1, "Ada", "ada@example.com", null, English)];
+            await Channel().DeliverAsync(_host, Digest, recipients, TestContext.Current.CancellationToken);
+            await Channel().DeliverAsync(_host, Closed, recipients, TestContext.Current.CancellationToken);
+
+            EmailEnqueueRequest[] requests = [.. _outbox.Calls.Select(static call => Assert.Single(call.Requests))];
+            Assert.Contains("\nOpen: https://app.test/7/shipments/late\n", requests[0].Message.TextBody, StringComparison.Ordinal);
+            Assert.Contains("href=\"https://app.test/7/shipments/late\"", requests[0].Message.HtmlBody, StringComparison.Ordinal);
+            Assert.Contains("\nOpen: https://app.test/7\n", requests[1].Message.TextBody, StringComparison.Ordinal);
+            Assert.All(requests, static request => Assert.Equal((null, null), (request.RegardingEntity, request.RegardingId)));
         }
 
         [Fact]
@@ -251,6 +271,11 @@ namespace Tellma.Core.Tests.Outbox
                 _renderer,
                 localizers,
                 new Links(),
+                new NotificationTypeRegistry([
+                    new NotificationTypeDescriptor(Shipped.Type, "fixture", Mutable: true, Shipped.TargetResource),
+                    new NotificationTypeDescriptor(Digest.Type, "fixture", Mutable: true, TargetResource: null, TargetPage: "shipments/late"),
+                    new NotificationTypeDescriptor(Closed.Type, "fixture", Mutable: true, TargetResource: null),
+                ]),
                 new FixedContextAccessor(context),
                 new NoSettingsCache(),
                 Refusing.Of<IScopeConnection>(),
@@ -304,7 +329,13 @@ namespace Tellma.Core.Tests.Outbox
             /// <inheritdoc />
             public string Target(int tenantId, string? resource, long? id)
             {
-                return string.Create(CultureInfo.InvariantCulture, $"https://app.test/{tenantId}/{resource}/{id}");
+                return resource is null ? Tenant(tenantId) : string.Create(CultureInfo.InvariantCulture, $"https://app.test/{tenantId}/{resource}/{id}");
+            }
+
+            /// <inheritdoc />
+            public string Page(int tenantId, string path)
+            {
+                return $"{Tenant(tenantId)}/{path}";
             }
         }
 

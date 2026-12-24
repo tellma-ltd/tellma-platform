@@ -310,6 +310,15 @@ namespace Tellma.Core.IntegrationTests.Sharing
                 Assert.DoesNotContain(audience.Members!.SelectMany(static member => member.Reasons), reason => reason.RoleId == authors);
                 Assert.All(audience.Grants.Where(grant => grant.RoleId != authors), static grant => Assert.False(grant.DependsOnViewer));
             }
+
+            // --- A row seen through carries the flag of the authors' grant on it, and counts its confirmed viewers alone ---
+            int host = await CreateAsync(ownerSubject, "Host ten");
+            await using AsyncServiceScope scope = await fixture.ScopeAsync(ownerSubject);
+            ShareAudience seen = await scope.ServiceProvider.GetRequiredService<IAudienceResolver>()
+                .ResolveAsync(new AudienceQuery(Resource, id, [], Resource, [host]), Token);
+            AudienceGrant through = Assert.Single(seen.Grants, static grant => grant.Kind == AudienceReasonKind.Through);
+            Assert.Equal((host, true, 1), (through.ThroughId, through.DependsOnViewer, through.Members));
+            Assert.Equal(2, seen.Total);
         }
 
         [Fact]

@@ -214,7 +214,7 @@
     "POST /{tenantId}/api/web/inbox/clear-read": "pXR_mrC6LMxV",
     "POST /{tenantId}/api/web/notification-preferences/get": "aHSARUxbj3Rb",
     "POST /{tenantId}/api/web/notification-preferences/save": "5Ftm5m9VtQxS",
-    "POST /{tenantId}/api/web/acme-reports/credit-exposure": "V-hyuT12lm-I"
+    "POST /{tenantId}/api/web/acme-reports/credit-exposure": "V2dB3z1-s1Dc"
   },
   "long": [
     "POST /{tenantId}/api/web/users/export",

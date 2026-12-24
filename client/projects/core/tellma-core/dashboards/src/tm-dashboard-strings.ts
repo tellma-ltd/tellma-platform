@@ -26,7 +26,6 @@ export const TM_HOME_STRINGS_EN = {
 /** The dashboard grid's English strings, merged under `tm.dashboard`. */
 export const TM_DASHBOARD_STRINGS_EN = {
   unavailable: "This widget isn't available.",
-  loadFailed: "This widget couldn't be loaded.",
   options: 'Widget options for {title}',
   refresh: 'Refresh',
   openReport: 'Open report',

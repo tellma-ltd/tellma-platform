@@ -84,11 +84,12 @@ namespace Tellma.Core.Tests.Data
                 .ToDictionary(static type => type.Name);
 
             Assert.Equal(
-                ["AssignmentRequestList", "BigIdList", "CollatedKeyList", "DateList", "EmailDeliveryEventList", "GuidList", "IdList", "IdStampList", "JobLeaseList", "JobOutcomeList", "JobProgressList", "JobRequestList", "NotificationPreferenceList", "NotificationRequestList", "NotificationRowList", "NotificationSliceList", "OutgoingEmailOutcomeList", "ScheduleNextList", "ShareGrantList", "StringList", "UserInvitationOutcomeList", "UserPreferenceList", "VersionTagList"],
+                ["AssignmentRequestList", "BigIdList", "BigIdStampList", "CollatedKeyList", "DateList", "EmailDeliveryEventList", "GuidList", "IdList", "IdStampList", "JobLeaseList", "JobOutcomeList", "JobProgressList", "JobRequestList", "NotificationPreferenceList", "NotificationRequestList", "NotificationRowList", "NotificationSliceList", "OutgoingEmailOutcomeList", "ScheduleNextList", "ShareGrantList", "StringList", "UserInvitationOutcomeList", "UserPreferenceList", "VersionTagList"],
                 standalone.Keys.Order(StringComparer.Ordinal));
             Assert.All(standalone.Values, static type => Assert.Equal(("dbo", "tellma_app"), (type.Schema, Assert.Single(type.Grants))));
             Assert.Equal("date", standalone[nameof(DateList)].Columns.Single().StoreType);
             Assert.Equal(["int", "datetimeoffset(7)"], standalone[nameof(IdStampList)].Columns.Select(static column => column.StoreType));
+            Assert.Equal(["bigint", "datetimeoffset(7)"], standalone[nameof(BigIdStampList)].Columns.Select(static column => column.StoreType));
         }
 
         [Fact]

@@ -47,10 +47,11 @@ namespace Tellma.Core.Sharing
 
                 var seen = Reach.Union(own.Select(static entry => entry.Reach));
                 AudienceReason reason = new(AudienceReasonKind.Through, AudienceAccess.View, null, null, null, null, false, through);
-                entries.Add(new Entry(AudienceReasonKind.Through, null, null, null, through, reason, seen));
+                entries.Add(new Entry(AudienceReasonKind.Through, null, null, null, through, reason, seen, own.Any(static entry => entry.DependsOnViewer)));
             }
 
-            // --- The audience: every grant's users, exact ---
+            // --- The audience: every grant's users, exact. Beside a grant that reaches everyone, no
+            // grant's reach can be more than what is counted, so none is marked ---
             var audience = Reach.Union(entries.Select(static entry => entry.Reach));
             int total = audience.Count(facts.Audience);
             int[] cannotRead = [.. facts.Readers.Select(readers => Lacking(audience, readers, facts.Audience))];
@@ -63,7 +64,7 @@ namespace Tellma.Core.Sharing
                 entry.Reason.Access,
                 entry.Reach.Count(facts.Audience),
                 [.. facts.Readers.Select(readers => Lacking(entry.Reach, readers, facts.Audience))],
-                entry.DependsOnViewer))];
+                entry.DependsOnViewer && !audience.All))];
 
             // --- The users and roles the grants name, which the related projections carry ---
             HashSet<int> users = [.. entries.Select(static entry => entry.UserId).OfType<int>()];
@@ -168,7 +169,10 @@ namespace Tellma.Core.Sharing
         /// <param name="ThroughId">The row seen through.</param>
         /// <param name="Reason">The reason it gives.</param>
         /// <param name="Reach">The audience users it reaches.</param>
-        /// <param name="DependsOnViewer">Whether it is a stored permission whose filter reads the current user, so it reaches no one.</param>
+        /// <param name="DependsOnViewer">
+        ///     Whether it is a stored permission whose filter reads the current user, which reaches no
+        ///     one, or a row seen through that such a permission reaches, whose reach leaves its holders out.
+        /// </param>
         private sealed record Entry(AudienceReasonKind Kind, int? UserId, int? RoleId, int? PermissionId, int? ThroughId, AudienceReason Reason, Reach Reach, bool DependsOnViewer = false);
 
         /// <summary>The audience users a grant reaches: every one, or a set.</summary>

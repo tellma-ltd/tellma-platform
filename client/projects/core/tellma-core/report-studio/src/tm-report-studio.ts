@@ -23,7 +23,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { TmEntities, TmLaunchCache, TmLocalization, TmPageActions, TmPermissions, TmServerText, TmTelemetry, TmUrls } from '@tellma/core';
+import { TmEntities, TmLocalization, TmPageActions, TmPermissions, TmServerText, TmTelemetry, TmUrls } from '@tellma/core';
 import { ɵTmDetailsHeaderEnd } from '@tellma/core/details';
 import { type TmPathNode, TmPathPicker } from '@tellma/core/path-picker';
 import { ɵtmSlotName } from '@tellma/core/private';
@@ -42,6 +42,7 @@ import Share2 from 'lucide/dist/esm/icons/share-2.mjs';
 
 import { ɵTmReportStudioHandoff } from './tm-report-studio-handoff';
 import { TmStudioChecks } from './tm-studio-checks';
+import { TmStudioChunkError } from './tm-studio-chunk-error';
 import { TmStudioDefinition } from './tm-studio-definition';
 import { TmStudioPreview } from './tm-studio-preview';
 import { ɵTmStudioState } from './tm-studio-state';
@@ -64,7 +65,8 @@ import type { ɵTmStudioTarget } from './tm-studio-model';
 // Preview takes it over once its code arrives. The checks, in a chunk of their
 // own, validate the definition as it changes, run the preview (Preview's
 // run is theirs once they load), register the page context, and draw the
-// problems badge, which leads the title row's end slot.
+// problems badge, which leads the title row's end slot. A panel whose code
+// does not load shows why, with Try again, in its place.
 
 // Spec 0034 §12.2: the panel's default width.
 /** The splitter's panel width by default, at `xl` and below. */
@@ -72,9 +74,6 @@ const PANEL = { xl: 560, below: 500 } as const;
 
 /** The glyphs the studio's page actions draw that the app may not have registered. */
 const ICONS = { 'refresh-cw': RefreshCw, 'share-2': Share2 };
-
-/** The operations the stored reports' Share stands for. */
-type TmShareOperation = 'action:share' | 'action:publish';
 
 /** The next id suffix of a studio's headings. */
 let nextId = 0;
@@ -117,6 +116,7 @@ let nextId = 0;
     TmSplitter,
     TmSplitterPane,
     TmStudioChecks,
+    TmStudioChunkError,
     TmStudioDefinition,
     TmStudioPreview,
   ],
@@ -155,9 +155,12 @@ let nextId = 0;
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
     They load once the browser is idle, so opening the studio does not wait for them, or at the first edit when that comes
     first: an edit is checked and previewed in a browser that is never idle. A report the user may only view has no edit
-    to wait for, and its parameters are the checks' to show, so there they load at once. -->
+    to wait for, and its parameters are the checks' to show, so there they load at once.
+    When their code does not load, an error view over the panels says so, with Try again. -->
     @defer (when idle() || state.readOnly() || state.details.dirty()) {
       <tm-studio-checks />
+    } @error {
+      <tm-studio-chunk-error titleKey="tm.studio.checksFailed" />
     }
 
     <!-- The panel and the preview: side by side with a splitter from md, one at a time below. -->
@@ -176,9 +179,7 @@ let nextId = 0;
           <ng-container [ngTemplateOutlet]="panel" />
         </section>
         <section tmSplitterPane="end" class="tm-report-studio__preview" [attr.aria-label]="text('preview')">
-          @defer (on immediate) {
-            <tm-studio-preview />
-          }
+          <ng-container [ngTemplateOutlet]="preview" />
         </section>
       </tm-splitter>
     } @else if (state.view() === 'definition') {
@@ -187,27 +188,44 @@ let nextId = 0;
       </section>
     } @else {
       <section class="tm-report-studio__preview tm-report-studio__preview--alone" [attr.aria-label]="text('preview')">
-        @defer (on immediate) {
-          <tm-studio-preview />
-        }
+        <ng-container [ngTemplateOutlet]="preview" />
       </section>
     }
+
+    <!-- The preview; when its code does not load, why, with Try again. -->
+    <ng-template #preview>
+      @defer (on immediate) {
+        <tm-studio-preview />
+      } @error {
+        <tm-studio-chunk-error />
+      }
+    </ng-template>
+
+    <!-- A collapsed column: its rail, which shows it again. -->
+    <ng-template #rail let-column>
+      <button type="button" class="tm-report-studio__rail" [attr.data-column]="column" aria-expanded="false" [attr.aria-label]="text('show.' + column)" (click)="collapse(column, false)">
+        <tm-icon [svg]="openGlyph" />
+        <span class="tm-report-studio__rail-label">{{ text(column) }}</span>
+      </button>
+    </ng-template>
+
+    <!-- A column's heading, which names its region, and the button that collapses it. -->
+    <ng-template #head let-column>
+      <div class="tm-report-studio__head">
+        <h2 class="tm-report-studio__heading" [id]="ids + column">{{ text(column) }}</h2>
+        <button type="button" tmButton variant="ghost" size="sm" [attr.data-column]="column" aria-expanded="true" [attr.aria-label]="text('hide.' + column)" (click)="collapse(column, true)">
+          <tm-icon [svg]="closeGlyph" />
+        </button>
+      </div>
+    </ng-template>
 
     <!-- The panel's two columns, each collapsible to a rail. -->
     <ng-template #panel>
       @if (state.rails().fields) {
-        <button type="button" class="tm-report-studio__rail" data-column="fields" aria-expanded="false" [attr.aria-label]="text('showFields')" (click)="rail('fields', false)">
-          <tm-icon [svg]="openGlyph" />
-          <span class="tm-report-studio__rail-label">{{ text('fields') }}</span>
-        </button>
+        <ng-container [ngTemplateOutlet]="rail" [ngTemplateOutletContext]="{ $implicit: 'fields' }" />
       } @else {
-        <div class="tm-report-studio__fields" role="region" [attr.aria-labelledby]="fieldsId">
-          <div class="tm-report-studio__head">
-            <h2 class="tm-report-studio__heading" [id]="fieldsId">{{ text('fields') }}</h2>
-            <button type="button" tmButton variant="ghost" size="sm" data-column="fields" aria-expanded="true" [attr.aria-label]="text('hideFields')" (click)="rail('fields', true)">
-              <tm-icon [svg]="closeGlyph" />
-            </button>
-          </div>
+        <div class="tm-report-studio__fields" role="region" [attr.aria-labelledby]="ids + 'fields'">
+          <ng-container [ngTemplateOutlet]="head" [ngTemplateOutletContext]="{ $implicit: 'fields' }" />
           <!-- The root: readable stacks and child surfaces by plural label. -->
           <tm-select
             #rootSelect
@@ -242,20 +260,14 @@ let nextId = 0;
         </div>
       }
       @if (state.rails().definition) {
-        <button type="button" class="tm-report-studio__rail" data-column="definition" aria-expanded="false" [attr.aria-label]="text('showDefinition')" (click)="rail('definition', false)">
-          <tm-icon [svg]="openGlyph" />
-          <span class="tm-report-studio__rail-label">{{ text('definition') }}</span>
-        </button>
+        <ng-container [ngTemplateOutlet]="rail" [ngTemplateOutletContext]="{ $implicit: 'definition' }" />
       } @else {
-        <div class="tm-report-studio__definition" role="region" [attr.aria-labelledby]="definitionId">
-          <div class="tm-report-studio__head">
-            <h2 class="tm-report-studio__heading" [id]="definitionId">{{ text('definition') }}</h2>
-            <button type="button" tmButton variant="ghost" size="sm" data-column="definition" aria-expanded="true" [attr.aria-label]="text('hideDefinition')" (click)="rail('definition', true)">
-              <tm-icon [svg]="closeGlyph" />
-            </button>
-          </div>
+        <div class="tm-report-studio__definition" role="region" [attr.aria-labelledby]="ids + 'definition'">
+          <ng-container [ngTemplateOutlet]="head" [ngTemplateOutletContext]="{ $implicit: 'definition' }" />
           @defer (on immediate) {
             <tm-studio-definition />
+          } @error {
+            <tm-studio-chunk-error />
           }
         </div>
       }
@@ -441,11 +453,8 @@ export class TmReportStudio {
   /** The glyph on a collapsed column's rail. */
   protected readonly openGlyph: TmIconSource = { node: PanelLeftOpen, mirrorInRtl: true };
 
-  /** The id of the Fields column's heading. */
-  protected readonly fieldsId = `tm-studio-fields-${nextId}`;
-
-  /** The id of the Definition column's heading. */
-  protected readonly definitionId = `tm-studio-definition-${nextId++}`;
+  /** The start of the columns' headings' ids, which each column's name completes. */
+  protected readonly ids = `tm-studio-${nextId++}-`;
 
   /** Whether the panel and the preview show side by side: from `md`. */
   protected readonly wide: Signal<boolean> = this.#breakpoints.atLeast('md');
@@ -470,7 +479,19 @@ export class TmReportStudio {
   readonly #adding = signal<{ readonly node: TmPathNode; readonly text: string } | null>(null);
 
   /** The "Add to" menu's items. */
-  protected readonly addItems = computed<readonly TmMenuItem[]>(() => this.#items());
+  protected readonly addItems = computed((): readonly TmMenuItem[] => {
+    const node = this.#adding()?.node;
+    if (node === undefined) {
+      return [];
+    }
+    // A measure, and a summary's sum, counts a field it cannot sum: its label says so.
+    const counts = node.kind !== 'value' || (node.type !== 'integer' && node.type !== 'decimal' && node.type !== 'float');
+    return this.state.targets(node).map((target) => ({
+      id: target,
+      label: this.state.targetLabel(target, counts ? 'Count' : ''),
+      action: () => this.#add(target),
+    }));
+  });
 
   /** The "Add to" menu's name. */
   protected readonly addLabel = computed(() => this.text('addTo.title', { field: this.#adding()?.node.pathLabel() ?? '' }));
@@ -530,22 +551,13 @@ export class TmReportStudio {
     });
 
     // --- A create's first save hands the workspace to the edit studio it lands on ---
-    const destroyRef = inject(DestroyRef);
-    destroyRef.onDestroy(() => this.#leave());
+    inject(DestroyRef).onDestroy(() => this.#leave());
 
     this.#registerActions();
 
-    // --- The checks load on the browser's idle callback after the first render, else on the next task ---
-    afterNextRender(() => {
-      const ready = (): void => this.idle.set(true);
-      if (typeof requestIdleCallback === 'function') {
-        const id = requestIdleCallback(ready);
-        destroyRef.onDestroy(() => cancelIdleCallback(id));
-      } else {
-        const id = setTimeout(ready);
-        destroyRef.onDestroy(() => clearTimeout(id));
-      }
-    });
+    // --- The checks load on the browser's idle callback after the first render, else on the next task; a studio
+    // that left meanwhile renders nothing more ---
+    afterNextRender(() => (globalThis.requestIdleCallback ?? setTimeout)(() => this.idle.set(true)));
   }
 
   // Spec 0034 §12.9: the Preview and Share actions, which register with the studio, before the record lands.
@@ -563,10 +575,7 @@ export class TmReportStudio {
 
     // --- The glyphs the actions draw that the app has not registered ---
     const registry = inject(TmIconRegistry);
-    const missing = Object.entries(ICONS).filter(([name]) => registry.get(name) === undefined);
-    if (missing.length > 0) {
-      registry.register(Object.fromEntries(missing));
-    }
+    registry.register(Object.fromEntries(Object.entries(ICONS).filter(([name]) => registry.get(name) === undefined)));
 
     // --- Preview: the checks' timed run once they load, the preview's own refresh before ---
     actions.register({
@@ -598,7 +607,6 @@ export class TmReportStudio {
     if (id === null) {
       return;
     }
-    const granted = this.#granted();
     const permissions = inject(TmPermissions);
     const entities = inject(TmEntities);
     const l10n = inject(TmLocalization);
@@ -606,35 +614,33 @@ export class TmReportStudio {
     // Latched: once true the computed reads nothing more, so a later read of the record leaves it true.
     let loaded = false;
     const known = computed(() => (loaded ||= details.status() === 'ready' && entities.ɵmodel() !== null));
-    const open = computed(() => granted('action:share') || granted('action:publish'));
-    const reason = computed((): string | null => {
-      // The operation the reason speaks of: Publish when it alone is open, else Share, whose grants are the reports' Share and Publish.
-      const publish = !granted('action:share') && granted('action:publish');
-      const operation = publish ? 'action:publish' : 'action:share';
+    // Why an operation of the stored reports is refused, or `null` when it is open: the tenant's state or a missing grant
+    // first, then the record's own refusal: outside the grant's filter, or a server code, whose resource is the code with `.` as `_`.
+    const refusal = (action: 'Share' | 'Publish'): string | null => {
+      const operation = `action:${action.toLowerCase()}` as const;
       const refused = details.refused()[operation];
-      // The tenant's state or a missing grant first, then the record's own refusal: outside the grant's filter, or a
-      // server code, whose resource is the code with `.` as `_`.
-      return !known()
-        ? null
-        : (permissions.disabledReason('core.Report', operation)() ??
-            (refused === undefined
-              ? null
-              : refused === 'outside-filter'
-                ? l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label('core.Report', publish ? 'Publish' : 'Share')() })()
-                : serverText.message(refused.replaceAll('.', '_'))()));
-    });
-    const injector = inject(Injector);
+      return (
+        permissions.disabledReason('core.Report', operation)() ??
+        (refused === undefined
+          ? null
+          : refused === 'outside-filter'
+            ? l10n.ɵtext('tm.details.outsideFilter', { permission: permissions.label('core.Report', action)() })()
+            : serverText.message(refused.replaceAll('.', '_'))())
+      );
+    };
+    // The dialog serves either operation, so one that is open opens it; with neither, Share's reason speaks for both.
+    const reason = computed(() => (known() && refusal('Publish') !== null ? refusal('Share') : null));
     actions.register({
       id: 'studio.share',
       labelKey: 'tm.studio.share',
       icon: 'share-2',
       group: 'primary',
       order: 40,
-      enabled: computed(() => known() && open() && reason() === null),
+      enabled: computed(() => known() && reason() === null),
       disabledReason: reason,
       invoke: async () => {
         const { TmEntityActions } = await import('@tellma/core/entity');
-        const outcome = await injector.get(TmEntityActions).dialog('core.Report', 'share', [details.id() ?? id]);
+        const outcome = await this.#injector.get(TmEntityActions).dialog('core.Report', 'share', [details.id() ?? id]);
         // The dialog's last run changed the grants: the record's extras are read again.
         if (outcome !== null && outcome.kind === 'entities') {
           details.refresh({ quiet: true });
@@ -642,36 +648,6 @@ export class TmReportStudio {
         return done;
       },
     });
-  }
-
-  /**
-   * Whether the user holds what an operation of the stored reports needs,
-   * on this record: the record has not refused it, and the user's grants
-   * allow it, or would but for a read-only or frozen tenant, whose refusal
-   * Share shows as its reason.
-   *
-   * @returns The test, by operation.
-   */
-  #granted(): (operation: TmShareOperation) => boolean {
-    const details = this.state.details;
-    const permissions = inject(TmPermissions);
-    const launch = inject(TmLaunchCache);
-    const entities = inject(TmEntities);
-    return (operation) => {
-      if (details.refused()[operation] !== undefined) {
-        return false;
-      }
-      if (permissions.allows('core.Report', operation)()) {
-        return true;
-      }
-      // Refused: by the tenant's state alone when the user holds the grant itself.
-      const tenant = launch.docs.tenant()?.state;
-      if (tenant !== 'ReadOnly' && tenant !== 'Frozen') {
-        return false;
-      }
-      const permission = entities.get('core.Report').actions.find((action) => `action:${action.name}` === operation)?.action;
-      return permission !== undefined && (permission === null || permissions.can('core.Report', permission)());
-    };
   }
 
   /**
@@ -691,7 +667,7 @@ export class TmReportStudio {
    * @param column - The column.
    * @param collapsed - Whether it collapses.
    */
-  protected rail(column: 'fields' | 'definition', collapsed: boolean): void {
+  protected collapse(column: 'fields' | 'definition', collapsed: boolean): void {
     this.state.rails.update((rails) => ({ ...rails, [column]: collapsed }));
   }
 
@@ -734,7 +710,7 @@ export class TmReportStudio {
     // The menu opens at the row the user activated, and gives focus back to it,
     // once the next render has bound the field's targets as its items.
     const row = document.activeElement;
-    if (row instanceof HTMLElement && this.#items().length > 0) {
+    if (row instanceof HTMLElement && this.addItems().length > 0) {
       afterNextRender(() => this.addMenu().open(row, { restoreFocus: row }), { injector: this.#injector });
     }
   }
@@ -753,21 +729,6 @@ export class TmReportStudio {
     if (adding !== null && this.state.add(target, adding.node, adding.text, 'menu')) {
       this.addMenu().close({ restoreFocus: false });
     }
-  }
-
-  /** The "Add to" menu's items for the field it is open for. */
-  #items(): readonly TmMenuItem[] {
-    const node = this.#adding()?.node;
-    if (node === undefined) {
-      return [];
-    }
-    // A measure, and a summary's sum, counts a field it cannot sum: its label says so.
-    const counts = node.kind !== 'value' || (node.type !== 'integer' && node.type !== 'decimal' && node.type !== 'float');
-    return this.state.targets(node).map((target) => ({
-      id: target,
-      label: this.text(`addTo.${counts && (target === 'measures' || target === 'measure' || target === 'sum') ? `${target}Count` : target}`),
-      action: () => this.#add(target),
-    }));
   }
 
   /**
@@ -817,8 +778,8 @@ export class TmReportStudio {
       state.splitter.set(handed.splitter);
       state.rails.set(handed.rails);
       state.autoPreview.set(handed.autoPreview);
-      state.adoptKindTerms(handed.kindTerms);
-      for (const [name, card] of Object.entries(handed.parameterCards)) {
+      state.adoptBlocks(handed.document);
+      for (const [name, card] of handed.parameterCards) {
         state.vanished.set(name, card);
       }
       state.reopen(handed.openItem);
@@ -841,18 +802,17 @@ export class TmReportStudio {
       return;
     }
     // The save lands on /{t}/reports/{id}/studio.
-    const tree = navigation.finalUrl ?? navigation.extractedUrl;
-    const segments = tree.root.children['primary']?.segments.map((segment) => segment.path) ?? [];
-    const [tenantId, id] = [Number(segments[0]), Number(segments[2])];
-    if (segments.length !== 4 || segments[1] !== 'reports' || segments[3] !== 'studio' || !Number.isInteger(tenantId) || !Number.isInteger(id)) {
+    const url = this.#router.serializeUrl(navigation.finalUrl ?? navigation.extractedUrl);
+    const [, tenantId, id] = /^\/(\d+)\/reports\/(\d+)\/studio(?![^?#])/.exec(url) ?? [];
+    if (id === undefined) {
       return;
     }
-    this.#handoff.put(tenantId, id, {
+    this.#handoff.put(Number(tenantId), Number(id), {
       splitter: untracked(state.splitter),
       rails: untracked(state.rails),
       autoPreview: untracked(state.autoPreview),
-      kindTerms: state.kindTerms(),
-      parameterCards: Object.fromEntries(state.vanished),
+      document: untracked(state.document),
+      parameterCards: state.vanished,
       openItem: state.openItem(),
       preview: untracked(state.result),
     });

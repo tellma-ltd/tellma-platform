@@ -89,13 +89,9 @@ async function options(mounted: { readonly fixture: ComponentFixture<TmReportPar
 }
 
 describe('TmReportParameterField', () => {
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    // The page is shared with the files after this one: the real keyboard lets go of its keys,
-    // and no element keeps the focus a typed flow left on it.
-    await userEvent.cleanup();
-    (document.activeElement as HTMLElement | null)?.blur();
-  });
+  // The page is shared with the files after this one: the real keyboard lets go of its keys. The
+  // unit runner takes away the focus a typed flow left.
+  afterEach(() => userEvent.cleanup());
 
   it('renders the control each type and display chooses', async () => {
     const cases: readonly [TmReportParameter, string][] = [
@@ -117,10 +113,13 @@ describe('TmReportParameterField', () => {
     }
   });
 
-  it('holds the place of the form field that replaces it, label and box, until its control has rendered', async () => {
+  it.each([
+    ['a label of one line', { key: 'Region', type: 'String' }],
+    ['a label that wraps', { key: 'Minimum utilization of the credit limit', type: 'Numeric' }],
+  ] as const)('holds the place of the form field that replaces it, %s and the box, until its control has rendered', async (_, parameter) => {
     await tmEntityRig({ deferBlocks: DeferBlockBehavior.Manual });
     const fixture = TestBed.createComponent(TmReportParameterFieldTest);
-    fixture.componentInstance.parameter.set({ key: 'Region', type: 'String' });
+    fixture.componentInstance.parameter.set(parameter);
     const element = fixture.nativeElement as HTMLElement;
     // The field size ladder, which the app's token sheet sets and the test page does not load.
     const ladder = {
@@ -158,6 +157,32 @@ describe('TmReportParameterField', () => {
     expect(getComputedStyle(control).display).toBe('none');
     expect(getComputedStyle(standIn).display).not.toBe('none');
     expect({ width: held.width, height: held.height }).toEqual({ width: field().width, height: field().height });
+  });
+
+  it('holds a required label at every width as the form field does, its mark included', async () => {
+    await tmEntityRig({ deferBlocks: DeferBlockBehavior.Manual });
+    const fixture = TestBed.createComponent(TmReportParameterFieldTest);
+    fixture.componentInstance.parameter.set({ key: 'Share of the limit', type: 'String', required: true });
+    const element = fixture.nativeElement as HTMLElement;
+    element.style.setProperty('--field-label-font-size', '13px');
+    element.style.setProperty('--space-1', '4px');
+    await tmSettle();
+
+    // --- Every width from two lines to one, before and after the control lands ---
+    const heights = (selector: string): readonly number[] => {
+      const field = element.querySelector<HTMLElement>('tm-report-parameter-field')!;
+      return Array.from({ length: 90 }, (_, step) => {
+        field.style.inlineSize = `${70 + step}px`;
+        return element.querySelector(selector)!.getBoundingClientRect().height;
+      });
+    };
+    const held = heights('.tm-report-parameter-field__label');
+    const [block] = await fixture.getDeferBlocks();
+    await block!.render(DeferBlockState.Complete);
+    await tmSettleUntil(() => element.querySelector('.tm-form-field__label') !== null, 'the control lands');
+    await tmSettle();
+    expect(new Set(held).size).toBeGreaterThan(1);
+    expect(heights('.tm-form-field__label')).toEqual(held);
   });
 
   it('offers "Any" first when optional, the months, the weekdays, Yes and No, and a value outside the choices as its text', async () => {

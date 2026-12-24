@@ -8,9 +8,11 @@ using Tellma.Core.Abstractions.Internal;
 namespace Tellma.Core.Notifications
 {
     /// <summary>
-    ///     The grammars of notification type keys, categories, channel keys and client event names.
+    ///     The grammars of notification type keys, categories, target pages, channel keys and client
+    ///     event names.
     ///     A dotted name (a type key or a client event name) is two or more segments separated by dots;
-    ///     a plain name (a category or a channel key) is one segment. A segment is lowercase ASCII
+    ///     a plain name (a category or a channel key) is one segment; a target page is one or more
+    ///     segments separated by slashes. A segment is lowercase ASCII
     ///     letters, digits and hyphens, starting with a letter: the grammar job handler keys follow
     ///     too, so both read it from one place.
     /// </summary>
@@ -21,6 +23,9 @@ namespace Tellma.Core.Notifications
 
         /// <summary>The most characters a notification category may have.</summary>
         public const int MaxCategoryLength = 32;
+
+        /// <summary>The most characters a notification type's target page may have.</summary>
+        public const int MaxTargetPageLength = 128;
 
         /// <summary>The most characters a notification channel key may have: the width of the preferences' channel column.</summary>
         public const int MaxChannelKeyLength = 16;
@@ -42,6 +47,15 @@ namespace Tellma.Core.Notifications
         public static bool IsCategory(string? category)
         {
             return KeyGrammar.IsPlainKey(category, MaxCategoryLength);
+        }
+
+        /// <summary>Whether <paramref name="path" /> is a well-formed target page: the path of a page in the tenant.</summary>
+        /// <param name="path">The candidate.</param>
+        /// <returns>True when it is.</returns>
+        public static bool IsTargetPage(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            return path.Length <= MaxTargetPageLength && path.Split('/').All(static segment => KeyGrammar.IsPlainKey(segment, MaxTargetPageLength));
         }
 
         /// <summary>Whether <paramref name="key" /> is a well-formed notification channel key.</summary>

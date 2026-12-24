@@ -70,7 +70,7 @@ namespace Tellma.Core.Composition.Checks
             return Task.FromResult<IReadOnlyList<CompositionProblem>>(problems);
         }
 
-        /// <summary>Checks one type on its own: its key, its category, its severity and the channel-only rule.</summary>
+        /// <summary>Checks one type on its own: its key, its category, its target page, its severity and the channel-only rule.</summary>
         /// <param name="type">The type.</param>
         /// <param name="owner">The name of the feature that registered it.</param>
         /// <param name="problems">Receives the problems.</param>
@@ -93,6 +93,26 @@ namespace Tellma.Core.Composition.Checks
                     Name,
                     $"{described} has the category '{type.Category}', which is not well formed.",
                     $"Name the category with lowercase letters, digits and hyphens, starting with a letter, at most {NotificationNames.MaxCategoryLength} characters, such as 'jobs'."));
+            }
+
+            // --- The page a channel's link opens: a path of the app, for a type that points at no record ---
+            if (type.TargetPage is string page)
+            {
+                if (type.TargetResource is not null)
+                {
+                    problems.Add(new CompositionProblem(
+                        Name,
+                        $"{described} declares both the target resource '{type.TargetResource}' and the target page '{page}'.",
+                        "Declare the resource alone when each notification points at a record, whose page the link opens, or the page alone when none does."));
+                }
+
+                if (!NotificationNames.IsTargetPage(page))
+                {
+                    problems.Add(new CompositionProblem(
+                        Name,
+                        $"{described} has the target page '{page}', which is not well formed.",
+                        $"Name the page by its path in the tenant, one or more segments of lowercase letters, digits and hyphens, each starting with a letter, separated by slashes, at most {NotificationNames.MaxTargetPageLength} characters, such as 'assignments'."));
+                }
             }
 
             // --- The severity: rows store it by name, which an undefined value has none of ---

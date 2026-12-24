@@ -319,6 +319,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     button {
       position: relative;
+      /* Keeps the press layer's order inside the button, under the focused skip link. */
+      isolation: isolate;
       flex: none;
       padding: 0;
       border: 0;
@@ -328,9 +330,17 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
       cursor: pointer;
     }
 
-    /* Transparent extensions participate in hit testing and hover without growing the visual boxes. */
+    /*
+     * Transparent extensions participate in hit testing and hover without
+     * growing the visual boxes. They lie over the button's contents, so a
+     * press lands on the button itself: a browser makes no click of a press
+     * whose target leaves the page before the release, as the avatar's
+     * initials do when the photo loads. The avatar is positioned, so without
+     * an order of their own they would lie under it.
+     */
     button::before {
       position: absolute;
+      z-index: 1;
       inset: var(--tm-app-bar-hit-inset) 0;
       content: '';
     }
@@ -894,12 +904,9 @@ export class TmAppBar {
     tmRegisterTenantShellStrings(this.#l10n);
     afterNextRender(() => {
       this.overlays.attach(this.overlayHost());
-      const field = this.field().nativeElement;
-      this.launcher.ɵfield = field;
+      this.launcher.ɵfield = this.field().nativeElement;
       this.launcher.ɵmenu = this.menuButton().nativeElement;
-      const view = field.ownerDocument.defaultView;
-      const idle = (run: () => void): unknown => (view?.requestIdleCallback ? view.requestIdleCallback(run) : setTimeout(run));
-      idle(() => this.launcher.ɵprefetch());
+      (globalThis.requestIdleCallback ?? setTimeout)(() => this.launcher.ɵprefetch());
     });
     // The skeleton shows in the top layer, above the page, as the panel would, and the launcher hears of it.
     afterRenderEffect(() => {
@@ -911,24 +918,18 @@ export class TmAppBar {
     // --- The history buttons' chunk, loaded once the app runs installed ---
     // A failed load (offline, or after a deploy removed the chunk) leaves the
     // reserved box empty; the next change into installed mode tries again.
-    let loading = false;
+    let loaded = false;
     effect(() => {
-      if (!this.installed() || this.#historyButtons() !== null) {
-        return;
-      }
-      untracked(() => {
-        if (loading) {
-          return;
-        }
-        loading = true;
+      if (this.installed() && !loaded) {
+        loaded = true;
         this.#loadHistory().then(
           (chunk) => this.#historyButtons.set(chunk.TmShellHistory),
           (error: unknown) => {
             this.#telemetry.error(error, { where: 'tm-app-bar' });
-            loading = false;
+            loaded = false;
           },
         );
-      });
+      }
     });
   }
 
@@ -994,8 +995,7 @@ export class TmAppBar {
 
   /** Starts loading a slot's panel, with the overlays' chunk. */
   protected preloadSlot(slot: TmShellSlot): void {
-    this.overlays.preload();
-    this.overlays.run((panels) => panels.preloadSlot(slot));
+    this.overlays.run((panels) => panels.preloadSlot(slot), true);
   }
 
   /** Opens or closes a slot's panel. */

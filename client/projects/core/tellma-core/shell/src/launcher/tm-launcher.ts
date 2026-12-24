@@ -18,7 +18,7 @@ import {
   untracked,
 } from '@angular/core';
 import { NavigationStart, Router } from '@angular/router';
-import { TmTelemetry, ɵTmPageFocus } from '@tellma/core';
+import { ɵtmPressFailure, TmTelemetry, ɵTmPageFocus } from '@tellma/core';
 import { tmPushEscapeDismissal } from '@tellma/core-ui/overlay';
 
 // The launcher (spec 0027 §9): the Menu button, the app bar's search field,
@@ -137,7 +137,7 @@ export class TmLauncher {
   readonly #query = signal('');
   readonly #open = signal(false);
   readonly #surface = signal<TmLauncherSurface | null>(null);
-  #chunk: Promise<TmLauncherChunk | null> | null = null;
+  #chunk: Promise<TmLauncherChunk> | null = null;
   #ref: ComponentRef<TmLauncherSurface> | null = null;
   #ended = false;
   // While the launcher gives focus to a control, a focus there opens nothing.
@@ -345,10 +345,10 @@ export class TmLauncher {
    */
   #focus(via: TmLauncherVia): void {
     const field = this.ɵfield;
-    if (field !== null && this.#fieldShows()) {
+    if (this.#fieldShows()) {
       if (via !== 'field') {
-        this.ɵrestore(field);
-        field.select();
+        this.ɵrestore(field!);
+        field!.select();
       }
     } else {
       this.#held = false;
@@ -360,7 +360,7 @@ export class TmLauncher {
 
   /** Whether the app bar's field shows, so it is the launcher's input: from md up. */
   #fieldShows(): boolean {
-    return this.ɵfield !== null && this.ɵfield.getClientRects().length > 0;
+    return !!this.ɵfield?.getClientRects().length;
   }
 
   // --- The open that waits ---
@@ -389,9 +389,8 @@ export class TmLauncher {
 
   /** Stops answering an open that waits. */
   #disarm(): void {
-    const guard = this.#guard;
+    this.#guard?.();
     this.#guard = null;
-    guard?.();
   }
 
   /**
@@ -463,33 +462,32 @@ export class TmLauncher {
 
   // --- The chunk ---
 
-  /** Loads the chunk once; `null` when it fails, so the next gesture tries again. */
-  #loadChunk(): Promise<TmLauncherChunk | null> {
-    this.#chunk ??= this.#load().then(
-      (chunk) => chunk,
-      (error: unknown) => {
-        // Offline, or after a deploy removed the chunk.
-        this.#telemetry.error(error, { where: 'tm-launcher' });
-        this.#chunk = null;
-        return null;
-      },
-    );
-    return this.#chunk;
-  }
-
   /**
    * Loads the chunk and has it create the surface at the end of the body,
    * outside the shell's landmarks, then opens what waits, unless it closed
-   * meanwhile. A failed load closes the waiting open, if any, so its
-   * skeleton goes.
+   * meanwhile. A failed load, offline or after a deploy removed the chunk,
+   * is reported and tried again by the next gesture; an open that waited for
+   * it closes, so its skeleton goes, and the failure is the app's to recover
+   * or to explain.
    */
   async #ready(): Promise<void> {
-    const chunk = await this.#loadChunk();
-    if (this.#ended || untracked(this.#surface) !== null) {
+    const load = (this.#chunk ??= this.#load());
+    let chunk: TmLauncherChunk;
+    try {
+      chunk = await load;
+    } catch (error: unknown) {
+      // Every open and preload that shares the load comes here; the first reports it.
+      if (this.#chunk === load) {
+        this.#chunk = null;
+        this.#telemetry.error(error, { where: 'tm-launcher' });
+      }
+      if (this.#pending !== null && !this.#ended) {
+        this.close('route');
+        void ɵtmPressFailure(this.#injector, error);
+      }
       return;
     }
-    if (chunk === null) {
-      this.close('route');
+    if (this.#ended || untracked(this.#surface) !== null) {
       return;
     }
     const ref = chunk.create(this.#injector);

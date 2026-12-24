@@ -19,7 +19,7 @@ import { TM_RELOAD_HOST, TmErrorUpdates } from './tm-error-updates';
  */
 function setUp(load?: () => Promise<ɵTmUpdatesModule | null>): { updates: TmFakeApiUpdates; loads: () => number; reload: TmErrorUpdates } {
   const updates = new TmFakeApiUpdates();
-  const base = load ?? (() => Promise.resolve({ TmUpdates: TmFakeApiUpdates }));
+  const base = load ?? (() => Promise.resolve({ TmUpdates: TmFakeApiUpdates, ɵtmUpdateToast: () => undefined }));
   let loads = 0;
   TestBed.configureTestingModule({
     providers: [

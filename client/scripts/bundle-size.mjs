@@ -16,10 +16,11 @@
  * regressions, inspected and tightened as real builds land, never loosened
  * silently.
  *
- * A library may also declare "tellma".lazyChunkBudgetsInKb: per entry point,
- * a ceiling for each lazy chunk it loads with import() whose weight is
- * budgeted on its own (a third-party engine a feature loads on first use).
- * The chunk is named by the module the build names it after; it stays out
+ * "tellma".lazyChunkBudgetsInKb gives, per entry point, a ceiling to each
+ * chunk it loads with import(), a `@defer` block's included. Every such chunk
+ * has one: the check fails on a chunk without (tools/lazy-chunks.mjs finds
+ * them), so none grows unseen inside its entry point's figure. The chunk is
+ * named by the module the build names it after; it stays out
  * of its entry point's measure and is measured alone, its npm dependencies
  * bundled in and its entry point external — the FESM and every chunk the
  * FESM imports statically, which the build splits out when the entry point
@@ -42,7 +43,7 @@
  *
  * The platform also caps some whole entry points (tools/bundle-caps.mjs):
  * the same linked measure at gzip level 9 against the level a spec sets,
- * such as the @tellma/core primary's 50 KB. A library raises a cap in its
+ * such as the @tellma/core primary's 58 KB. A library raises a cap in its
  * "tellma".capsInKb only with a note. Every cap must be measured, and a
  * capped entry point that weighs under 1 KB is an empty or truncated build.
  *
@@ -59,12 +60,13 @@
  * Usage: node scripts/bundle-size.mjs   (after `pnpm run build`)
  */
 import { createRequire } from 'node:module';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { capFailure, CAP_GZIP_LEVEL, ceilingProblem, readEntryPointCaps, unmeasuredCaps } from '../tools/bundle-caps.mjs';
 import { createBundleMeasurer, createProductionBundler } from '../tools/bundle-measure.mjs';
+import { lazyChunkProblems, staticClosure } from '../tools/lazy-chunks.mjs';
 import { discoverLibraries } from '../tools/workspace.mjs';
 
 const clientDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,33 +79,6 @@ let failed = false;
 const rows = [];
 /** Each entry point measured against its cap, by package name and entry point id. */
 const capped = [];
-
-/**
- * The built files a module reaches through static imports of its siblings,
- * itself included: what an app has loaded once it has loaded the module.
- * Dynamic `import()` calls are the boundary and are not followed.
- *
- * @param {string} file absolute path of a built module
- * @returns {string[]} absolute paths of the module and its static sibling imports
- */
-function staticClosure(file) {
-  const seen = new Set([file]);
-  const queue = [file];
-  while (queue.length > 0) {
-    const current = queue.pop();
-    // `from './x.mjs'` and a bare `import './x.mjs'`; `import('./x.mjs')`
-    // has a parenthesis before the quote, so it does not match.
-    const source = readFileSync(current, 'utf8');
-    for (const [, specifier] of source.matchAll(/\b(?:from|import)\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const target = resolve(dirname(current), specifier);
-      if (!seen.has(target)) {
-        seen.add(target);
-        queue.push(target);
-      }
-    }
-  }
-  return [...seen];
-}
 
 for (const library of discoverLibraries(clientDir)) {
   // The platform's caps on this library's entry points, with its raises.
@@ -167,6 +142,11 @@ for (const library of discoverLibraries(clientDir)) {
         continue;
       }
       chunks.push({ module, kb: chunkKb, path: join(dirname(fesm), matches[0]) });
+    }
+    // Every chunk the entry point loads with import() is one of those.
+    for (const problem of lazyChunkProblems(library.name, entryPoint.id, fesm, chunks)) {
+      console.error(problem);
+      failed = true;
     }
     // The linked production weight; the externals are the assumed app
     // baseline (counting CDK against tm-select would double-count), the

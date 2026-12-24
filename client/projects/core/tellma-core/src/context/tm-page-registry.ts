@@ -427,13 +427,10 @@ export class TmPageRegistry {
     return untracked(() => {
       if (!action.enabled()) {
         const message = action.disabledReason();
-        if (message === null) {
-          return { outcome: 'refused', reason: 'disabled' };
-        }
-        if (origin === 'user' || origin === 'shortcut') {
+        if (message !== null && (origin === 'user' || origin === 'shortcut')) {
           void this.#injector.get(LiveAnnouncer).announce(message, 'polite');
         }
-        return { outcome: 'refused', reason: 'disabled', message };
+        return { outcome: 'refused', reason: 'disabled', ...(message !== null && { message }) };
       }
       if (this.#running().has(action.id) || this.#confirming.has(action.id)) {
         return { outcome: 'refused', reason: 'busy' };

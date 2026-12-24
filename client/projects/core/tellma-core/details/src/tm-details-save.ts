@@ -365,7 +365,7 @@ class TmDetailsSaveRun<T> {
         return this.#done('deleted');
       }
     } catch (failure) {
-      // The dialog's code did not load: the edit stays, and the presenter says the page is offline.
+      // The dialog's code did not load: the edit stays, and the presenter says the page is offline, unless a toast said why.
       if (!(failure instanceof TmApiError)) {
         throw failure;
       }

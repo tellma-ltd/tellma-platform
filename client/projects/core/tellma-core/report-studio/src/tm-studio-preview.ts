@@ -35,7 +35,7 @@ import { ɵTmStudioState } from './tm-studio-state';
   host: { class: 'tm-studio-preview' },
   template: `
     <!-- The toolbar: Refresh runs the document as it stands; Export exports what the preview shows; Auto-preview runs it as the query changes. -->
-    <div class="tm-studio-preview__toolbar" role="toolbar" [attr.aria-label]="state.text('toolbar.label')">
+    <div class="tm-studio-preview__toolbar" role="toolbar" [attr.aria-label]="state.text('preview')">
       <button type="button" tmButton size="sm" [disabled]="state.root() === ''" (click)="refresh()">
         <tm-icon [svg]="refreshGlyph" />
         {{ state.text('toolbar.refresh') }}

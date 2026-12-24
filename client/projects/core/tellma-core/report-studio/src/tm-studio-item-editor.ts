@@ -181,7 +181,7 @@ function patched<T extends object>(value: T | undefined, patch: object): T {
               <tr>
                 <th scope="col">{{ text('choices.value') }}</th>
                 @for (slot of state.slots(); track slot.slot) {
-                  <th scope="col">{{ slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol }) }}</th>
+                  <th scope="col">{{ slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol }) }}</th>
                 }
                 <th scope="col"><span class="tm-studio-item-editor__hidden">{{ text('item.remove', { label: '' }) }}</span></th>
               </tr>
@@ -198,7 +198,7 @@ function patched<T extends object>(value: T | undefined, patch: object): T {
                         tmInput
                         size="sm"
                         [value]="choiceLabel(choice, slot.slot)"
-                        [attr.aria-label]="slot.symbol === '' ? text('choices.label') : text('choices.labelSlot', { language: slot.symbol })"
+                        [attr.aria-label]="slot.symbol === '' ? text('item.label') : text('item.labelSlot', { language: slot.symbol })"
                         [readonly]="!state.editable()"
                         (valueChange)="setChoiceLabel(index, slot.slot, $event)"
                       />

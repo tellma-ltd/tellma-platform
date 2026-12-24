@@ -203,15 +203,12 @@ export const TmDecimals = /* @__PURE__ */ Object.freeze({
    * @throws RangeError when the value is not a finite number.
    */
   fromNumber(value: number): TmDecimal {
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
+    // Every finite number has a canonical text, a zero's without a sign; `NaN` and the infinities have none.
+    const text = typeof value === 'number' ? canonical(value.toPrecision(NUMBER_DIGITS)) : null;
+    if (text === null) {
       throw new RangeError(`TmDecimals.fromNumber received ${String(value)}, which is not a finite number.`);
     }
-    const text = canonical(value.toPrecision(NUMBER_DIGITS));
-    if (text === null) {
-      throw new RangeError(`TmDecimals.fromNumber could not represent ${String(value)}.`);
-    }
     // toPrecision pads to 15 digits; the trailing zeros are not part of the value.
-    const trimmed = text.includes('.') ? text.replace(/\.?0+$/, '') : text;
-    return (trimmed === '-0' ? '0' : trimmed) as TmDecimal;
+    return (text.includes('.') ? text.replace(/\.?0+$/, '') : text) as TmDecimal;
   },
 });

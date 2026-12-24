@@ -94,6 +94,8 @@ export interface TmWorkerUpdates extends TmApiUpdates {
 export interface TmUpdatesModule {
   /** The update service. */
   readonly TmUpdates: Type<TmWorkerUpdates>;
+  /** Says in a toast that an update removed the code a press needed, with Reload into the new version. */
+  readonly ɵtmUpdateToast: (injector: Injector) => void;
 }
 
 /**

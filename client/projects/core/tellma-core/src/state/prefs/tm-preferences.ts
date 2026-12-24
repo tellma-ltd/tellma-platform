@@ -221,7 +221,7 @@ export class TmPreferences {
       for (const t of tenants) {
         const partition = this.#partition(t);
         if (partition !== null) {
-          const bag = this.#store.doc<TmMeResult>(partition, 'me')()?.data.preferences;
+          const bag = this.#bag(partition);
           this.#store.doc<TmTenantFacts>(partition, 'tenant')();
           untracked(() => {
             this.#settle(t, bag);
@@ -287,7 +287,7 @@ export class TmPreferences {
       return;
     }
     const text = same(value, key.fallback) ? null : (JSON.stringify(value) ?? null);
-    const size = text === null ? 0 : utf8(text);
+    const size = utf8(text ?? '');
     if (size > MAX_VALUE_BYTES) {
       // Refused before it applies (spec 0025 §9.1).
       this.#telemetry.event('tm.prefs.dropped', { reason: 'too-large' });
@@ -352,8 +352,8 @@ export class TmPreferences {
 
   /** A key's string as this tab shows it: the overlay's, else the bag's; tracked. */
   #text(partition: TmTenantPartition, key: string): TmStoredText {
-    const overlay = this.#overlay()[partition.tenantId];
-    return overlay !== undefined && Object.hasOwn(overlay, key) ? overlay[key]! : (this.#bag(partition)?.[key] ?? null);
+    const shown = this.#overlay()[partition.tenantId]?.[key];
+    return shown === undefined ? (this.#bag(partition)?.[key] ?? null) : shown;
   }
 
   /** A stored string's value, parsed once; an invalid one reads as the fallback and is reported once. */
@@ -409,11 +409,8 @@ export class TmPreferences {
 
   /** A tenant's dirty map and timers, created at the first key set or received in it. */
   #tenant(t: number): TmTenantPrefs {
-    let tenant = this.#tenants.get(t);
-    if (tenant === undefined) {
-      tenant = { t, dirty: new Map() };
-      this.#tenants.set(t, tenant);
-    }
+    const tenant = this.#tenants.get(t) ?? { t, dirty: new Map() };
+    this.#tenants.set(t, tenant);
     return tenant;
   }
 
@@ -432,11 +429,9 @@ export class TmPreferences {
     if (message.revert === true) {
       const shown = untracked(this.#overlay)[t] ?? {};
       const refused = entries
-        .filter(([key, text]) => dirty?.has(key) !== true && Object.hasOwn(shown, key) && shown[key] === text)
+        .filter(([key, text]) => !dirty?.has(key) && shown[key] === text)
         .map(([key]) => key);
-      if (refused.length > 0) {
-        this.#settle(t, undefined, refused);
-      }
+      this.#settle(t, undefined, refused);
       return;
     }
     for (const [key, text] of entries) {

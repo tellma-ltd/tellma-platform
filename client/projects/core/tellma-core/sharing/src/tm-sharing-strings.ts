@@ -51,7 +51,8 @@ export const TM_SHARING_STRINGS_EN = {
     showWho: 'Show who',
   },
   audience: {
-    people: '{total, plural, one {# person} other {# people}}',
+    people: '{total, plural, one {# person} other {# people}}{lacking}',
+    confirmed: '{total, plural, one {# confirmed viewer} other {# confirmed viewers}}{lacking}. Additional users may have access depending on their individual permissions.',
     cannotReadOf: "{n} of them can't read {data}",
     search: 'Search people',
     cannotReadChip: "Can't read the data ({n})",

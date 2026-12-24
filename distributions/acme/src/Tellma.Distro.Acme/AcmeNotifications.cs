@@ -8,7 +8,9 @@ using Tellma.Core.Abstractions.Notifications;
 namespace Tellma.Distro.Acme
 {
     // Spec 0028 §3.6: the platform raises no notification for an assignment; Acme emails the
-    // assignee through a channel-only type of its own, which the user can switch off.
+    // assignee through channel-only types of its own, which the user can switch off: one for an
+    // invoice assigned alone, and one for several assigned together. A type with a target needs one
+    // on every request, so the summary, which points at no invoice, is a type of its own.
     /// <summary>The notification types Acme raises.</summary>
     public static class AcmeNotifications
     {
@@ -27,5 +29,23 @@ namespace Tellma.Distro.Acme
             Mutable: false,
             TargetResource: "acme.SalesInvoice",
             Inbox: false);
+
+        /// <summary>The key of the notice the assignee of several invoices receives.</summary>
+        public const string InvoicesAssignedType = "acme.invoices.assigned";
+
+        /// <summary>
+        ///     Several sales invoices were assigned to the recipient by one action: channel-only like
+        ///     <see cref="InvoiceAssigned" />, one summary that links to the assignments page. Its
+        ///     arguments are <c>count</c>, the number of invoices; <c>byUser</c>, whether a user
+        ///     assigned them, and <c>actorName</c>, that user's name; and <c>hasComment</c>, whether the
+        ///     assigner left a note, and <c>comment</c>, the note.
+        /// </summary>
+        public static NotificationTypeDescriptor InvoicesAssigned { get; } = new(
+            InvoicesAssignedType,
+            "sales",
+            Mutable: false,
+            TargetResource: null,
+            Inbox: false,
+            TargetPage: "assignments");
     }
 }

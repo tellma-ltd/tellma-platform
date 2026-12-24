@@ -387,7 +387,7 @@ export async function reportIfFailed(
 
 /** The window of a page whose context's flow holds writes, with the switch that quiets its departure. */
 interface QuietWindow {
-  /** Set as the flow leaves the page: its `pagehide` reaches none of the app's listeners. */
+  /** Set as the flow leaves the page: its `pagehide` and `visibilitychange` reach none of the app's listeners. */
   __tmE2eQuietDeparture?: boolean;
 }
 
@@ -395,11 +395,13 @@ interface QuietWindow {
 const QUIET_CONTEXTS = new WeakSet<BrowserContext>();
 
 /**
- * Gives every page the context loads from now on a `pagehide` listener that
- * runs before the app's own, and stops them once {@link leaveHeldWrites}
- * leaves the page: what the app sends as a page goes is a send meant to
- * outlive the page, which no route of the context holds or aborts. A flow
- * that holds writes calls this before it loads the app.
+ * Gives every page the context loads from now on listeners that run before
+ * the app's own for the two events of a page that goes, `pagehide` and then
+ * `visibilitychange`, and stop them once {@link leaveHeldWrites} leaves the
+ * page. The app sends what it has queued at each: at the first a send meant
+ * to outlive the page, at the second an ordinary write. No route of the
+ * context sees either, since the page is already going, yet both can reach
+ * the server. A flow that holds writes calls this before it loads the app.
  *
  * @param context - The context.
  */
@@ -408,13 +410,20 @@ export async function quietDepartures(context: BrowserContext): Promise<void> {
     return;
   }
   QUIET_CONTEXTS.add(context);
-  // An init script runs before the page's own scripts, so this listener is the window's first.
+  // An init script runs before the page's own scripts, so these listeners are the window's first,
+  // and the window's capture comes before every listener of the document.
   await context.addInitScript(() => {
-    window.addEventListener('pagehide', (event) => {
-      if ((window as QuietWindow).__tmE2eQuietDeparture === true) {
-        event.stopImmediatePropagation();
-      }
-    });
+    for (const name of ['pagehide', 'visibilitychange']) {
+      window.addEventListener(
+        name,
+        (event) => {
+          if ((window as QuietWindow).__tmE2eQuietDeparture === true) {
+            event.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+    }
   });
 }
 
@@ -422,7 +431,7 @@ export async function quietDepartures(context: BrowserContext): Promise<void> {
  * Leaves a flow's page so that none of the writes its context's routes hold
  * unanswered reaches the server, nor any write the app still had queued:
  * when the test failed, has the page watch read the page first; then stops
- * the app's own `pagehide` listeners (see {@link quietDepartures}), leaves
+ * the app's own departure listeners (see {@link quietDepartures}), leaves
  * the page for `about:blank` with the held writes still unanswered, and
  * only then aborts them and any such write sent later. The caller closes
  * the page and drops the routes.

@@ -24,7 +24,8 @@ import { TM_NOTIFICATION_OPEN_LOAD } from './tm-notification-open-page';
 // The notification open route in a whole test app entered into tenant 17:
 // the row from the stored inbox, else from the server; the read sent
 // without waiting; the URL replaced with the target, a held-jobs notice's
-// own jobs, a job notice's owning record, else its job; no read where the
+// own jobs, a job notice's owning record, else its job, the page a type
+// names, with the app's refusal where the user may not open it; no read where the
 // inbox cannot be written; the not-found view for a row gone or hidden; and
 // Try again after the body's module, or the error views', failed to load,
 // which loads the document again.
@@ -33,6 +34,8 @@ import { TM_NOTIFICATION_OPEN_LOAD } from './tm-notification-open-page';
 const TYPES: TmClientMetadata['notificationTypes'] = [
   ...TM_TEST_NOTIFICATION_TYPES,
   { key: 'core.job.held', category: 'jobs', mutable: false, severity: 'Warning', toast: true, inbox: true },
+  { key: 'gl.center.review', category: 'centers', mutable: true, severity: 'Info', toast: true, inbox: true, targetPage: 'approvals' },
+  { key: 'gl.center.list', category: 'centers', mutable: true, severity: 'Info', toast: true, inbox: true, targetPage: 'centers' },
   { key: 'core.job.pending-confirmation', category: 'jobs', mutable: false, severity: 'Warning', toast: true, inbox: true, targetResource: 'core.Job' },
 ];
 
@@ -121,6 +124,31 @@ describe('the notification open route', () => {
     // Read already: no write.
     expect(callsTo(rig, 'inbox/read')).toEqual([]);
     expect(rig.router.url.split('?')[0]).toBe('/17/notifications');
+  });
+
+  it("opens the page its type names when it has no target of its own", async () => {
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES });
+    answerTargets(rig);
+    rig.api.respond('notifications/get', { entities: [tmTestNotification(7, { type: 'gl.center.list' })] });
+
+    await open(rig, 7);
+
+    expect(rig.router.url.split('?')[0]).toBe('/17/centers');
+  });
+
+  it("shows the app's own refusal, once, for a page its type names that the user may not open", async () => {
+    const rig = await tmAttentionRig({}, { notificationTypes: TYPES });
+    answerTargets(rig);
+    rig.api.respond('notifications/get', { entities: [tmTestNotification(7, { type: 'gl.center.review' })] });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+    await open(rig, 7);
+    await tmSettleUntil(() => document.querySelector('tm-route-error') !== null, 'the refusal shows');
+
+    expect(rig.router.url).toBe('/17/approvals');
+    expect(document.querySelector('tm-route-error')?.textContent).toContain("You don't have permission for this");
+    // The open itself, then the page: nothing sends the user back or on.
+    expect(navigate.mock.calls.map(([url]) => String(url))).toEqual(['/17/notifications/7/open', '/17/approvals']);
   });
 
   it("opens the user's own jobs for a held-jobs notice", async () => {

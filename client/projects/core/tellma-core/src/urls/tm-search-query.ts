@@ -361,7 +361,6 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
   const query: { -readonly [K in keyof TmSearchQuery]: TmSearchQuery[K] } = {};
   const columnFilters: Record<string, string> = {};
   const custom: Record<string, string> = {};
-  const drop = (name: string, value: string): void => report(`The parameter '${name}=${value}' is invalid and was dropped.`);
 
   // --- The query string, one parameter at a time; the first of a name wins ---
   const seen = new Set<string>();
@@ -371,21 +370,15 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
       continue;
     }
     seen.add(name);
-    if (name.startsWith('f.')) {
-      const path = name.slice(2);
-      if (PATH.test(path) && tmIsColumnFilter(value)) {
-        columnFilters[path] = value;
-      } else {
-        drop(name, value);
-      }
-    } else if (name.startsWith('x.')) {
-      if (name.length > 2 && value !== '') {
-        custom[name.slice(2)] = value;
-      } else {
-        drop(name, value);
-      }
-    } else {
-      parseField(query, name, value, report, drop);
+    // A column filter (`f.`), a page's own parameter (`x.`), or one of the plain fields.
+    const key = name.slice(2);
+    const group = name.startsWith('f.') ? columnFilters : name.startsWith('x.') ? custom : null;
+    const valid = group === custom ? key !== '' && value !== '' : PATH.test(key) && tmIsColumnFilter(value);
+    const field = group === null ? parseField(name, value, report) : valid ? value : undefined;
+    if (field === undefined) {
+      report(`The parameter '${name}=${value}' is invalid and was dropped.`);
+    } else if (field !== null) {
+      Object.assign(group ?? query, { [group === null ? name : key]: field });
     }
   }
   if (Object.keys(columnFilters).length > 0) {
@@ -406,77 +399,34 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
 }
 
 /**
- * Parses one of the plain fields into `query`.
+ * Reads one of the plain fields.
  *
- * @param query - The query being built.
  * @param name - The parameter's name.
  * @param value - Its value.
  * @param report - Receives a sentence for each dropped entry.
- * @param drop - Reports the parameter as invalid.
+ * @returns The field's value; `null` for one that says nothing, or that another part of the app owns, such as `clone`;
+ *   `undefined` for an invalid one.
  */
-function parseField(
-  query: { -readonly [K in keyof TmSearchQuery]: TmSearchQuery[K] },
-  name: string,
-  value: string,
-  report: TmQueryProblemSink,
-  drop: (name: string, value: string) => void,
-): void {
+function parseField(name: string, value: string, report: TmQueryProblemSink): string | number | true | TmSearchQuery['cols'] | null {
   switch (name) {
     case 'tab':
-      if (value !== '') {
-        query.tab = value;
-      } else {
-        drop(name, value);
-      }
-      return;
-    case 'q': {
-      const q = tmStripBidiControls(value);
-      if (q !== '') {
-        query.q = q;
-      }
-      return;
-    }
+      return value || undefined;
+    case 'q':
+      return tmStripBidiControls(value) || null;
     case 'inactive':
     case 'list':
-      if (value === '1') {
-        query[name] = true;
-      } else if (value !== '0') {
-        drop(name, value);
-      }
-      return;
+      return value === '1' || (value === '0' ? null : undefined);
     case 'order':
-      if (PATH.test(value.endsWith(':desc') ? value.slice(0, -5) : value)) {
-        query.order = value;
-      } else {
-        drop(name, value);
-      }
-      return;
+      return PATH.test(value.endsWith(':desc') ? value.slice(0, -5) : value) ? value : undefined;
     case 'cols':
-      query.cols = parseCols(value, report);
-      if (query.cols === undefined) {
-        delete query.cols;
-      }
-      return;
+      return parseCols(value, report) ?? null;
     case 'page':
-    case 'size': {
-      const number = positive(value);
-      if (number !== undefined) {
-        query[name] = number;
-      } else {
-        drop(name, value);
-      }
-      return;
-    }
+    case 'size':
+      return positive(value);
     case 'view':
-      if (value === 'grid' || value === 'tiles') {
-        query.view = value;
-      } else {
-        drop(name, value);
-      }
-      return;
+      return value === 'grid' || value === 'tiles' ? value : undefined;
     default:
-      // A parameter another part of the app owns, such as `clone`.
-      return;
+      return null;
   }
 }
 

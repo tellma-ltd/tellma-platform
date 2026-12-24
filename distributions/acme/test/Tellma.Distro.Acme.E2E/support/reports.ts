@@ -538,21 +538,23 @@ export function previewHost(page: Page): Locator {
  * API call carries, which the flows' own calls repeat.
  *
  * @param page - A page of the app, signed in.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The header's value.
  */
-export async function clientHeader(page: Page): Promise<string> {
-  const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
-  await page.goto('/1');
+export async function clientHeader(page: Page, tenant = 1): Promise<string> {
+  const call = page.waitForRequest((request) => request.url().includes(`/${tenant}/api/web/`));
+  await page.goto(`/${tenant}`);
   return (await call).headers()['tellma-client']!;
 }
 
 /**
- * Posts one call of tenant 1's web surface from the page, as the app does.
+ * Posts one call of a tenant's web surface from the page, as the app does.
  *
  * @param page - A page of the app, signed in.
  * @param client - The `Tellma-Client` header.
- * @param route - The route under `/1/api/web/`.
+ * @param route - The route under the tenant's `/api/web/`.
  * @param body - The call's body.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The answer's status and body.
  */
 export function call(
@@ -560,28 +562,30 @@ export function call(
   client: string,
   route: string,
   body: unknown,
+  tenant = 1,
 ): Promise<{ readonly status: number; readonly text: string }> {
   return page.evaluate(
-    async ({ client, route, body }) => {
-      const response = await fetch(`/1/api/web/${route}`, {
+    async ({ client, route, body, tenant }) => {
+      const response = await fetch(`/${tenant}/api/web/${route}`, {
         method: 'POST',
         headers: { 'Tellma-Client': client, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       return { status: response.status, text: await response.text() };
     },
-    { client, route, body },
+    { client, route, body, tenant },
   );
 }
 
 /**
- * The rows of a query of tenant 1, every page of them.
+ * The rows of a query of a tenant, every page of them.
  *
  * @param page - A page of the app, signed in.
  * @param client - The `Tellma-Client` header.
  * @param segment - The entity's segment, such as `sales-invoice-lines`.
  * @param select - The columns.
  * @param filters - The filters, joined by and.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The rows' cells, in the select's order.
  */
 export async function queryRows(
@@ -590,13 +594,15 @@ export async function queryRows(
   segment: string,
   select: string,
   filters: readonly string[],
+  tenant = 1,
 ): Promise<readonly (readonly unknown[])[]> {
-  const answer = await call(page, client, `${segment}/query`, {
-    select,
-    filters,
-    take: 1000,
-    includeInactive: true,
-  });
+  const answer = await call(
+    page,
+    client,
+    `${segment}/query`,
+    { select, filters, take: 1000, includeInactive: true },
+    tenant,
+  );
   expect(answer.status, answer.text.slice(0, 600)).toBe(200);
   return (JSON.parse(answer.text) as { rows: { rows: unknown[][] } }).rows.rows;
 }

@@ -49,6 +49,7 @@ import { TmValue, ɵtmEditorKind } from '@tellma/core/entity';
 import Lock from 'lucide/dist/esm/icons/lock.mjs';
 
 import type { TmDetailsFieldRef } from './tm-details-context';
+import { tmJsonNameOf } from './tm-details-model';
 import { injectTmDetailsRecord, tmDevMode } from './tm-details-record';
 import { ɵtmDeclaredTones } from './tm-declared-tones';
 import { TM_DETAILS_SCOPE, ɵtmElementShown } from './tm-details-scope';
@@ -859,7 +860,7 @@ export class TmField {
     let row: TmJsonObject | undefined = this.#record.model() as TmJsonObject;
     let owner: TmEntityDescriptor = this.#record.descriptor;
     for (const step of resolution.steps) {
-      const id = row[jsonOf(owner, step.foreignKey)] as TmId | null | undefined;
+      const id = row[tmJsonNameOf(owner, step.foreignKey)] as TmId | null | undefined;
       row = this.#record.related.get(step.target, id);
       if (row === undefined) {
         return null;
@@ -873,7 +874,7 @@ export class TmField {
       case 'text':
         return row[end.slots[0]!.json] ?? null;
       default: {
-        const id = (row[jsonOf(owner, end.navigation.foreignKey)] ?? null) as TmJson;
+        const id = (row[tmJsonNameOf(owner, end.navigation.foreignKey)] ?? null) as TmJson;
         return end.kind === 'navigation' ? (this.#record.related.get(end.navigation.target, id as TmId | null) ?? id) : id;
       }
     }
@@ -894,17 +895,6 @@ export class TmField {
     }
     throw new Error(`tm-field's path '${path}' names nothing on ${this.#record.descriptor.name}: use a property, a navigation or a path through navigations.`);
   }
-}
-
-/**
- * A property's wire name on an entity.
- *
- * @param entity - The entity's descriptor.
- * @param name - The property's name.
- * @returns Its wire name.
- */
-function jsonOf(entity: TmEntityDescriptor, name: string): string {
-  return entity.property(name)?.json ?? name.charAt(0).toLowerCase() + name.slice(1);
 }
 
 /**

@@ -106,7 +106,7 @@ test.describe('the report surfaces right to left at four widths', () => {
         const drawer = page.getByRole('dialog').filter({
           has: page.locator('tm-report-parameter-drawer'),
         });
-        await expect(drawer.locator('tm-report-parameter-field')).toHaveCount(2);
+        await expect(drawer.locator('tm-report-parameter-field')).toHaveCount(3);
         await expectInside(page, drawer, 'the parameters drawer');
         await expectFits(page, 'the page with its parameters drawer open');
 
@@ -131,7 +131,7 @@ test.describe('the report surfaces right to left at four widths', () => {
         await expectFits(page, "the credit exposure report's page after Apply");
       } else {
         await expect(compact).toHaveCount(0);
-        await expect(page.locator('main tm-report-parameter-field')).toHaveCount(2);
+        await expect(page.locator('main tm-report-parameter-field')).toHaveCount(3);
       }
 
       // --- The reports page ---

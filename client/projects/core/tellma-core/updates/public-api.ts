@@ -13,6 +13,8 @@
 // LICENSE file in the root directory of this source tree.
 
 export { TmUpdates, type TmUpdateCheck } from './src/tm-updates';
+// The toast of a press whose code an update removed, which the primary shows; not for app code.
+export { tmUpdateToast as ɵtmUpdateToast } from './src/tm-update-toast';
 
 // The browser behind the updates, which a test replaces; not for app code.
 export {

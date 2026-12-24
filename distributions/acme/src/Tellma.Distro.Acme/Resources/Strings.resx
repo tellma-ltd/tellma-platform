@@ -130,7 +130,13 @@
     <value>Run review</value>
   </data>
   <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
-    <value>{count, plural, one {# customer has a credit limit.} other {# customers have a credit limit.}}</value>
+    <value>{count, plural, =0 {No customer has used {threshold, number}% or more of their credit limit.} one {# customer has used {threshold, number}% or more of their credit limit.} other {# customers have used {threshold, number}% or more of their credit limit.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Outstanding" xml:space="preserve">
+    <value>Outstanding</value>
+  </data>
+  <data name="Acme_CreditReview_Utilization" xml:space="preserve">
+    <value>Utilization</value>
   </data>
   <data name="Acme_CreditReview_Failed" xml:space="preserve">
     <value>Couldn't run the review.</value>
@@ -147,6 +153,9 @@
   </data>
   <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
     <value>Customer</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_MinimumUtilizationPercent" xml:space="preserve">
+    <value>Minimum utilization (%)</value>
   </data>
   <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
     <value>Credit limit</value>
@@ -335,10 +344,19 @@
   <data name="NotificationCategory_sales" xml:space="preserve">
     <value>Sales</value>
   </data>
+  <!-- The two types' own switches: each says when it applies, since the first alone sends nothing for several invoices -->
   <data name="NotificationType_acme_invoice_assigned" xml:space="preserve">
-    <value>A sales invoice is assigned to you</value>
+    <value>A sales invoice is assigned to you on its own</value>
   </data>
   <data name="Notification_acme_invoice_assigned" xml:space="preserve">
     <value>Sales invoice {number} was assigned to you</value>
+  </data>
+  <!-- The one notice of several invoices assigned together: who, how many, then the assigner's note on a line of its own -->
+  <data name="NotificationType_acme_invoices_assigned" xml:space="preserve">
+    <value>Several sales invoices are assigned to you at once: one summary for them all</value>
+  </data>
+  <data name="Notification_acme_invoices_assigned" xml:space="preserve">
+    <value>{byUser, select, true {{actorName} assigned {count, plural, one {# sales invoice} other {# sales invoices}} to you} other {{count, plural, one {# sales invoice was} other {# sales invoices were}} assigned to you}}{hasComment, select, true {
+{comment}} other {}}</value>
   </data>
 </root>
