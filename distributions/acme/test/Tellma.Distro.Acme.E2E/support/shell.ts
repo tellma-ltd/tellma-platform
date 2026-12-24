@@ -638,26 +638,27 @@ export async function servePins(
       await route.fulfill({ response, json });
     },
   );
-  await holdPreferenceWrites(page, tenant);
+  await holdPreferenceWrites(page);
 }
 
 /**
- * Holds every write of the user's preferences in a tenant the context's
- * pages send, unanswered, so a flow that pins or hides the bar changes the
+ * Holds every write of the user's preferences the context's pages send, in
+ * any tenant, unanswered, so a flow that pins or hides the bar changes the
  * device alone. Of the pages the app loads after this, none sends what it
  * still had queued as {@link closeHeld} leaves it.
  *
  * @param page - A page of the context.
- * @param tenant - The tenant, 1 when omitted.
+ * @returns The held writes so far, which the flow may read.
  */
-export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void> {
+export async function holdPreferenceWrites(page: Page): Promise<readonly Route[]> {
   const context = page.context();
   const held = HELD_WRITES.get(context) ?? [];
   HELD_WRITES.set(context, held);
   await quietDepartures(context);
-  await context.route(preferenceWrites(tenant), (route) => {
+  await context.route(preferenceWrites, (route) => {
     held.push(route);
   });
+  return held;
 }
 
 /**
@@ -668,13 +669,14 @@ export async function holdPreferenceWrites(page: Page, tenant = 1): Promise<void
 const HELD_WRITES = new WeakMap<BrowserContext, Route[]>();
 
 /**
- * Matches the writes of the user's preferences in a tenant.
+ * Matches the writes of the user's preferences, in every tenant: a hold on
+ * one tenant alone lets a flow that works in another store what it changes.
  *
- * @param tenant - The tenant.
- * @returns The matcher, for a route.
+ * @param url - The request's URL.
+ * @returns True for such a write.
  */
-function preferenceWrites(tenant: number): (url: URL) => boolean {
-  return (url) => url.pathname.startsWith(`/${tenant}/api/web/users/me/preferences/`);
+function preferenceWrites(url: URL): boolean {
+  return /^\/\d+\/api\/web\/users\/me\/preferences\//.test(url.pathname);
 }
 
 /**
@@ -695,7 +697,7 @@ function preferenceWrites(tenant: number): (url: URL) => boolean {
 export async function closeHeld(page: Page, tenant = 1, outcome?: AcmeTestOutcome): Promise<void> {
   // --- No held write, nor any the app had queued, reaches the server ---
   const context = page.context();
-  await leaveHeldWrites(page, preferenceWrites(tenant), HELD_WRITES.get(context) ?? [], outcome);
+  await leaveHeldWrites(page, preferenceWrites, HELD_WRITES.get(context) ?? [], outcome);
 
   // --- Nothing the flow pinned stays with the user ---
   const response = await context.request.post(`/${tenant}/api/web/users/me/preferences/delete`, {

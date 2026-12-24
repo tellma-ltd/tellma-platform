@@ -215,12 +215,12 @@ test.describe('the page watch', () => {
   const leaving = [
     {
       hook: 'the hook that releases held user writes',
-      hold: (page: Page): Promise<unknown> => holdUserWrites(page.context()),
+      hold: (page: Page): Promise<readonly Route[]> => holdUserWrites(page.context()),
       leave: (page: Page, outcome: AcmeTestOutcome) => releaseUserWrites(page, outcome),
     },
     {
       hook: 'the hook that ends held pin writes',
-      hold: (page: Page): Promise<unknown> => holdPreferenceWrites(page),
+      hold: (page: Page): Promise<readonly Route[]> => holdPreferenceWrites(page),
       leave: (page: Page, outcome: AcmeTestOutcome) => closeHeld(page, 1, outcome),
     },
   ];
@@ -273,6 +273,23 @@ test.describe('the page watch', () => {
         items.filter(({ name }) => name === SENT_LEAVING).map(({ value }) => value),
       );
       expect(sent, 'the preference writes the departing page sent').toEqual([]);
+    });
+
+    test(`has ${hook} end the writes of a flow held in another tenant too`, async ({
+      page,
+      cast,
+    }) => {
+      // The editor's roles read the customers in both tenants.
+      await signInAs(page, cast.editor);
+      await warmUp(page, '/1');
+      const held = await hold(page);
+      // The app saves the page visited as a recent one, two seconds later.
+      await page.goto('/2/customers?view=grid');
+      await expect
+        .poll(() => held.map((route) => new URL(route.request().url()).pathname))
+        .toEqual(['/2/api/web/users/me/preferences/set']);
+      await leave(page, { status: 'passed', expectedStatus: 'passed' });
+      expect(held).toEqual([]);
     });
   }
 

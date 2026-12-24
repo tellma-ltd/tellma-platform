@@ -121,6 +121,14 @@ That would hide a leak from this test, so the leak has tests of its own.
 Both fail with the old helper, in both languages. The centers test then ran ten times in each language on one server, with the
 guard taken out: 20 passed, and the host logged no preference write at all.
 
+**A second hole, in the hold itself.** The host's log of the flows that hold writes still showed stored writes. Matched against the
+tests' times, four came from the import test of `search-axe.spec.ts`: it holds tenant 1, the helper's default, and works in
+tenant 2. The app saved the page visited (`nav.recent`) there while the page was still open. Both holds now cover every tenant, and
+`holdPreferenceWrites` takes no tenant. `page-watch.spec.ts` has "end the writes of a flow held in another tenant too" for each hook;
+both fail with the old hold, in both languages. The import tests of both files then ran eight times
+more, and the host logged no preference write. The keyboard import of `keyboard-only.spec.ts` had held nothing, so a slow run could
+have stored its Update mode, on which the next run's arrow key would move past Update. It now holds its writes too.
+
 **A finding in the app, not fixed.** The second row of the table is what a user's own page does: as it closes, `TmPreferences` sends
 its queued write-behind keys twice, first from `#pagehide` and then from the hidden flush, which does not know they were just sent.
 The values are the same, so nothing is lost or wrong. It costs the server a second write, often cancelled. The change belongs in
@@ -180,8 +188,8 @@ client rows are from the final code, but for `lint:test` and the Acme client's u
 | Acme client: Release build with budgets, unit tests, lint | passed (42 tests) |
 | Showcase `menu.spec.ts`, WebKit and Chromium | passed (first round) |
 | Acme browser specs that open the session menu or touch preferences, and both multi-tab specs, `en` and `ar`, SQL Server container | 269 passed, 1 failed (PC-F386); before Review 2 and PC-F386 |
-| Acme browser specs that hold writes, and both multi-tab specs, `en` and `ar`, on the final code | 285 passed, 7 skipped |
-| The centers test of `entity-access.spec.ts`, 10 times in each language on one server, without its guard | 20 passed |
+| Acme browser specs that hold writes, and both multi-tab specs, `en` and `ar`, on the final code | 289 passed, 7 skipped; the host logged one stored preference write, from the multi-tab settings flow, which holds nothing and has a tenant of its own |
+| The centers test of `entity-access.spec.ts`, 10 times in each language on one server, without its guard | 20 passed (before the hold covered every tenant) |
 
 **Not run:** the other integration classes, the other Acme browser specs, the nightly and performance tiers, Firefox, and the
 smoke suite.

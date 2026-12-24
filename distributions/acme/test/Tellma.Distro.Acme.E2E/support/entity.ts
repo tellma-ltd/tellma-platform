@@ -539,23 +539,20 @@ export function deleteIds(
 const HELD = new WeakMap<BrowserContext, Route[]>();
 
 /**
- * Matches the writes of the user's state in tenant 1 that an entity flow
- * sets off and must not store: the preferences (the shown columns) and the
- * locale (the language).
+ * Matches the writes of the user's state, in every tenant, that an entity
+ * flow sets off and must not store: the preferences (the shown columns) and
+ * the locale (the language).
  *
  * @param url - The request's URL.
  * @returns True for such a write.
  */
 function userWrites(url: URL): boolean {
-  return (
-    url.pathname.startsWith('/1/api/web/users/me/preferences/') ||
-    url.pathname === '/1/api/web/users/me/locale'
-  );
+  return /^\/\d+\/api\/web\/users\/me\/(preferences\/|locale$)/.test(url.pathname);
 }
 
 /**
- * Holds, unanswered, every write of the user's preferences and locale in
- * tenant 1 that the context's pages send, so a flow that changes the shown
+ * Holds, unanswered, every write of the user's preferences and locale, in
+ * any tenant, that the context's pages send, so a flow that changes the shown
  * columns or the language changes the device alone: the principals are
  * shared by flows that run in parallel. The flow holds them before it
  * loads the app, and ends with {@link releaseUserWrites}.
