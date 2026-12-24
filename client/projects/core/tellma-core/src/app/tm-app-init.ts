@@ -40,6 +40,7 @@ import { TmSupport } from '../support/tm-support';
 import { TmUrls } from '../urls/tm-urls';
 import type { TmAppConfig } from './tm-app-config';
 import { tmIsChunkError } from './tm-chunk-error';
+import { TM_NEVER } from './tm-chunk-recovery';
 import { tmLoadRetry, type TmLoadRetry } from './tm-load-retry';
 import { tmReimport } from './tm-reimport';
 
@@ -96,9 +97,6 @@ export const TM_LEADER_LOAD = new InjectionToken<() => Promise<TmLeaderModule | 
   factory: () => tmReimport(() => import('@tellma/core/leader' as string) as Promise<TmLeaderModule>, 'ɵTmLeaderElection'),
 });
 
-/** A promise that never settles: the app does not start under the boot page. */
-const NEVER = new Promise<never>(() => undefined);
-
 /**
  * The app's startup initializers and router wiring.
  *
@@ -125,7 +123,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
             throw error;
           }
           if (reloading) {
-            return NEVER;
+            return TM_NEVER;
           }
           // A module the worker answered may be lost to a Chromium bug, which
           // a new document escapes: the recovery reload runs once, in the
@@ -142,7 +140,7 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
           } else {
             boot.showPage('load-failed', () => document.location.reload());
           }
-          return NEVER;
+          return TM_NEVER;
         };
 
       // --- The canonical form: no trailing slash, before the first navigation reads the address ---
@@ -183,9 +181,6 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         const contexts = inject(TmPageContexts);
         telemetry.context = () => ({ tenantId: urls.tenantId(), page: contexts.current(), requests: requests.recent() });
       }
-      const loadRecents = inject(TM_RECENTS_LOAD);
-      const loadLeader = inject(TM_LEADER_LOAD);
-      const loadUpdates = inject(TM_UPDATES_LOAD);
       // The other tabs' session messages are heard from the start.
       inject(TmSessionPaths).ɵstart();
       inject(TmPageFocus).ɵstart();
@@ -220,12 +215,12 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
         // fails to start is reported and not retried. The worker registers
         // once the app settles (spec 0024 §5.4), and the update banner shows
         // from then on; an update check loads the entry point itself.
-        const start = <M>(load: () => Promise<M | null>, type: (loaded: M) => Type<unknown>, where: string): TmLoadRetry =>
-          tmLoadRetry(injector, where, load, (loaded) => alive && loaded !== null && injector.get(type(loaded)));
+        const start = <M>(load: InjectionToken<() => Promise<M | null>>, type: (loaded: M) => Type<unknown>, where: string): TmLoadRetry =>
+          tmLoadRetry(injector, where, injector.get(load), (loaded) => alive && loaded !== null && injector.get(type(loaded)));
         entryPoints = [
-          start(loadRecents, (recents) => recents.TmRecents, 'tm-recents'),
-          start(loadLeader, (leader) => leader.ɵTmLeaderElection, 'tm-leader'),
-          start(loadUpdates, (updates) => updates.TmUpdates, 'tm-updates'),
+          start(TM_RECENTS_LOAD, (recents) => recents.TmRecents, 'tm-recents'),
+          start(TM_LEADER_LOAD, (leader) => leader.ɵTmLeaderElection, 'tm-leader'),
+          start(TM_UPDATES_LOAD, (updates) => updates.TmUpdates, 'tm-updates'),
         ];
         const load = (): void => {
           // An app torn down before its idle moment starts none of these.
@@ -260,13 +255,12 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       // warm launch at `/`; each navigation's end also tries the entry points
       // that failed to load again.
       router.events.subscribe((event) => {
-        const ended = event instanceof NavigationEnd;
-        if (ended) {
+        if (event instanceof NavigationEnd) {
           entryPoints.forEach((entryPoint) => entryPoint.nudge());
-        }
-        const tenantId = ended ? tmRoutedTenant(event.urlAfterRedirects) : null;
-        if (tenantId !== null && store.boot.read().lastTenantId !== tenantId) {
-          store.boot.patch({ lastTenantId: tenantId });
+          const tenantId = tmRoutedTenant(event.urlAfterRedirects);
+          if (tenantId !== null && store.boot.read().lastTenantId !== tenantId) {
+            store.boot.patch({ lastTenantId: tenantId });
+          }
         }
       });
     }),

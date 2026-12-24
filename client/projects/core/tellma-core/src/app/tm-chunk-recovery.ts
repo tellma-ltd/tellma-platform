@@ -30,8 +30,8 @@ import { tmIsChunkError, tmReloadSafety, tmRetryInPlace } from './tm-chunk-error
 /** How soon after a recovery reload's mark a document must have started to be that reload's own. */
 const RELOADED_MS = 5_000;
 
-/** A promise that never settles: the document is going. */
-const NEVER = new Promise<never>(() => undefined);
+/** A promise that never settles: the document is going, or the app does not start under the boot page. */
+export const TM_NEVER = new Promise<never>(() => undefined);
 
 /**
  * The recovery reload of a route's or a page's chunk that failed to load,
@@ -112,20 +112,6 @@ export class TmChunkRecovery {
 }
 
 /**
- * Whether the server is in reach of a page a worker controls: a probe past
- * the worker stands in for the worker's verdict when the update check's own
- * code was lost, so a down server or a degraded worker keeps the offline
- * view.
- *
- * @param injector - An injector of the app.
- * @returns True when the server answers.
- */
-async function tmInReach(injector: Injector): Promise<boolean> {
-  const nav = injector.get(TM_SESSION_HOST).navigator;
-  return nav.onLine && !!nav.serviceWorker?.controller && (await injector.get(TmApiOnline).reach());
-}
-
-/**
  * What a route's or a page's chunk that failed to load shows: the worker's
  * update check runs first, and a newer version shows `client-outdated`.
  * When the worker found none, a module's failure reloads the document once
@@ -156,9 +142,13 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   }
   // The bug loses only a script the worker answers: `disabled` (no worker) and `unreachable` keep the offline view.
   // `none` means the controlling worker has just reached the server, so the browser is online. An `unreachable`
-  // beside the update service's own lost chunk is no verdict on the server: a probe past the worker decides.
-  const eligible = update === 'none' || (update === 'unreachable' && lost && (await tmInReach(injector)));
-  return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? NEVER : 'offline';
+  // beside the update service's own lost chunk is no verdict on the server: a probe past the worker that controls the
+  // page decides, so a down server or a degraded worker keeps the offline view.
+  const nav = injector.get(TM_SESSION_HOST).navigator;
+  const eligible =
+    update === 'none' ||
+    (update === 'unreachable' && lost && nav.onLine && !!nav.serviceWorker?.controller && (await injector.get(TmApiOnline).reach()));
+  return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? TM_NEVER : 'offline';
 }
 
 /**

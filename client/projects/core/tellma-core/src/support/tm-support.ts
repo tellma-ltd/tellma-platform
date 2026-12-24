@@ -267,15 +267,16 @@ export class TmSupport {
   readonly canSend: Signal<boolean> = computed(() => {
     const launch = this.#injector.get(TmLaunchCache);
     const tenantId = this.#injector.get(TmUrls).tenantId();
-    if (launch.distribution()?.support.enabled !== true || tenantId === null) {
-      return false;
-    }
-    // An active member's session: signed in, the tenant's envelope read, the membership not deactivated.
-    const member =
+    return (
+      tenantId !== null &&
+      launch.distribution()?.support.enabled === true &&
+      // An active member's session: signed in, the tenant's envelope read, the membership not deactivated.
       this.#injector.get(TmSession).state() === 'active' &&
       launch.docs.me() !== undefined &&
-      launch.tenants()?.find((tenant) => tenant.id === tenantId)?.isActive !== false;
-    return member && this.#injector.get(TmApi).online() && launch.docs.tenant()?.state === 'Active';
+      launch.tenants()?.find((tenant) => tenant.id === tenantId)?.isActive !== false &&
+      this.#injector.get(TmApi).online() &&
+      launch.docs.tenant()?.state === 'Active'
+    );
   });
 
   /**
