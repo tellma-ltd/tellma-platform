@@ -15,6 +15,7 @@ import {
   test,
 } from '../support/acme';
 import { DETAILS, field, firstRow, landed, latinDigits, openTenant } from '../support/details';
+import { openedBy } from '../support/new-tab';
 import { openSessionMenu, pinnedBar } from '../support/shell';
 import { recordPaths, refresherSettled } from '../support/tabs';
 
@@ -324,11 +325,11 @@ test.describe('my settings', () => {
     await openTenant(page, cast.user);
     await page.goto('/1/me/profile');
     await landed(page);
-    const opened = page.context().waitForEvent('page');
-    await page.locator('a.tm-section-nav__link[target="_blank"]').click();
-    const account = await opened;
-    await account.waitForLoadState();
-    expect(new URL(account.url()).pathname).toMatch(/^\/id\//);
+    const account = await openedBy(page, () =>
+      page.locator('a.tm-section-nav__link[target="_blank"]').click(),
+    );
+    await expect.poll(() => account.shows('h1')).toBe(true);
+    expect(new URL(await account.url()).pathname).toMatch(/^\/id\//);
     // The app's own tab stays where it was.
     expect(new URL(page.url()).pathname).toBe('/1/me/profile');
     await account.close();

@@ -8,6 +8,7 @@ import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, test as base, expect } from '../support/acme';
 import { attentionButton, attentionPanel, toasts } from '../support/attention';
+import { openedBy } from '../support/new-tab';
 import { cellOf, gridRows, settled, settleRead } from '../support/search';
 import { closeHeld, holdPreferenceWrites, storeLanguage } from '../support/shell';
 import { type LockedTable, type TableLock, lockTable } from '../support/table-lock';
@@ -476,13 +477,13 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     const address = page.url();
 
     // --- A click that opens a new tab is the browser's: the tab lands on the export the notice names ---
-    const opened = page.context().waitForEvent('page');
-    await row.locator('.tm-attention-panel__link').click({ modifiers: ['ControlOrMeta'] });
-    const tab = await opened;
-    await expect(tab).toHaveURL(new RegExp(`/${tenant}/exports/\\d+$`), { timeout: 30_000 });
-    // The worker answers a new tab's document before Playwright follows the tab, so its waits on
-    // the tab's elements would wait for that answer: the flow polls what the tab shows instead.
-    await expect.poll(() => tab.locator('[data-tm-export-download]').isVisible()).toBe(true);
+    const tab = await openedBy(page, () =>
+      row.locator('.tm-attention-panel__link').click({ modifiers: ['ControlOrMeta'] }),
+    );
+    await expect
+      .poll(() => tab.url(), { timeout: 30_000 })
+      .toMatch(new RegExp(`/${tenant}/exports/\\d+$`));
+    await expect.poll(() => tab.shows('[data-tm-export-download]')).toBe(true);
 
     // --- The first tab stayed where it was, its panel open, and shows the row read ---
     await expect(row).toHaveCount(1);

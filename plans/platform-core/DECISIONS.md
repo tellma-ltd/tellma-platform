@@ -394,6 +394,27 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-611 — The Firefox freeze (#27) is worked on beside the last group (2026-12-24)
+
+- PC-FB67 (PC-F396) looks for the cause of #27, whose fourth sighting turned another nightly red. A slot is free and the owner's window
+  has room. It lands only if its review is answered by 16:00 (D-609); otherwise its findings go to the issue. The last group does not
+  wait for it.
+- The last group's proof of PC-FB66 is the joined branch's nightly (51596550458), not one of its own.
+
+## D-610 — LocalDB stalled again, so its fix is due (2026-12-24)
+
+- The scheduled nightly 51550820636 on b1844210 was red on one test: `ClientSyncTests.Realtime_is_the_hosts_hub_status_and_the_state_is_the_tenants` timed out after 30 s while seeding on LocalDB (integration-windows). No product fault. It is the fifth stall on record, and #62 says what to do on a recurrence: move LocalDB's files off C:.
+- PC-FB66 does it, with two flaky tests whose cause is already known (#48, #111). It joins the last group under D-609's cut-offs, and is proven by a nightly on its own branch.
+- A failed language switch that tells the user nothing (found by PC-FB63's Review 2, older than the batch) became #153, not part of this run.
+
+## D-609 — A last group, since the window has room (2026-12-23)
+
+- PC-FB60, PC-FB61 and PC-FB62 landed at 23:35 on the 23rd as b1844210. CI rounds now take about half an hour, so a day is left for more than PC-FB63. D-603 asks for whatever can be completed.
+- Taken: #136 and #138 (PC-FB64: nightly figures, nothing that ships), #54 and #152 (PC-FB65). All four are ruled or need no ruling. They land in one CI round with PC-FB63 and PC-SPECS3, or in a round of their own if they are late.
+- Cut-off: a batch whose review is not answered by 16:00 on the 24th stays out, its branch is pushed, and its issue says where it is. The final nightly starts by 19:00.
+- Left alone: the flaky-test issues that wait for another failure, the ones that wait for a device, an account or a person, and #58's larger options.
+- CI 51527086257 was red on a Windows unit test that took the order of two parallel loads for granted (tm-search-host.spec, the pager's prefetch). The test now counts the loads.
+
 ## D-608 — The second group lands in two rounds (2026-12-23)
 
 - **PC-FB60 with PC-FB61** (fourteen items) goes to CI as soon as it is ready. CI is idle meanwhile, so nothing waits for the round, and a fault in it shows a day before the deadline. PC-FB62 and PC-FB63 follow together, on top of it.
