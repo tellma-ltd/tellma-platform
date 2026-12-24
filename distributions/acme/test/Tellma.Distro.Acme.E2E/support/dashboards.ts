@@ -90,6 +90,60 @@ export const DASHBOARD = {
 } as const;
 
 /**
+ * What a dashboard page's body may draw while its record and its runs wait,
+ * wherever it draws it: the route's page skeleton's body, a skeleton in the
+ * details host's body or the dashboard page, or each tile's frame. The title
+ * row's placeholder is not the body's, so it is left out.
+ */
+export const DASHBOARD_SKELETON = [
+  'main .tm-page-skeleton__body',
+  'main .tm-details__body tm-skeleton',
+  'main tm-dashboard-page tm-skeleton',
+  'main tm-dashboard-tile',
+].join(', ');
+
+/** When a dashboard's launch first showed each part, in milliseconds from the document's start. */
+export interface DashboardLaunch {
+  /** The title row, with its actions. */
+  readonly titleRow: number;
+  /** The body's skeleton. */
+  readonly skeleton: number;
+}
+
+/**
+ * When a launching dashboard page first showed its title row, with its
+ * actions, and its body's skeleton, each checked on every animation frame.
+ * The caller holds the server, so the skeleton cannot give way to the record
+ * before it is seen.
+ *
+ * @param page - The page, navigating to a dashboard page.
+ * @returns The times.
+ */
+export function dashboardLaunch(page: Page): Promise<DashboardLaunch> {
+  return page
+    .waitForFunction(
+      (skeleton) => {
+        const visible = (selector: string): boolean =>
+          document.querySelector(selector)?.checkVisibility() ?? false;
+        // The first sight of each part, kept from frame to frame on the document's own window.
+        const seen = window as { __acmeDashboardLaunch?: Partial<DashboardLaunch> };
+        const { titleRow, skeleton: body } = seen.__acmeDashboardLaunch ?? {};
+        const now = performance.now();
+        const row = visible('main h1') && visible('main [data-tm-action="dashboard.refresh"]');
+        const launch = {
+          titleRow: titleRow ?? (row ? now : undefined),
+          skeleton: body ?? (visible(skeleton) ? now : undefined),
+        };
+        seen.__acmeDashboardLaunch = launch;
+        return launch.titleRow !== undefined && launch.skeleton !== undefined ? launch : null;
+      },
+      DASHBOARD_SKELETON,
+      { polling: 'raf' },
+    )
+    .then((handle) => handle.jsonValue() as Promise<DashboardLaunch>);
+}
+
+/**
  * The page's tiles in view mode, in reading order.
  *
  * @param page - The page.

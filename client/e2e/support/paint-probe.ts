@@ -30,6 +30,10 @@ import { expect, type Page } from '@playwright/test';
  * A chord's modifiers are not its key: Playwright presses Alt, then
  * ArrowDown, as separate events, and a frame may fall between them. The
  * probe skips the modifiers' own events and starts at the key itself.
+ *
+ * The probe also times the key, for {@link keyToPaint}: from the browser's
+ * receipt of the key to the end of the frame that shows the feedback, the
+ * first frame or a later one.
  */
 
 /**
@@ -74,6 +78,10 @@ interface ProbeWindow {
     frameAt: number | null;
     prePaintAt: number | null;
     shownInFrame: boolean | null;
+    /** When the browser received the key, before the page's thread was free to handle it. */
+    receivedAt: number | null;
+    /** When the first frame that shows the feedback was painted. */
+    paintedAt: number | null;
   };
   /** Whether the DOM shows the feedback now. */
   tmPaintProbeShows?: () => boolean;
@@ -119,6 +127,8 @@ export async function armPaintProbe(
         frameAt: null,
         prePaintAt: null,
         shownInFrame: null,
+        receivedAt: null,
+        paintedAt: null,
       };
       (window as ProbeWindow).tmPaintProbe = probe;
 
@@ -131,15 +141,35 @@ export async function armPaintProbe(
         'inline-size:1px;block-size:1px;pointer-events:none;';
       document.documentElement.append(sentinel);
 
+      // The frame's paint runs within the frame's own task, so a message sent
+      // before it arrives in the first task after it: the paint is done.
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        probe.paintedAt = performance.now();
+        painted.port1.close();
+      };
+
       // Reports after layout, before paint, in the frame that resized it.
       // Its first report (on observing) comes before any key and is ignored.
-      new ResizeObserver(() => {
-        if (probe.frameAt !== null && probe.prePaintAt === null) {
-          probe.prePaintAt = performance.now();
-          probe.shownInFrame = shows();
+      // The first frame gives the verdict; the frames after it are watched
+      // only until one shows the feedback.
+      const observer = new ResizeObserver(() => {
+        if (probe.frameAt === null) {
+          return;
+        }
+        const laidOutAt = performance.now();
+        const shown = shows();
+        if (probe.prePaintAt === null) {
+          probe.prePaintAt = laidOutAt;
+          probe.shownInFrame = shown;
+        }
+        if (shown) {
+          painted.port2.postMessage(null);
+          observer.disconnect();
           sentinel.remove();
         }
-      }).observe(sentinel);
+      });
+      observer.observe(sentinel);
 
       // The capture phase on window runs before any handler of the page.
       // A modifier's own events are skipped: the frame after Alt goes down
@@ -151,6 +181,7 @@ export async function armPaintProbe(
         }
         if (event.type === 'keydown' && probe.keydownAt === null) {
           probe.keydownAt = performance.now();
+          probe.receivedAt = event.timeStamp;
         }
         if (event.type === trigger && probe.keydownAt !== null && probe.triggerAt === null) {
           probe.triggerAt = performance.now();
@@ -162,11 +193,12 @@ export async function armPaintProbe(
       // Registered a frame ahead, this callback runs first in every frame,
       // before the callbacks a key's handler schedules.
       const loop = (): void => {
-        if (probe.triggerAt !== null && probe.frameAt === null) {
-          probe.frameAt = performance.now();
-          sentinel.style.inlineSize = '2px';
+        if (probe.triggerAt !== null) {
+          probe.frameAt ??= performance.now();
+          // Another size in every frame, so that the observer reports in each.
+          sentinel.style.inlineSize = sentinel.style.inlineSize === '2px' ? '1px' : '2px';
         }
-        if (probe.prePaintAt === null) {
+        if (sentinel.isConnected) {
           requestAnimationFrame(loop);
         }
       };
@@ -212,5 +244,29 @@ export async function paintProbeResult(page: Page): Promise<PaintProbeResult> {
       prePaintAt: probe.prePaintAt!,
       shownInFrame: probe.shownInFrame!,
     };
+  });
+}
+
+/**
+ * Waits until the armed key's feedback is painted, and returns how long the
+ * key took to get there: from the browser's receipt of the key to the end of
+ * the frame that shows the feedback, its paint included. Unlike
+ * {@link paintProbeResult} it judges neither the frame nor the time.
+ *
+ * @param page - The page, armed and its key pressed.
+ * @param timeout - How long the feedback may take, in milliseconds: a bound on a key that does nothing, not a budget.
+ * @returns The time, in milliseconds.
+ * @throws When no frame showed the feedback, so nothing was measured.
+ */
+export async function keyToPaint(page: Page, timeout = 30_000): Promise<number> {
+  await expect
+    .poll(() => page.evaluate(() => (window as ProbeWindow).tmPaintProbe?.paintedAt ?? null), {
+      message: 'a frame painted the key’s feedback',
+      timeout,
+    })
+    .not.toBeNull();
+  return page.evaluate(() => {
+    const probe = (window as ProbeWindow).tmPaintProbe!;
+    return probe.paintedAt! - probe.receivedAt!;
   });
 }
