@@ -25,7 +25,12 @@ import {
   inboxSummary,
   serveSummaries,
 } from '../support/attention';
-import { deleteDashboards, saveSalesOverview, tilesSettled } from '../support/dashboards';
+import {
+  DASHBOARD_SKELETON,
+  deleteDashboards,
+  saveSalesOverview,
+  tilesSettled,
+} from '../support/dashboards';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { DETAILS, customerId, firstRow, invoiceId, landed } from '../support/details';
 import {
@@ -941,19 +946,6 @@ async function warmStudio(page: Page, studio: 'edit' | 'create'): Promise<AcmeSh
     }
   }
 }
-
-/**
- * What a dashboard page's body may draw while its record and its runs wait,
- * wherever it draws it: the route's page skeleton's body, a skeleton in the
- * details host's body or the dashboard page, or each tile's frame. The title
- * row's placeholder is not the body's, so it is left out.
- */
-const DASHBOARD_SKELETON = [
-  'main .tm-page-skeleton__body',
-  'main .tm-details__body tm-skeleton',
-  'main tm-dashboard-page tm-skeleton',
-  'main tm-dashboard-tile',
-].join(', ');
 
 /** When a dashboard page's title row first showed, and whether its body's skeleton showed in that frame. */
 interface DashboardShown {

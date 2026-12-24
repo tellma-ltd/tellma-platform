@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { holdNetwork, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import {
   ACME_PERF_MULTIPLIER,
@@ -13,6 +13,23 @@ import {
   median,
   test,
 } from '../support/acme';
+import {
+  dashboardLaunch,
+  type DashboardLaunch,
+  deleteDashboards,
+  saveSalesOverview,
+  tilesSettled,
+} from '../support/dashboards';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
+// The nightly's performance probes, whatever suite they belong to, check the CPU throttle and write
+// their figures one way, for the summary and the artifact of the job that runs them. Both files are
+// the platform's own test support, outside any package, so they are reached by path.
+import {
+  MID_TIER_SLOWDOWN,
+  slowCpu,
+  type SlowedCpu,
+} from '../../../../../client/e2e/support/cpu-throttle';
+import { recordFigures } from '../../../../../client/e2e/support/performance-figures';
 
 // The nightly gates (spec 0024 §12), all through Chromium's DevTools
 // protocol: the app is installable; a signed-in cold launch on Slow 4G
@@ -148,5 +165,65 @@ test.describe('nightly gates', () => {
       console.log(`::notice title=Warm launch median::${measure}`);
     }
     expect(median(shown)).toBeLessThanOrEqual(bound);
+  });
+
+  // The launch of a landing page other than the home (spec 0024 §12, spec 0035 §17). It reports
+  // and judges no time, while the runners' figures are established; it fails only when it measured
+  // nothing, such as a CPU that was not slowed.
+  test('a warm launch of a stored dashboard, with the CPU slowed four times, reports when its title row and its skeleton show @perf', async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.admin);
+    await warmUp(page, '/1');
+
+    // --- The flow's dashboard, opened once so the device holds its chunks ---
+    const call = page.waitForRequest((request) => request.url().includes('/1/api/web/'));
+    await page.goto('/1');
+    const client = (await call).headers()['tellma-client']!;
+    // The page's preference writes, such as the recents, are held: the administrator is shared.
+    await holdUserWrites(page.context());
+    const saved = await saveSalesOverview(page, client);
+    const path = `/1/dashboards/${saved.id}?p.Year=2024`;
+    // Both released in the finally block, so a failure cannot hold or slow the clean-up.
+    let hold: Awaited<ReturnType<typeof holdNetwork>> | null = null;
+    let cpu: SlowedCpu | null = null;
+    try {
+      await page.goto(path);
+      await tilesSettled(page);
+
+      // --- Warm and slowed, every server request held: the device's own part of the launch ---
+      hold = await holdNetwork(page);
+      cpu = await slowCpu(page);
+      const launches: DashboardLaunch[] = [];
+      for (let sample = 0; sample < ACME_TIMING_SAMPLES; sample++) {
+        await page.goto(path, { waitUntil: 'commit' });
+        launches.push(await dashboardLaunch(page));
+      }
+      const titleRow = launches.map((launch) => launch.titleRow);
+      const skeleton = launches.map((launch) => launch.skeleton);
+      recordFigures(test.info(), {
+        probe: 'Stored dashboard, warm launch',
+        conditions: {
+          browser: `Chromium ${page.context().browser()!.version()}`,
+          'CPU slowdown': `${MID_TIER_SLOWDOWN}x asked, ${cpu.measured.toFixed(1)}x measured`,
+          server: 'every request held',
+        },
+        figures: [
+          { name: 'Title row shown', unit: 'ms', samples: titleRow },
+          { name: 'Body skeleton shown', unit: 'ms', samples: skeleton },
+        ],
+      });
+      // The medians on the run's own page too, on every runner the flow runs on.
+      if (process.env['CI']) {
+        const measure = `The warm launch of a stored dashboard shows its title row at a median of ${median(titleRow).toFixed(1)} ms and its body's skeleton at ${median(skeleton).toFixed(1)} ms, with the CPU slowed four times.`;
+        console.log(`::notice title=Dashboard warm launch median::${measure}`);
+      }
+    } finally {
+      await cpu?.restore();
+      await hold?.release();
+      await deleteDashboards(page, client, [saved.id]);
+      await releaseUserWrites(page);
+    }
   });
 });

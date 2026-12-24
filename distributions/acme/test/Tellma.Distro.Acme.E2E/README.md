@@ -67,6 +67,11 @@ node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project ch
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project firefox --project webkit --grep-invert "@quarantine"
 ```
 
+One of the gates only reports: the warm launch of a stored dashboard, whose title row and skeleton
+times join the nightly tier's performance figures. With `TELLMA_FIGURES_DIR` naming a folder, the
+flow writes them there, and `node client/scripts/performance-figures-summary.mjs <folder>` prints
+them; without it they are on the test in the report.
+
 The nightly tier also runs the quarantined flows (`@quarantine`) in a job of their own,
 `acme-e2e-quarantine`, that never decides the run's verdict: each ten times in every project
 that selects it (the two Chromium projects, and Firefox and WebKit for a `@cross-engine` flow), on
