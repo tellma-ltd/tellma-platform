@@ -118,7 +118,7 @@ export default defineConfig({
         // Each site in a process of its own, as in the Firefox users run. Playwright turns that
         // off, and can then lose its channel to a page as a document with the app's opener policy
         // loads: no script evaluated in the page is answered again. The suite's README tells how.
-        launchOptions: { firefoxUserPrefs: { 'fission.webContentIsolationStrategy': 1 } },
+        launchOptions: process.env['PROBE_SHIPPED'] ? {} : { firefoxUserPrefs: { 'fission.webContentIsolationStrategy': 1 } },
       },
       grep: /@cross-engine/,
       fullyParallel: false,
