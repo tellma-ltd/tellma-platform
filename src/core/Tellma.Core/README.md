@@ -138,7 +138,8 @@ the startup gate validates.
   sweep's, the storage key's and the staging quota's indexes.
 - **Standalone table types**: every `contribution.TableType<T>()` class, in `dbo` under its class
   name unless its `[TableType]` says otherwise. `CoreFeature` contributes `IdList`, `BigIdList`,
-  `GuidList`, `StringList`, `DateList`, `IdStampList`, `VersionTagList` and `UserPreferenceList`.
+  `GuidList`, `StringList`, `DateList`, `IdStampList`, `BigIdStampList`, `VersionTagList` and
+  `UserPreferenceList`.
 - **The platform collation** (`DatabaseCollations.Platform`) and named default constraints.
 
 Standalone types follow the entity rules: enums by name, timestamps `datetimeoffset(3)` unless
@@ -1983,8 +1984,7 @@ no row and every id is not found.
   check and the validators' first round.
 - **A delete by ids** compares the stamps it is given, parallel to the ids (a null one is
   `Concurrency.StampRequired` at `Ids[<i>]`, another count than the ids' is `BadRequestException`), and
-  a stale stamp is `ConcurrencyException`. A stack whose keys are `long` compares no stamps: a delete
-  of it given stamps is `BadRequestException` before any round trip. **With descendants**, the roots are checked under the
+  a stale stamp is `ConcurrencyException`. **With descendants**, the roots are checked under the
   Read filter and the whole closure under the Delete grant: a subtree holding a row outside it is
   refused whole.
 - **A delete by query** refuses a blank filter and a negative expected count (`BadRequestException`),

@@ -21834,6 +21834,12 @@ namespace Tellma.Distro.Acme.Migrator.Migrations.Tenant
                 .HasKey("Id")
                 .HasGrants("tellma_app"));
 
+            modelBuilder.HasTableTypeDefinition("BigIdStampList", "dbo", type => type
+                .Column(name: "Id", storeType: "bigint")
+                .Column(name: "ModifiedAt", storeType: "datetimeoffset(7)")
+                .HasKey("Id")
+                .HasGrants("tellma_app"));
+
             modelBuilder.HasTableTypeDefinition("DateList", "dbo", type => type
                 .Column(name: "Id", storeType: "date")
                 .HasKey("Id")

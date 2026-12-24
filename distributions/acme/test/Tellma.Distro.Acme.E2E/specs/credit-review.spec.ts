@@ -110,7 +110,7 @@ test.describe('the credit review', () => {
     await signInAs(page, cast.admin);
     await warmUp(page, `/${TENANT}`);
     // The threshold is the user's stored preference, which other flows read.
-    await holdUserWrites(page.context(), TENANT);
+    await holdUserWrites(page.context());
     const client = await clientHeader(page, TENANT);
     await deleteInvoices(page, client, lang);
     try {

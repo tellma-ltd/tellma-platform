@@ -31,7 +31,7 @@ namespace Tellma.Core.IntegrationTests.Crud
     ///     caller confirmed; a subtree with a row outside the delete grant is refused whole; every delete
     ///     of an assignable stack's rows deletes their assignments and announces the change to the open
     ///     rows' parties alone; a row still referenced is in use; a
-    ///     delete compares the stamps it is given; the built-in actions stamp the rows they change, skip
+    ///     delete compares the stamps it is given, of int-keyed and long-keyed rows alike; the built-in actions stamp the rows they change, skip
     ///     those already in the state, and answer alike on either path;
     ///     an update under a condition skips, unstamped, a target that fails it, or refuses the whole
     ///     action and stamps every target; a custom action whose permissions move before its persist
@@ -53,6 +53,9 @@ namespace Tellma.Core.IntegrationTests.Crud
 
         /// <summary>The parcels' resource, whose service validates nothing.</summary>
         private const string Parcels = "fixture.Parcel";
+
+        /// <summary>The shipments' resource, long-keyed.</summary>
+        private const string Shipments = "fixture.Shipment";
 
         /// <summary>The widgets' custom action.</summary>
         private const string Rename = "rename";
@@ -358,6 +361,39 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal($"Ids[0] {ValidationCodes.ConcurrencyStampRequired}", Assert.Single(unstamped.Errors) is { } error ? $"{error.Path} {error.Code}" : null);
             Assert.Equal(0, await CountAsync("[fixture].[Lookups] WHERE [Id] = 241"));
             Assert.Equal(1, await CountAsync("[fixture].[Lookups] WHERE [Id] = 242"));
+        }
+
+        [Fact]
+        public async Task A_delete_of_long_keyed_rows_compares_their_stamps_as_one_of_int_keyed_rows_does()
+        {
+            const long kept = int.MaxValue + 1L;
+            const long changed = kept + 1;
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                DataQueryDatabase.Stamped("fixture.Shipments", "[Id], [State], [Payload]", Invariant($"({kept}, 'Pending', N'Kept')"), Invariant($"({changed}, 'Pending', N'Changed')")));
+            (_, string subject) = await fixture.SeedCallerAsync((Shipments, AccessActions.Read, null), (Shipments, AccessActions.Delete, null));
+            Dictionary<long, DateTimeOffset> stamps;
+            await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
+            {
+                stamps = (await ShipmentService(scope).GetByIdsAsync([kept, changed], new DetailsRequest(), Token)).Entities.ToDictionary(static shipment => shipment.Id, static shipment => shipment.ModifiedAt);
+            }
+
+            // --- Another connection changes the second by the least a stamp can tell apart ---
+            await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [fixture].[Shipments] SET [Payload] = N'Theirs', [ModifiedAt] = DATEADD(NANOSECOND, 100, [ModifiedAt]) WHERE [Id] = {changed};"));
+
+            // --- One conflict keeps every row; a missing stamp is refused at its id ---
+            (ConcurrencyException conflict, _) = await RefusedAsync<ConcurrencyException>(
+                subject, scope => ShipmentService(scope).DeleteByIdsAsync([kept, changed], [stamps[kept], stamps[changed]], Token));
+            (ValidationException unstamped, _) = await RefusedAsync<ValidationException>(
+                subject, scope => ShipmentService(scope).DeleteByIdsAsync([kept, changed], [stamps[kept], null], Token));
+            Assert.Equal(changed, Assert.Single(conflict.Conflicts).Id);
+            Assert.Equal($"Ids[1] {ValidationCodes.ConcurrencyStampRequired}", Assert.Single(unstamped.Errors) is { } error ? $"{error.Path} {error.Code}" : null);
+            Assert.Equal(2, await CountAsync(Invariant($"[fixture].[Shipments] WHERE [Id] IN ({kept}, {changed})")));
+
+            // --- The stamp the row was read with deletes it ---
+            (AffectedResult deleted, _) = await CountedAsync(subject, scope => ShipmentService(scope).DeleteByIdsAsync([kept], [stamps[kept]], Token));
+            Assert.Equal(1, deleted.Count);
+            Assert.Equal(0, await CountAsync(Invariant($"[fixture].[Shipments] WHERE [Id] = {kept}")));
         }
 
         [Fact]
@@ -683,6 +719,14 @@ namespace Tellma.Core.IntegrationTests.Crud
         private static EntityService<Lookup, int> LookupService(AsyncServiceScope scope)
         {
             return scope.ServiceProvider.GetRequiredService<EntityService<Lookup, int>>();
+        }
+
+        /// <summary>A scope's shipment service.</summary>
+        /// <param name="scope">The scope.</param>
+        /// <returns>The service.</returns>
+        private static EntityService<Shipment, long> ShipmentService(AsyncServiceScope scope)
+        {
+            return scope.ServiceProvider.GetRequiredService<EntityService<Shipment, long>>();
         }
 
         /// <summary>A scope's node service.</summary>

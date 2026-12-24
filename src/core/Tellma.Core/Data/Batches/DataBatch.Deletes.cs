@@ -197,7 +197,7 @@ namespace Tellma.Core.Data.Batches
             EntityMetadata entity = plan.Root.Entity;
             bool isLong = entity.Key.ClrType == typeof(long);
             long[] keys = KeyValues(ids, isLong, parameterName);
-            IdStampList[]? stamped = expectedStamps is null ? null : StampRows(entity, keys, expectedStamps, isLong, parameterName);
+            DateTimeOffset[]? stamps = expectedStamps is null ? null : StampValues(entity, keys, expectedStamps, parameterName);
             bool large = keys.Length > _executor.Saves.LargeBatchThreshold;
 
             // --- The capture: the existing rows, readable under the read filter, U-locked to the commit ---
@@ -226,7 +226,7 @@ namespace Tellma.Core.Data.Batches
                 text.ToString(),
                 draft =>
                 {
-                    _ = stamped is null ? BindIds(draft, keys, isLong) : draft.Table(stamped);
+                    _ = stamps is null ? BindIds(draft, keys, isLong) : BindStamps(draft, keys, stamps, isLong);
                     _ = draft.Name(ReservedSqlNames.StatementNames.Keys);
                     Engine(draft, slots);
                 },
@@ -235,7 +235,7 @@ namespace Tellma.Core.Data.Batches
                 entity.ClrType,
                 MissingIdsReader(ordinal)));
 
-            return new Planned(ordinal + 1, keysTable, string.Empty, static _ => { }, 0, [], stamped is null ? null : list, recompile);
+            return new Planned(ordinal + 1, keysTable, string.Empty, static _ => { }, 0, [], stamps is null ? null : list, recompile);
         }
 
         /// <summary>
@@ -347,24 +347,18 @@ namespace Tellma.Core.Data.Batches
             return new Planned(ordinal + 1, keysTable, string.Empty, static _ => { }, 0, [], Stamps: null, recompile);
         }
 
-        /// <summary>The rows of a stamp list: each id with the stamp it was read with.</summary>
+        /// <summary>The stamps a delete compares, one for each id.</summary>
         /// <param name="entity">The entity.</param>
         /// <param name="keys">The ids.</param>
         /// <param name="stamps">The stamps, in the order of the ids.</param>
-        /// <param name="isLong">Whether the key is a <see cref="long" />.</param>
         /// <param name="parameterName">The caller's parameter name.</param>
-        /// <returns>The rows.</returns>
+        /// <returns>The stamps, in the order of the ids.</returns>
         /// <exception cref="ArgumentException">The stamps do not pair with the ids, one is missing, or the entity has no stamp.</exception>
-        private static IdStampList[] StampRows(EntityMetadata entity, long[] keys, IReadOnlyList<DateTimeOffset?> stamps, bool isLong, string parameterName)
+        private static DateTimeOffset[] StampValues(EntityMetadata entity, long[] keys, IReadOnlyList<DateTimeOffset?> stamps, string parameterName)
         {
             if (AuditProperty(entity, nameof(Abstractions.Entities.TopLevelEntity.ModifiedAt)) is null)
             {
                 throw new ArgumentException($"The entity {entity.Name} has no stamp, so its delete compares none.", parameterName);
-            }
-
-            if (isLong)
-            {
-                throw new ArgumentException($"The entity {entity.Name} has a long key, and a stamp list carries int ids; delete it without stamps.", parameterName);
             }
 
             if (stamps.Count != keys.Length)
@@ -373,16 +367,27 @@ namespace Tellma.Core.Data.Batches
                     string.Create(CultureInfo.InvariantCulture, $"The delete names {keys.Length} ids and {stamps.Count} stamps; each id has its stamp."), parameterName);
             }
 
-            var rows = new IdStampList[keys.Length];
+            var values = new DateTimeOffset[keys.Length];
             for (int index = 0; index < keys.Length; index++)
             {
-                rows[index] = stamps[index] is DateTimeOffset stamp
-                    ? new IdStampList { Id = checked((int)keys[index]), ModifiedAt = stamp }
-                    : throw new ArgumentException(
-                        string.Create(CultureInfo.InvariantCulture, $"The stamp of the id {keys[index]} is missing; a delete that compares stamps compares every row's."), parameterName);
+                values[index] = stamps[index] ?? throw new ArgumentException(
+                    string.Create(CultureInfo.InvariantCulture, $"The stamp of the id {keys[index]} is missing; a delete that compares stamps compares every row's."), parameterName);
             }
 
-            return rows;
+            return values;
+        }
+
+        /// <summary>Binds ids and their stamps as the stamp list of the key's type, the statement's next table-valued parameter.</summary>
+        /// <param name="draft">The statement's parameters.</param>
+        /// <param name="keys">The ids.</param>
+        /// <param name="stamps">The stamps, in the order of the ids.</param>
+        /// <param name="isLong">Whether the key is a <see cref="long" />.</param>
+        /// <returns>The parameter's name.</returns>
+        private static string BindStamps(StatementDraft draft, long[] keys, DateTimeOffset[] stamps, bool isLong)
+        {
+            return isLong
+                ? draft.Table([.. keys.Zip(stamps, static (key, stamp) => new BigIdStampList { Id = key, ModifiedAt = stamp })])
+                : draft.Table([.. keys.Zip(stamps, static (key, stamp) => new IdStampList { Id = checked((int)key), ModifiedAt = stamp })]);
         }
 
         /// <summary>What the delete statement builds on, from the statement that captured its keys or from its own head.</summary>

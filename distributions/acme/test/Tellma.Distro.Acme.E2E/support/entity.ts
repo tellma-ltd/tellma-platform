@@ -539,53 +539,39 @@ export function deleteIds(
 
 // --- The user's stored state ---
 
-/** The writes a context holds unanswered, until its flow's end aborts them, and what matches them. */
-interface HeldWrites {
-  /** The writes so far. */
-  readonly routes: Route[];
-  /** Matches a write to hold. */
-  readonly matches: (url: URL) => boolean;
-}
-
-/** The held writes of each context that holds any. */
-const HELD = new WeakMap<BrowserContext, HeldWrites>();
+/** The writes a context holds unanswered, until its flow's end aborts them. */
+const HELD = new WeakMap<BrowserContext, Route[]>();
 
 /**
- * Matches the writes of the user's state in a tenant that an entity flow
- * sets off and must not store: the preferences (the shown columns) and the
- * locale (the language).
+ * Matches the writes of the user's state, in every tenant, that an entity
+ * flow sets off and must not store: the preferences (the shown columns) and
+ * the locale (the language).
  *
- * @param tenant - The tenant.
- * @returns A test of a request's URL, true for such a write.
+ * @param url - The request's URL.
+ * @returns True for such a write.
  */
-function userWritesOf(tenant: number): (url: URL) => boolean {
-  const me = `/${tenant}/api/web/users/me`;
-  return ({ pathname }) => pathname.startsWith(`${me}/preferences/`) || pathname === `${me}/locale`;
+function userWrites(url: URL): boolean {
+  return /^\/\d+\/api\/web\/users\/me\/(preferences\/|locale$)/.test(url.pathname);
 }
 
 /**
- * Holds, unanswered, every write of the user's preferences and locale in
- * a tenant that the context's pages send, so a flow that changes the shown
+ * Holds, unanswered, every write of the user's preferences and locale, in
+ * any tenant, that the context's pages send, so a flow that changes the shown
  * columns or the language changes the device alone: the principals are
  * shared by flows that run in parallel. The flow holds them before it
- * loads the app, and ends with {@link releaseUserWrites}. A context holds
- * the writes of one tenant, its first call's.
+ * loads the app, and ends with {@link releaseUserWrites}.
  *
  * @param context - The context.
- * @param tenant - The tenant; 1 when omitted.
  * @returns The held writes so far, which the flow may read.
  */
-export async function holdUserWrites(
-  context: BrowserContext,
-  tenant = 1,
-): Promise<readonly Route[]> {
-  const held = HELD.get(context) ?? { routes: [], matches: userWritesOf(tenant) };
+export async function holdUserWrites(context: BrowserContext): Promise<readonly Route[]> {
+  const held = HELD.get(context) ?? [];
   HELD.set(context, held);
   await quietDepartures(context);
-  await context.route(held.matches, (route) => {
-    held.routes.push(route);
+  await context.route(userWrites, (route) => {
+    held.push(route);
   });
-  return held.routes;
+  return held;
 }
 
 /**
@@ -599,8 +585,7 @@ export async function holdUserWrites(
  */
 export async function releaseUserWrites(page: Page, outcome?: AcmeTestOutcome): Promise<void> {
   const context = page.context();
-  const held = HELD.get(context);
-  await leaveHeldWrites(page, held?.matches ?? userWritesOf(1), held?.routes ?? [], outcome);
+  await leaveHeldWrites(page, userWrites, HELD.get(context) ?? [], outcome);
   await page.close();
   await context.unrouteAll({ behavior: 'ignoreErrors' });
 }

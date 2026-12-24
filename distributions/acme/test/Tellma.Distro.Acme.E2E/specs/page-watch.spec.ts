@@ -7,8 +7,9 @@ import type { Page, Route } from '@playwright/test';
 import { signInAs, tmWatchPage, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeTestOutcome, expect, readPageReport, test } from '../support/acme';
-import { releaseUserWrites } from '../support/entity';
-import { closeHeld } from '../support/shell';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
+import { VIEW_TOGGLE_MS, viewToggle } from '../support/search';
+import { closeHeld, holdPreferenceWrites } from '../support/shell';
 
 // The page watch, whose report the suite's fixture prints for a failed test:
 // on a page stuck on its boot script the report still comes back within its
@@ -18,12 +19,16 @@ import { closeHeld } from '../support/shell';
 // holds the live app's document, store and worker, and is the one the
 // fixture prints; a report read only after the page closed says so at once.
 // The hooks that leave and close a flow's page read it first when the test
-// has failed, and only then. In Chromium, a departing document's load is
-// logged as failed while that document is still the page's, before the
-// commit that replaces it, the order the report's readers rely on.
+// has failed, and only then, and have the page send nothing as it goes. In
+// Chromium, a departing document's load is logged as failed while that
+// document is still the page's, before the commit that replaces it, the
+// order the report's readers rely on.
 
 /** The longest a report may take: five reads capped at 5 s each, and the 2 s telemetry wait. */
 const REPORT_BOUND_MS = 30_000;
+
+/** The local-storage item that lists the preference writes a departing page sent. */
+const SENT_LEAVING = 'e2e.sent-leaving';
 
 /** The path of the request a test sends and holds, which no endpoint answers. */
 const PROBE_PATH = '/1/api/web/page-watch-probe';
@@ -210,14 +215,16 @@ test.describe('the page watch', () => {
   const leaving = [
     {
       hook: 'the hook that releases held user writes',
+      hold: (page: Page): Promise<readonly Route[]> => holdUserWrites(page.context()),
       leave: (page: Page, outcome: AcmeTestOutcome) => releaseUserWrites(page, outcome),
     },
     {
       hook: 'the hook that ends held pin writes',
+      hold: (page: Page): Promise<readonly Route[]> => holdPreferenceWrites(page),
       leave: (page: Page, outcome: AcmeTestOutcome) => closeHeld(page, 1, outcome),
     },
   ];
-  for (const { hook, leave } of leaving) {
+  for (const { hook, hold, leave } of leaving) {
     test(`has ${hook} read a failed test's page before it leaves the app`, async ({
       page,
       cast,
@@ -230,6 +237,59 @@ test.describe('the page watch', () => {
       expect(report).toMatch(/^ {2}document: complete; boot run/m);
       expect(report).not.toContain('the page was closed before the report');
       expect(report).not.toContain('the page had left the app');
+    });
+
+    test(`has ${hook} leave a page that sends none of a choice just made`, async ({
+      page,
+      cast,
+    }) => {
+      await signInAs(page, cast.user);
+      await warmUp(page, '/1');
+      // The page itself lists what it sends once it is going, since no route sees that, and local
+      // storage outlives the page. The listener comes before the hold's, which stops the event.
+      await page.context().addInitScript((item) => {
+        let leaving = false;
+        window.addEventListener('pagehide', () => (leaving = true), true);
+        const send = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (leaving && url.includes('/users/me/preferences/')) {
+            localStorage.setItem(item, `${localStorage.getItem(item) ?? ''} ${url}`);
+          }
+          return send(input, init);
+        };
+      }, SENT_LEAVING);
+      await hold(page);
+
+      // --- The app saves the choice two seconds after it is made, so it is still queued ---
+      await page.goto('/1/customers?view=grid');
+      await expect(viewToggle(page)).toBeVisible({ timeout: VIEW_TOGGLE_MS });
+      await viewToggle(page).getByRole('radio').nth(1).click();
+      await expect(page).toHaveURL('/1/customers?view=tiles');
+      await leave(page, { status: 'passed', expectedStatus: 'passed' });
+
+      const { origins } = await page.context().storageState();
+      const sent = origins.flatMap(({ localStorage: items }) =>
+        items.filter(({ name }) => name === SENT_LEAVING).map(({ value }) => value),
+      );
+      expect(sent, 'the preference writes the departing page sent').toEqual([]);
+    });
+
+    test(`has ${hook} end the writes of a flow held in another tenant too`, async ({
+      page,
+      cast,
+    }) => {
+      // The editor's roles read the customers in both tenants.
+      await signInAs(page, cast.editor);
+      await warmUp(page, '/1');
+      const held = await hold(page);
+      // The app saves the page visited as a recent one, two seconds later.
+      await page.goto('/2/customers?view=grid');
+      await expect
+        .poll(() => held.map((route) => new URL(route.request().url()).pathname))
+        .toEqual(['/2/api/web/users/me/preferences/set']);
+      await leave(page, { status: 'passed', expectedStatus: 'passed' });
+      expect(held).toEqual([]);
     });
   }
 

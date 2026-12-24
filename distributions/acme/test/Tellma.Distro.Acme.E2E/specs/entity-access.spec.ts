@@ -16,6 +16,7 @@ import {
   treeItem,
 } from '../support/entity';
 import { SEARCH_TEXT, gridRows, settleRead } from '../support/search';
+import { clearStoredPreference } from '../support/shell';
 
 // What a restricted role reaches (spec 0029 §7, §6.4): the center reader
 // holds a filtered Read on centers, so a center's parent, a center it may
@@ -101,7 +102,9 @@ test.describe('entity access', () => {
     }) => {
       // The tree's read answers with no row, and the region stops being busy as soon as the
       // tree's code has landed, so a screen reader never hears a page still loading; the tree
-      // then says that it shows none of its items to the reader, in the reader's Arabic.
+      // then says that it shows none of its items to the reader, in the reader's Arabic. The
+      // centers open as a tree only for a reader with no stored view.
+      await clearStoredPreference(page, 'search.gl.Center.view');
       const answered = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith('/centers/get-by-parent-ids'),
       );
