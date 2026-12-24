@@ -212,7 +212,8 @@ pull-request tier as a job that does not gate the merge.
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
    API's request rates per address and per user, and its per-user export and import slots, are
    raised: every worker reaches the host from one loopback address, and parallel tests share the
-   principals. It serves HTTPS on the ASP.NET
+   principals. A user's last activity is stamped once, not every minute, for the flows that hold a
+   job's save by a table lock (Writing flows). It serves HTTPS on the ASP.NET
    development certificate, which the host creates. The web host's sign-in fetches the identity
    engine's discovery document from its own origin, so .NET must trust that certificate: on Linux
    the host runs `dotnet dev-certs https --trust`, which needs no prompt there; on Windows,
@@ -365,7 +366,13 @@ the development host on `ACME_WEB` or with another worktree.
   the job stands still there, running as the server and the app see it, with no change to the
   product and no wait on the clock, and every reader goes on, since a tenant's database serves
   readers the last committed rows. Lock a table only in a tenant no other flow writes to. The
-  fixture releases the lock and ends the flow's jobs however the flow ends. The worker reads a stop
+  fixture releases the lock and ends the flow's jobs however the flow ends, in a time of its own. A
+  held save also keeps its user's row of `core.UserStamps` until it ends, so whatever writes that
+  row waits, and every later request of the user behind it: a preference write, which the import's
+  flow holds back (`holdPreferenceWrites`), and the minute's activity stamp, which the host turns
+  down to a user's first request. The save gives up after 30 s (`Tellma:Data:CommandTimeout`) and its
+  job starts over up to 30 s later, which is how a stopped export that waits to keep its file ends;
+  the import's flow lets its lock go before that. The worker reads a stop
   at its next renewal of the job's lease, so the two flows that stop a job take between half a
   minute and two and a half.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the

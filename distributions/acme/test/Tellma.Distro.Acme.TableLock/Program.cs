@@ -41,7 +41,10 @@ namespace Tellma.Distro.Acme.TableLock
 
         /// <summary>The program's entry point.</summary>
         /// <param name="args">The tenant's id, the table's schema and the table's name.</param>
-        /// <returns>0 once the lock is released; 2 for arguments or settings it cannot use.</returns>
+        /// <returns>
+        ///     0 once the lock is released; 1 when the watch for a waiting request failed, which ends
+        ///     the lock at once; 2 for arguments or settings it cannot use.
+        /// </returns>
         private static async Task<int> Main(string[] args)
         {
             string? catalog = Environment.GetEnvironmentVariable(CatalogVariable);
@@ -70,9 +73,19 @@ namespace Tellma.Distro.Acme.TableLock
             await Console.Out.WriteLineAsync("held").ConfigureAwait(false);
 
             // --- The watch, until the caller closes the input or is gone ---
+            // Reading the console's input blocks its caller, so it runs on a thread of its own beside the watch.
             using CancellationTokenSource released = new();
             Task watch = WatchAsync(connectionString, holder.ServerProcessId, released.Token);
-            _ = await Console.In.ReadToEndAsync().ConfigureAwait(false);
+            Task<string> input = Task.Run(() => Console.In.ReadToEndAsync());
+
+            // --- A watch that failed can never say that a request waits, so the caller hears it now ---
+            if (await Task.WhenAny(input, watch).ConfigureAwait(false) == watch && watch.Exception is AggregateException failure)
+            {
+                await Console.Error.WriteLineAsync($"The watch for a request that waits on the lock failed: {failure.InnerException}").ConfigureAwait(false);
+                return 1;
+            }
+
+            _ = await input.ConfigureAwait(false);
             await released.CancelAsync().ConfigureAwait(false);
             await transaction.RollbackAsync().ConfigureAwait(false);
             await watch.ConfigureAwait(false);

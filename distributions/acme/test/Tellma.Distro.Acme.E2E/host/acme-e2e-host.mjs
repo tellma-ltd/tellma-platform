@@ -333,6 +333,12 @@ try {
       // run, and a local database outlives its run: the daily limit (20 by default) stands for
       // the office too.
       Tellma__Support__MaxRequestsPerUserPerDay: '1000',
+      // A flow that locks a table holds a job's save open while it acts on the job
+      // (support/table-lock.ts). The save keeps its user's stamps row, which the user's requests
+      // write their last activity to once a minute: the one that does, and every request of the
+      // user after it, would wait for the save. No flow reads the time of a user's last activity, so a user's
+      // first request alone writes it.
+      Tellma__Access__ActivityStampInterval: '365.00:00:00',
       ...CONNECTION_LOGGING,
     },
     join(artifacts, 'host.log'),

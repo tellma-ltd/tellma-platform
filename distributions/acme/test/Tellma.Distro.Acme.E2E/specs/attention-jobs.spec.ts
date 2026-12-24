@@ -11,7 +11,7 @@ import { attentionButton, attentionPanel, toasts } from '../support/attention';
 import { cellOf, gridRows, settled, settleRead } from '../support/search';
 import { closeHeld, holdPreferenceWrites, storeLanguage } from '../support/shell';
 import { type LockedTable, type TableLock, lockTable } from '../support/table-lock';
-import { callWeb } from '../support/tabs';
+import { callWeb, watchHub } from '../support/tabs';
 import { JOBS_TENANTS } from '../support/tenant-jobs';
 import {
   type ImportedCustomer,
@@ -79,12 +79,29 @@ const JOBS_TEXT: Readonly<Record<AcmeLanguage, JobsText>> = {
 const EXPORTED = 'C-050';
 
 /**
+ * How long a save that waits on a lock is sure to wait: 5 s less than the
+ * 30 s after which it gives up and its job starts over later, which nothing
+ * ends sooner, a stop included.
+ */
+const HELD_MS = 25_000;
+
+/**
  * How long a job may take to leave once asked to stop. The worker reads the
  * request at its next renewal of the job's lease, two minutes apart, or when
  * the job's write gives up on the lock after its 30 s timeout and the job is
  * claimed again, up to 30 s later and a poll after that.
  */
 const STOP_MS = 150_000;
+
+/** What a flow that waits for a job to stop may take besides: its pages, its jobs' starts and its other waits. */
+const FLOW_MS = 90_000;
+
+/**
+ * How long a new job's progress may take to reach an open bell. The bell's
+ * own poll runs a minute after its last read, so what comes sooner came with
+ * an event of the job.
+ */
+const LIVE_MS = 30_000;
 
 /** A notice of the user's inbox, as the server stores it. */
 interface StoredNotice {
@@ -167,38 +184,65 @@ const test = base.extend<{
   /** The flow's own tenant, signed in, with an empty inbox; at the end its locks are released and no job of its own still runs. */
   readonly jobs: JobsDesk;
 }>({
-  jobs: async ({ page, lang }, use) => {
-    const { id: tenant, admin } = JOBS_TENANTS[lang];
-    const context = page.context();
-    const locks: TableLock[] = [];
+  // The time is the fixture's own: its sign-in takes none of a flow's, and its end, which may wait
+  // for a job to stop, is not cut short by a flow that used up its own.
+  jobs: [
+    async ({ page, lang }, use) => {
+      const { id: tenant, admin } = JOBS_TENANTS[lang];
+      const context = page.context();
+      const locks: TableLock[] = [];
 
-    // --- The tenant, in the project's language, its inbox empty ---
-    await signInAs(page, admin);
-    await storeLanguage(page, lang, tenant);
-    await callWeb(context, 'inbox/read-all', {}, tenant);
-    await callWeb(context, 'inbox/clear-read', {}, tenant);
-    await warmUp(page, `/${tenant}`);
+      // --- The tenant, in the project's language, its inbox empty ---
+      await signInAs(page, admin);
+      await storeLanguage(page, lang, tenant);
+      await callWeb(context, 'inbox/read-all', {}, tenant);
+      await callWeb(context, 'inbox/clear-read', {}, tenant);
+      await warmUp(page, `/${tenant}`);
 
-    await use({
-      tenant,
-      lock: async (table) => {
-        const lock = await lockTable(tenant, table);
-        locks.push(lock);
-        return lock;
-      },
-    });
+      await use({
+        tenant,
+        lock: async (table) => {
+          const lock = await lockTable(tenant, table);
+          locks.push(lock);
+          return lock;
+        },
+      });
 
-    // --- Nothing of the flow's still runs: a failed flow's job is let go, asked to stop, and seen to end ---
-    await Promise.all(locks.map((lock) => lock.release()));
-    const left = await runningJobs(context, tenant);
-    if (left.length > 0) {
-      await callWeb(context, 'jobs/cancel', { ids: left }, tenant);
-      await expect
-        .poll(() => runningJobs(context, tenant), { message: 'no job left', timeout: STOP_MS })
-        .toEqual([]);
-    }
-  },
+      // --- Nothing of the flow's still runs: a failed flow's job is let go, asked to stop, and seen to end ---
+      // A lock whose process failed fails the flow, after the jobs have ended: the next flow counts on it.
+      try {
+        await Promise.all(locks.map((lock) => lock.release()));
+      } finally {
+        const left = await runningJobs(context, tenant);
+        if (left.length > 0) {
+          await callWeb(context, 'jobs/cancel', { ids: left }, tenant);
+          await expect
+            .poll(() => runningJobs(context, tenant), { message: 'no job left', timeout: STOP_MS })
+            .toEqual([]);
+        }
+      }
+    },
+    { timeout: STOP_MS + FLOW_MS },
+  ],
 });
+
+/**
+ * Starts a background export of the one sample customer past the page, which
+ * stays as it is.
+ *
+ * @param context - The signed-in context.
+ * @param tenant - The tenant's id.
+ * @returns The job's id.
+ */
+async function startExport(context: BrowserContext, tenant: number): Promise<number> {
+  const started = await callWeb(
+    context,
+    'customers/export/start',
+    { columns: [{ expression: 'Code' }], filters: [`Code = '${EXPORTED}'`] },
+    tenant,
+  );
+  return ((await started.json()) as { readonly jobId: number }).jobId;
+}
 
 /**
  * Opens the bell's panel with a click.
@@ -311,19 +355,28 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     lang,
     jobs,
   }) => {
-    test.setTimeout(STOP_MS + 90_000);
+    test.setTimeout(STOP_MS + FLOW_MS);
     const words = JOBS_TEXT[lang];
     const { tenant } = jobs;
 
-    // --- The export writes its workbook, reports it, and waits to keep the file ---
-    const lock = await jobs.lock('core.Blobs');
-    const job = await startBackgroundExport(page, lang, { tenant, search: EXPORTED });
+    // --- The bell is open on an empty inbox, its hub connected and its own read answered ---
+    const hub = watchHub(page, tenant);
+    await page.goto(`/${tenant}`);
+    await expect.poll(() => hub.connected(), { message: 'the hub connected' }).toBe(true);
+    const read = page.waitForResponse((response) => isPost(response, tenant, 'inbox/summary'));
     const panel = await openBell(page);
-    const row = panel.locator(`.tm-attention-panel__job[data-tm-id="${job.jobId}"]`);
+    expect((await read).ok(), "the bell's read").toBe(true);
+    await expect(panel.locator('.tm-attention-panel__job')).toHaveCount(0);
+
+    // --- The export starts past the page, writes its workbook, reports it, and waits to keep the file ---
+    const lock = await jobs.lock('core.Blobs');
+    const job = await startExport(page.context(), tenant);
+    const row = panel.locator(`.tm-attention-panel__job[data-tm-id="${job}"]`);
     // The one page of rows is written, and the job is not done: its most before it ends. The page
-    // never reloads, so the progress came to it live.
+    // did not start the job, reads nothing by itself this soon and never reloads, so the row and
+    // its progress came to it live.
     await expect(row.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '99', {
-      timeout: 30_000,
+      timeout: LIVE_MS,
     });
     await expect(row.locator('.tm-attention-panel__percent')).toHaveText(/\S/);
     await lock.awaited();
@@ -331,7 +384,7 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     // --- Stop, with the file still not kept: the job leaves the bell, stopped ---
     await stopFromBell(page, row, tenant, words, words.stop);
     await expect(row).toHaveCount(0, { timeout: STOP_MS });
-    expect(await jobStatus(page.context(), tenant, job.jobId)).toBe('Cancelled');
+    expect(await jobStatus(page.context(), tenant, job)).toBe('Cancelled');
 
     // --- The stop ended it, not the lock's end, so nothing was exported and no notice says so ---
     await lock.release();
@@ -344,7 +397,7 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     lang,
     jobs,
   }, testInfo) => {
-    test.setTimeout(STOP_MS + 90_000);
+    test.setTimeout(STOP_MS + FLOW_MS);
     const words = JOBS_TEXT[lang];
     const { tenant } = jobs;
 
@@ -361,17 +414,20 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
 
     // --- The chunk's save holds the user's own row until it ends, so none of the page's preferences is written ---
     // A write of one would wait for the save, and the user's every later request, Stop's among
-    // them, would wait behind that write.
+    // them, would wait behind that write. The other writer of that row is a request that stamps the
+    // user's last activity, once a minute by default; the suite's host leaves that to a user's first.
     await holdPreferenceWrites(page);
     const lock = await jobs.lock('acme.Customers');
     const file = testInfo.outputPath('stop.xlsx');
     const job = await startChunkedImport(page, lang, tenant, file, customers);
 
     // --- The first chunk waits to save: the bell lists the import as one still to finish ---
+    const held = lock.awaited().then(() => Date.now());
+    held.catch(() => undefined); // Reported where the flow waits for it, below.
     const panel = await openBell(page);
     const row = panel.locator(`.tm-attention-panel__job[data-tm-id="${job.jobId}"]`);
     await expect(row.getByRole('progressbar')).toBeVisible();
-    await lock.awaited();
+    const heldAt = await held;
 
     // --- Stop asks first, in an import's words; confirmed, the row says it is stopping ---
     await stopFromBell(page, row, tenant, words, words.stopImport, words.stopImportTitle);
@@ -379,16 +435,14 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     // --- The worker reads the request at its next renewal, which another job's progress brings at once ---
     // A renewal carries every job of the tenant the worker runs. An export only reads the
     // customers, so the lock never holds it: once it has ended, the request has been read. It
-    // starts past the page, which stays as it is, since a held save gives up after 30 s.
-    const started = await callWeb(
-      page.context(),
-      'customers/export/start',
-      { columns: [{ expression: 'Code' }], filters: [`Code = '${EXPORTED}'`] },
-      tenant,
-    );
-    const { jobId: other } = (await started.json()) as { readonly jobId: number };
+    // starts past the page and may take what is left of the time the chunk's save waits: a flow
+    // slower than that fails here, not on an import that started over with nothing saved.
+    const other = await startExport(page.context(), tenant);
     await expect
-      .poll(() => jobStatus(page.context(), tenant, other), { timeout: 20_000 })
+      .poll(() => jobStatus(page.context(), tenant, other), {
+        message: 'the stop is read while the save still waits',
+        timeout: Math.max(heldAt + HELD_MS - Date.now(), 1),
+      })
       .toBe('Succeeded');
 
     // --- Let go, the chunk being saved is saved, and the import stops before the next ---
@@ -409,6 +463,8 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
 
   // --- Notices, which the flow's own exports alone raise (spec 0019 §7, spec 0028 §6.4, §10.2) ---
   test('a bell row opened in a new tab is marked read', async ({ page, lang, jobs }) => {
+    // Its waits for a job and for a new tab may together take longer than one test's time.
+    test.slow();
     const { tenant } = jobs;
     await startBackgroundExport(page, lang, { tenant, search: EXPORTED });
 
@@ -443,6 +499,8 @@ test.describe('the bell, its jobs and its notifications, in a tenant and an inbo
     lang,
     jobs,
   }) => {
+    // Its three exports, one after another, may together take longer than one test's time.
+    test.slow();
     const words = JOBS_TEXT[lang];
     const { tenant } = jobs;
     const context = page.context();

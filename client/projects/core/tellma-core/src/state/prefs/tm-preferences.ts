@@ -202,21 +202,24 @@ export class TmPreferences {
     });
 
     // --- The page: hidden flushes the write-behind keys; pagehide sends what is left ---
-    // A page that ends goes hidden right after its pagehide, which already
-    // sent every key: that hidden flush would send them twice. No answer to
+    // A page that ends goes hidden right after its pagehide. When that sent
+    // every key, the hidden flush would send them twice, so it is skipped; when
+    // the byte limit left keys out, it runs, their last chance. No answer to
     // what pagehide sent is ever read, so the keys stay unsaved with their
-    // timers, which save them if the page comes back from the back/forward
-    // cache; its pageshow then lets the hidden flush run again.
+    // timers, which save them if the page lives on. The hidden flush is back
+    // once such a page is visible, or shown from the back/forward cache, which
+    // a hidden page can be too.
     let left = false;
     const stops = [
       this.#host.listen('document', 'visibilitychange', () => {
-        if (!left && !this.#host.visible()) {
+        if (this.#host.visible()) {
+          left = false;
+        } else if (!left) {
           hidden();
         }
       }),
       this.#host.listen('window', 'pagehide', () => {
-        left = true;
-        this.#pagehide();
+        left = this.#pagehide();
       }),
       this.#host.listen('window', 'pageshow', () => {
         left = false;
@@ -618,8 +621,6 @@ export class TmPreferences {
       // The HTTP layer takes their paths; the keys wait for the next set,
       // the server's return, or the page's end.
       keep(keys, Infinity);
-    } else if (kind === 'read-only') {
-      this.#drop(tenant, keys, sent, 'read-only');
     } else if (kind === 'validation' && error instanceof TmApiError) {
       // The key cap drops the whole write; any other code drops the keys it names.
       const errors = (error.problem?.['errors'] ?? []) as readonly { readonly code?: unknown; readonly path?: unknown }[];
@@ -640,7 +641,7 @@ export class TmPreferences {
         0,
       );
     } else {
-      this.#drop(tenant, keys, sent, 'rejected');
+      this.#drop(tenant, keys, sent, kind === 'read-only' ? kind : 'rejected');
     }
   }
 
@@ -677,8 +678,10 @@ export class TmPreferences {
    * aborts their writes, newest first and within 16 KB for both bodies
    * together; nothing of a `Frozen` tenant. The keys stay unsaved, since no
    * answer is read.
+   *
+   * @returns Whether every key fitted, so none was left out.
    */
-  #pagehide(): void {
+  #pagehide(): boolean {
     const pending: (TmDirty & { readonly t: number; readonly key: string })[] = [];
     this.#tenants.forEach((tenant) => {
       if (!this.#frozen(tenant.t)) {
@@ -715,6 +718,7 @@ export class TmPreferences {
         this.#api.send('users/me/preferences/delete', { keys }, { tenantId });
       }
     });
+    return !dropped;
   }
 
   /** In development, refuses a key whose first segment is neither a platform segment nor a composed feature's key. */

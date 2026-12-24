@@ -15,6 +15,8 @@ Tellma.Distro.Acme.TableLock <tenant id> <schema> <table>
 - It writes `held` once it holds the lock, and `awaited` once the first request waits on it.
 - It releases the lock and exits when its standard input ends, so the lock ends with the flow, or
   with the flow's process however that ends.
+- When its look for a waiting request fails, it writes why to standard error and exits with 1 at
+  once, releasing the lock, so a flow that waits for `awaited` fails then and not at its own limit.
 
 Only writers wait: a tenant's database runs with read committed snapshot, so its readers go on over
 the last committed rows. The lock covers the tenant's whole table, so a flow takes it only in a

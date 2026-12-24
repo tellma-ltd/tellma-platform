@@ -857,8 +857,7 @@ describe('TmPreferences', () => {
       expect(saved()).toEqual([]);
 
       // Back from the back/forward cache, where its timers stood still: the key's wait goes on and saves it.
-      rig.host.visibleNow = true;
-      rig.host.fire('document', 'visibilitychange');
+      // Shown while its window is still hidden, the page has its pageshow alone to say it is back.
       rig.host.fire('window', 'pageshow');
       await vi.advanceTimersByTimeAsync(2_000);
       await flush();
@@ -869,6 +868,41 @@ describe('TmPreferences', () => {
       rig.prefs.set(THRESHOLD, 80);
       await hide();
       expect(saved().slice(1)).toEqual([{ items: [{ key: 'acme.creditReview.threshold', value: '80' }] }]);
+    });
+
+    it('flushes when it next hides on a page that lived on after a pagehide, visible with no pageshow', async () => {
+      const rig = await setUp();
+      const bodies = (): unknown[] => rig.writes().map((call) => [call.kind, call.body]);
+      rig.host.fire('window', 'pagehide');
+      rig.host.fire('document', 'visibilitychange');
+      rig.prefs.set(SIZE, 20);
+      expect(bodies()).toEqual([]);
+      rig.host.visibleNow = false;
+      rig.host.fire('document', 'visibilitychange');
+      await flush();
+      expect(bodies()).toEqual([['write', { items: [{ key: 'search.test.Center.pageSize', value: '20' }] }]]);
+    });
+
+    it('gives the keys the 16 KB cut left out a last flush as the closed page goes hidden', async () => {
+      const rig = await setUp();
+      rig.prefs.set(VIEW, { wide: 'x'.repeat(7_000) });
+      await vi.advanceTimersByTimeAsync(100);
+      rig.prefs.set(tmPreferenceKey('search.gl.Agent.view', 'write-behind', {}), { wide: 'y'.repeat(7_000) });
+      await vi.advanceTimersByTimeAsync(100);
+      rig.prefs.set(tmPreferenceKey('search.gl.Unit.view', 'write-behind', {}), { wide: 'z'.repeat(7_000) });
+      const keys = (kind: string): string[] =>
+        rig
+          .writes()
+          .filter((call) => call.kind === kind)
+          .flatMap((call) => (call.body as { items: { key: string }[] }).items.map((item) => item.key));
+      rig.host.fire('window', 'pagehide');
+      expect(keys('send')).toEqual(['search.gl.Unit.view', 'search.gl.Agent.view']);
+      expect(keys('write')).toEqual([]);
+      expect(rig.items('tm.prefs.dropped')).toEqual([{ reason: 'pagehide-cap' }]);
+      rig.host.visibleNow = false;
+      rig.host.fire('document', 'visibilitychange');
+      await flush();
+      expect(keys('write')).toContain('search.test.Center.view');
     });
 
     it('sends the unsaved keys again at each close of a page that came back', async () => {
