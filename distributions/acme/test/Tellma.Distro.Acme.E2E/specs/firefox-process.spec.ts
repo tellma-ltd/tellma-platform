@@ -101,13 +101,14 @@ test.describe("Firefox's processes", () => {
         maxBuffer: 64 * 1024 * 1024,
       },
     );
-    const reports = loadReports(stderr);
 
-    // --- The first load: one new channel, from a process that had shown no page before ---
-    // In the process of the blank page before it, the ids of the contexts would go on from that page's.
-    expect(reports.get('first')).toEqual({ policy: 'same-origin', channels: ['id-1'] });
-
-    // --- The reload: the same process and the same channel ---
-    expect(reports.get('reload')).toEqual({ policy: 'same-origin', channels: [] });
+    // --- Both loads, compared at once, so that a failure shows what each did ---
+    expect(Object.fromEntries(loadReports(stderr))).toEqual({
+      // One new channel, from a process that had shown no page before: in the process of the blank
+      // page before it, the ids of the script contexts would go on from that page's.
+      first: { policy: 'same-origin', channels: ['id-1'] },
+      // The same process and the same channel.
+      reload: { policy: 'same-origin', channels: [] },
+    });
   });
 });
