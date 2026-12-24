@@ -124,7 +124,7 @@
       "_": "Ceilings are ratchets. Any raise belongs here with its reason; a raise with no note is a bug."
     },
     "lazyChunkBudgetsInKb": {
-      ".": { "tm-locale-write": 2, "tm-entity-model": 2.5, "tm-api-verdict": 0.5, "tm-api-transfer": 1, "tm-session-flows": 4, "tm-telemetry-pipeline": 6, "tm-load-metrics": 1, "tm-zone-check": 2.5, "tm-zone-doc": 1, "tm-zone-prompt": 2.5, "tm-support-host": 2.5, "tm-admin-icons": 1, "tm-json-text-rules": 0.5, "tm-core-entity-parts": 2.5, "tm-feature-tables": 1 },
+      ".": { "tm-locale-write": 2, "tm-entity-model": 2.5, "tm-api-verdict": 0.5, "tm-api-transfer": 1, "tm-session-flows": 4, "tm-telemetry-pipeline": 6, "tm-load-metrics": 1, "tm-zone-check": 2.5, "tm-zone-doc": 1, "tm-zone-prompt": 2.5, "tm-support-host": 2.5, "tm-admin-icons": 1, "tm-json-text-rules": 0.5, "tm-core-entity-parts": 2.5, "tm-feature-tables": 1, "tm-switch-failure": 1 },
       "./admin": { "tm-invite-dialog": 2.5, "tm-credentials-dialog": 2.5, "tm-settings-layout": 3.5, "tm-setting-field-edit": 3, "tm-settings-save": 1, "tm-role-permissions": 9, "tm-filter-review": 2, "tm-role-members": 4, "tm-user-access-body": 7, "tm-access-page-body": 8, "tm-user-preferences-dialog": 3.5, "tm-me-region": 2.5, "tm-me-display": 1.5, "tm-export-details": 3, "tm-import-details": 5.5, "tm-schedule-details": 3, "tm-job-handler": 2, "tm-outgoing-email-details": 5.5 },
       "./attention-pages": { "tm-notification-settings-body": 8.5, "tm-notification-open-body": 2, "tm-job-details-body": 5.5 },
       "./attention": { "tm-arrival-toasts": 2, "tm-attention-calls": 1.5, "tm-attention-panels": 10.5, "tm-outcome-toasts-body": 0.5 },

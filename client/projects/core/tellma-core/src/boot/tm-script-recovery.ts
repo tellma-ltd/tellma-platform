@@ -33,7 +33,9 @@ import { tmParseJsonObject, tmReadItem, tmWriteItem, type TmStorageLike } from '
 //   - lazy: a chunk inside a page (the chunk-error views, and TmErrorHandler for
 //     a `@defer` block without an `@error` block, through tmChunkFailure), or
 //     one a press needed for a panel, menu or dialog of the shell, which
-//     tmPressFailure hears of, never a preload's.
+//     tmPressFailure hears of, never a preload's; and a language's or a
+//     calendar's file once the app runs, whether a press or a navigation
+//     needed it (l10n/tm-switch-failure.ts).
 // Under the CSP no inline script runs, so each of tm-boot.js and the main
 // bundle can only hear the other's loss. When every first-party script is
 // lost, nothing runs to recover: the page stays blank until the user reloads.

@@ -11,7 +11,7 @@ import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { tmReadRecoveryMark, tmRecoveryAllowed, TM_RECOVERY_KEY, type TmLostScript, type TmRecoveryMark } from '../boot/tm-script-recovery';
 import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
-import { TM_ROUTE_ERROR_VIEWS, type TmRouteErrorKind } from '../routes/tm-route-error';
+import type { TmRouteErrorKind } from '../routes/tm-route-error';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { tmWriteItem } from '../state/tm-storage-json';
 import { tmIsChunkError, tmReloadSafety, tmRetryInPlace } from './tm-chunk-error';
@@ -29,6 +29,14 @@ import { tmIsChunkError, tmReloadSafety, tmRetryInPlace } from './tm-chunk-error
 
 /** How soon after a recovery reload's mark a document must have started to be that reload's own. */
 const RELOADED_MS = 5_000;
+
+/**
+ * Whether a recovery reload started this document.
+ *
+ * @param mark - The tab's last recovery reload.
+ * @returns Whether this document started right after it.
+ */
+export const tmReloadedBy = (mark: TmRecoveryMark): boolean => performance.timeOrigin - mark.at < RELOADED_MS;
 
 /** A promise that never settles: the document is going, or the app does not start under the boot page. */
 export const TM_NEVER = new Promise<never>(() => undefined);
@@ -58,7 +66,7 @@ export class TmChunkRecovery {
    * lands.
    */
   ɵlanded(): void {
-    this.#report((mark) => performance.timeOrigin - mark.at < RELOADED_MS);
+    this.#report(tmReloadedBy);
   }
 
   /**
@@ -172,19 +180,19 @@ export async function tmPressFailure(injector: Injector, error: unknown): Promis
   if (!tmIsChunkError(error)) {
     return false;
   }
-  const kind = await tmChunkFailure(injector, error);
-  if (kind === 'client-outdated') {
+  if ((await tmChunkFailure(injector, error)) === 'client-outdated') {
     (await injector.get(TM_UPDATES_LOAD)())?.ɵtmUpdateToast(injector);
     return true;
   }
-  const view = TM_ROUTE_ERROR_VIEWS[kind];
-  const l10n = injector.get(TmLocalization);
-  const text = (key: string): string => l10n.ɵtext(key)();
+  const text = (key: string): string => injector.get(TmLocalization).ɵtext(`tm.errors.${key}`)();
   // The retry runs once the toast has closed: showing the same key from its action would close the new one with it.
   const run = (): void => queueMicrotask(() => tmRetryInPlace(injector, error, (reason) => show(reason())));
   const show = (title: string, detail?: string): unknown =>
-    injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action: { label: text(view.action![1]), run } });
-  const blocked = navigator.onLine && tmReloadSafety(injector) !== 'safe';
-  show(text(blocked ? 'tm.errors.reloadBlocked' : view.title), blocked ? undefined : text(view.message));
+    injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action: { label: text('retry'), run } });
+  if (navigator.onLine && tmReloadSafety(injector) !== 'safe') {
+    show(text('reloadBlocked'));
+  } else {
+    show(text('offline.title'), text('offline.retry'));
+  }
   return true;
 }

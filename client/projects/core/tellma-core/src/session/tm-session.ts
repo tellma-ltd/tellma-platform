@@ -14,6 +14,9 @@ import { tmParseProfileCookie, type TmProfile } from './tm-profile';
 import { TM_SESSION_HOST } from './tm-session-host';
 import { TmSessionPaths, type TmSessionState } from './tm-session-paths';
 
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
+
 // The tab's session (spec 0024 §8.1-§8.3). The profile cookie is the
 // browser's synchronous signed-in signal: the session starts as the user the
 // boot script read from it (the cookie itself only when no boot script ran),
@@ -135,7 +138,9 @@ export class TmSession {
         stepUp.acr === '' ||
         !(stepUp.maxAge === null || (Number.isSafeInteger(stepUp.maxAge) && stepUp.maxAge >= 0)))
     ) {
-      throw new Error('The step-up challenge needs an authentication class and a whole, non-negative maximum age.');
+      // The advice is for whoever writes the call, so a production build drops it.
+      const advice = typeof ngDevMode !== 'undefined' && ngDevMode ? ': it needs an authentication class and a whole, non-negative maximum age' : '';
+      throw new Error(`The step-up challenge is not valid${advice}.`);
     }
     // A current path that is not local (a doubled slash) never travels as a
     // return URL; the root lets the platform pick instead.

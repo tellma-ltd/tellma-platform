@@ -10,7 +10,8 @@ import type { TmStringTree } from '@tellma/core';
 // app bar under `tm.tenantShell`, its session menu, markers and dialogs'
 // frames under `tm.shellOverlays`, its installed-mode Back and Forward under
 // `tm.shellHistory`, its About and Shortcuts dialogs under `tm.aboutDialog`
-// and `tm.shortcutsDialog`, and its launcher under `tm.launcher`. It is a
+// and `tm.shortcutsDialog`, its launcher under `tm.launcher`, and the message
+// of a language that did not load under `tm.languageSwitch`. It is a
 // table of its own beside the platform's main one, so that table's ceiling holds;
 // `tmArabic()` merges the two under `tm` on the first switch to Arabic.
 
@@ -48,6 +49,11 @@ export const TM_SHELL_STRINGS_AR: TmStringTree = {
     json: { invalid: 'هذا النص ليس JSON صالحًا.' },
   },
   studio: { title: 'استوديو التقارير', preview: 'المعاينة' },
+  // A language that did not load, which the app says in the one it is in: here, so that no other file is needed to say it.
+  languageSwitch: {
+    failed: 'تعذّر تحميل {language}',
+    offline: `${imperative('أنت غير متصل', 'أنتِ غير متصلة')}. ${imperative('تحقق', 'تحققي')} من اتصالك، ثم ${imperative('حاول', 'حاولي')} مرة أخرى.`,
+  },
   shell: {
     signedOut: { signIn: 'تسجيل الدخول' },
     skip: 'الانتقال إلى المحتوى',

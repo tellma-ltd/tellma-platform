@@ -15,6 +15,10 @@ import { tmParseJsonObject } from '../state/tm-storage-json';
 // a proxy's URL limit, a log or a `Referer`. The drill-through list's fixed
 // filter rides the same fragment as its own payload. Parsing is lenient: an
 // invalid entry is dropped and reported, and the rest of the query stands.
+// Only a development build reports: a production one drops the sentences.
+
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
 
 /** A search page's query state, as its URL carries it. */
 export interface TmSearchQuery {
@@ -320,7 +324,7 @@ export function tmIsPathKey(key: string): boolean {
 function parseCols(value: string, report: TmQueryProblemSink): readonly string[] | undefined {
   const cols = value.split(',').filter((key) => {
     const valid = PATH.test(key);
-    if (!valid) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && !valid) {
       report(`The column '${key}' in 'cols' is not a path and was dropped.`);
     }
     return valid;
@@ -366,7 +370,9 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
   const seen = new Set<string>();
   for (const [name, value] of params) {
     if (seen.has(name)) {
-      report(`The parameter '${name}' appears more than once; only the first counts.`);
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+        report(`The parameter '${name}' appears more than once; only the first counts.`);
+      }
       continue;
     }
     seen.add(name);
@@ -376,7 +382,9 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
     const valid = group === custom ? key !== '' && value !== '' : PATH.test(key) && tmIsColumnFilter(value);
     const field = group === null ? parseField(name, value, report) : valid ? value : undefined;
     if (field === undefined) {
-      report(`The parameter '${name}=${value}' is invalid and was dropped.`);
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+        report(`The parameter '${name}=${value}' is invalid and was dropped.`);
+      }
     } else if (field !== null) {
       Object.assign(group ?? query, { [group === null ? name : key]: field });
     }
@@ -391,7 +399,9 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
   // --- The fragment: the advanced filter ---
   const payload = payloadOf(hash);
   if (payload === null || (payload !== undefined && typeof payload['filter'] !== 'string')) {
-    report("The '#d=' payload is malformed and was dropped.");
+    if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+      report("The '#d=' payload is malformed and was dropped.");
+    }
   } else if (payload !== undefined && payload['filter'] !== '') {
     query.filter = payload['filter'] as string;
   }

@@ -23,16 +23,19 @@ import { firstValueFrom } from 'rxjs';
 
 import { TM_API_HOST } from '../api/tm-api-host';
 import { ɵTM_APP_CONFIG, type TmLanguageDefinition, type TmStringTree } from '../app/tm-app-config';
+import { tmPressFailure } from '../app/tm-chunk-recovery';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmLoadOnce } from '../app/tm-load-once';
 import { tmReimport } from '../app/tm-reimport';
 import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
+import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import type { TmDigitStyle } from '../state/launch/tm-launch-docs';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TmCacheRefresher } from '../state/sync/tm-cache-refresher';
+import { tmParseJsonObject, tmReadItem, tmWriteItem } from '../state/tm-storage-json';
 import type { TmFeatureTables } from './tm-feature-tables';
 import {
   TM_LOCALE_FIELDS,
@@ -71,6 +74,12 @@ import { tmUseStringsLoader } from './tm-with-strings';
 // of every feature used so far, which holds all that is on screen, the open
 // dialogs and overlays too, have loaded or cannot: only the shared strings
 // and the chunk that loads the others can keep the app out of a language.
+//
+// When they do, the app stays whole in its previous language, and a chunk of
+// its own decides what follows (tm-switch-failure.ts): the document loads
+// again once where that may help and loses nothing, and else the user is told,
+// if the user picked the language here. A switch the user made that failed is
+// kept in the tab's session storage, and the next document makes it as it starts.
 
 /**
  * A change of the user's language and regional formats, as the Language &
@@ -90,6 +99,9 @@ export interface TmLocaleChange {
   readonly digits?: TmDigitStyle | null;
 }
 
+/** The session storage key of the user's switch that failed, until the tab's next document or next switch takes it. */
+export const TM_SWITCH_KEY = 'tm.switch';
+
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;
 
@@ -101,6 +113,9 @@ const CALENDAR_LOADERS: Readonly<Record<string, () => Promise<TmCalendar>>> = {
 
 /** The load of the tables' code, which a test may replace before the app starts. */
 export const TM_FEATURE_TABLES = { load: () => import('./tm-feature-tables') };
+
+/** The load of what follows a language that did not load, which a test may replace. */
+export const TM_SWITCH_FAILURE = { load: () => import('./tm-switch-failure') };
 
 /** The browser's time zone now. */
 function browserZone(): string {
@@ -191,6 +206,12 @@ export class TmLocalization {
   /** The switches, applied one after another in the order they were made. */
   #applying: Promise<void> = Promise.resolve();
 
+  /** The tab's session storage. */
+  readonly #tab = inject(TM_SESSION_HOST).sessionStorage;
+
+  /** The user's switch that failed in the tab's last document, and who made it where, until this one makes it. */
+  #failed = tmParseJsonObject(tmReadItem(this.#tab, TM_SWITCH_KEY)) as { readonly at: string; readonly change: TmLocaleChange } | null;
+
   /** The keys whose missing message was reported, so each is reported once. */
   readonly #missing = new Set<string>();
 
@@ -245,10 +266,10 @@ export class TmLocalization {
     });
   });
 
-  /** The active language: the resolved one once its strings have loaded, the previous one until then. */
+  /** The active language: the resolved one once its strings have loaded, the previous one (at first the boot record's) until then. */
   readonly #language = linkedSignal<{ readonly wanted: string; readonly loaded: boolean }, string>({
     source: () => ({ wanted: this.#wantedLanguage(), loaded: this.#complete(this.#wantedLanguage()) }),
-    computation: ({ wanted, loaded }, previous) => (loaded || previous === undefined ? wanted : previous.value),
+    computation: ({ wanted, loaded }, previous) => (loaded ? wanted : (previous?.value ?? tmResolveLanguage({ offered: this.#offered, bootLang: this.#bootLang() }))),
   });
 
   /** The calendar code the inputs resolve to, whether or not its entry point has loaded. */
@@ -393,7 +414,7 @@ export class TmLocalization {
     // --- What the inputs resolve to loads when it is missing; the switch follows the load ---
     effect(() => {
       const language = this.#wantedLanguage();
-      untracked(() => void this.#loadLanguage(language).catch(() => undefined));
+      untracked(() => void this.#loadLanguage(language).catch((error: unknown) => this.#report(error, 'strings')));
     });
     effect(() => {
       const code = this.#wantedCalendar();
@@ -468,7 +489,9 @@ export class TmLocalization {
    * loads, then every member switches in one pass and, in a tenant, the
    * locale write saves the members it carries. A member set to `null`
    * returns to the tenant's default. Outside a tenant only the language
-   * applies.
+   * applies. When what it needs cannot load, nothing switches: the document
+   * loads again once, into the change, where that may help and loses
+   * nothing, and otherwise a toast says so and offers Try again.
    *
    * @param change - The members to change.
    * @throws Error in development when the language or the calendar is not offered here.
@@ -484,7 +507,10 @@ export class TmLocalization {
     }
     this.#applying = this.#applying
       .then(() => this.#apply(change))
-      .catch((error: unknown) => this.#report(error, 'switch'));
+      .catch((error: unknown) => {
+        this.#report(error, 'switch');
+        this.#lost(error, change);
+      });
   }
 
   /**
@@ -583,6 +609,7 @@ export class TmLocalization {
    * calendar's entry point, once the store's boot step has filled the launch
    * documents. Internal: the startup sequence awaits it before the first
    * render, so a cached calendar or language never flashes another first. A
+   * switch that failed in the tab's last document is made first. A
    * load that fails leaves the boot language or `gc` in place. An app torn
    * down before its launch documents arrived loads nothing. When both are in
    * memory already it returns `null`, so the route host can create a page in
@@ -595,13 +622,26 @@ export class TmLocalization {
     if (this.#destroyed) {
       return null;
     }
+    // The last document's switch waits for the tenant's settings, without which it would not be saved.
+    const failed = this.#failed;
+    if (failed && (this.#tenantId() === null || this.#settings())) {
+      this.#failed = null;
+      // One made in another place, which may offer other languages, was left behind with it; another user's is not this one's.
+      if (failed.at === this.#place()) {
+        this.setLocale(failed.change);
+        return this.#applying.then(() => this.ɵready() ?? undefined);
+      }
+      tmWriteItem(this.#tab, TM_SWITCH_KEY, null);
+    }
     const language = this.#wantedLanguage();
     const calendar = this.#wantedCalendar();
     // Once the language is the active one, each page's own load waits for its feature's strings.
     if (this.#loadedLanguages().has(language) && this.#language() === language && this.#loadedCalendars().has(calendar)) {
       return null;
     }
-    return Promise.allSettled([this.#loadLanguage(language), this.#loadCalendar(calendar)]).then(() => undefined);
+    return Promise.allSettled([this.#loadLanguage(language), this.#loadCalendar(calendar)]).then((loads) =>
+      loads.forEach((load) => load.status === 'rejected' && this.#lost(load.reason)),
+    );
   }
 
   /**
@@ -618,6 +658,8 @@ export class TmLocalization {
   /** Applies a change: the loads, then every member in one pass, then the boot record and the write. */
   async #apply(change: TmLocaleChange): Promise<void> {
     this.#forgetLost();
+    // The latest switch is the one the user wants.
+    tmWriteItem(this.#tab, TM_SWITCH_KEY, null);
     const tenantId = this.#tenantId();
     const settings = this.#settings();
     const inTenant = tenantId !== null && settings !== undefined;
@@ -671,6 +713,24 @@ export class TmLocalization {
     }
   }
 
+  /** Recovers from a load that failed, or tells the user of a switch that did. Without the code for it, a press gets what any press gets. */
+  #lost(error: unknown, change?: TmLocaleChange): void {
+    if (!this.#destroyed) {
+      if (change) {
+        tmWriteItem(this.#tab, TM_SWITCH_KEY, { at: this.#place(), change });
+      }
+      void TM_SWITCH_FAILURE.load().then(
+        ({ tmSwitchFailure }) => tmSwitchFailure(this.#injector, error, change),
+        (lost: unknown) => change && tmPressFailure(this.#injector, lost),
+      );
+    }
+  }
+
+  /** The user and the tenant the app is in, for a switch that only the same user's document of the same place may make. */
+  #place(): string {
+    return `${this.#store.boot.read().sub}/${this.#tenantId()}`;
+  }
+
   /** Points Transloco, `<html lang dir>` and the boot record at a language. */
   #applyDocument(language: string, dir: 'ltr' | 'rtl'): void {
     if (this.#transloco.getActiveLang() !== language) {
@@ -706,12 +766,14 @@ export class TmLocalization {
     }
     return this.#once(`language:${code}`, async () => {
       this.#forgetLost();
-      // Transloco answers any failure with an error of its own, which hides that a chunk was lost. The tables'
-      // own load, shared with Transloco's, fails first and with the browser's error, which the callers go by.
+      // Transloco answers any failure with an error of its own, which hides that a chunk was lost, and may do so
+      // first. The tables' own load, shared with Transloco's, fails with the browser's error, which the callers go
+      // by, so Transloco's waits for it.
       const definitions = [code, 'en'].map((language) => this.#definition(language));
+      const strings = Promise.all(definitions.map((definition) => definition?.strings?.()));
       await Promise.all([
-        ...definitions.map((definition) => definition?.strings?.()),
-        firstValueFrom(this.#transloco.load(code)),
+        strings,
+        firstValueFrom(this.#transloco.load(code)).catch((error: unknown) => strings.then(() => Promise.reject(error))),
         definitions.some((definition) => definition?.featureStrings) &&
           this.#loadTables().then(({ tmFeatureTables }) => {
             this.#tables ??= tmFeatureTables(
