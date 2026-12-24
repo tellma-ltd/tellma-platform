@@ -37,14 +37,13 @@ export interface SlowedCpu {
 
 /**
  * Times a fixed piece of work on the page's main thread, a few times over,
- * each in a task of its own, and returns the shortest time: the one least
- * disturbed by the rest of the machine.
+ * each in a task of its own.
  *
  * @param page - The page.
- * @param rounds - The work's size, or null to size it first, to about 5 ms: short enough that some timing goes undisturbed.
- * @returns The work's size and its shortest time, in milliseconds.
+ * @param rounds - The work's size, or null to size it first, to about 5 ms.
+ * @returns The work's size and each time it took, in milliseconds.
  */
-function timeWork(page: Page, rounds: number | null): Promise<{ rounds: number; ms: number }> {
+function timeWork(page: Page, rounds: number | null): Promise<{ rounds: number; times: number[] }> {
   return page.evaluate(async (stated) => {
     const work = (rounds: number): number => {
       const started = performance.now();
@@ -62,12 +61,17 @@ function timeWork(page: Page, rounds: number | null): Promise<{ rounds: number; 
     while (stated === null && (await inTask(rounds)) < 5) {
       rounds *= 2;
     }
-    let ms = Infinity;
+    const times: number[] = [];
     for (let sample = 0; sample < 8; sample++) {
-      ms = Math.min(ms, await inTask(rounds));
+      times.push(await inTask(rounds));
     }
-    return { rounds, ms };
+    return { rounds, times };
   }, rounds);
+}
+
+/** The middle one of some times. */
+function middle(times: readonly number[]): number {
+  return [...times].sort((a, b) => a - b)[times.length >> 1]!;
 }
 
 /**
@@ -86,20 +90,22 @@ export async function slowCpu(
   expected: number = rate,
 ): Promise<SlowedCpu> {
   const cdp = await page.context().newCDPSession(page);
-  // The shortest time at each speed, over turns taken one after the other, so that a busy spell of
-  // the machine cannot fall on one speed alone and pass for a slowdown, or hide one.
+  // The typical time at each speed, over turns taken one after the other, so that a busy spell of
+  // the machine cannot fall on one speed alone and pass for a slowdown, or hide one. Not the
+  // shortest time: the browser slows a page from a thread of its own, and where that thread waits
+  // for a processor, a single slowed piece of work can run at full speed.
   let rounds: number | null = null;
-  let quick = Infinity;
-  let slowed = Infinity;
+  const quick: number[] = [];
+  const slowed: number[] = [];
   let measured = 0;
   for (let round = 1; round <= ROUNDS + EXTRA_ROUNDS; round++) {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const unslowed = await timeWork(page, rounds);
     rounds = unslowed.rounds;
-    quick = Math.min(quick, unslowed.ms);
+    quick.push(...unslowed.times);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-    slowed = Math.min(slowed, (await timeWork(page, rounds)).ms);
-    measured = slowed / quick;
+    slowed.push(...(await timeWork(page, rounds)).times);
+    measured = middle(slowed) / middle(quick);
     if (round >= ROUNDS && measured >= expected * SHOWN_SHARE) {
       return {
         measured,
