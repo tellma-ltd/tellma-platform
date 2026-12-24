@@ -58,6 +58,46 @@ namespace Tellma.Core.Testing.Tests.Sql
         }
 
         /// <summary>
+        ///     The environment variable puts a new database's data and log files in the folder it names,
+        ///     and the drop removes them with the database.
+        /// </summary>
+        /// <returns>A task that completes when the test is done.</returns>
+        [Fact]
+        public async Task The_folder_variable_places_a_new_databases_files()
+        {
+            // The path below is one of the container's image.
+            Assert.SkipUnless(sql.OwnsContainer, $"Names a folder of the suite's own container; unset {SqlServerFixture.ServerVariable}, Docker required.");
+            const string Folder = "/tmp";
+            string name = sql.NewDatabaseName("placed");
+
+            // The variable is the process's: the collection's other tests wait for this one, and any
+            // database made meanwhile would land in the same folder, where it works as well.
+            string? before = Environment.GetEnvironmentVariable(SqlDatabaseCreation.FolderVariable);
+            Environment.SetEnvironmentVariable(SqlDatabaseCreation.FolderVariable, Folder);
+            try
+            {
+                await SqlDatabaseCreation.CreateAsync(sql.MasterConnectionString, name, cancellationToken: Token);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(SqlDatabaseCreation.FolderVariable, before);
+            }
+
+            Assert.Equal(
+                $"{Folder}/{name}.ldf {Folder}/{name}.mdf",
+                await SqlServerFixture.ScalarAsync<string>(
+                    sql.ConnectionString(name),
+                    "SELECT STRING_AGG([physical_name], ' ') WITHIN GROUP (ORDER BY [physical_name]) FROM sys.database_files;"));
+
+            // --- The drop leaves neither file behind, where the same count finds both before it ---
+            string count = $"SELECT COUNT(*) FROM sys.dm_os_enumerate_filesystem(N'{Folder}', N'{name}*');";
+            Assert.Equal(2, await SqlServerFixture.ScalarAsync<int>(sql.MasterConnectionString, count));
+            SqlConnection.ClearAllPools();
+            await SqlServerFixture.ExecuteAsync(sql.MasterConnectionString, SqlDatabaseDrop.DropStatement(name));
+            Assert.Equal(0, await SqlServerFixture.ScalarAsync<int>(sql.MasterConnectionString, count));
+        }
+
+        /// <summary>
         ///     While a session holds <c>model</c>, a one-run creation surfaces SQL Server's 1807 as
         ///     transient, and concurrent creations each log a retry; once the session leaves, every one
         ///     of them exists in the stated collation.

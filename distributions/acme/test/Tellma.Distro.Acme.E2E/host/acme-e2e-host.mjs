@@ -21,6 +21,8 @@
  *                              container) or a connection string to a server;
  *                              unset, TELLMA_TEST_SQL is used when it is set
  *   TELLMA_TEST_SQL_IMAGE      the container's image
+ *   TELLMA_TEST_SQL_DATA       a folder for the files of the run's databases on
+ *                              LocalDB, in place of LocalDB's own on C:
  *   TELLMA_E2E_CONFIGURATION   the .NET build configuration, Debug by default
  *   TELLMA_E2E_WEBROOT         an app already built, served with no client build;
  *                              a published wwwroot is served by the web host
@@ -79,6 +81,7 @@ import {
   processAlive,
   staleContainers,
 } from './containers.mjs';
+import { creationStatements, instancePipe } from './database-files.mjs';
 import { staleDatabases } from './stale-databases.mjs';
 import { webHostCommand, webHostName } from './web-host.mjs';
 import { parseEnv } from 'node:util';
@@ -223,6 +226,10 @@ try {
       command[0],
       (output) => staleDatabases(output, sql, [1, 2, ...provisions.map((tenant) => tenant.id)]),
     );
+  createDatabasesAhead([
+    sql.catalogName,
+    ...[1, 2, ...provisions.map((tenant) => tenant.id)].map((id) => `${sql.prefix}.${id}`),
+  ]);
   log(`migrating ${sql.catalogName}`);
   await migrator([], ['migrate']);
 
@@ -489,6 +496,47 @@ function databases(server, credential, base, fresh) {
     server: server.replace(/^[^=]*=\s*/, ''),
     fresh,
   };
+}
+
+/**
+ * Creates the run's databases, empty, in the folder TELLMA_TEST_SQL_DATA names, on LocalDB alone:
+ * another server's default folder is its owner's choice. The migrator then migrates them as it
+ * migrates those it creates. With no folder named it does nothing.
+ *
+ * @param {readonly string[]} names The run's databases.
+ */
+function createDatabasesAhead(names) {
+  const folder = process.env['TELLMA_TEST_SQL_DATA'];
+  if (!folder || !/^\(localdb\)\\/i.test(sql.server)) {
+    return;
+  }
+
+  // The instance stops itself when idle, as it may have during a long client build.
+  const instance = sql.server.slice(sql.server.indexOf('\\') + 1);
+  spawnSync('sqllocaldb', ['start', instance], { stdio: 'ignore' });
+  const pipe = instancePipe(
+    spawnSync('sqllocaldb', ['info', instance], { encoding: 'utf8' }).stdout ?? '',
+  );
+  if (!pipe) {
+    fail(`The LocalDB instance ${instance} is not running.`);
+  }
+  const query = (/** @type {string} */ statement) => {
+    const args = ['-S', pipe, '-E', '-d', 'master', '-l', '30', '-b', '-h', '-1', '-W'];
+    const result = spawnSync('sqlcmd', [...args, '-Q', statement], { encoding: 'utf8' });
+    if (result.status !== 0) {
+      fail(
+        `sqlcmd failed on ${statement}: ${result.error?.message ?? result.stdout}${result.stderr ?? ''}`,
+      );
+    }
+    return result.stdout;
+  };
+
+  const existing = query('SELECT [name] FROM sys.databases;').split(/\r?\n/);
+  const statements = creationStatements(names, existing, folder);
+  log(`creating ${statements.length} database(s) in ${folder}`);
+  for (const statement of statements) {
+    query(statement);
+  }
 }
 
 /**

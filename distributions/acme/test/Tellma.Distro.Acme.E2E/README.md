@@ -21,6 +21,7 @@ Tellma.Distro.Acme.E2E/
 ├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
+├── host/database-files.mjs  # the run's databases created in a folder of the machine's choice, and its tests
 ├── host/container-reaper.mjs # removes the run's container once the host is gone, however it ended, and its tests
 ├── host/stale-databases.mjs # what the host says when the Migrator refuses a kept database, and its tests
 ├── support/acme.ts          # the fixture (the CSP and page watches), the casts and texts, shared page probes
@@ -180,8 +181,13 @@ pull-request tier as a job that does not gate the merge.
    `.artifacts/host/reaper.log`.
 2. **Client build.** `tellma-client build` of `Tellma.Distro.Acme.Client`, about five minutes cold.
    `TELLMA_E2E_WEBROOT` names an app already built instead (CI passes the published `wwwroot`,
-   which the web host published with it then serves, see step 4); a relative path is taken from the folder the suite was started in.
-3. **Migrate.** The Migrator's `migrate`, which creates the catalog and the identity store and
+   which the web host published with it then serves, see step 4); a relative path is taken from the
+   folder the suite was started in.
+3. **Migrate.** On LocalDB with `TELLMA_TEST_SQL_DATA` set, which the nightly tier's Windows
+   runners do (`eng/localdb/`), the host first creates the run's missing databases, empty, with
+   their files in the folder it names, and the Migrator takes them as its own
+   (`host/database-files.mjs`, tested by `run test`); it needs `sqlcmd` on the path. Then the
+   Migrator's `migrate`, which creates the catalog and the identity store and
    provisions the two seed tenants with their development data. Both `dotnet run`s (this one and
    the web host's) build with MSBuild's node reuse off (`MSBUILDDISABLENODEREUSE=1`): stopping the
    host ends each `dotnet run`'s whole process tree, which would otherwise take with it the idle

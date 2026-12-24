@@ -207,45 +207,23 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      # The instance and the databases the test fixtures create go to D:, since file operations on a
+      # runner's C: drive at times stall for minutes. The step fails when a file is not there, but on
+      # a runner with no D: drive it only warns, and everything stays on C: (eng/localdb/README.md,
+      # which also says which databases stay on C: in any case).
       - name: Start LocalDB
         shell: pwsh
-        run: |
-          # The installer's PATH change does not reach this shell, and its folder names the SQL
-          # Server version, so the tool is located rather than assumed and its folder is added for
-          # this step and the later ones.
-          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
-            choco install sqllocaldb --no-progress -y
-            $tool = Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" | Select-Object -First 1
-            if (-not $tool) { throw 'SqlLocalDB.exe was not found after its install.' }
-            $env:PATH += ";$($tool.DirectoryName)"
-            Add-Content -Path $env:GITHUB_PATH -Value $tool.DirectoryName
-          }
-          if (-not (sqllocaldb info | Where-Object { $_.Trim() -eq 'MSSQLLocalDB' })) {
-            sqllocaldb create MSSQLLocalDB
-          }
-          sqllocaldb start MSSQLLocalDB
+        run: ./eng/localdb/localdb.ps1 start
       - run: dotnet build test/core/Tellma.Core.IntegrationTests -c Release
       - run: dotnet build distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release
       - run: dotnet build test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release
       - run: dotnet build test/core/Tellma.Core.Mcp.IntegrationTests -c Release
       # The instance's first logins can fail while it warms up, and a suite's first catalog load
       # would then classify that error instead of the one under test. A query against master,
-      # retried until it answers, leaves the instance warm. The instance's pipe name serves either
-      # sqlcmd (the ODBC one or the Go one).
+      # retried until it answers, leaves the instance warm.
       - name: Warm LocalDB
         shell: pwsh
-        run: |
-          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
-            choco install sqlcmd --no-progress -y
-          }
-          sqllocaldb start MSSQLLocalDB
-          $pipe = (sqllocaldb info MSSQLLocalDB | Select-String 'np:\S+').Matches[0].Value
-          for ($attempt = 1; $attempt -le 5; $attempt++) {
-            sqlcmd -S $pipe -E -d master -l 30 -b -Q 'SELECT 1'
-            if ($LASTEXITCODE -eq 0) { exit 0 }
-            Start-Sleep -Seconds 5
-          }
-          throw 'LocalDB did not answer a query against master.'
+        run: ./eng/localdb/localdb.ps1 warm
       # Normal verbosity and xUnit's diagnostic messages, as in ci.yml's build-test job. Here they
       # show what the end-of-suite drops on LocalDB retried, and every database a failed cleanup
       # left behind.
@@ -253,6 +231,14 @@ jobs:
       - run: dotnet test distributions/acme/test/Tellma.Distro.Acme.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - run: dotnet test test/core/Tellma.Core.AspNetCore.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category!=Nightly&Category!=Quarantine&Live!=true" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
+      # Whatever the suites concluded: where the instance's files are, its longest database creations
+      # and the file operations it found slow, so a stall shows its cause. It never decides the verdict.
+      - name: Report on LocalDB
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./eng/localdb/localdb.ps1 report
 
   # The quarantined dotnet tests on Linux, every kind (Integration and E2E included, as the dotnet
   # job runs them), once each: flaky tests taken out of every other filter until they are fixed. The
@@ -325,22 +311,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # As in integration-windows: the tool is located rather than assumed, and its folder added
-      # to the PATH of the later steps.
+      # As in integration-windows.
       - name: Start LocalDB
         shell: pwsh
-        run: |
-          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
-            choco install sqllocaldb --no-progress -y
-            $tool = Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" | Select-Object -First 1
-            if (-not $tool) { throw 'SqlLocalDB.exe was not found after its install.' }
-            $env:PATH += ";$($tool.DirectoryName)"
-            Add-Content -Path $env:GITHUB_PATH -Value $tool.DirectoryName
-          }
-          if (-not (sqllocaldb info | Where-Object { $_.Trim() -eq 'MSSQLLocalDB' })) {
-            sqllocaldb create MSSQLLocalDB
-          }
-          sqllocaldb start MSSQLLocalDB
+        run: ./eng/localdb/localdb.ps1 start
       - run: dotnet restore Tellma.slnx
       - name: Build
         id: build
@@ -358,18 +332,7 @@ jobs:
       # instance warm before a suite's first catalog load.
       - name: Warm LocalDB
         shell: pwsh
-        run: |
-          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
-            choco install sqlcmd --no-progress -y
-          }
-          sqllocaldb start MSSQLLocalDB
-          $pipe = (sqllocaldb info MSSQLLocalDB | Select-String 'np:\S+').Matches[0].Value
-          for ($attempt = 1; $attempt -le 5; $attempt++) {
-            sqlcmd -S $pipe -E -d master -l 30 -b -Q 'SELECT 1'
-            if ($LASTEXITCODE -eq 0) { exit 0 }
-            Start-Sleep -Seconds 5
-          }
-          throw 'LocalDB did not answer a query against master.'
+        run: ./eng/localdb/localdb.ps1 warm
       - name: Quarantined dotnet unit tests
         timeout-minutes: 20
         run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Quarantine&Category!=Integration&Category!=E2E&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
@@ -389,6 +352,13 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
         run: dotnet test test/core/Tellma.Core.Mcp.IntegrationTests -c Release --no-build --filter "Category=Integration&Category=Quarantine&Category!=Nightly&Live!=true" --logger "console;verbosity=normal" --logger trx --results-directory "${{ runner.temp }}/quarantine" -- xUnit.DiagnosticMessages=true
+      # As in integration-windows, whatever the suites concluded.
+      - name: Report on LocalDB
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./eng/localdb/localdb.ps1 report
       - name: Summarise the quarantined tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node client/scripts/dotnet-quarantine-summary.mjs "${{ runner.temp }}/quarantine"
@@ -572,22 +542,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # As in integration-windows: the tool is located rather than assumed, and the instance created
-      # when the runner image lacks it.
+      # As in integration-windows. The host's migrator creates this suite's databases, so those stay on
+      # C: and only the instance, tempdb included, is on D:.
       - name: Start LocalDB
         shell: pwsh
-        run: |
-          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
-            choco install sqllocaldb --no-progress -y
-            $tool = Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe" | Select-Object -First 1
-            if (-not $tool) { throw 'SqlLocalDB.exe was not found after its install.' }
-            $env:PATH += ";$($tool.DirectoryName)"
-            Add-Content -Path $env:GITHUB_PATH -Value $tool.DirectoryName
-          }
-          if (-not (sqllocaldb info | Where-Object { $_.Trim() -eq 'MSSQLLocalDB' })) {
-            sqllocaldb create MSSQLLocalDB
-          }
-          sqllocaldb start MSSQLLocalDB
+        run: ./eng/localdb/localdb.ps1 start
       - name: Install Chromium
         timeout-minutes: 15
         run: pnpm --dir distributions/acme/test/Tellma.Distro.Acme.E2E exec playwright install chromium
@@ -693,6 +652,13 @@ jobs:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
+      # As in integration-windows, whatever the suites concluded.
+      - name: Report on LocalDB
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./eng/localdb/localdb.ps1 report
       # Each leg's own report, named for its leg: artifact names are unique within a run.
       - name: Upload the Playwright report on failure
         if: failure()
