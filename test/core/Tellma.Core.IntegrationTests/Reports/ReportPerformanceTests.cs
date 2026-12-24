@@ -60,13 +60,13 @@ namespace Tellma.Core.IntegrationTests.Reports
         /// <summary>The time budget of the gate.</summary>
         private static readonly TimeSpan GateBudget = TimeSpan.FromSeconds(2);
 
-        // The nightly's Linux runner took 512 ms. That is one night's figure, so the line is to be
-        // reviewed with the next ones.
+        // The nightly's Linux runner took 1.2 seconds. That is one night's figure, on one of the
+        // processors its machines have, so the line is to be reviewed with the next ones.
         /// <summary>
-        ///     The line a cold run is watched against, which warns and never fails: about three times
-        ///     the first cold run measured on the nightly's runner.
+        ///     The line a cold run is watched against, which warns and never fails: twice the first
+        ///     cold run measured on the nightly's runner.
         /// </summary>
-        private static readonly TimeSpan ColdRunLine = TimeSpan.FromSeconds(1.5);
+        private static readonly TimeSpan ColdRunLine = TimeSpan.FromSeconds(2.4);
 
         /// <summary>The managed heap a pivot at the caps must stay under.</summary>
         private const long HeapBudget = 512L * 1024 * 1024;

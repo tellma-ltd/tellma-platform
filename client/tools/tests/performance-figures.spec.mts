@@ -58,7 +58,7 @@ const REPORT = {
   probe: 'Report pivot',
   conditions: { 'SQL Server': '16.0' },
   figures: [
-    { name: 'Cold run', unit: 'ms', samples: [1600.04], limit: { value: 1500, rule: 'warning' } },
+    { name: 'Cold run', unit: 'ms', samples: [2500.04], limit: { value: 2400, rule: 'warning' } },
     { name: 'Warm runs', unit: 'ms', samples: [900, 2100, 950], limit: { value: 2000, rule: 'enforced' } },
   ],
 };
@@ -149,7 +149,7 @@ describe('the summary of a job’s figures', () => {
     expect(status).toBe(0);
     const text = readFileSync(summary, 'utf8');
     expect(output).toContain(text.trim());
-    expect(text).toContain('| Report pivot | Cold run | ms | 1 | 1,600.0 | 1,600.0 | 1,600.0 | 1,500, warns |');
+    expect(text).toContain('| Report pivot | Cold run | ms | 1 | 2,500.0 | 2,500.0 | 2,500.0 | 2,400, warns |');
     expect(text).toContain('| Report pivot | Warm runs | ms | 3 | 950.0 | 2,100.0 | 2,100.0 | 2,000, enforced |');
     expect(text).toContain('| Flat grid, scroll | Frame interval | ms | 4 | 25.0 | 50.0 | 50.0 |  |');
     expect(text).toContain('| Flat grid, scroll | Long tasks | ms | 0 | no task over 50 ms |  |  | 50, target |');
@@ -177,7 +177,7 @@ describe('the summary of a job’s figures', () => {
           probe: 'Report pivot',
           conditions: { 'SQL Server': '16.0' },
           figures: [
-            { name: 'Cold run', samples: [1600.04], median: 1600.04 },
+            { name: 'Cold run', samples: [2500.04], median: 2500.04 },
             { name: 'Warm runs', samples: [900, 2100, 950], median: 950, p95: 2100, highest: 2100 },
           ],
         },
@@ -210,13 +210,13 @@ describe('the summary of a job’s figures', () => {
 
     expect(status).toBe(0);
     expect(output.match(/^::warning .*$/gm)).toEqual([
-      '::warning title=Performance figure over its line::Report pivot: Cold run reached 1,600.0 ms, over the 1,500 ms line it is watched against.',
+      '::warning title=Performance figure over its line::Report pivot: Cold run reached 2,500.0 ms, over the 2,400 ms line it is watched against.',
     ]);
   });
 
   it('warns of nothing while a cold run stays within its line', () => {
     const [cold, warm] = REPORT.figures;
-    writeProbe('report', { ...REPORT, figures: [{ ...cold, samples: [1500] }, warm] });
+    writeProbe('report', { ...REPORT, figures: [{ ...cold, samples: [2400] }, warm] });
 
     expect(summarise(folder).output).not.toContain('::warning');
   });
