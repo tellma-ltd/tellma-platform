@@ -175,8 +175,9 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      # LocalDB's files go to D:, since file operations on a runner's C: drive at times stall for
-      # minutes. The step fails when a file is not there (eng/localdb/README.md).
+      # The instance and the databases the test fixtures create go to D:, since file operations on a
+      # runner's C: drive at times stall for minutes. The step fails when a file is not there
+      # (eng/localdb/README.md, which also says which databases stay on C:).
       - name: Start LocalDB
         shell: pwsh
         run: ./eng/localdb/localdb.ps1 start
@@ -277,7 +278,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # As in integration-windows: every file of the instance on D:.
+      # As in integration-windows.
       - name: Start LocalDB
         shell: pwsh
         run: ./eng/localdb/localdb.ps1 start
@@ -473,7 +474,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # As in integration-windows: every file of the instance on D:.
+      # As in integration-windows. The host's migrator creates this suite's databases, so those stay on
+      # C: and only the instance, tempdb included, is on D:.
       - name: Start LocalDB
         shell: pwsh
         run: ./eng/localdb/localdb.ps1 start
