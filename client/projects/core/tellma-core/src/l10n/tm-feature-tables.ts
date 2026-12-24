@@ -40,6 +40,18 @@ export const TM_FEATURE_SCOPES: Readonly<Record<TmStringsFeature, readonly strin
   support: ['supportHost', 'support', 'supportRequest'],
 };
 
+/**
+ * The features whose parts a feature's views are built from, whose strings
+ * therefore load with its own: an administration page's fields are the
+ * details kit's, and the studio previews a report. Each is listed whole.
+ */
+const NEEDS: Readonly<Partial<Record<TmStringsFeature, readonly TmStringsFeature[]>>> = {
+  admin: ['details'],
+  dashboards: ['attention'],
+  reports: ['details'],
+  studio: ['reports', 'details', 'queryex'],
+};
+
 /** The feature of each scope. */
 const FEATURES = new Map(Object.entries(TM_FEATURE_SCOPES).flatMap(([feature, scopes]) => scopes.map((scope) => [scope, feature as TmStringsFeature])));
 
@@ -105,7 +117,8 @@ export class TmFeatureTables {
   /** The parts in use that a language and English have loaders for and have not loaded. */
   #missing(code: string): { readonly key: string; readonly language: string; readonly load: TmPartLoad }[] {
     // A scope counts as its feature. One that no feature has is shared, and names no part.
-    const used = new Set(['shared', ...[...this.uses].map((use) => FEATURES.get(use.split(/[:.]/, 2)[1]!) ?? use)] as TmStringsFeature[]);
+    const features = [...this.uses].map((use) => FEATURES.get(use.split(/[:.]/, 2)[1]!) ?? (use as TmStringsFeature));
+    const used = new Set(['shared' as const, ...features.flatMap((feature) => [feature, ...(NEEDS[feature] ?? [])])]);
     return [...new Set([code, 'en'])].flatMap((language) => {
       const parts = this.languages.find((definition) => definition.code === language)?.featureStrings;
       return [...used].flatMap((part) => {

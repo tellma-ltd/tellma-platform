@@ -274,6 +274,20 @@ describe('the strings that load by feature', () => {
     expect(frames).toEqual(['en | Search', 'ar | البحث']);
   });
 
+  it("loads with a feature the strings of the features its views are built from, and waits for them too", async () => {
+    const parts = { reports: new Part({ report: { title: 'تقرير' } }), details: new Part({ details: { title: 'تفاصيل' } }) };
+    parts.details.held = true;
+    await rig('ar', byFeature('ar', 'rtl', parts));
+    const opened = vi.fn();
+    void ɵtmWithStrings(() => Promise.resolve('the code'), 'reports').then(opened);
+    await tmSettle();
+    expect([parts.reports.loads, parts.details.loads]).toEqual([1, 1]);
+    expect(opened).not.toHaveBeenCalled();
+    parts.details.arrive();
+    await tmSettle();
+    expect(opened).toHaveBeenCalledWith('the code');
+  });
+
   it("fails a feature's code when its strings fail, with the load's own error, and loads them again on the next use", async () => {
     const parts = arabicParts();
     parts.search.held = true;

@@ -39,11 +39,11 @@ interface TmReportStudioModule {
 
 /** A loader of a part of the reports, with the strings it shows. */
 const tmReportPart = (pick: (module: TmReportsModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
-  ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then(pick), 'reports', 'details');
+  ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then(pick), 'reports');
 
-/** A loader of a part of the studio, with the strings it shows, its preview's and its path picker's included. */
+/** A loader of a part of the studio, with the strings it shows. */
 const tmStudioPart = (pick: (module: TmReportStudioModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
-  ɵtmWithStrings(() => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then(pick), 'studio', 'reports', 'details', 'queryex');
+  ɵtmWithStrings(() => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then(pick), 'studio');
 
 /**
  * The stored reports: the reports page under Analysis, its All, Mine and

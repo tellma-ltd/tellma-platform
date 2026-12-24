@@ -69,16 +69,15 @@ export interface TmAdminParts {
 }
 
 /**
- * A loader of one of `@tellma/core/admin`'s parts, with the strings of the
- * administration and of the details fields its parts show. Internal: these
- * declarations and their lazy parts use it.
+ * A loader of one of `@tellma/core/admin`'s parts, with the administration's
+ * strings. Internal: these declarations and their lazy parts use it.
  *
  * @param pick - Picks the part, which may load in a chunk of its own.
  * @param features - The other features whose strings the part shows.
  * @returns The lazy component.
  */
 export function tmAdminPart(pick: (parts: TmAdminParts) => Type<unknown> | Promise<Type<unknown>>, ...features: readonly TmStringsFeature[]): () => Promise<Type<unknown>> {
-  return () => ɵtmWithStrings(() => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then(pick), 'admin', 'details', ...features);
+  return () => ɵtmWithStrings(() => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then(pick), 'admin', ...features);
 }
 
 /**

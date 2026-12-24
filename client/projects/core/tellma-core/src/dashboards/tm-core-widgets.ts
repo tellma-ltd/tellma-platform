@@ -42,7 +42,7 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   tmWidget('core.assignments-to-me', {
     labelKey: 'tm.dashboard.toMe.title',
     icon: 'inbox',
-    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget, 'attention'),
+    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget),
     defaultSize: { w: 7, h: 9 },
     minSize: { w: 4, h: 5 },
   }),
@@ -50,7 +50,7 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   tmWidget('core.assignments-by-me', {
     labelKey: 'tm.dashboard.byMe.title',
     icon: 'send',
-    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget, 'attention'),
+    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget),
     defaultSize: { w: 7, h: 9 },
     minSize: { w: 4, h: 5 },
   }),

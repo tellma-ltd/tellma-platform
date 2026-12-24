@@ -28,7 +28,8 @@ import { TM_USER_PREFERENCES_STRINGS_EN } from './users/tm-user-preferences-stri
 // `tm.admin.me`, the Exports and Imports pages' under
 // `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the
 // schedule page's under `tm.admin.schedules`, and the outgoing email
-// page's under `tm.admin.emails`, beside the attention filter's label. A key the pack lacks falls back to English
+// page's under `tm.admin.emails`, beside the attention filter's label, and the
+// JSON text rule's under `tm.admin.json`. A key the pack lacks falls back to English
 // mid-page, and an argument it drops or invents deletes a value from the
 // sentence or renders empty text.
 
@@ -89,6 +90,8 @@ describe("the stock admin pages' strings", () => {
       imports: TM_IMPORT_STRINGS_EN,
       schedules: TM_SCHEDULE_STRINGS_EN,
       emails: { ...(primary['emails'] as TmStringTree), ...TM_EMAIL_STRINGS_EN },
+      // The core's JSON text rule holds this one, in a chunk no other entry point can import.
+      json: { invalid: "This isn't valid JSON." },
     };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
     // The titles and the other texts that show before the admin pages load are in the shell's table.

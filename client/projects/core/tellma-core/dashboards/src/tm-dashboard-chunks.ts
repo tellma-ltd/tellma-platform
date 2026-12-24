@@ -41,7 +41,7 @@ export class ɵTmDashboardChunks {
    *
    * @returns The entry point.
    */
-  reports = (): Promise<typeof TmReportsEntry> => ɵtmWithStrings(() => import('@tellma/core/reports'), 'reports', 'details');
+  reports = (): Promise<typeof TmReportsEntry> => ɵtmWithStrings(() => import('@tellma/core/reports'), 'reports');
 
   /**
    * Reports a failed load, and asks the worker whether an update explains it;

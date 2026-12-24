@@ -36,7 +36,7 @@ import { TM_ATTENTION_DOCUMENTS } from '../attention/tm-attention-documents';
 import { tmPlatformBanners } from '../attention/tm-platform-banners';
 import { TM_API_CACHE, TM_API_LOCALE, type TmApiLocale } from '../api/tm-api-seams';
 import { TM_CORE_FEATURE } from '../declarations/tm-core-feature';
-import { ɵtmMergeAppDeclarations } from '../declarations/tm-merge';
+import { tmMergedDeclarations } from '../declarations/tm-merge';
 import { TM_PLATFORM_ICONS } from '../icons/platform-icons';
 import { tmArgumentFormatter } from '../l10n/tm-argument-formatter';
 import { TmLocalization } from '../l10n/tm-localization';
@@ -99,7 +99,7 @@ const configs = new WeakMap<object, TmAppConfig>();
  */
 export function provideTellma(config: TmAppConfig): EnvironmentProviders {
   // The pages read no server fact, so their merge needs no metadata.
-  const { pages } = ɵtmMergeAppDeclarations(config.features, { entities: [], codedReports: [] }).declarations;
+  const { pages } = tmMergedDeclarations(config.features, { entities: [], codedReports: [] });
   const providers = makeEnvironmentProviders([
     // A cancelled Back restores the address; parameters reach every page as inputs.
     provideRouter(
@@ -147,7 +147,7 @@ export function provideTellma(config: TmAppConfig): EnvironmentProviders {
     },
     {
       provide: TM_APP_DECLARATIONS,
-      useFactory: () => ɵtmMergeAppDeclarations(config.features, inject(TM_CLIENT_METADATA)).declarations,
+      useFactory: () => tmMergedDeclarations(config.features, inject(TM_CLIENT_METADATA)),
     },
     { provide: TM_METADATA_LOADERS, useValue: config.metadata },
     // Images ride the HTTP layer: the user check, the session and the client's

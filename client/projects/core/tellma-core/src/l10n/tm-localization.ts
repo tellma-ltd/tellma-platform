@@ -121,7 +121,6 @@ export class TmLocalization {
   readonly #store = inject(TmClientStore);
   readonly #transloco = inject(TranslocoService);
   readonly #context = inject(TM_UI_MESSAGE_CONTEXT);
-  readonly #devMode = inject(TM_DEV_MODE);
   readonly #root = inject(DOCUMENT).documentElement;
   readonly #injector = inject(Injector);
   readonly #bus = inject(TmTabBus);
@@ -463,11 +462,11 @@ export class TmLocalization {
    */
   setLocale(change: TmLocaleChange): void {
     if (typeof change.language === 'string' && !this.languages().some((language) => language.code === change.language)) {
-      this.#refuse('language', change.language, this.languages().map((language) => language.code));
+      this.#refuse('language', change.language);
       return;
     }
     if (typeof change.calendar === 'string' && !this.calendars().includes(change.calendar)) {
-      this.#refuse('calendar', change.calendar, this.calendars());
+      this.#refuse('calendar', change.calendar);
       return;
     }
     this.#applying = this.#applying
@@ -514,7 +513,7 @@ export class TmLocalization {
       if (fallback !== undefined) {
         return fallback;
       }
-      if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#devMode() && !this.#missing.has(key)) {
+      if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#injector.get(TM_DEV_MODE)() && !this.#missing.has(key)) {
         this.#missing.add(key);
         console.warn(`No message has the key "${key}" in "${untracked(this.#language)}" or in English.`);
       }
@@ -619,15 +618,9 @@ export class TmLocalization {
     const primary = tmOfferedLanguage(this.#offered, settings?.languages[0]?.code) ?? this.#offered[0];
     const language = change.language === undefined ? undefined : (change.language ?? primary);
     const calendar = !inTenant || change.calendar === undefined ? undefined : (change.calendar ?? settings.calendars[0] ?? 'gc');
-    const queue: TmLocaleQueue = {};
-    for (const member of Object.keys(TM_LOCALE_FIELDS) as TmLocaleMember[]) {
-      const value = change[member];
-      if (inTenant && value !== undefined) {
-        queue[member] = value;
-      }
-    }
+    const members = Object.entries(change).filter(([, value]) => value !== undefined);
     const [writer] = await Promise.all([
-      Object.keys(queue).length > 0 ? this.#loadWriter() : undefined,
+      inTenant && members.length > 0 ? this.#loadWriter() : undefined,
       language === undefined ? undefined : this.#loadLanguage(language),
       calendar === undefined ? undefined : this.#loadCalendar(calendar),
     ]);
@@ -646,7 +639,7 @@ export class TmLocalization {
     }
     if (inTenant && writer !== undefined) {
       // The queue makes each member's latest choice, which stands over the stored one at once.
-      writer.queue(tenantId, queue, this.#stored());
+      writer.queue(tenantId, Object.fromEntries(members) as TmLocaleQueue, this.#stored());
       this.#writer.set(writer);
     }
     this.#applyDocument(this.#language(), this.dir());
@@ -757,9 +750,10 @@ export class TmLocalization {
   }
 
   /** Refuses a switch: a development error, ignored in production. */
-  #refuse(what: 'language' | 'calendar', code: string, offered: readonly string[]): void {
+  #refuse(what: 'language' | 'calendar', code: string): void {
     // The build folds ngDevMode away, and the message with it.
-    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#devMode()) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#injector.get(TM_DEV_MODE)()) {
+      const offered = what === 'language' ? this.languages().map((language) => language.code) : this.calendars();
       throw new Error(`TmLocalization: the ${what} "${code}" is not offered here; offer one of ${offered.join(', ')}.`);
     }
   }

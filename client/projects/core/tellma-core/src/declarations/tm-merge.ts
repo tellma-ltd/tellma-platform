@@ -216,15 +216,15 @@ function hasParameter(path: string): boolean {
 /** The state of one merge, from the first feature to the end pass. */
 class Merge {
   /** The problems found so far. */
-  readonly #problems: ɵTmMergeProblem[] = [];
+  readonly problems: ɵTmMergeProblem[] = [];
   /** Who declared each kind-qualified key, and who last set each `key#member`. */
-  readonly #origins = new Map<string, string>();
+  readonly origins = new Map<string, string>();
   /** The feature keys merged so far, in order. */
   readonly #features: string[] = [];
   /** The known entities' declarations, by name. */
   readonly #entities = new Map<string, TmEntityDeclaration>();
   /** Each known entity's parts in feature order, each with its feature, by name. */
-  readonly #entityParts = new Map<string, (readonly [feature: string, part: TmEntityDeclaration])[]>();
+  readonly entityParts = new Map<string, (readonly [feature: string, part: TmEntityDeclaration])[]>();
   /** The widget type declarations, by key. */
   readonly #widgets = new Map<string, TmWidgetTypeDeclaration>();
   /** The client-kind declarations, by kind and key. */
@@ -242,7 +242,7 @@ class Merge {
   /** The merged patch of each coded report the server declares, by key. */
   readonly #reportPatches = new Map<string, Record<string, unknown>>();
   /** The features that patched each coded report, by key. */
-  readonly #reportPatchers = new Map<string, string[]>();
+  readonly reportPatchers = new Map<string, string[]>();
   /** The home page's body, from the last feature that set one. */
   #home: TmLazyComponent | null = null;
 
@@ -270,7 +270,7 @@ class Merge {
   }
 
   /**
-   * Records a problem.
+   * Records a problem, in a development build.
    *
    * @param code - What is wrong.
    * @param key - The kind-qualified key at fault.
@@ -278,7 +278,9 @@ class Merge {
    * @param facts - The facts the message needs.
    */
   #problem(code: ɵTmMergeProblemCode, key: string, feature: string, facts: Readonly<Record<string, string | number>> = {}): void {
-    this.#problems.push({ code, key, feature, facts });
+    if (ngDevMode) {
+      this.problems.push({ code, key, feature, facts });
+    }
   }
 
   /**
@@ -290,22 +292,24 @@ class Merge {
    */
   #declared(key: string, feature: string, value: object): void {
     // The app bar's rule reads its slots' features, so this one is recorded in every build.
-    this.#origins.set(key, feature);
+    this.origins.set(key, feature);
     if (ngDevMode) {
       this.#patched(key, feature, setMembers(value));
     }
   }
 
   /**
-   * Records who last set some of a key's members.
+   * Records who last set some of a key's members, in a development build.
    *
    * @param key - The kind-qualified key.
    * @param feature - The patching feature.
    * @param members - The members it set.
    */
   #patched(key: string, feature: string, members: readonly string[]): void {
-    for (const member of members) {
-      this.#origins.set(`${key}#${member}`, feature);
+    if (ngDevMode) {
+      for (const member of members) {
+        this.origins.set(`${key}#${member}`, feature);
+      }
     }
   }
 
@@ -437,7 +441,7 @@ class Merge {
       return;
     }
     this.#entities.set(entity.name, entity);
-    this.#entityParts.set(entity.name, [[feature, entity]]);
+    this.entityParts.set(entity.name, [[feature, entity]]);
     this.#declared(key, feature, entity);
     // An entity the launcher can open derives an entry under its name.
     if (summary.segment !== null && summary.operations.includes('query')) {
@@ -535,11 +539,10 @@ class Merge {
    * @param feature - The patching feature.
    */
   #overrideClient(kind: ClientKind, id: string, members: object, feature: string): void {
-    const key = `${kind}:${id}`;
     const slot = this.#client[kind].get(id);
     if (slot === undefined || slot.hidden) {
       if (ngDevMode) {
-        this.#problem('dangling-override', key, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
+        this.#problem('dangling-override', `${kind}:${id}`, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
       }
       return;
     }
@@ -548,14 +551,14 @@ class Merge {
     const changed = (members as Record<string, unknown>)[keyMember];
     if (changed !== undefined && changed !== id) {
       if (ngDevMode) {
-        this.#problem('dangling-override', key, feature, { reason: 'key-member', member: keyMember });
+        this.#problem('dangling-override', `${kind}:${id}`, feature, { reason: 'key-member', member: keyMember });
       }
       return;
     }
     const applied = setMembers(members).filter((member) => member !== keyMember);
     slot.value = this.#apply(slot.value, members, applied);
     if (ngDevMode) {
-      this.#patched(key, feature, applied);
+      this.#patched(`${kind}:${id}`, feature, applied);
     }
   }
 
@@ -566,25 +569,24 @@ class Merge {
    * @param feature - The patching feature.
    */
   #overrideEntity(patch: TmEntityDeclaration, feature: string): void {
-    const key = `entity:${patch.name}`;
     const earlier = this.#entities.get(patch.name);
     if (earlier === undefined) {
       if (this.#summaries.has(patch.name)) {
         if (ngDevMode) {
-          this.#problem('dangling-override', key, feature, { reason: 'missing' });
+          this.#problem('dangling-override', `entity:${patch.name}`, feature, { reason: 'missing' });
         }
       } else {
         if (ngDevMode) {
-          this.#problem('unknown-entity', key, feature, { entity: patch.name });
+          this.#problem('unknown-entity', `entity:${patch.name}`, feature, { entity: patch.name });
         }
       }
       return;
     }
     const applied = setMembers(patch).filter((member) => member !== 'name');
     this.#entities.set(patch.name, this.#apply(earlier, patch, applied));
-    this.#entityParts.get(patch.name)?.push([feature, patch]);
+    this.entityParts.get(patch.name)?.push([feature, patch]);
     if (ngDevMode) {
-      this.#patched(key, feature, applied);
+      this.#patched(`entity:${patch.name}`, feature, applied);
     }
   }
 
@@ -595,18 +597,17 @@ class Merge {
    * @param feature - The patching feature.
    */
   #overrideWidget(patch: TmWidgetTypeDeclaration, feature: string): void {
-    const key = `widget:${patch.key}`;
     const earlier = this.#widgets.get(patch.key);
     if (earlier === undefined) {
       if (ngDevMode) {
-        this.#problem('dangling-override', key, feature, { reason: 'missing' });
+        this.#problem('dangling-override', `widget:${patch.key}`, feature, { reason: 'missing' });
       }
       return;
     }
     const applied = setMembers(patch).filter((member) => member !== 'key');
     this.#widgets.set(patch.key, this.#apply(earlier, patch, applied));
     if (ngDevMode) {
-      this.#patched(key, feature, applied);
+      this.#patched(`widget:${patch.key}`, feature, applied);
     }
   }
 
@@ -617,15 +618,14 @@ class Merge {
    * @param feature - The patching feature.
    */
   #patchReport(patch: TmCodedReportDeclaration, feature: string): void {
-    const key = `report:${patch.key}`;
     if (!this.#reports.has(patch.key)) {
       if (ngDevMode) {
-        this.#problem('coded-report-not-registered', key, feature);
+        this.#problem('coded-report-not-registered', `report:${patch.key}`, feature);
       }
       return;
     }
     if (ngDevMode) {
-      this.#reportPatchers.set(patch.key, [...(this.#reportPatchers.get(patch.key) ?? []), feature]);
+      this.reportPatchers.set(patch.key, [...(this.reportPatchers.get(patch.key) ?? []), feature]);
     }
 
     // A member the server owns is refused; every other set member applies.
@@ -636,7 +636,7 @@ class Merge {
       }
       if (SERVER_OWNED_REPORT_MEMBERS.has(member)) {
         if (ngDevMode) {
-          this.#problem('coded-report-redeclared', key, feature, { member });
+          this.#problem('coded-report-redeclared', `report:${patch.key}`, feature, { member });
         }
       } else {
         applied.push(member);
@@ -644,7 +644,7 @@ class Merge {
     }
     this.#reportPatches.set(patch.key, this.#apply(this.#reportPatches.get(patch.key) ?? {}, patch, applied));
     if (ngDevMode) {
-      this.#patched(key, feature, applied);
+      this.#patched(`report:${patch.key}`, feature, applied);
     }
   }
 
@@ -708,22 +708,12 @@ class Merge {
   // ---------------------------------------------------------------------------
 
   /**
-   * Ends the merge, once every feature merged.
+   * The ids of the sections any feature declared, hidden ones included.
    *
-   * @returns The merged declarations, the problems found, and their provenance.
+   * @returns The ids.
    */
-  finish(): ɵTmMergeResult {
-    const declarations = this.#result();
-    const origins = this.#origins;
-    return Object.freeze({
-      declarations,
-      // The merge ends here, so its own collections are handed over as they are.
-      problems: this.#problems,
-      declaredSections: new Set(this.#client.section.keys()),
-      reportPatchers: this.#reportPatchers,
-      entityParts: this.#entityParts,
-      origin: (key: string, member?: string) => origins.get(member === undefined ? key : `${key}#${member}`),
-    });
+  declaredSections(): ReadonlySet<string> {
+    return new Set(this.#client.section.keys());
   }
 
   /**
@@ -731,7 +721,7 @@ class Merge {
    *
    * @returns The declarations, with `hide` applied.
    */
-  #result(): TmAppDeclarations {
+  finish(): TmAppDeclarations {
     const visible = <T>(kind: ClientKind): T[] =>
       [...this.#client[kind].values()].filter((slot) => !slot.hidden).map((slot) => slot.value as T);
 
@@ -763,7 +753,7 @@ class Merge {
 
     // --- An entity with a lazy part anywhere loads its whole declaration through one `lazy` ---
     const entities = new Map(this.#entities);
-    for (const [name, parts] of this.#entityParts) {
+    for (const [name, parts] of this.entityParts) {
       if (parts.some(([, part]) => part['lazy'] !== undefined)) {
         entities.set(name, Object.freeze({ ...entities.get(name)!, lazy: wholeDeclaration(parts.map(([, part]) => part)) }));
       }
@@ -795,7 +785,7 @@ class Merge {
     const allowed: TmShellSlot[] = [];
     let added = 0;
     for (const slot of slots) {
-      const feature = this.#origins.get(`appBar:${slot.id}`) ?? '';
+      const feature = this.origins.get(`appBar:${slot.id}`) ?? '';
       if (RESERVED_APP_BAR_IDS.has(slot.id)) {
         // Only the platform's own feature may fill a reserved slot.
         if (feature !== TM_CORE_FEATURE_KEY) {
@@ -817,15 +807,44 @@ class Merge {
 }
 
 /**
+ * Runs the merge over the platform's feature and then an app's.
+ *
+ * @param features - The app's features, packs first and the distribution last.
+ * @param metadata - The Core chunk's server facts.
+ * @param core - The platform's implicit feature.
+ * @returns The merge, with every feature merged.
+ */
+function mergeAll(features: readonly TmFeature[], metadata: TmMergeFacts, core: TmFeature): Merge {
+  const merge = new Merge(metadata);
+  for (const feature of [core, ...features]) {
+    merge.feature(feature);
+  }
+  return merge;
+}
+
+/**
  * Merges an app's features into its declarations: the platform's `core`
- * feature first, then `features` in order. It never throws: a problem is
- * recorded, the declaration or patch at fault is skipped, and the merge goes
- * on. Lazy members are copied, never called.
+ * feature first, then `features` in order. It never throws: the declaration
+ * or patch at fault is skipped, and the merge goes on. Lazy members are
+ * copied, never called.
  *
  * @param features - The app's features, packs first and the distribution last.
  * @param metadata - The Core chunk's server facts: its entities and coded
  * reports. The pages merge without them, so empty lists yield the merged
  * pages before the chunk loads.
+ * @returns The merged declarations.
+ */
+export function tmMergedDeclarations(features: readonly TmFeature[], metadata: TmMergeFacts): TmAppDeclarations {
+  return mergeAll(features, metadata, TM_CORE_FEATURE).finish();
+}
+
+/**
+ * Merges as {@link tmMergedDeclarations} does, for the configuration's check
+ * and the specs, and also answers with what the merge learned on the way. An
+ * app never calls it, so its build leaves the function out.
+ *
+ * @param features - The app's features, packs first and the distribution last.
+ * @param metadata - The Core chunk's server facts: its entities and coded reports.
  * @param core - The platform's implicit feature.
  * @returns The merged declarations, the problems found, and their provenance.
  */
@@ -834,9 +853,15 @@ export function ɵtmMergeAppDeclarations(
   metadata: TmMergeFacts,
   core: TmFeature = TM_CORE_FEATURE,
 ): ɵTmMergeResult {
-  const merge = new Merge(metadata);
-  for (const feature of [core, ...features]) {
-    merge.feature(feature);
-  }
-  return merge.finish();
+  const merge = mergeAll(features, metadata, core);
+  // The app-bar's rule adds its problems as the merge finishes.
+  const declarations = merge.finish();
+  return Object.freeze({
+    declarations,
+    problems: merge.problems,
+    declaredSections: merge.declaredSections(),
+    reportPatchers: merge.reportPatchers,
+    entityParts: merge.entityParts,
+    origin: (key: string, member?: string) => merge.origins.get(member === undefined ? key : `${key}#${member}`),
+  });
 }

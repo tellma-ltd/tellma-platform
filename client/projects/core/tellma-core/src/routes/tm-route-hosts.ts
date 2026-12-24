@@ -154,7 +154,7 @@ export const TM_ROUTE_HOSTS = {
   // whose strings its page shows, which load beside it.
   /** The tenant home's host, from `@tellma/core/dashboards`, which picks the `home` hatch or the default home. */
   home: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards', 'attention'),
+    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards'),
   /**
    * The search host, from `@tellma/core/search`: an entity's search page and
    * a drill-through list, which hosts the entity's `search` hatch.
@@ -166,7 +166,7 @@ export const TM_ROUTE_HOSTS = {
     ɵtmWithStrings(() => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost), 'details'),
   /** The coded report page, from `@tellma/core/reports`: a coded report by its key, under its own header. */
   report: () =>
-    ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage), 'reports', 'details'),
+    ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage), 'reports'),
   /** The settings page, from `@tellma/core/admin`. */
   settings: tmAdminPart((module) => module.TmSettingsPage),
   /** The My settings hub, from `@tellma/core/admin`. */
