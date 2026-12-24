@@ -30,13 +30,16 @@ Tellma.Distro.Acme.E2E/
 ├── support/details.ts       # the details pages' texts, parts, records and reads
 ├── support/admin.ts         # the admin pages' texts, the steward's passkey and step-up saves, the mail drop
 ├── support/support.ts       # the support tools' texts, the fake screen capture, the ways into the support dialog
-├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts
+├── support/transfer.ts      # the search page's Export and Import: texts, controls, the dialog, the imported customers, background starts, an import of more rows than a chunk holds
 ├── support/emails.ts        # the outgoing email page's routed email: its body's traps, the held read, the frame's probes
 ├── support/global-setup.ts  # once the host is up: the Arabic project's accounts read Arabic
 ├── support/tabs.ts          # the flows over several tabs: hub watches, dropped events, the hub lock, what a tab sends, syncs, tab controls, real tabs
 ├── support/tenant-state.ts  # the state tests' tenant, and its state set through the Migrator as an operator would
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
+├── support/tenant-jobs.ts   # the jobs tests' tenants, one per project, whose tables and inboxes their flows alone hold
+├── support/control-plane.ts # the Migrator's settings and the table lock tool, as the host writes them for the helpers
+├── support/table-lock.ts    # holds a table of a tenant's database, so the job that writes it next stands still
 ├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are, and reads a downloaded one's parts, cells and number formats
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
@@ -196,11 +199,15 @@ pull-request tier as a job that does not gate the merge.
    tests' tenants, 10, "Acme Languages", in English, and 11, "Acme Languages (Arabic)", in Arabic,
    administered in the same way by `languages@localhost` and `languages-ar@localhost`, and the
    imports tests' tenants, 12, "Acme Imports", in English, and 13, "Acme Imports (Arabic)", in
-   Arabic, administered by `imports@localhost` and `imports-ar@localhost`. With
+   Arabic, administered by `imports@localhost` and `imports-ar@localhost`, and the jobs tests'
+   tenants, 14, "Acme Jobs", in English, and 15, "Acme Jobs (Arabic)", in Arabic, administered by
+   `jobs@localhost` and `jobs-ar@localhost`. With
    `TELLMA_E2E_CONTROL_PLANE` set, which the browser suite's configuration alone sets, the host
-   then writes the Migrator's settings to that file (`.artifacts/control-plane.json`) and removes it
-   when it stops: `setTenantState` in `support/tenant-state.ts` runs the Migrator's `set-state` on
-   the state tests' tenant with them, as an operator would. The web host offers no such route. Kept databases migrated before a migration was rewritten (the migrations are
+   then builds the table lock tool (`Tellma.Distro.Acme.TableLock`), writes the Migrator's settings
+   to that file (`.artifacts/control-plane.json`) and removes it when it stops: `setTenantState` in
+   `support/tenant-state.ts` runs the Migrator's `set-state` on the state tests' tenant with them,
+   as an operator would, and `lockTable` in `support/table-lock.ts` runs the tool on a jobs tests'
+   tenant. The web host offers no such route. Kept databases migrated before a migration was rewritten (the migrations are
    squashed while nothing is deployed) are refused by the Migrator, which names each database whose
    migration history has diverged and changes none of them; the host then stops with the names of
    this run's databases (`Tellma.<deployment>.<DB_SUFFIX>.acme.*`, catalog last) and the `sqlcmd`
@@ -218,7 +225,8 @@ pull-request tier as a job that does not gate the merge.
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
    API's request rates per address and per user, and its per-user export and import slots, are
    raised: every worker reaches the host from one loopback address, and parallel tests share the
-   principals. It serves HTTPS on the ASP.NET
+   principals. A user's last activity is stamped once, not every minute, for the flows that hold a
+   job's save by a table lock (Writing flows). It serves HTTPS on the ASP.NET
    development certificate, which the host creates. The web host's sign-in fetches the identity
    engine's discovery document from its own origin, so .NET must trust that certificate: on Linux
    the host runs `dotnet dev-certs https --trust`, which needs no prompt there; on Windows,
@@ -363,6 +371,23 @@ the development host on `ACME_WEB` or with another worktree.
   most of it the first chunk's save. The two projects run side by side, each in its own
   language, so each has its tenant; provisioning both adds about 30 seconds to the host's start
   on a fresh container (about 12 and 17 seconds, of a start of nearly 5 minutes, on Windows).
+- The bell's flows that act on a running job, or read one notice's read state
+  (`specs/attention-jobs.spec.ts`), sign in as `jobs@localhost` on tenant 14 in the English project
+  and as `jobs-ar@localhost` on tenant 15 in the Arabic one, start with an empty inbox and run one
+  after another. A sample job ends within moments, so the flow first locks the table the job writes
+  next (`lockTable`, `core.Blobs` for an export's file and `acme.Customers` for an import's rows):
+  the job stands still there, running as the server and the app see it, with no change to the
+  product and no wait on the clock, and every reader goes on, since a tenant's database serves
+  readers the last committed rows. Lock a table only in a tenant no other flow writes to. The
+  fixture releases the lock and ends the flow's jobs however the flow ends, in a time of its own. A
+  held save also keeps its user's row of `core.UserStamps` until it ends, so whatever writes that
+  row waits, and every later request of the user behind it: a preference write, which the import's
+  flow holds back (`holdPreferenceWrites`), and the minute's activity stamp, which the host turns
+  down to a user's first request. The save gives up after 30 s (`Tellma:Data:CommandTimeout`) and its
+  job starts over up to 30 s later, which is how a stopped export that waits to keep its file ends;
+  the import's flow lets its lock go before that. The worker reads a stop
+  at its next renewal of the job's lease, so the two flows that stop a job take between half a
+  minute and two and a half.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
 - The service worker on the host's `localhost` scope prefetches the whole app before it answers

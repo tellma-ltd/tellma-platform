@@ -189,6 +189,7 @@ tellma-platform/
 │       └── test/
 │           ├── Tellma.Distro.Acme.Web.Tests/       # no database; Snapshots/ holds contracts.json and web.json, the wire's checked-in review artifacts
 │           ├── Tellma.Distro.Acme.IntegrationTests/
+│           ├── Tellma.Distro.Acme.TableLock/       # not a suite: a console tool the browser suite runs to hold a table of a tenant's database, so a background job stands still
 │           ├── Tellma.Distro.Acme.TestSupport/     # not a suite: the in-process migrator, web host and sign-in the Acme, platform web and MCP integration suites share
 │           └── Tellma.Distro.Acme.E2E/          # Playwright flows over the Acme e2e host: a pnpm workspace package, not a .NET project
 ├── client/                              # the Angular workspace of every published @tellma/* package; project folders match npm package kebab-case

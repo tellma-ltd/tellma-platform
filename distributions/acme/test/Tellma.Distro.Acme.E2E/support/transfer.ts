@@ -7,11 +7,14 @@ import type { BrowserContext, Download, Locator, Page, Response } from '@playwri
 
 import { type AcmeLanguage, expect } from './acme';
 import { gridRows, settleRead } from './search';
+import { callWeb } from './tabs';
+import { writeWorkbook } from './workbook';
 
 // The search page's Export and Import, which the export and import flows
 // share: the texts they match, the controls and the dialog, a POST to one
 // of an entity's routes, the sandbox customers each flow imports again,
-// and the starts of a background export and a background import.
+// and the starts of a background export and a background import, of a small
+// file or of one more row than a chunk holds.
 
 /** The Export and Import texts the flows match, in a project's language. */
 export interface TransferText {
@@ -146,8 +149,18 @@ export interface StartedJob {
   readonly resourceId: number | null;
 }
 
+/** What a background export exports, and from where. */
+export interface BackgroundExportOptions {
+  /** Whether the page already shows the customers' grid, so the start opens no page of its own. */
+  readonly opened?: boolean;
+  /** The tenant whose customers it exports: the sandbox, 2, when omitted. */
+  readonly tenant?: number;
+  /** The search that narrows the customers the page opens with; every customer when omitted. */
+  readonly search?: string;
+}
+
 /**
- * Starts a background export of the sandbox customers from their search
+ * Starts a background export of a tenant's customers from their search
  * page, as a too-large export does: the synchronous export is answered as
  * refused over the server's row limit, naming the background export as its
  * remedy, so the page sends the same body to the server's `export/start`,
@@ -155,17 +168,17 @@ export interface StartedJob {
  *
  * @param page - The page, signed in as a user who reads the customers.
  * @param lang - The project's language.
- * @param opened - Whether the page already shows the sandbox customers' grid, so the start opens no page of its own.
+ * @param options - The tenant, the search, and whether the page shows them already.
  * @returns The started job.
  */
 export async function startBackgroundExport(
   page: Page,
   lang: AcmeLanguage,
-  opened = false,
+  { opened = false, tenant = 2, search }: BackgroundExportOptions = {},
 ): Promise<StartedJob> {
   // A sample export is far below the row limit, so the refusal is the one answer served here.
   await page.context().route(
-    (url) => url.pathname === '/2/api/web/customers/export',
+    (url) => url.pathname === `/${tenant}/api/web/customers/export`,
     (route) =>
       route.request().method() === 'POST'
         ? route.fulfill({
@@ -184,10 +197,13 @@ export async function startBackgroundExport(
         : route.fallback(),
   );
   if (!opened) {
-    await settleRead(page, 'customers', () => page.goto('/2/customers?view=grid'));
+    const query = search === undefined ? '' : `&q=${encodeURIComponent(search)}`;
+    await settleRead(page, 'customers', () => page.goto(`/${tenant}/customers?view=grid${query}`));
   }
   await expect(gridRows(page).first()).toBeVisible();
-  const started = page.waitForResponse((response) => isPost(response, 2, 'customers/export/start'));
+  const started = page.waitForResponse((response) =>
+    isPost(response, tenant, 'customers/export/start'),
+  );
   await exportButton(page).click();
   await page.getByRole('menuitem', { name: TRANSFER_TEXT[lang].exportGrid }).click();
   return accepted(await started);
@@ -252,6 +268,96 @@ export async function startBackgroundImport(
   expect(job.resourceId, 'the import row').not.toBeNull();
   await expect(dialog).toHaveCount(0);
   return job;
+}
+
+/** The rows of one chunk of a background import, the server's default. */
+export const IMPORT_CHUNK_ROWS = 10_000;
+
+/** The columns of the workbook {@link startChunkedImport} writes. */
+const CHUNKED_COLUMNS = ['Code', 'Name', 'CustomerType', 'CreditLimit'] as const;
+
+/**
+ * A customer as {@link startChunkedImport}'s workbook holds it: its code,
+ * name, type and credit limit.
+ */
+export type ImportedCustomer = readonly [
+  code: string,
+  name: string,
+  customerType: string,
+  creditLimit: number,
+];
+
+/**
+ * Writes a workbook of more customers than one chunk holds and starts its
+ * import from the customers' search page: the file's check says it imports
+ * in the background and is saved in parts, since it has more rows than one
+ * save holds, and Add and update starts it there.
+ *
+ * @param page - The page, signed in as a user who creates and edits customers.
+ * @param lang - The project's language.
+ * @param tenant - The tenant the customers are imported into.
+ * @param file - Where the workbook is written.
+ * @param customers - The customers, more than {@link IMPORT_CHUNK_ROWS} of them.
+ * @returns The started job, with the import's id.
+ */
+export async function startChunkedImport(
+  page: Page,
+  lang: AcmeLanguage,
+  tenant: number,
+  file: string,
+  customers: readonly ImportedCustomer[],
+): Promise<StartedJob> {
+  await writeWorkbook(file, 'Customers', CHUNKED_COLUMNS, customers);
+
+  // --- The file uploads and its check shows the background, in parts; Add and update starts it ---
+  await settleRead(page, 'customers', () => page.goto(`/${tenant}/customers?view=grid`));
+  await expect(gridRows(page).first()).toBeVisible();
+  await importButton(page).click();
+  const dialog = importDialog(page);
+  await expect(dialog).toHaveAttribute('data-step', 'file');
+  const inspected = page.waitForResponse((response) =>
+    isPost(response, tenant, 'customers/inspect-import'),
+  );
+  const chooser = page.waitForEvent('filechooser');
+  await dialog.locator('tm-dropzone').click();
+  await (await chooser).setFiles(file);
+  expect((await inspected).ok(), 'the inspection').toBe(true);
+  await expect(dialog).toHaveAttribute('data-step', 'check');
+  await expect(dialog.locator('[data-tm-import-large="parts"]')).toBeVisible();
+  await dialog.getByRole('radio', { name: TRANSFER_TEXT[lang].upsert }).check();
+  await expect(dialog.locator('[data-tm-import-row-key]')).toBeVisible();
+  const started = page.waitForResponse((response) =>
+    isPost(response, tenant, 'customers/import/start'),
+  );
+  await dialog.locator('[data-tm-import-run]').click();
+  const job = await accepted(await started);
+  expect(job.resourceId, 'the import row').not.toBeNull();
+  await expect(dialog).toHaveCount(0);
+  return job;
+}
+
+/**
+ * A customer's stored credit limit, read through a tenant's API.
+ *
+ * @param context - A signed-in context of a user who reads the customers.
+ * @param tenant - The tenant.
+ * @param code - The customer's code.
+ * @returns The limit, or `null` when no customer has the code.
+ */
+export async function storedCreditLimit(
+  context: BrowserContext,
+  tenant: number,
+  code: string,
+): Promise<number | null> {
+  const response = await callWeb(
+    context,
+    'customers/query',
+    { select: 'CreditLimit', filters: [`Code = '${code}'`], take: 1 },
+    tenant,
+  );
+  const body = (await response.json()) as { readonly rows?: { readonly rows: [unknown][] } };
+  const row = body.rows?.rows[0];
+  return row === undefined ? null : Number(row[0]);
 }
 
 /**

@@ -4,16 +4,16 @@
 // LICENSE file in the root directory of this source tree.
 
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 
-// The state tests' tenant and the suite's control plane. Flows that change a
+import { controlPlane } from './control-plane';
+
+// The state tests' tenant and its state's changes. Flows that change a
 // tenant's state run in a tenant of their own, which the e2e host provisions
 // with its own administrator and no other principal, so no other flow's
 // picker or pages see it move. The state changes go through the Migrator's
-// `set-state`, as an operator's would: the host writes the Migrator's
-// settings to the file the suite's configuration names, and the web host
-// offers no such route. This module imports nothing of Playwright's test
-// runner, so the configuration imports it too.
+// `set-state`, as an operator's would, with the settings of the suite's
+// control plane; the web host offers no such route. This module imports
+// nothing of Playwright's test runner, so the configuration imports it too.
 
 /** The state tests' tenant, as the e2e host provisions it and the Acme development data knows it. */
 export const STATE_TENANT = {
@@ -33,18 +33,6 @@ export const STATE_TENANT_PROVISION = `${STATE_TENANT.id}=${STATE_TENANT.name}|$
 /** The states the flows move the tenant between. */
 export type TmServingState = 'Active' | 'ReadOnly';
 
-/** The Migrator's settings, as the e2e host writes them. */
-interface ControlPlane {
-  /** The Migrator's project. */
-  readonly project: string;
-  /** The build configuration the host built it in. */
-  readonly configuration: string;
-  /** The folder the Migrator runs in. */
-  readonly cwd: string;
-  /** The variables the host ran it with. */
-  readonly env: Readonly<Record<string, string>>;
-}
-
 /**
  * Moves the state tests' tenant to a state through the Migrator's
  * `set-state`, as an operator would. The web host notices the change at its
@@ -62,13 +50,7 @@ export async function setTenantState(
   reason: string,
   options: { readonly already?: boolean } = {},
 ): Promise<boolean> {
-  const file = process.env['TELLMA_E2E_CONTROL_PLANE'];
-  if (!file) {
-    throw new Error(
-      "TELLMA_E2E_CONTROL_PLANE is not set: only the browser suite's configuration gives the host a control plane.",
-    );
-  }
-  const plane = JSON.parse(await readFile(file, 'utf8')) as ControlPlane;
+  const plane = await controlPlane();
   const args = [
     'run',
     '--project',

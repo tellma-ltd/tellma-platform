@@ -62,7 +62,9 @@ In Development only, `migrate` writes into each seed tenant, through the stacks 
   10, the languages tests' tenant, likewise holds the languages tester `languages@localhost`
   (`Administrator`) alone, and one provisioned as 11, its Arabic counterpart, holds
   `languages-ar@localhost` alone; tenants provisioned as 12 and 13, the imports tests' tenants,
-  hold `imports@localhost` and `imports-ar@localhost` (`Administrator`) alone in the same way;
+  hold `imports@localhost` and `imports-ar@localhost` (`Administrator`) alone in the same way, and
+  tenants provisioned as 14 and 15, the jobs tests' tenants, hold `jobs@localhost` and
+  `jobs-ar@localhost` (`Administrator`) alone;
 - two users for the administration pages: `new-user@example.com`, neither invited nor joined, a
   member of `Sales` from a month after the run and of `CustomerEditors` for the month before it,
   whose window ends 90 s after the run (a save refuses one that has ended); and

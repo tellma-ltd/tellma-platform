@@ -224,7 +224,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     Assert.Equal(0, await ScalarAsync<int>(db, $"SELECT COUNT(*) FROM [core].[Users] WHERE [Email] = N'{AcmeDevelopmentPrincipals.SandboxOnly.Email}';"));
                 }
 
-                // The state tests', the languages tests' and the imports tests' administrators are users of their own tenants alone.
+                // The state, languages, imports and jobs tests' administrators are users of their own tenants alone.
                 AcmeDevelopmentPrincipal[] owners =
                 [
                     AcmeDevelopmentPrincipals.StateTester,
@@ -232,6 +232,8 @@ namespace Tellma.Distro.Acme.IntegrationTests
                     AcmeDevelopmentPrincipals.LanguagesTesterArabic,
                     AcmeDevelopmentPrincipals.ImportsTester,
                     AcmeDevelopmentPrincipals.ImportsTesterArabic,
+                    AcmeDevelopmentPrincipals.JobsTester,
+                    AcmeDevelopmentPrincipals.JobsTesterArabic,
                 ];
                 foreach (AcmeDevelopmentPrincipal own in owners)
                 {
@@ -512,6 +514,33 @@ namespace Tellma.Distro.Acme.IntegrationTests
                 AcmeDevelopmentPrincipals.ImportsArabicTenantId,
                 "Acme Imports (Arabic)",
                 AcmeDevelopmentPrincipals.ImportsTesterArabic);
+        }
+
+        /// <summary>
+        ///     The jobs tests' tenant, provisioned with the jobs tester as its first administrator,
+        ///     holds the sample data but no other individual, so no other principal's sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public Task The_jobs_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            return TenantOfItsOwnAsync("acme_sample_jobs", AcmeDevelopmentPrincipals.JobsTenantId, "Acme Jobs", AcmeDevelopmentPrincipals.JobsTester);
+        }
+
+        /// <summary>
+        ///     The Arabic jobs tests' tenant, provisioned with the Arabic jobs tester as its first
+        ///     administrator, holds the sample data but no other individual, so no other principal's
+        ///     sign-in lists it.
+        /// </summary>
+        /// <returns>A task that completes when the tenant is checked.</returns>
+        [Fact]
+        public Task The_arabic_jobs_tests_tenant_holds_its_administrator_and_no_other_individual()
+        {
+            return TenantOfItsOwnAsync(
+                "acme_sample_jobs_ar",
+                AcmeDevelopmentPrincipals.JobsArabicTenantId,
+                "Acme Jobs (Arabic)",
+                AcmeDevelopmentPrincipals.JobsTesterArabic);
         }
 
         /// <summary>

@@ -8,19 +8,16 @@ import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { toasts } from '../support/attention';
-import { gridRows, settleRead } from '../support/search';
 import { storeLanguage } from '../support/shell';
-import { callWeb } from '../support/tabs';
 import { IMPORTS_TENANTS } from '../support/tenant-imports';
 import {
-  TRANSFER_TEXT,
-  accepted,
-  importButton,
-  importDialog,
+  IMPORT_CHUNK_ROWS,
   isPost,
+  startChunkedImport,
+  storedCreditLimit,
+  type ImportedCustomer,
   type StartedJob,
 } from '../support/transfer';
-import { writeWorkbook } from '../support/workbook';
 
 // An import that pauses on a warning in its second chunk, against the real
 // server (spec 0032 §11, §13). Each flow imports, as Add and update, a
@@ -39,9 +36,6 @@ import { writeWorkbook } from '../support/workbook';
 // the second stops the next one from the page, which then says it stopped and
 // lists the rows its first chunk saved. They run one after the other, so one
 // flow's notice never toasts on the other's page.
-
-/** The rows of one chunk of a background import, the server's default. */
-const CHUNK_ROWS = 10_000;
 
 /** The credit limit above which Acme asks to confirm a customer's limit. */
 const HIGH_CREDIT_LIMIT = 10_000_000;
@@ -127,62 +121,17 @@ async function startPausingImport(
   // --- The workbook: a chunk's worth of plain customers, then one whose limit is new and too high ---
   const code = (n: number): string =>
     `IMP-${lang.toUpperCase()}-${flow.toUpperCase()}-${String(n).padStart(5, '0')}`;
-  const rows = Array.from({ length: CHUNK_ROWS }, (_, n) => [
+  const rows: ImportedCustomer[] = Array.from({ length: IMPORT_CHUNK_ROWS }, (_, n) => [
     code(n + 1),
     `Imported ${String(n + 1)}`,
     'Retail',
     1000,
   ]);
-  const warned = code(CHUNK_ROWS + 1);
+  const warned = code(IMPORT_CHUNK_ROWS + 1);
   const limit = HIGH_CREDIT_LIMIT + 1 + (Date.now() % 1_000_000);
   rows.push([warned, 'Imported high', 'Retail', limit]);
-  await writeWorkbook(file, 'Customers', ['Code', 'Name', 'CustomerType', 'CreditLimit'], rows);
-
-  // --- The file uploads and its check shows the background, in parts; Add and update starts it ---
-  await settleRead(page, 'customers', () => page.goto(`/${tenant}/customers?view=grid`));
-  await expect(gridRows(page).first()).toBeVisible();
-  await importButton(page).click();
-  const dialog = importDialog(page);
-  await expect(dialog).toHaveAttribute('data-step', 'file');
-  const inspected = page.waitForResponse((response) =>
-    isPost(response, tenant, 'customers/inspect-import'),
-  );
-  const chooser = page.waitForEvent('filechooser');
-  await dialog.locator('tm-dropzone').click();
-  await (await chooser).setFiles(file);
-  expect((await inspected).ok(), 'the inspection').toBe(true);
-  await expect(dialog).toHaveAttribute('data-step', 'check');
-  await expect(dialog.locator('[data-tm-import-large="parts"]')).toBeVisible();
-  await dialog.getByRole('radio', { name: TRANSFER_TEXT[lang].upsert }).check();
-  await expect(dialog.locator('[data-tm-import-row-key]')).toBeVisible();
-  const started = page.waitForResponse((response) =>
-    isPost(response, tenant, 'customers/import/start'),
-  );
-  await dialog.locator('[data-tm-import-run]').click();
-  const job = await accepted(await started);
-  expect(job.resourceId, 'the import row').not.toBeNull();
-  await expect(dialog).toHaveCount(0);
-  return { job, chunkLast: code(CHUNK_ROWS), warned, limit };
-}
-
-/**
- * A customer's stored credit limit, read through the tenant's API.
- *
- * @param page - A page of the signed-in context.
- * @param lang - The project's language.
- * @param code - The customer's code.
- * @returns The limit, or `null` when no customer has the code.
- */
-async function storedLimit(page: Page, lang: AcmeLanguage, code: string): Promise<number | null> {
-  const response = await callWeb(
-    page.context(),
-    'customers/query',
-    { select: 'CreditLimit', filters: [`Code = '${code}'`], take: 1 },
-    IMPORTS_TENANTS[lang].id,
-  );
-  const body = (await response.json()) as { readonly rows?: { readonly rows: [unknown][] } };
-  const row = body.rows?.rows[0];
-  return row === undefined ? null : Number(row[0]);
+  const job = await startChunkedImport(page, lang, tenant, file, rows);
+  return { job, chunkLast: code(IMPORT_CHUNK_ROWS), warned, limit };
 }
 
 test.describe('an import paused on a warning in its second chunk', () => {
@@ -221,7 +170,7 @@ test.describe('an import paused on a warning in its second chunk', () => {
     const warnings = page.locator('tm-import-result-view tbody tr');
     await expect(warnings).toHaveCount(1);
     await expect(warnings.locator('.tm-import-result-view__row')).toHaveText(
-      String(CHUNK_ROWS + 2),
+      String(IMPORT_CHUNK_ROWS + 2),
     );
     await expect(warnings.locator('td').last()).toHaveText(words.warning);
 
@@ -231,7 +180,7 @@ test.describe('an import paused on a warning in its second chunk', () => {
     expect((await confirmed).ok(), 'the confirmation').toBe(true);
     await expect(page.locator('[data-tm-import-counts]')).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-tm-import-pending]')).toHaveCount(0);
-    expect(await storedLimit(page, lang, paused.warned)).toBe(paused.limit);
+    expect(await storedCreditLimit(page.context(), tenant, paused.warned)).toBe(paused.limit);
   });
 
   test('stops from its Import page, which then says it stopped and lists the rows its first chunk saved', async ({
@@ -259,7 +208,7 @@ test.describe('an import paused on a warning in its second chunk', () => {
     await expect(page.locator('[data-tm-import-committed]')).toHaveCount(1);
 
     // --- The first chunk was saved, to its last row, and nothing after it: the warned row was never written ---
-    expect(await storedLimit(page, lang, paused.chunkLast)).toBe(1000);
-    expect(await storedLimit(page, lang, paused.warned)).toBeNull();
+    expect(await storedCreditLimit(page.context(), tenant, paused.chunkLast)).toBe(1000);
+    expect(await storedCreditLimit(page.context(), tenant, paused.warned)).toBeNull();
   });
 });

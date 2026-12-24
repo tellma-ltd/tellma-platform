@@ -498,8 +498,13 @@ a composed feature's key.
   exceeds 8 KB; `nav.recent` at most every 5 min, the hidden flush included. A flush writes
   `users/me/preferences/set` and `/delete` through `TmApi.write` and adopts each result. On
   `pagehide`, every unsaved key, in-flight ones included, goes through `TmApi.send`, newest first,
-  both bodies within 16 KB (`pagehide-cap` drops the rest). Nothing flushes, and `pagehide` sends
-  nothing, while the tenant's stored state is `Frozen`; the keys flush once it leaves it.
+  both bodies within 16 KB (`pagehide-cap` drops the rest). The page going hidden after a `pagehide`
+  that sent every key flushes nothing, so a closing page sends each waiting key once; after one that
+  left keys out, it flushes, and those have a second chance. The keys stay unsaved, since no answer
+  to that send is read: a page that lives on saves them when they are due, and flushes as it hides
+  again once it was visible, or back from the back/forward cache (`pageshow`).
+  Nothing flushes, and `pagehide` sends nothing, while the tenant's stored state is `Frozen`; the
+  keys flush once it leaves it.
 - **Failures** are silent. `offline`, `unavailable` and `server` keep the keys and retry after 10 s,
   or at once when `TmApi.online` turns true; `read-only` drops them (`read-only`); the bag's key cap
   drops the write (`key-cap`); another validation code drops the keys it names (`rejected`) and saves

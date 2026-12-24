@@ -1043,7 +1043,7 @@ test.describe('several tabs', () => {
     await hubUp(hub);
 
     // --- The user starts an export, whose events never arrive ---
-    const { jobId: job } = await startBackgroundExport(page, 'en', true);
+    const { jobId: job } = await startBackgroundExport(page, 'en', { opened: true });
     await expect.poll(() => dropped.count('job.changed'), { timeout: 30_000 }).toBeGreaterThan(0);
     const running = (progress: number): void => {
       summaries.inbox = inboxSummary(0, [

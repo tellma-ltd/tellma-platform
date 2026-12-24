@@ -40,8 +40,9 @@
  *                              in place of the distribution's first language
  *   TELLMA_E2E_CONTROL_PLANE   a file the host writes the Migrator's settings
  *                              to, so the suite's own helpers can change a
- *                              tenant's state as an operator would; unset, no
- *                              such file is written
+ *                              tenant's state as an operator would, and hold a
+ *                              table's lock through the tool the host then
+ *                              builds; unset, no such file is written
  *
  * On a server that outlives the run (LocalDB or a named one) the databases
  * are kept between runs, named Tellma.<deployment>.<DB_SUFFIX from .dev-ports.local>.acme.*,
@@ -253,12 +254,17 @@ try {
   // Only a run whose configuration names the file gets one; the web host offers no such route.
   const controlPlane = process.env['TELLMA_E2E_CONTROL_PLANE'];
   if (controlPlane) {
+    // The helpers' other tool, built here once: parallel workers run it without a build.
+    const tableLock = join(packageDir, '..', 'Tellma.Distro.Acme.TableLock');
+    log('building the table lock tool');
+    await run('dotnet', ['build', tableLock, '-c', configuration], settings, 'build');
     mkdirSync(dirname(controlPlane), { recursive: true });
     writeFileSync(
       controlPlane,
       JSON.stringify(
         {
           project: join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+          tableLock,
           configuration,
           cwd: repoRoot,
           env: settings,
@@ -324,6 +330,12 @@ try {
       // run, and a local database outlives its run: the daily limit (20 by default) stands for
       // the office too.
       Tellma__Support__MaxRequestsPerUserPerDay: '1000',
+      // A flow that locks a table holds a job's save open while it acts on the job
+      // (support/table-lock.ts). The save keeps its user's stamps row, which the user's requests
+      // write their last activity to once a minute: the one that does, and every request of the
+      // user after it, would wait for the save. No flow reads the time of a user's last activity, so a user's
+      // first request alone writes it.
+      Tellma__Access__ActivityStampInterval: '365.00:00:00',
       ...CONNECTION_LOGGING,
     },
     join(artifacts, 'host.log'),
