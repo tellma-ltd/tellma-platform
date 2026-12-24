@@ -204,6 +204,16 @@ describe('the strings that load by feature', () => {
     expect(l10n.ɵtext('tm.search.more')()).toBe('More');
   });
 
+  it("keeps showing a feature's text that the shared strings hold while the feature's own strings load", async () => {
+    // As a page's title does, or a disabled action that holds its place until the feature's code takes it over.
+    const parts = arabicParts();
+    const { l10n } = await rig('ar', byFeature('ar', 'rtl', { ...parts, search: new Part({ search: { more: 'المزيد' } }, true), shared: new Part({ search: { title: 'البحث' } }) }));
+    const [title, more] = [l10n.ɵtext('tm.search.title'), l10n.ɵtext('tm.search.more')];
+    expect(title()).toBe('البحث');
+    l10n.ɵregisterStrings('search', ENGLISH.search);
+    expect([title(), more()]).toEqual(['البحث', '']);
+  });
+
   it('switches only once the shared strings and those of every feature in use are in, an open dialog included, all in one pass', async () => {
     const parts = arabicParts();
     for (const part of Object.values(parts)) {

@@ -102,15 +102,17 @@ export class TmFeatureTables {
   }
 
   /**
-   * Whether a key's feature is loading its strings in a language, so that
-   * the key's text there is not known yet.
+   * Whether a language lacks a key's text while the key's feature is still
+   * loading its strings there, so that the text is not known yet. A page's
+   * title, which the shared strings hold, is known throughout.
    *
    * @param code - The language.
    * @param key - The key, such as `tm.search.title`.
    * @returns Whether to wait for the text.
    */
   loading(code: string, key: string): boolean {
-    return this.#loading.has(`${code}:${FEATURES.get(key.split('.', 2)[1]!)}`);
+    const held = (this.transloco.getTranslation(code) as Readonly<Record<string, unknown>>)[key];
+    return !held && this.#loading.has(`${code}:${FEATURES.get(key.split('.', 2)[1]!)}`);
   }
 
   /** The parts in use that a language and English have loaders for and have not loaded. */
