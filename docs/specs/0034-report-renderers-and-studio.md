@@ -142,6 +142,9 @@ export const customerSales = tmInlineReport('acme.customer-sales', {
 });
 ```
 
+- **Loaded with its strings.** The layout shows a report, so the customer's declaration names the
+  feature (spec 0024 §7.3): `details: () => tmWithStrings(() => import('./customers/customer-details'),
+  'reports')`.
 - **Bound.** The host sends `Customer` with every run and never shows it.
 - **Inline.** The document ships with the code, so the card needs no stored row, grant or share
   after deployment. Its only gates are the root's `Read` and the traversal rule (spec 0033 §8.2):

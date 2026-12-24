@@ -59,10 +59,35 @@ Paths are shortened: `core/` is `src/core/`, `ui/` is `client/projects/core/tell
 - **The message of `FilterChanged`** is in 0032 §5.3, where the popup shows it, and not in §5.5, whose table lists the reasons
   of drift.
 - **0023 has no section on the select.** Its two rules are in 0010 §B.4, which owns what both selects share.
-- **ARCHITECTURE.md:** nothing in it disagrees.
+- **ARCHITECTURE.md:** a search for the topics of these edits found nothing that disagrees.
 
-## For the owner
+## The second part: PC-FB63
 
-- **Two loads do not ask whether anyone still waits.** Row 21 names the surfaces that check before they ask for the recovery
-  reload. `app/admin/src/users/tm-user-preferences-dialog.ts` and `app/attention-pages/src/tm-chunk-load.ts` ask for it even
-  after they were closed or left. The reload's other guards hold, so no unsaved work is lost.
+Checked against PC-FB63's final code, `f9edda17a`, which this branch does not hold yet.
+
+| # | Spec and section | What it says | Checked in |
+|---|---|---|---|
+| 44 | 0024 §2.1 | `tm/lazy-layouts` accepts the import inside `tmWithStrings` | `tools/src/eslint/rules/lazy-layouts.ts` |
+| 45 | 0024 §2.2 | `TmFeatureStrings`, `TmStringsFeature` and `tmWithStrings` in the sketch | `app/src/app/tm-app-config.ts`, `app/src/l10n/tm-with-strings.ts` |
+| 46 | 0024 §2.6 step 3 | The build preloads Latin's text face alone | `tools/src/output/preloads.ts` (`tmFirstPaintFonts`) |
+| 47 | 0024 §3.3 | Only the shared tables load before the first render; the initial page's come with its code | `app/src/app/tm-app-init.ts`, `app/src/routes/tm-route-hosts.ts` |
+| 48 | 0024 §4.3 step 2 | The same | as 47 |
+| 49 | 0024 §4.4, Failure (row 21 again) | No reload for any dialog that is gone, since the two loads that did not ask now do | `app/admin/src/users/tm-user-preferences-dialog.ts`, `app/attention-pages/src/tm-chunk-load.ts` |
+| 50 | 0024 §7.2 step 1 | What a switch loads, and what can fail it | `app/src/l10n/tm-localization.ts` (`#apply`, `#loadLanguage`) |
+| 51 | 0024 §7.3 | The tables' two parts, `tmWithStrings`, the switch, a lost table, the ellipsis and which text wins. The bullet on the pins went: their table is a shared one | `app/src/l10n/tm-feature-tables.ts`, `tm-localization.ts`, `client/projects/locale/tellma-locale-ar/tm-arabic.ts`, `app/src/support/tm-support.ts` |
+| 52 | 0024 §7.6, Fonts | Which face is preloaded, how another script's comes, and when the monospaced ones do | `preloads.ts`, `client/projects/locale/tellma-locale-ar/styles.css` |
+| 53 | 0024 §13, tests | The localization row's new cases, and a row for the check over the sources | `app/src/l10n/tm-feature-strings.spec.ts`, `client/tools/tests/feature-strings.spec.mts` |
+| 54 | 0024 §13, the Acme e2e host | A published app runs on its published web host, which serves it precompressed | `distributions/acme/test/Tellma.Distro.Acme.E2E/host/web-host.mjs` |
+| 55 | 0034 §2.1 | The customer's declaration names the report's strings | `distributions/acme/src/Tellma.Distro.Acme.Client/src/app/acme.feature.ts` |
+| 56 | 0035 §4.3 | The lint rule's accepted forms | as 44 |
+
+Not edited:
+
+- **0024 §12:** it waits for the later parts. It already says that the cold launch measures the published host with its
+  precompressed files. It names no chunk's own ceiling, so the tables' 1 KB has no place in it.
+- **0002 §7, 0010 Part A and §B.3, 0013, 0023, 0025 and 0029:** what they say of the string packs, the loader seam and the
+  switch holds. 0002's preloading step is the one a page showing every script runs.
+
+For the owner: 0027 §1 says a tenant launch never downloads the tenantless pages' chunk. The build adds a `prefetch` link for
+it to the document (`preloads.ts`, `tmShellModulePreloads`), so every cold launch does. PC-FB63 leaves the choice to the owner,
+so the sentence stands until then.

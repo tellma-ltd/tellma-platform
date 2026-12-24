@@ -381,7 +381,8 @@ interface TmWidgetTypeDeclaration { readonly key: string; readonly [member: stri
 ```
 
 - **Merging.** `TmFeatureDefinition.widgets` merges declarations by key (spec 0024 §2.3). The
-  `tm/lazy-layouts` lint rule requires `component` and `settingsEditor` to be `() => import(…)`.
+  `tm/lazy-layouts` lint rule (spec 0024 §2.1) requires `component` and `settingsEditor` to be
+  `() => import(…)`, alone or inside `tmWithStrings`.
 - **A missing type.** A stored widget can name a type that no declaration knows, for example after
   a pack was removed. It renders "This widget isn't available." (§8.6), never an error page. Edit
   mode offers Remove.
