@@ -14,18 +14,10 @@ namespace Tellma.Testing.Support.Sql
     ///     collation, run in the server's <c>master</c> under a bound long enough for a server busy
     ///     with a whole suite's creations, and run again while it fails on the <c>model</c> lock that
     ///     parallel creations queue on (<see cref="CreateDatabaseRetry" />). Each retry is written to
-    ///     the running test's output, or as a diagnostic message outside a test. The files go to the
-    ///     server's default folder, or to the one <see cref="FolderVariable" /> names.
+    ///     the running test's output, or as a diagnostic message outside a test.
     /// </summary>
     public static class SqlDatabaseCreation
     {
-        /// <summary>
-        ///     The environment variable that names the folder new databases' files go to, a path on the
-        ///     server's machine that exists; the server's default folder when unset. It is for a server
-        ///     whose default folder is on a slow drive and cannot be changed, as LocalDB's cannot.
-        /// </summary>
-        public const string FolderVariable = "TELLMA_TEST_SQL_DATA";
-
         /// <summary>
         ///     How long one <c>CREATE DATABASE</c> may run. The server alone may wait about 25 seconds
         ///     for the <c>model</c> lock before the copy starts, so the 30-second default cannot hold
@@ -66,7 +58,7 @@ namespace Tellma.Testing.Support.Sql
             ArgumentNullException.ThrowIfNull(retry);
             ArgumentNullException.ThrowIfNull(log);
 
-            string statement = CreateStatement(database, collation, Environment.GetEnvironmentVariable(FolderVariable));
+            string statement = CreateStatement(database, collation);
             return retry.RunAsync(
                 token => ExecuteAsync(masterConnectionString, [statement], token),
                 $"CREATE DATABASE {Quote(database)}",
@@ -113,41 +105,19 @@ namespace Tellma.Testing.Support.Sql
 
         /// <summary>
         ///     The creation statement: <c>CREATE DATABASE [name] COLLATE collation;</c>, the name
-        ///     bracketed and the collation checked, since it is spliced in unquoted. With a folder it
-        ///     also names the data file and the log file there, each after the database.
+        ///     bracketed and the collation checked, since it is spliced in unquoted.
         /// </summary>
         /// <param name="database">The database's exact name.</param>
         /// <param name="collation">The collation: ASCII letters, digits and underscores only.</param>
-        /// <param name="folder">The files' folder on the server's machine; the server's default folder when null or blank.</param>
         /// <returns>The statement.</returns>
         /// <exception cref="ArgumentException">The name or the collation is blank, or the collation holds any other character.</exception>
-        internal static string CreateStatement(string database, string collation, string? folder = null)
+        internal static string CreateStatement(string database, string collation)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(database);
             ArgumentException.ThrowIfNullOrWhiteSpace(collation);
             return collation.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_')
-                ? $"CREATE DATABASE {Quote(database)}{Files(database, folder)} COLLATE {collation};"
+                ? $"CREATE DATABASE {Quote(database)} COLLATE {collation};"
                 : throw new ArgumentException("A collation name holds only ASCII letters, digits and underscores.", nameof(collation));
-        }
-
-        /// <summary>The clause that names a new database's two files, or nothing without a folder.</summary>
-        /// <param name="database">The database's exact name.</param>
-        /// <param name="folder">The files' folder on the server's machine; null or blank for the server's default folder.</param>
-        /// <returns>The clause, led by a space, or an empty string.</returns>
-        private static string Files(string database, string? folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
-            {
-                return string.Empty;
-            }
-
-            // The path is the server's, which may run another system than the tests: its own separator says which.
-            char separator = folder.Contains('\\', StringComparison.Ordinal) ? '\\' : '/';
-
-            // A file name holds fewer characters than a database's name may.
-            string file = string.Concat(database.Select(static character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' ? character : '_'));
-            string path = $"{folder.TrimEnd('\\', '/')}{separator}{file}".Replace("'", "''", StringComparison.Ordinal);
-            return $" ON (NAME = N'data', FILENAME = N'{path}.mdf') LOG ON (NAME = N'log', FILENAME = N'{path}.ldf')";
         }
 
         /// <summary>A command for one statement on a connection, under the creation bound.</summary>

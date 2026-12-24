@@ -31,25 +31,6 @@ namespace Tellma.Core.Testing.Tests.Sql
                 SqlDatabaseCreation.CreateStatement("fx_a]b", DatabaseCollations.Platform));
         }
 
-        /// <summary>
-        ///     With a folder the statement names both files there, in the folder's own kind of path, with
-        ///     the characters a file name may not hold replaced and a quote in the path doubled; a blank
-        ///     folder names none.
-        /// </summary>
-        /// <param name="folder">The folder.</param>
-        /// <param name="files">The clause between the name and the collation.</param>
-        [Theory]
-        [InlineData(null, "")]
-        [InlineData(" ", "")]
-        [InlineData(@"D:\sql data\", @" ON (NAME = N'data', FILENAME = N'D:\sql data\fx_a_b.c.mdf') LOG ON (NAME = N'log', FILENAME = N'D:\sql data\fx_a_b.c.ldf')")]
-        [InlineData("/tmp/o'neil", " ON (NAME = N'data', FILENAME = N'/tmp/o''neil/fx_a_b.c.mdf') LOG ON (NAME = N'log', FILENAME = N'/tmp/o''neil/fx_a_b.c.ldf')")]
-        public void The_statement_names_the_files_in_a_given_folder(string? folder, string files)
-        {
-            Assert.Equal(
-                $"CREATE DATABASE [fx_a:b.c]{files} COLLATE Latin1_General_100_CI_AS;",
-                SqlDatabaseCreation.CreateStatement("fx_a:b.c", DatabaseCollations.Platform, folder));
-        }
-
         /// <summary>A collation holding anything but ASCII letters, digits and underscores is refused before any connection.</summary>
         /// <param name="collation">The collation.</param>
         [Theory]
