@@ -1,7 +1,7 @@
 /*
  * The suite's TypeScript view, for the editor and `pnpm run typecheck`:
  * Playwright transpiles the config and specs itself, honouring the path
- * mapping below, so no build uses this file.
+ * mapping below, so no build uses this file. Node runs the e2e host's scripts as they are.
  */
 {
   "compilerOptions": {
@@ -16,6 +16,9 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "preserve",
     "noEmit": true,
+    /* The host's scripts are JavaScript, checked by the types their JSDoc states. */
+    "allowJs": true,
+    "checkJs": true,
     "types": ["node"],
     /*
      * Inside the platform's repository @tellma/core-testing is not installed:
@@ -27,6 +30,6 @@
       "@tellma/core-testing/e2e": ["../../../../client/projects/core/tellma-core-testing/e2e/public-api.ts"]
     }
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "host/**/*.mjs"],
   "exclude": ["node_modules", ".artifacts"]
 }
