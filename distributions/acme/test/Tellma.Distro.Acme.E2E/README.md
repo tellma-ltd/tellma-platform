@@ -444,10 +444,13 @@ the development host on `ACME_WEB` or with another worktree.
     up on the channel of one that is discarded.
 
   The page itself runs on, but nothing a test evaluates in it is answered again; asking again or
-  waiting longer does not help, and only another load does. With the setting the app has a process
-  of its own, and a reload keeps its channel. `firefox-process.spec.ts` checks both in what the
-  browser reports, so it fails when the setting is lost or a Playwright update ignores it. One
-  thing the setting asks of a flow Firefox runs: leave the app with `leaveApp(page)`, never with
+  waiting longer does not help, and only another load does. On GitHub's Linux runners, three pages
+  at a time, that was 2 first loads and 13 reloads in 100; with the setting it was none of 2,400
+  first loads and none of 1,800 reloads. The app then has a process of its own, and a reload keeps
+  its channel. `firefox-process.spec.ts` checks both in what the browser reports, so it fails when
+  the setting is lost or a Playwright update ignores it.
+
+  The setting asks one thing of a flow Firefox runs: leave the app with `leaveApp(page)`, never with
   `page.goto('about:blank')`, which Playwright then reports every time as interrupted by another
   navigation to `about:blank`, the one a new process starts at.
 
