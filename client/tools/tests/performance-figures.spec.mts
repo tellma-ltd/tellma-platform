@@ -79,8 +79,10 @@ interface TmTestSummaryRun {
  * @returns The run.
  */
 function summarise(target: string, extra: Readonly<Record<string, string>> = {}): TmTestSummaryRun {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  delete env['GITHUB_STEP_SUMMARY'];
+  // Windows reads a variable's name in any case, and a copy of the environment may spell one otherwise
+  // than the caller does: of two spellings the child would get the first, so the copy's is left out.
+  const given = new Set(['GITHUB_STEP_SUMMARY', ...Object.keys(extra).map((name) => name.toUpperCase())]);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !given.has(name.toUpperCase())));
   const { status, stdout } = spawnSync(process.execPath, [script, target], {
     cwd: clientDir,
     env: { ...env, ...extra },
