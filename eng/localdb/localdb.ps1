@@ -130,88 +130,86 @@ function Get-StrayFile {
 
 switch ($Action) {
     'start' {
-        if ($env:GITHUB_ACTIONS -ne 'true') {
-            throw 'This action changes the machine''s LocalDB settings, so it runs only on a GitHub runner.'
-        }
-        if ($Drive -ne 'D:') {
-            Write-Host "::warning title=LocalDB not moved::This runner has no D: drive, so LocalDB's files stay on $Drive, where file operations can stall."
-        }
-
+        # TEMPORARY: tries each way to move the instance's files, on a throwaway GitHub runner only.
+        if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Runs only on a GitHub runner.' }
         Install-Tools
-        New-Item -ItemType Directory -Force $Root | Out-Null
-        if (-not (sqllocaldb info | Where-Object { $_.Trim() -eq $Instance })) {
-            Invoke-Tool sqllocaldb @('create', $Instance) | Write-Host
-        }
-        Start-Instance
+        New-Item -ItemType Directory -Force $Root, "$Root\named", "$Root\AppData\Local\Temp", "$Root\AppData\Roaming" | Out-Null
+        $shellFolders = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+        $homeBefore = $env:USERPROFILE
+        $localBefore = $env:LOCALAPPDATA
+        $registryBefore = (Get-Item $shellFolders).GetValue('Local AppData', $null, 'DoNotExpandEnvironmentNames')
+        Write-Host "BEFORE USERPROFILE=$homeBefore LOCALAPPDATA=$localBefore registry=$registryBefore"
 
-        # --- Both settings take effect at the next start ---
-        Move-TempDb
-        $ways = [ordered]@{
-            procedure = { Set-DefaultFolder }
-            machine = {
-                foreach ($key in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server' | Where-Object { $_.PSChildName -like '*E.LOCALDB' }) {
-                    foreach ($value in 'DefaultData', 'DefaultLog') { New-ItemProperty "$($key.PSPath)\MSSQLServer" $value -Value $Root -Force | Out-Null }
-                }
+        # Runs one probe and prints its outcome, whatever it is.
+        function Probe([string] $Name, [scriptblock] $Body) {
+            try { foreach ($line in @(& $Body)) { Write-Host "[$route] ${Name}: $line" } }
+            catch { Write-Host "[$route] ${Name}: FAILED $("$_" -replace '\s+', ' ')" }
+        }
+        function Show-Files { Invoke-Sql "SELECT DB_NAME([database_id]), [physical_name] FROM [sys].[master_files] ORDER BY [database_id], [file_id];" }
+        function Set-Home([string] $Profile, [string] $Local) { $env:USERPROFILE = $Profile; $env:LOCALAPPDATA = $Local }
+        # Opens (localdb)\MSSQLLocalDB, or a pipe, from another process, as a later step's does.
+        function Open-Elsewhere([string] $Server) {
+            powershell.exe -NoProfile -Command "try { `$c = New-Object System.Data.SqlClient.SqlConnection 'Server=$Server;Integrated Security=True;Connect Timeout=30'; `$c.Open(); `$q = `$c.CreateCommand(); `$q.CommandText = 'SELECT physical_name FROM sys.master_files WHERE database_id = 1 AND file_id = 1'; 'opened, master at ' + `$q.ExecuteScalar() } catch { 'FAILED ' + `$_.Exception.Message }"
+        }
+
+        $routes = [ordered]@{
+            'control'          = { }
+            'profile'          = { Set-Home $Root $localBefore }
+            'profile+local'    = { Set-Home $Root "$Root\AppData\Local" }
+            'registry'         = { Set-ItemProperty $shellFolders 'Local AppData' "$Root\AppData\Local" }
+            'registry+profile' = { Set-ItemProperty $shellFolders 'Local AppData' "$Root\AppData\Local"; Set-Home $Root "$Root\AppData\Local" }
+        }
+        foreach ($route in $routes.Keys) {
+            Write-Host "==================== $route"
+            # --- A new instance each time: one made earlier keeps its folder ---
+            sqllocaldb stop $Instance -k 2>&1 | Out-Null
+            sqllocaldb delete $Instance 2>&1 | Out-Null
+            Start-Sleep -Seconds 2
+            foreach ($folder in "$localBefore\Microsoft\Microsoft SQL Server Local DB\Instances\$Instance", "$Root\AppData\Local\Microsoft\Microsoft SQL Server Local DB\Instances\$Instance") {
+                if (Test-Path $folder) { Remove-Item $folder -Recurse -Force -ErrorAction Continue }
             }
-            user = {
-                foreach ($key in Get-ChildItem 'HKCU:\Software\Microsoft\Microsoft SQL Server\UserInstances') {
-                    foreach ($at in $key.PSPath, "$($key.PSPath)\MSSQLServer") {
-                        if (-not (Test-Path $at)) { New-Item $at -Force | Out-Null }
-                        foreach ($value in 'DefaultData', 'DefaultLog') { New-ItemProperty $at $value -Value $Root -Force | Out-Null }
-                    }
+            Get-ChildItem "$homeBefore\probe_*", "$Root\probe_*", "$Root\named\*", "$Root\temp*.?df" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction Continue
+            $from = Get-Date
+            Probe 'setup' $routes[$route]
+
+            # --- Whether it starts, and where its files and its default folder are ---
+            Probe 'start' { Invoke-Tool sqllocaldb @('start', $Instance); for ($i = 0; $i -lt 6; $i++) { try { Invoke-Sql 'SELECT 1;' | Out-Null; 'answers'; return } catch { Start-Sleep 3; $last = $_ } }; throw $last }
+            Probe 'info' { (Invoke-Tool sqllocaldb @('info', $Instance)) -split '\r?\n' }
+            Probe 'default' { Invoke-Sql "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(260)), CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS nvarchar(260));" }
+            Probe 'plain' { Invoke-Sql 'CREATE DATABASE [probe_plain];'; 'created' }
+            Probe 'named' { Invoke-Sql "CREATE DATABASE [probe_named] ON (NAME = N'probe_named', FILENAME = N'$Root\named\probe_named.mdf') LOG ON (NAME = N'probe_named_log', FILENAME = N'$Root\named\probe_named.ldf') COLLATE Latin1_General_100_CI_AS;"; 'created' }
+            Probe 'files' { Show-Files }
+
+            # --- tempdb, moved and then made again by a restart ---
+            Probe 'tempdb' {
+                foreach ($file in Invoke-Sql "SELECT [name], [type_desc] FROM [tempdb].[sys].[database_files];") {
+                    $name, $type = $file -split '\|'
+                    Invoke-Sql "ALTER DATABASE [tempdb] MODIFY FILE (NAME = [$name], FILENAME = N'$Root\$name.$($type -eq 'LOG' ? 'ldf' : 'mdf')');" | Out-Null
                 }
+                Invoke-Tool sqllocaldb @('stop', $Instance); Invoke-Tool sqllocaldb @('start', $Instance)
+                for ($i = 0; ; $i++) { try { Invoke-Sql 'SELECT 1;' | Out-Null; break } catch { if ($i -eq 5) { throw }; Start-Sleep 3 } }
+                Invoke-Sql "SELECT [name], [physical_name] FROM [tempdb].[sys].[database_files];"
+                Get-ChildItem "$Root\temp*.?df" | ForEach-Object { "on disk $($_.FullName) $($_.Length)" }
             }
-            profile = { $env:USERPROFILE = $Root }
-        }
-        foreach ($way in $ways.GetEnumerator()) {
-            try { & $way.Value } catch { Write-Host "$($way.Key): $_" }
-            Invoke-Tool sqllocaldb @('stop', $Instance) | Write-Host
-            Start-Instance
-            $folder = "$(Invoke-Sql "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(260)), CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS nvarchar(260)), CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(30));")"
-            Write-Host "WAY $($way.Key): $folder"
-            if ($folder -like "$Root*") { break }
-        }
-        reg query 'HKLM\SOFTWARE\Microsoft\Microsoft SQL Server' /s /f DefaultData | Out-Host
 
-        # --- A trace of every database creation, which `report` reads; it starts with the instance ---
-        Invoke-Sql @"
-CREATE EVENT SESSION [database_creations] ON SERVER
-ADD EVENT [sqlserver].[sql_batch_completed] (WHERE [sqlserver].[like_i_sql_unicode_string]([batch_text], N'CREATE DATABASE%'))
-ADD TARGET [package0].[event_file] (SET filename = N'$Root\creations.xel', max_file_size = 10, max_rollover_files = 5)
-WITH (MAX_DISPATCH_LATENCY = 5 SECONDS, STARTUP_STATE = ON);
-ALTER EVENT SESSION [database_creations] ON SERVER STATE = START;
-"@
+            # --- Who reaches it: another process with this route's variables, then one with the runner's own ---
+            $pipe = try { [regex]::Match((Invoke-Tool sqllocaldb @('info', $Instance)), 'np:\S+').Value } catch { '' }
+            Probe 'open, same variables' { Open-Elsewhere "(localdb)\$Instance" }
+            Probe 'caches' { "nuget $(dotnet nuget locals global-packages --list)"; "node home $(node -p "require('os').homedir()")"; "certificates $(@(Get-ChildItem Cert:\CurrentUser\My).Count)"; "temp $([System.IO.Path]::GetTempPath())" }
+            $envHome, $envLocal = $env:USERPROFILE, $env:LOCALAPPDATA
+            Set-Home $homeBefore $localBefore
+            Probe 'open, runner variables' { Open-Elsewhere "(localdb)\$Instance" }
+            Probe 'open by pipe, runner variables' { Open-Elsewhere $pipe }
+            Set-Home $envHome $envLocal
+            Probe 'events' { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $from } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -like '*LocalDB*' -or $_.ProviderName -like 'MSSQL*' -and $_.LevelDisplayName -eq 'Error' } | Select-Object -First 6 | ForEach-Object { ("$($_.ProviderName) $($_.Message)" -replace '\s+', ' ') } }
 
-        # --- The check, over a database made as the suites make theirs, naming no file ---
-        Invoke-Sql 'CREATE DATABASE [localdb_probe];' | Write-Host
-        $stray = @(Get-StrayFile)
-        Invoke-Sql 'DROP DATABASE [localdb_probe];' | Write-Host
-        if ($stray) { Write-Host "::warning::STRAY $($stray -join ', ')." }
+            # --- Back to the runner's own settings ---
+            sqllocaldb stop $Instance -k 2>&1 | Out-Null
+            sqllocaldb delete $Instance 2>&1 | Out-Null
+            Set-Home $homeBefore $localBefore
+            Set-ItemProperty $shellFolders 'Local AppData' $registryBefore -Type ExpandString
+        }
+        throw 'The diagnostic is over.'
     }
-
-    'warm' { Start-Instance }
-
-    'report' {
-        Start-Instance
-        Get-StrayFile | ForEach-Object { Write-Host "::warning title=LocalDB file not moved::$_" }
-
-        # --- The creations: how many, the median, then the ten longest ---
-        $creations = @(Invoke-Sql @"
-SELECT CONVERT(char(19), x.[timestamp_utc], 126), e.[data].value('(event/data[@name=''duration'']/value)[1]', 'bigint') / 1000,
-    e.[data].value('(event/data[@name=''result'']/text)[1]', 'nvarchar(20)'), LEFT(REPLACE(REPLACE(e.[data].value('(event/data[@name=''batch_text'']/value)[1]', 'nvarchar(max)'), CHAR(13), ' '), CHAR(10), ' '), 100)
-FROM [sys].[fn_xe_file_target_read_file](N'$Root\creations*.xel', NULL, NULL, NULL) AS x
-CROSS APPLY (SELECT CAST(x.[event_data] AS xml)) AS e ([data])
-ORDER BY 2 DESC;
-"@)
-        if ($creations) {
-            $median = ($creations[[Math]::Floor($creations.Count / 2)] -split '\|')[1]
-            Write-Host "$($creations.Count) database creations, half of them within $median ms. The longest (end in UTC, ms, result, statement):"
-            $creations | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
-        }
-
-        # --- What the server itself reported of file operations over 15 seconds, naming the file ---
-        $slow = @(Get-ChildItem "$InstanceFolder\error*.log" | Sort-Object LastWriteTime | Get-Content | Where-Object { $_ -match 'I/O requests taking longer than' })
-        Write-Host "$($slow.Count) reports of file operations over 15 seconds$($slow ? ':' : '.')"
-        $slow | ForEach-Object { Write-Host "  $_" }
-    }
+    default { Write-Host 'Nothing to do in the diagnostic.' }
 }
