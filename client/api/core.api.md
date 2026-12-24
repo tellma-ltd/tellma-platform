@@ -1126,8 +1126,8 @@ export interface TmFeatureMetadata {
 
 // @public
 export type TmFeatureStrings = {
-    /** One part's loader. `shared` is what every page needs: the component library's, the platform's and the shell's strings. */
-    readonly [Part in 'shared' | TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
+    /** The loader of one feature's strings. */
+    readonly [Feature in TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
 };
 
 // @public

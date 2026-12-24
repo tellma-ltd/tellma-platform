@@ -62,8 +62,8 @@ the first render, the report studio's and the administration's included, on ever
 
 ### The fix
 
-- **The definition.** `strings` is now optional, and `featureStrings` holds a loader per feature, with `shared` for what
-  every page shows. A language with `strings()` alone works as before, whole. One with both loads both.
+- **The definition.** `strings` is now optional, and `featureStrings` holds a loader per feature. A language with
+  `strings()` alone works as before, whole. One with both gives `strings()` what every page shows.
 - **Arabic.** `strings()` loads the library's, the platform's, the shell's and the pinned bar's tables, and ten features
   load by themselves. (The pinned bar began as a feature. The waterfall then showed its table asked for only once the
   router reached the shell, a round trip after `/bff/user`, with the first paint behind it; every tenant page shows the
@@ -235,7 +235,7 @@ and finds none with the new language and an old, empty or raw text.
 
 | What I chose | Sentence to complete |
 |---|---|
-| The names `strings?`, `featureStrings`, `TmFeatureStrings` and `TmStringsFeature` (ten features and `shared`). A pack of a distribution's own has no part of its own: its texts are server strings | 0024 §7.3, which states the target: name the parts |
+| The names `strings?`, `featureStrings`, `TmFeatureStrings` and `TmStringsFeature` (ten features; what every page shows is `strings()`'s). A pack of a distribution's own has no part of its own: its texts are server strings | 0024 §7.3, which states the target: name the parts |
 | "Every visible feature" is every feature used since the app started, since the service cannot tell what is on screen. The switch waits until each has loaded or failed. A lost one shows in English, on screen or not, and only the shared strings keep the app out of a language | 0024 §7.3, the switch |
 | A lost feature table is imported again under another address, as the platform's entry points are. The shared tables and the tables' own code are not: a switch that loses those needs a new document | 0024 §7.3, failures |
 | `strings()` wins over a feature's table and over the English an entry point registers | 0024 §7.3, which of two texts wins |
@@ -327,9 +327,9 @@ keyboard ones, which the full gate runs. Linux.
 
 ## What to examine hardest
 
-1. `ɵtext` and `TmFeatureTables.loading`: which texts are an ellipsis while a table loads, and that none stays one.
+1. `ɵtext` and `loading` in `tm-feature-tables.ts`: which texts are an ellipsis while a table loads, and that none stays one.
 2. A switch against uses that start meanwhile: `#loadLanguage`'s loop in `tm-localization.ts` ends only when every part in
-   use has loaded or failed. `#lost` holds what failed, and `entered` clears another language's when a language takes over.
+   use has loaded or failed. `lost` in `tm-feature-tables.ts` holds what failed, and `entered` clears another language's when a language takes over.
 3. The guard's walk (`tools/tests/feature-loads.mts`): a reference it cannot follow is a name it does not ask for. The
    development warning is the second net, in a language that loads by feature.
 4. The production merge without its problem records, `tm-merge.ts`: that no page reads what is no longer recorded.
@@ -466,7 +466,7 @@ expect their face to be preloaded, and nothing tells them that their stylesheet 
 
 ### Responses
 
-**R1-1. Fixed.** Three callers now load by three rules (`TmFeatureTables` in `src/l10n/tm-feature-tables.ts`):
+**R1-1. Fixed.** Three callers now load by three rules (`src/l10n/tm-feature-tables.ts`):
 
 - `load`, for code that names features: only those, their needs and English's. It returns `null` when they are in, whatever
   else is lost or on its way.
@@ -516,6 +516,15 @@ fails when it is given an app with no published host beside it.
 **R1-8. Fixed.** "What the changes gave" claims English alone. The comments to post are below.
 
 **R1-9. Fixed** in the module's documentation and the package's README, which name the locale package's rule.
+
+**The tables' chunk.** The fixes took it to 1.28 KB against its limit of 1. It is back at 0.99, with the limit unchanged:
+
+- `featureStrings.shared` is gone. It said the same as `strings()`, and Arabic never used it.
+- The scopes of a feature are a pattern of how they begin instead of a list. The guard compares Arabic's tables with the
+  scopes that the core registers, so a scope that a pattern takes wrongly fails it.
+- `strings()` is called again with each feature, and the browser answers its `import()` from memory. Its TSDoc says so. One
+  test of this batch counted that call as 1; it now asks only that it was made.
+- The class is a function, and the development warning is shorter.
 
 The rules, each taken out to see its test fail (`tm-feature-strings.spec.ts` unless named):
 

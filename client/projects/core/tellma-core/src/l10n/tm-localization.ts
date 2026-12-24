@@ -695,8 +695,8 @@ export class TmLocalization {
         ...definitions.map((definition) => definition?.strings?.()),
         firstValueFrom(this.#transloco.load(code)),
         definitions.some((definition) => definition?.featureStrings) &&
-          import('./tm-feature-tables').then(({ TmFeatureTables }) => {
-            this.#tables ??= new TmFeatureTables(
+          import('./tm-feature-tables').then(({ tmFeatureTables }) => {
+            this.#tables ??= tmFeatureTables(
               this.#config.languages,
               this.#uses,
               this.#transloco,

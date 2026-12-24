@@ -86,11 +86,14 @@ test.describe('launch', () => {
           () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0,
         );
       await expect.poll(firstPaint).toBeGreaterThan(0);
-      const early = await page.evaluate((paint) => {
-        return (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-          .filter((entry) => entry.startTime < paint && entry.name.endsWith('.woff2'))
-          .map((entry) => new URL(entry.name).pathname);
-      }, await firstPaint());
+      const early = await page.evaluate(
+        (paint) => {
+          return (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .filter((entry) => entry.startTime < paint && entry.name.endsWith('.woff2'))
+            .map((entry) => new URL(entry.name).pathname);
+        },
+        await firstPaint(),
+      );
       expect(early.filter((font) => /-mono-/.test(font))).toEqual([]);
       expect(early.some((font) => arabic.test(font))).toBe(lang === 'ar');
     });

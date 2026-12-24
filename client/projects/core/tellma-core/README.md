@@ -2089,10 +2089,10 @@ registers `tm.attention` when its first service is created, its arrival toasts' 
 and a set of the scopes registered.
 
 Another language's strings may load by feature too. A `TmLanguageDefinition` supplies its tables
-through one `strings()` loader, through a loader per feature in `featureStrings` (`shared`, for what
-every page shows, the shell and its pinned bar included, and `admin`, `attention`,
-`dashboardEditor`, `dashboards`, `details`, `queryex`, `reports`, `search`, `studio` and `support`), or through both; a language with
-`strings()` alone loads whole. A key that both hold keeps the text of `strings()`, whichever loads
+through one `strings()` loader and loads whole, or gives `strings()` only what every page shows, the
+shell and its pinned bar included, and has a loader per feature in `featureStrings`: `admin`,
+`attention`, `dashboardEditor`, `dashboards`, `details`, `queryex`, `reports`, `search`, `studio` and
+`support`. A key that both hold keeps the text of `strings()`, whichever loads
 first, and in English over what an entry point registers too, so a distribution rewords a text by
 wrapping a language:
 

@@ -42,19 +42,18 @@ export type TmStringsFeature =
   | 'support';
 
 /**
- * A language's string tables in parts, each loaded once by its own loader:
- * the shared one as the language first loads, and each feature's in parallel
- * with that feature's code.
+ * A language's string tables by feature, each loaded once by its own loader,
+ * in parallel with that feature's code.
  */
 export type TmFeatureStrings = {
-  /** One part's loader. `shared` is what every page needs: the component library's, the platform's and the shell's strings. */
-  readonly [Part in 'shared' | TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
+  /** The loader of one feature's strings. */
+  readonly [Feature in TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
 };
 
 /**
  * One language the app ships client strings for. The server owns the rest of
  * the language's facts, such as its regions. Its strings come from one
- * loader, from a loader per feature, or from both. A key that both hold keeps
+ * loader, or from that and a loader per feature. A key that both hold keeps
  * the text of `strings`, whichever loads first, so a distribution rewords a
  * text of a language that loads by feature in `strings` alone; a key in none
  * of them falls back to English.
@@ -74,7 +73,12 @@ export interface TmLanguageDefinition {
   readonly code: string;
   /** The language's text direction. */
   readonly dir: 'ltr' | 'rtl';
-  /** Loads the language's client string tables: all of them, or those no loader of `featureStrings` holds. Its texts win over theirs. */
+  /**
+   * Loads the language's client string tables: all of them, or, beside
+   * `featureStrings`, those every page needs: the component library's, the
+   * platform's and the shell's. Its texts win over a feature's. May be called
+   * more than once.
+   */
   readonly strings?: () => Promise<TmStringTable>;
   /** Loads the strings of each feature that has its own part, when the feature is first used. */
   readonly featureStrings?: TmFeatureStrings;
