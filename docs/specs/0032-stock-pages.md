@@ -717,10 +717,20 @@ spills below it (spec 0010 §C.15), and checks the filter as the user types.
   - **View mode.** F2 opens the popup read-only, so a long filter reads in full.
 - **Public roles** disable "All resources" (`Permissions.WildcardResourceOnPublicRole`).
 - **Review and confirm.** A row whose filter was written under a language version the server no
-  longer runs (`FilterVersionUnsupported`) offers Review and confirm. It opens the filter with
-  "This filter was written using an older version of the expression language. Review it before
-  confirming that it should use the current version." Confirm validates the filter under the
-  current version on the server. On failure the diagnostics show and nothing changes.
+  longer runs (`FilterVersionUnsupported`) offers Review and confirm in its Filter cell, in view and
+  edit mode, to a user who may edit the role. It opens the cell's popup, which adds under the hint "This
+  filter was written using an older version of the expression language. Review it before confirming
+  that it should use the current version.", with Confirm.
+  - **Confirm** validates the filter under the current version on the server (spec 0014 §3.7 rule 4).
+    On failure the popup shows the reasons and nothing changes. `FilterChanged` reads "The role has
+    changed since you opened this filter. Reload the role, then review the filter again."
+  - **On success** the popup closes and the page shows the role as it now stands. In edit mode the
+    unsaved edits stay, and the next Save checks against the confirmed role.
+  - **It confirms the stored permission,** so it is disabled while the text in the popup is edited,
+    and while the resource, the action or the role's Public setting differs from the stored one. The
+    text then adds, for those three: "To confirm it, change the permission's resource and action and
+    the role's Public setting back to what was saved. Or change the filter's text." An edited text
+    needs no confirming, because Save gives it the current version.
 - **Save errors** at `entities[0].permissions[j]…` (spec 0016 §7.3, codes per spec 0014 §3.7) land
   on row `j`, and each counts in the row's marker:
   - `FilterInvalid`, `FilterLocalized` and `FilterVersionUnsupported` land on its Filter cell. Their
@@ -762,7 +772,8 @@ no request of its own.
 
 The eager `problems` extra (spec 0018 §4.3) lists the role's drifted permissions. The server
 computes it in C# from rows the read already loads (a computed extra, spec 0015 §5.3). The editor
-matches a problem to a row by resource, action and filter together.
+matches a problem to a row by the permission's id, and drops it once the row's resource, action or
+filter differs from the stored one.
 
 - **Banner** at the top of the tab: "{n, plural, one {# permission isn't} other {# permissions
   aren't}} in effect. Fix or remove {n, plural, one {it} other {them}}."

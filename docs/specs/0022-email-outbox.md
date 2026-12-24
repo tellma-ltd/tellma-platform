@@ -318,8 +318,9 @@ the recipients that job resolved for `email` from current addresses and preferen
    - `tenantName`;
    - `text`, the rendered notification text;
    - `link`: for a request with a target, `ITellmaLinks.Target(tenantId, TargetResource, TargetId)`
-     (spec 0011 §5.10), the target's details page. Without one, it is the page the type names (spec
-     0021 §2.3), such as `/{t}/assignments` for a summary of assignments, else the tenant root.
+     (spec 0011 §5.10), the target's details page. Without one, it is
+     `ITellmaLinks.Page(tenantId, TargetPage)` when the type names a page (spec 0021 §2.3), such as
+     `/{t}/assignments` for a summary of assignments, else the tenant root.
 2. Makes one `EnqueueAsync(host, …)` call with one request per recipient that has an address: `To`
    the single address `ContactEmail ?? Email`, `Audience = Internal`, `RecipientUserId`,
    `RegardingEntity` and `RegardingId` the request's target, and `Source = "notification"`.

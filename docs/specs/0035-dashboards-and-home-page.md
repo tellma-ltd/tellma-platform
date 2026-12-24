@@ -737,6 +737,7 @@ failures, and §9.2's list states.
 |---|---|---|
 | waiting | a required dashboard parameter that feeds the tile is unset (§10.2) | `sliders-horizontal`, "Fill in {label} above", and "Fill in", which focuses the bar's field; no run |
 | not available | an unknown widget type, or a coded key that `codedReports` lacks | `puzzle`, "This widget isn't available."; edit mode adds Remove |
+| not loaded | the code of the widget type's body did not load; the tiles of one type share one load | the platform's error view (spec 0024 §4.4) in the body's place, with its Try again or Reload |
 | no access | a denied tile shown (§6.2), in either mode | `lock`, spec 0024 §11's `forbidden` (`no-grant`) text: "You don't have permission for this", then "It needs “Sales invoice lines: Read”. Ask your administrator to grant it." with the pair's `TmPermissions.label`; no run |
 | invalid | a save error at `Widgets[i]` (§13.6) | the body as it was, an error outline and a `circle-alert` after the title |
 

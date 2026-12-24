@@ -651,14 +651,21 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
    is changed when the row is new, when the before image's `Filter` differs ordinally from the
    payload's, or when the stored stamp is null; changed text takes `QueryexLanguage.Version`,
    unchanged text keeps its stored stamp.
-4. Unchanged text whose stored stamp is below `QueryexLanguage.Minimum` is
+4. Unchanged text whose stored stamp is below `QueryexLanguage.Minimum`, or above
+   `QueryexLanguage.Version` after a rollback, is
    `Permissions.FilterVersionUnsupported` at `[i].Permissions[j].Filter` (arguments
    `{ version, minimum }`); until it is resolved the row drifts (§9, `VersionUnsupported`). An ordinary
    save never moves the stamp of unchanged text, and entering the same text again is not a change.
-   - **An administrator confirms the filter explicitly.** The server validates the stored text under
-     `QueryexLanguage.Version` and moves `FilterQueryexVersion` to it only when the text is valid, even
-     though the text did not change.
+   - **An administrator confirms the filter explicitly,** by the action `confirm-filters` (spec 0018
+     §4.4). The server validates the stored text under `QueryexLanguage.Version` and moves
+     `FilterQueryexVersion` to it only when the text is valid, even though the text did not change.
+   - **What is confirmed is what the administrator read.** The request names each permission once, with
+     its text, resource and action and its role's `IsPublic` and `ModifiedAt`. If any of them differs
+     from what is stored, the confirmation is refused with `Permissions.FilterChanged`. The role's time
+     covers what others changed since; the rest covers what the administrator changed and never saved.
    - **An invalid filter** reports its diagnostics and keeps its stamp.
+   - **A stamp above `QueryexLanguage.Version`** can't be confirmed: this version can't tell what the
+     text meant, so the answer is again `Permissions.FilterVersionUnsupported`.
    - **The confirmation follows the role save's rules:** its permission, its step-up and its escalation
      test (§8.4).
 5. `Filter` length ≤ `MaxFilterLength` — else `Permissions.FilterTooLong`, before the engine sees
@@ -686,7 +693,7 @@ duplicates `(Resource, Action, Filter)` within a role are collapsed silently at 
 **`FilterQueryexVersion`** is `[Derived]` (spec 0012 §2.4): the pipeline resets the client's
 value on every row, and because the stamp depends on the before image the component sets it in its
 continuation after RT1, never in a preprocess hook; the emitter writes it on insert and in every
-`SET` list. The stamp is minted here and nowhere else.
+`SET` list. Only this component and a confirmation (rule 4) move the stamp.
 
 ### 3.8 Seeds and engine-facing names
 
@@ -1733,7 +1740,8 @@ caller whose own effective set holds an **unrestricted** stored grant that cover
 - `(R, *)` needs `(R, *)` or `(*, *)`;
 - `(*, A)` needs `(*, A)` or `(*, *)`.
 
-A role save tests the permissions it adds or changes, and every permission of a role it makes public.
+A role save tests the permissions it adds or changes, and every permission of a role it makes public. A
+confirmation tests every permission it names (§3.7 rule 4).
 Filtered grants on the caller's side do not qualify because filter implication is undecidable. A
 caller holding `*/*` is exempt. `Users.MembershipEscalation` applies the same test to every
 permission of a role being granted. Together they bound delegation to "a role editor can hand out at
@@ -2321,7 +2329,8 @@ The load-bearing decisions, where not already evident above:
 | `Permissions.FilterInvalid` | `RoleAccessRules` | `Validate` diagnostics |
 | `Permissions.FilterLocalized` | `RoleAccessRules` | the filter reads a localized field (`Name`); the arguments name the slots to use |
 | `Permissions.FilterTooLong` | `RoleAccessRules` | filter > `MaxFilterLength` |
-| `Permissions.FilterVersionUnsupported` | `RoleAccessRules` | an unchanged, unconfirmed filter whose stored stamp is below `QueryexLanguage.Minimum` |
+| `Permissions.FilterVersionUnsupported` | `RoleAccessRules` | an unchanged, unconfirmed filter whose stored stamp is outside `[QueryexLanguage.Minimum, QueryexLanguage.Version]`, or the confirmation of one stamped above the running version |
+| `Permissions.FilterChanged` | `RoleAccessRules`; `confirm-filters`, `THROW 50422` | a filter to confirm is not what the caller read: its text, its permission's resource or action, or its role differs from what is stored |
 | `Permissions.WildcardResourceOnPublicRole` | `RoleAccessRules` | `Resource = '*'` on a public role |
 | `Permissions.EscalationBeyondSelf` | `RoleAccessRules` | permission the caller lacks unrestricted |
 | `Access.LastAdministrator` | guard L1, `THROW 50422` | no active invited-or-joined individual holds a started, permanent membership of role 1 |

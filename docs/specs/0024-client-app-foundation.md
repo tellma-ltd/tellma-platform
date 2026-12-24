@@ -572,7 +572,7 @@ These rules govern the emit and its files:
 | before first render | the Core chunk, the string packs of the active language and English, and the active language's client tables for the shared parts and the initial page (§7.3), on every route |
 | with a feature's code | that feature's client tables, which its text waits for (§7.3) |
 | before the first API call | the Contracts chunk, awaited once by `TmApi` |
-| on entity routes | the Entities chunk, through `TmEntities.load()` (0029 §4.1), awaited by the route host beside the page chunk (§4.4) |
+| on entity routes, and on the report studio's (0034 §2.3), whose read also asks for extras | the Entities chunk, through `TmEntities.load()` (0029 §4.1), awaited by the route host beside the page chunk (§4.4) |
 
 Every chunk sits in the worker's `shell` group, so a warm launch reads it from CacheStorage. On a
 cold launch, the preload links fetch Core and the default language's string pack with the
@@ -864,11 +864,17 @@ interface TmRouteData {
   document, so Try again reloads the document when the browser is online and the reload would lose
   nothing (below). Otherwise the view stays and says why. While offline the view reads "Check your
   connection, then try again.", and a press announces "You're offline".
+  - **A press with no place for a view.** A panel, menu or dialog that did not load has nowhere to
+    show one. The press follows the same rule, and a sticky toast says why instead: the view's text
+    with its Try again, or its Reload (§11), or that a reload could lose unsaved work.
+  - **A load nobody waits for.** A preload that fails says nothing. The document does not reload for a
+    shell or support dialog, or a dashboard tile, that is gone when its load fails.
 - **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
   every Try again that reloads, a failed navigation's included. It covers the writes in flight, the
   routed page and every open dialog. That a page keeps a draft does not by itself make a reload safe.
   - A page says it holds input with `dirty: true` in its context's `state`, or with a `form` that
-    is `dirty` (spec 0026 §9.1).
+    is `dirty` (spec 0026 §9.1). A details page counts a picked file that is still uploading, or
+    whose failed upload waits for Try again (0031 §4.2).
   - A dialog says so with `unsaved`, on the modal's configuration or its reference (spec 0010 §D.2).
     One that says nothing counts as unknown, and unknown blocks the reload.
 - **Title and focus.** `TmTitleStrategy` sets `document.title` to `<page title> · {displayName}`.
@@ -901,7 +907,8 @@ telemetry shows the reload firing for a negligible share of sessions.
     another browser, may cost one needless reload.
 - **Guards.** At most one automatic reload per tab within 30 s, kept in session storage, so it never
   loops. In the running app, none happens while the check above finds a write in flight, unsaved
-  changes or an unknown dialog.
+  changes or an unknown dialog. Once a document has asked to be loaded again, a further loss in it
+  shows nothing.
 - **Report.** Each reload is reported once, by a later document, as
   `tm.sw.recovery-reload { kind, loaded }`. `kind` is `boot`, `main`, `route` or `lazy`, and
   `loaded` says whether the reloaded document showed its page.
@@ -2281,6 +2288,10 @@ declare class TmErrorPresenter {
      message "Couldn't download the update. Check your connection and try again."
   4. After a second failure, a "Reload anyway" action does a plain `reload()`, which the degraded
      worker sends to the network. Drafts survive every reload (0025 §11).
+
+  In the toast of a press (§4.4), Reload runs the same steps inside the toast, which keeps the title
+  "{displayName} was updated". The user can go on working under a toast, so whether a reload could
+  lose work is asked at the press and again when the download ends.
 - **`present` on reads** handles only the kinds that cross pages. Other read kinds return without
   UI, and the page renders `tm-error-state` from `describe`.
   - `tenant-not-found` runs `TmClientStore.sweep({ tenant: t })` (0025 §2.6), clears a matching
@@ -2379,19 +2390,29 @@ warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute
   | spec 0027 | 4.90 | spec 0035 | 0.25 |
 - **Deferred chunks.** Every chunk loaded by `import()` or `@defer` has a hard ceiling on its own
   code in its package's `lazyChunkBudgetsInKb`, such as 0.5 KB for the back-navigation chunk of
-  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none. The app
-  build reports each one's full static closure beyond the initial set with no level, because shared
-  code can move between chunks.
+  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none, and for a
+  ceiling on a chunk its entry point loads at once, whose code the entry point's own figure would then
+  miss. The app build reports each one's full static closure beyond the initial set with no level,
+  because shared code can move between chunks.
 - **Interactions.** Hard limits on the incremental download apply to four interactions, each
   measured from a stated starting state with the files already loaded left out. Their levels come
   from measured application builds and follow the raise rule below.
 
-  | Interaction | Starting state |
-  |---|---|
-  | opening an editable grid | the details route |
-  | opening the report studio | the reports route |
-  | showing the first chart | a report without one |
-  | entering the dashboard editor | the dashboard page |
+  | Interaction | Starting state | Name | Error |
+  |---|---|---|---|
+  | opening an editable grid | the details route | `editableGrid` | 165.5 KB |
+  | opening the report studio | the reports route | `reportStudio` | 106 KB |
+  | showing the first chart | a report without one | `firstChart` | 209 KB |
+  | entering the dashboard editor | the dashboard page | `dashboardEditor` | 19 KB |
+
+  - **Left out:** a distribution's layouts on the starting page, so a layout that loads a part itself
+    cannot hide the interaction's growth, and the string tables of other languages.
+  - **What grew.** A level is recorded with the weights of its files, so a failure names the files that
+    grew.
+  - **Every chunk is accounted for.** The interaction's definition lists each platform chunk its files
+    load by `import()`, as part of the interaction or as waiting for a later action. One in neither
+    list is `budget-unmeasurable`, so code moved behind a new `import()` cannot leave the figure
+    unnoticed.
 - **The ECharts engine** loads by `import()` on the first chart that draws and stays in the worker's
   `on-demand` group (§5.3). A page without a chart never downloads it.
 - **Raising a budget** takes a note in `package.json`, for example

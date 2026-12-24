@@ -62,8 +62,8 @@ unchanged), and the second GL entity.
   - the post-commit side effects (session revocation, catalog membership hint).
 - Ship `UserAccessCriteria` (every connected member reads their own row) and
   `EmailNotificationChannel` (the `email` channel's `DeliverAsync`, spec 0022 §4, and test send).
-- Ship `RoleService<TRole>`: the standard projection over `Role` and the `members` and `problems`
-  details extras.
+- Ship `RoleService<TRole>`: the standard projection over `Role`, the `confirm-filters` action and the
+  `members` and `problems` details extras.
 - Ship `AccessService` (`access/check`).
 - Ship `Tellma.Module.Gl.Abstractions` (`Center`, `CenterType`, `GlModule`, `GlResources`,
   `GlValidationCodes`, `IGlSampleCenters`, `SampleCenter`, `SampleCenterName`) and
@@ -877,18 +877,19 @@ Reactivation always needs `issue-credentials` again.
 public class RoleService<TRole> : EntityService<TRole> where TRole : Role;
 ```
 
-`RoleService` adds no operations: `query`, `get`, `get-by-ids`, `save`, `delete`, `activate`,
-`deactivate` and the Excel operations of spec 0019 §1.2 are the standard projection. Like `core.User`,
-`core.Role` omits `DeleteByQuery` from its operations (spec 0015 §2.6). Its securables are `core.Role ×
-Read | Save | Delete | Activate` (`FilterRoot = core.Role`). It declares two details extras, `members`
-and `problems` (§4.3). `RoleMemberships` is a child of `User` only, so adding members is a bulk user
-save. Spec 0014's `RoleAccessRules<TRole>` owns securable existence, wildcard, public-role,
-`Administrator`-immutability and escalation rules, and the filter text (§4.1).
+`RoleService` adds one action to the standard projection (`query`, `get`, `get-by-ids`, `save`,
+`delete`, `activate`, `deactivate` and the Excel operations of spec 0019 §1.2): `confirm-filters`
+(§4.4). Like `core.User`, `core.Role` omits `DeleteByQuery` from its operations (spec 0015 §2.6). Its
+securables are `core.Role × Read | Save | Delete | Activate` (`FilterRoot = core.Role`). It declares two
+details extras, `members` and `problems` (§4.3). `RoleMemberships` is a child of `User` only, so adding
+members is a bulk user save. Spec 0014's `RoleAccessRules<TRole>` owns securable existence, wildcard,
+public-role, `Administrator`-immutability and escalation rules, and the filter text (§4.1).
 
 ### 4.1 Filter validation and the Queryex version stamp
 
 Both are spec 0014 §3.7's, run by `RoleAccessRules<TRole>` in the validation round of every role
-save on any `TRole` leaf; RT1 primes the before images the stamp rule reads.
+save and every confirmation (§4.4) on any `TRole` leaf; RT1 primes the before images the stamp rule
+reads.
 
 ### 4.2 Persist and tags
 
@@ -898,8 +899,8 @@ invalidates at its next prologue. No per-member `PermissionsTag` bump is needed:
 covers every role-side change, and the user-level tag is bumped only by membership writes (spec
 0014). `activate`/`deactivate` on a role are the standard actions; spec 0014's `IAccessGuards`
 appends the lockout invariants to every persist that touches a security table, actions and
-deletes included. Round trips: save, delete, activate and deactivate 2 each — the before images
-and `RoleAccessRules`'s loads in RT1, the persist in RT2 (spec 0014 §7.5).
+deletes included. Round trips: save, delete, activate, deactivate and `confirm-filters` 2 each — the
+before images and `RoleAccessRules`'s loads in RT1, the persist in RT2 (spec 0014 §7.5).
 
 ### 4.3 The `members` and `problems` extras
 
@@ -930,6 +931,21 @@ public sealed record PermissionProblem(int PermissionId, AccessProblemCode Code,
   role editor renders the extra as a banner and row markers (spec 0032 §5.5).
 - **No statement for `problems`.** It is a computed extra (`DetailsPlan.AddComputedExtra`, spec
   0015 §5.3) over the `Permissions` collection the details read already loads.
+
+### 4.4 The `confirm-filters` action
+
+An administrator confirms stored filters written under a language version the engine no longer runs
+(spec 0014 §3.7 rule 4). The action's arguments are `{ "filters": [ … ] }`, one item per permission of a
+target role: `{ permissionId, resource, action, isPublic, filter, modifiedAt }`, every member required.
+
+- **Access.** Its securable is `core.Role × Save`, with that pair's step-up. It is
+  `Mcp = McpExposure.Hidden`.
+- **Rules.** `RoleAccessRules<TRole>` checks every item. A permission named twice is
+  `Entity.DuplicateId`. One error refuses the whole action, and every stamp stays as it was.
+- **Persist.** Each role is stamped as modified by the caller only where `ModifiedAt` is still the one
+  that was checked, and then its confirmed permissions take the new stamp. A role that changed
+  meanwhile fails the action with `Permissions.FilterChanged`. The `permissions` tag moves as for a save,
+  and the history keeps the old stamp and who confirmed.
 
 ## 5. The GL module
 
@@ -1224,7 +1240,9 @@ Acme's development data exercises paging, tiles, tree restore and search ancesto
   in Development only. Through the stacks it writes:
   - two currencies;
   - about 60 customers (all three types, both currencies, images on some, a few deactivated);
-  - the role `Sales` (`Code = 'Sales'`);
+  - the role `Sales` (`Code = 'Sales'`), which reads currencies, customers, sales invoices with their
+    lines, and centers, saves and closes sales invoices, and runs the credit-exposure report
+    (`acme.CreditExposureReport × Read`);
   - the e2e principals of spec 0024 §13, described below, and a service account;
   - 20 sales invoices with lines over the sample centers.
 
@@ -1323,6 +1341,7 @@ or stale path).
 | `roles/save` | 2 | — |
 | `roles/delete` | 2 (spec 0014 §7.5) | — |
 | `roles/activate` / `deactivate` | 2 (spec 0014 §7.5) | — |
+| `roles/confirm-filters` | 2 | — |
 | `centers/save` | 2 | — |
 | `centers/activate` / `deactivate` | 1 | — |
 | `centers/delete` | 2 | — |

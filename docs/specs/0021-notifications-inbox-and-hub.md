@@ -291,7 +291,8 @@ public sealed record NotificationTypeDescriptor(
     string Key, string Category, bool Mutable, string? TargetResource,
     NotificationSeverity Severity = NotificationSeverity.Info,       // the rows' default; a request may override it (§3.1)
     bool Toast = false,                                               // a row arriving in an open app pops a toast (spec 0028 §8)
-    bool Inbox = true);                                               // false: channel-only; no row is written (§3.3)
+    bool Inbox = true,                                                // false: channel-only; no row is written (§3.3)
+    string? TargetPage = null);                                       // the page a type without a target opens
 
 public interface INotificationTypeRegistry              // singleton; built at composition; validated by the startup check of §11
 {
@@ -306,7 +307,8 @@ public interface INotificationTypeRegistry              // singleton; built at c
 | `Key` | The row's `Type`. Grammar `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, at most 64 characters — the handler-key grammar of spec 0020, cited, not redefined. `core.` is reserved for the platform; modules use their slug (`gl.`), distributions their deployment slug (`acme.document.approved`). Keys are persisted and stable for the life of a distribution; a changed meaning is a new key. |
 | `Category` | Lowercase identifier `^[a-z][a-z0-9-]*$`, at most 32 characters; groups the Notifications section of My settings (spec 0028 §10.3). Core categories: `jobs`, `files`, `users`, `reports`, `support`. A category's label is the resource `NotificationCategory_<Category>`, declared in the resources of the package that declares the category's first type. |
 | `Mutable` | `true`: the user may disable the `inbox` channel for the type. `false`: the inbox channel cannot be disabled (`Notifications.CannotMute` on save; the insert ignores preferences). Every other channel is always the user's choice. |
-| `TargetResource` | When set, every request of the type must carry this `TargetResource` and a `TargetId`, and the client maps the resource to a route. When null, requests carry neither, and a channel's link goes to the page of the app the type names, such as `/{t}/assignments` for a summary of assignments, else to the tenant's home (spec 0022 §4). |
+| `TargetResource` | When set, every request of the type must carry this `TargetResource` and a `TargetId`, and the client maps the resource to a route. When null, requests carry neither, and `TargetPage` may name what opens instead. |
+| `TargetPage` | The page of the app that opens for a type without a `TargetResource`, as a path in the tenant: `assignments` is `/{t}/assignments`. One or more segments joined by `/`, each of lowercase letters, digits and hyphens and starting with a letter, at most 128 characters in all. A channel's link (spec 0022 §4), the inbox row (spec 0028 §10.2) and the toast (spec 0028 §8.1) open it. When null, the link goes to the tenant's home and the row to the Notifications page. |
 | `Severity` | The default severity of the type's rows, overridable per request (§3.1); drives the row's icon and the badge colour (spec 0028 §6). |
 | `Toast` | `true`: a row of the type that arrives while the app is open pops a toast (spec 0028 §8). |
 | `Inbox` | `false`: a channel-only type — no row, so no inbox, no duplicate rules and no toast; a request runs the delivery enqueue alone (§3.3) and the Notifications section of My settings shows no `inbox` switch (spec 0028 §10.3). Requires `Mutable = false` and `Toast = false`. |
@@ -423,9 +425,9 @@ with `TellmaJson.Options` (spec 0016 §3.1: camelCase, enums as strings):
 "clientEvents": [ "inbox.changed", "session.ended", "cache.changed", "job.changed", "assignments.changed" ]
 ```
 
-Spec 0028 reads `Severity`, `Toast`, `Category`, `Mutable`, `Inbox` and `TargetResource` from these
-sections for the bell, the toasts and the Notifications section of My settings. The preferences
-endpoint returns deviations only (§4.3).
+Spec 0028 reads `Severity`, `Toast`, `Category`, `Mutable`, `Inbox`, `TargetResource` and
+`TargetPage` from these sections for the bell, the toasts and the Notifications section of My
+settings. The preferences endpoint returns deviations only (§4.3).
 
 ## 3. `INotifier`
 
@@ -1457,8 +1459,9 @@ types on the model. `IClientEventPublisher` is registered with `TryAdd` as the n
 `IStartupCheck`s reporting into spec 0011's realised gate: `core.notification-types` (every key and
 category matches its grammar; keys unique; every non-null `TargetResource` is a registered securable
 resource or stack resource, so the client can route it, and a stack resource's entity has an
-`int` or `long` key, which `TargetId bigint` holds; a channel-only type satisfies §2.3's `Inbox`
-rule); `core.notification-channels` (grammar; keys unique; `inbox` and `email` registered; every
+`int` or `long` key, which `TargetId bigint` holds; every non-null `TargetPage` matches §2.3's grammar
+and stands beside no `TargetResource`; a channel-only type satisfies §2.3's `Inbox` rule);
+`core.notification-channels` (grammar; keys unique; `inbox` and `email` registered; every
 `INotificationChannel` names a registered channel other than `inbox`, at most one per channel);
 `core.client-events` (grammar, unique); `host.realtime-hosting` (§6.6, `Tellma.Core.AspNetCore`
 only). `core.options`, which validates every options class, covers §9.1's bounds. A failed check

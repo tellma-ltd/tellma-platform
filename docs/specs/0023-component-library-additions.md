@@ -1224,6 +1224,7 @@ declare class TmReorderList<T> {                      // tm-reorder-list
   readonly itemLabel: InputSignal<(item: T) => string>; // the {label} in the handle's name and announcements
   readonly itemKind: InputSignal<((item: T) => string) | undefined>; // the payload kind a row drags under; default: a kind of the list's own
   readonly accepts: InputSignal<readonly string[]>;   // external payload kinds; default none
+  readonly readonly: InputSignal<boolean>;            // rows to read alone: nothing moves, nothing drops
   readonly ariaLabel: InputSignal<string>; readonly size: InputSignal<TmControlSize | undefined>;
   readonly moved: OutputEmitterRef<TmReorderMove<T>>;
   readonly received: OutputEmitterRef<{ payload: TmDragPayload; index: number }>; // the consumer inserts
@@ -1245,6 +1246,8 @@ declare class TmReorderList<T> {                      // tm-reorder-list
   the consumer moves the item.
 - **Keyboard.** The handle uses §2.1's grab model and keeps focus as the item moves. Each step
   announces through `LiveAnnouncer`, with the strings in §10.
+- **Readonly.** The rows show without handles or move menus. Nothing drags out of the list or drops
+  into it, and the rows' text can be selected.
 - **Row geometry.** Rows are clipped along the inline axis only, so the handle's focus ring shows
   whole. `--tm-reorder-handle-offset`, inherited, sets how far the handle sits from the start of a
   row taller than one line.

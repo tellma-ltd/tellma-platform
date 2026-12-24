@@ -1012,7 +1012,9 @@ counts wherever §5.3's criterion admits it.
 4. **Merge.** Each user becomes one member with every reason and its `CannotRead` indexes.
    `Access` is the highest: `Owner` > `Edit` > `View`, where `Edit` comes from an `Edit` grant or
    from a permission whose action is `Save` or `*`. `Members` is cut at `MaxAudienceMembers` (§14);
-   `Total` and `CannotRead` stay exact.
+   `Total` and `CannotRead` stay exact. When a grant reaches the whole audience (Everyone, a public
+   role, or a row seen through that has such a grant), no grant keeps its `DependsOnViewer`, since
+   none can add a member the counts lack.
 
 **Example —** report 42 is shared with Omar (user 9) at `View` and with the role Sales (4) at
 `Edit`. It answers the grants below. From them, spec 0034 §10.4's share dialog shows "Omar can't
