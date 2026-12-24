@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, Injectable, Injector } from '@angular/core';
-import { TmToasts } from '@tellma/core-ui/toast';
+import { TmToasts, type TmToastRef } from '@tellma/core-ui/toast';
 
 import { TmApiOnline } from '../api/tm-api-online';
 import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
@@ -37,6 +37,19 @@ const RELOADED_MS = 5_000;
  * @returns Whether this document started right after it.
  */
 export const tmReloadedBy = (mark: TmRecoveryMark): boolean => performance.timeOrigin - mark.at < RELOADED_MS;
+
+/**
+ * What a lost chunk was needed for, as far as a reload that answers the
+ * loss must ask. The caller of a chunk the user's place alone needs gives none.
+ */
+export interface TmLostNeed {
+  /** Whether it is still needed: neither a reload nor a message may come for a choice the user has replaced or left behind. */
+  readonly wanted: () => boolean;
+  /** Whether a reload has answered this loss already, so that no other follows by itself. */
+  readonly replay?: boolean;
+  /** Stores what the next document takes over, in the turn of the reload. */
+  readonly keep?: () => void;
+}
 
 /** A promise that never settles: the document is going, or the app does not start under the boot page. */
 export const TM_NEVER = new Promise<never>(() => undefined);
@@ -134,9 +147,15 @@ export class TmChunkRecovery {
  * @param error - What the load rejected with.
  * @param kind - Whose chunk it was; `false` where the document must not
  *   reload, such as a page in a picker, which shows `offline` at once.
+ * @param need - What the chunk was needed for, when the need can pass while the check runs.
  * @returns The view to show.
  */
-export async function tmChunkFailure(injector: Injector, error: unknown, kind: 'route' | 'lazy' | false = 'lazy'): Promise<TmRouteErrorKind> {
+export async function tmChunkFailure(
+  injector: Injector,
+  error: unknown,
+  kind: 'route' | 'lazy' | false = 'lazy',
+  need?: TmLostNeed,
+): Promise<TmRouteErrorKind> {
   // Spec 0024 §4.4: an update the worker has, or failed to get, means the client is outdated.
   if (!kind) {
     return 'offline';
@@ -156,7 +175,16 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
   const eligible =
     update === 'none' ||
     (update === 'unreachable' && lost && nav.onLine && !!nav.serviceWorker?.controller && (await injector.get(TmApiOnline).reach()));
-  return injector.get(TmChunkRecovery).reload(error, eligible && kind) ? TM_NEVER : 'offline';
+  // Asked last, as the check takes its time.
+  const needed = !need || (!need.replay && need.wanted());
+  if (!injector.get(TmChunkRecovery).reload(error, eligible && needed && kind)) {
+    return 'offline';
+  }
+  if (needed) {
+    // The document lives until this turn ends.
+    need?.keep?.();
+  }
+  return TM_NEVER;
 }
 
 /**
@@ -174,25 +202,43 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
  *
  * @param injector - An injector of the app.
  * @param error - What the load rejected with.
- * @returns Whether a toast says why; false for any other failure than a module's.
+ * @param need - What the press asked for, when the need can pass while the check runs: nothing is said then.
+ * @returns Whether the failure is a module's, which this answers; false for any other.
  */
-export async function tmPressFailure(injector: Injector, error: unknown): Promise<boolean> {
+export async function tmPressFailure(injector: Injector, error: unknown, need?: TmLostNeed): Promise<boolean> {
   if (!tmIsChunkError(error)) {
     return false;
   }
-  if ((await tmChunkFailure(injector, error)) === 'client-outdated') {
+  const kind = await tmChunkFailure(injector, error, 'lazy', need);
+  if (need?.wanted() === false) {
+    return true;
+  }
+  if (kind === 'client-outdated') {
     (await injector.get(TM_UPDATES_LOAD)())?.ɵtmUpdateToast(injector);
     return true;
   }
   const text = (key: string): string => injector.get(TmLocalization).ɵtext(`tm.errors.${key}`)();
-  // The retry runs once the toast has closed: showing the same key from its action would close the new one with it.
-  const run = (): void => queueMicrotask(() => tmRetryInPlace(injector, error, (reason) => show(reason())));
   const show = (title: string, detail?: string): unknown =>
-    injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action: { label: text('retry'), run } });
+    tmPressToast(injector, title, detail, () => tmRetryInPlace(injector, error, (reason) => show(reason())));
   if (navigator.onLine && tmReloadSafety(injector) !== 'safe') {
     show(text('reloadBlocked'));
   } else {
     show(text('offline.title'), text('offline.retry'));
   }
   return true;
+}
+
+/**
+ * The toast of a press whose code or files did not load, with Try again.
+ *
+ * @param injector - An injector of the app.
+ * @param title - What did not load, or why.
+ * @param detail - What the user can do.
+ * @param retry - What Try again does.
+ * @returns The toast.
+ */
+export function tmPressToast(injector: Injector, title: string, detail: string | undefined, retry: () => void): TmToastRef {
+  // The retry runs once the toast has closed: showing the same key from its action would close the new one with it.
+  const action = { label: injector.get(TmLocalization).ɵtext('tm.errors.retry')(), run: () => queueMicrotask(retry) };
+  return injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action });
 }

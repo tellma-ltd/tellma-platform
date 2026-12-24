@@ -23,7 +23,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { TM_API_HOST } from '../api/tm-api-host';
 import { ɵTM_APP_CONFIG, type TmLanguageDefinition, type TmStringTree } from '../app/tm-app-config';
-import { tmPressFailure } from '../app/tm-chunk-recovery';
+import { tmPressFailure, type TmLostNeed } from '../app/tm-chunk-recovery';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmLoadOnce } from '../app/tm-load-once';
 import { tmReimport } from '../app/tm-reimport';
@@ -48,7 +48,7 @@ import {
   tmResolveRegion,
   tmSwitchLanguages,
 } from './tm-locale-resolution';
-import type { TmLocaleMember, TmLocaleQueue, TmLocaleSave, TmLocaleStored, TmLocaleWrite } from './tm-locale-write';
+import type { TmLocaleQueue, TmLocaleSave, TmLocaleStored, TmLocaleWrite } from './tm-locale-write';
 import { tmUseStringsLoader } from './tm-with-strings';
 
 // The localization service (spec 0024 §7.1–§7.4, §7.7): the active language,
@@ -78,8 +78,11 @@ import { tmUseStringsLoader } from './tm-with-strings';
 // When they do, the app stays whole in its previous language, and a chunk of
 // its own decides what follows (tm-switch-failure.ts): the document loads
 // again once where that may help and loses nothing, and else the user is told,
-// if the user picked the language here. A switch the user made that failed is
-// kept in the tab's session storage, and the next document makes it as it starts.
+// if the user picked the language here. The pick knows from the press on who
+// made it where, and whether it is still the latest: once it is not, its
+// failure ends in silence. It is in the tab's session storage only while the
+// document reloads for it. The next document takes it from there at once and
+// makes it a last time as it starts, which never reloads by itself.
 
 /**
  * A change of the user's language and regional formats, as the Language &
@@ -99,7 +102,15 @@ export interface TmLocaleChange {
   readonly digits?: TmDigitStyle | null;
 }
 
-/** The session storage key of the user's switch that failed, until the tab's next document or next switch takes it. */
+/** A change of the locale the user made here, from the press until it applies or another replaces it. */
+export interface TmLocalePick extends TmLostNeed {
+  /** What it changes. */
+  readonly change: TmLocaleChange;
+  /** Stores it for the document of a reload, which makes it as it starts. */
+  readonly keep: () => void;
+}
+
+/** The session storage key of a pick while the document reloads for it. */
 export const TM_SWITCH_KEY = 'tm.switch';
 
 /** Angular's development-mode flag, which a production build defines as false. */
@@ -147,21 +158,23 @@ export class TmLocalization {
   // The services that reach the router are resolved at first use: the
   // router's own title strategy reads this service, so its construction
   // must not need the router.
-  readonly #lazy: { launch?: TmLaunchCache; refresher?: TmCacheRefresher; telemetry?: TmTelemetry } = {};
+  #launchCache: TmLaunchCache | undefined;
+  #cacheRefresher: TmCacheRefresher | undefined;
+  #events: TmTelemetry | undefined;
 
   /** The launch documents. */
   get #launch(): TmLaunchCache {
-    return (this.#lazy.launch ??= this.#injector.get(TmLaunchCache));
+    return (this.#launchCache ??= this.#injector.get(TmLaunchCache));
   }
 
   /** The cache refresher, which knows the routed tenant. */
   get #refresher(): TmCacheRefresher {
-    return (this.#lazy.refresher ??= this.#injector.get(TmCacheRefresher));
+    return (this.#cacheRefresher ??= this.#injector.get(TmCacheRefresher));
   }
 
   /** The telemetry. */
   get #telemetry(): TmTelemetry {
-    return (this.#lazy.telemetry ??= this.#injector.get(TmTelemetry));
+    return (this.#events ??= this.#injector.get(TmTelemetry));
   }
 
   /** The offered languages' codes; the first is the distribution's default. */
@@ -209,8 +222,14 @@ export class TmLocalization {
   /** The tab's session storage. */
   readonly #tab = inject(TM_SESSION_HOST).sessionStorage;
 
-  /** The user's switch that failed in the tab's last document, and who made it where, until this one makes it. */
-  #failed = tmParseJsonObject(tmReadItem(this.#tab, TM_SWITCH_KEY)) as { readonly at: string; readonly change: TmLocaleChange } | null;
+  /** The pick the tab's last document reloaded for, and who made it where, until this one makes it. */
+  #kept = tmParseJsonObject(tmReadItem(this.#tab, TM_SWITCH_KEY)) as { readonly at: string; readonly change: TmLocaleChange } | null;
+
+  /** The user's latest pick, until it applies; one that failed stays until another replaces it. Internal: tm-switch-failure.ts reads it. */
+  readonly ɵpick = signal<TmLocalePick | null>(null);
+
+  /** How many picks have failed here. Internal: a field that shows a pick before it applies goes back to what is in force as this moves. */
+  readonly ɵfailures = signal(0);
 
   /** The keys whose missing message was reported, so each is reported once. */
   readonly #missing = new Set<string>();
@@ -232,28 +251,19 @@ export class TmLocalization {
 
   /** The user's stored preferences in the routed tenant; empty outside one. */
   readonly #stored = computed<TmLocaleStored>(() => {
-    if (this.#tenantId() === null || this.#settings() === undefined) {
+    if (!this.#settings()) {
       return {};
     }
     const user = this.#launch.docs.me()?.user;
-    const stored: Partial<Record<TmLocaleMember, string>> = {};
-    for (const member of Object.keys(TM_LOCALE_FIELDS) as TmLocaleMember[]) {
-      const value = user?.[TM_LOCALE_FIELDS[member]];
-      if (value !== undefined) {
-        stored[member] = value;
-      }
-    }
-    return stored;
+    const fields = Object.entries(TM_LOCALE_FIELDS).map(([member, field]) => [member, user?.[field]]);
+    return Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as TmLocaleStored;
   });
 
   /** The user's effective preferences in the routed tenant: the stored ones under the latest choices that stand. */
   readonly #preferences = computed<TmLocaleStored>(() => {
     const tenantId = this.#tenantId();
     const writer = this.#writer();
-    if (tenantId === null || this.#settings() === undefined || writer === undefined) {
-      return this.#stored();
-    }
-    return writer.overlay(tenantId, this.#stored());
+    return tenantId !== null && this.#settings() && writer ? writer.overlay(tenantId, this.#stored()) : this.#stored();
   });
 
   /** The language the inputs resolve to, whether or not its strings have loaded. */
@@ -296,16 +306,13 @@ export class TmLocalization {
 
   /** The region of the regional formats, such as `SA`; empty before the client metadata loads. */
   readonly region: Signal<string> = computed(() => {
-    const settings = this.#settings();
-    const candidates = settings === undefined ? [] : [this.#preferences().region, settings.region];
-    return tmResolveRegion(this.#languageMetadata(), candidates) ?? '';
+    return tmResolveRegion(this.#languageMetadata(), [this.#preferences().region, this.#settings()?.region]) ?? '';
   });
 
   /** The digits of the regional formats; `null` for the region's default. */
-  readonly digits: Signal<TmDigitStyle | null> = computed(() => {
-    const settings = this.#settings();
-    return settings === undefined ? null : ((this.#preferences().digits as TmDigitStyle | undefined) ?? settings.digits ?? null);
-  });
+  readonly digits: Signal<TmDigitStyle | null> = computed(
+    () => (this.#preferences().digits as TmDigitStyle | undefined) ?? this.#settings()?.digits ?? null,
+  );
 
   /** The locale string requests state in `Accept-Language`: the language, region and digits, never the browser check's fallback. */
   readonly #requestLocale = computed(() => {
@@ -339,10 +346,7 @@ export class TmLocalization {
   readonly contentSlot: Signal<1 | 2 | 3> = computed(() => tmContentSlot(this.#language(), this.#contentLanguages()));
 
   /** The display time zone: the user's in a tenant, else the tenant's; the browser's outside a tenant. */
-  readonly timeZone: Signal<string> = computed(() => {
-    const settings = this.#settings();
-    return settings === undefined ? this.#deviceZone() : (this.#preferences().timeZone ?? settings.timeZone);
-  });
+  readonly timeZone: Signal<string> = computed(() => this.#preferences().timeZone ?? this.#settings()?.timeZone ?? this.#deviceZone());
 
   /** The browser's time zone, read again whenever the page shows. */
   readonly deviceTimeZone: Signal<string> = this.#deviceZone.asReadonly();
@@ -392,6 +396,9 @@ export class TmLocalization {
     const switches = this.#bus.messages.subscribe((message) => {
       if (message.type === 'l10n.switched' && typeof message.lang === 'string') {
         this.#bootLang.set(message.lang);
+        // The user's latest choice is that one.
+        this.#kept = null;
+        this.ɵpick.set(null);
       }
     });
 
@@ -411,6 +418,9 @@ export class TmLocalization {
       stops.forEach((stop) => stop());
     });
 
+    // --- The kept pick is this document's alone, whatever becomes of it: a later one, or a copy of the tab, has none ---
+    tmWriteItem(this.#tab, TM_SWITCH_KEY, null);
+
     // --- What the inputs resolve to loads when it is missing; the switch follows the load ---
     effect(() => {
       const language = this.#wantedLanguage();
@@ -426,7 +436,7 @@ export class TmLocalization {
       const writer = this.#writer();
       const tenantId = this.#tenantId();
       const stored = this.#stored();
-      if (writer !== undefined && tenantId !== null && untracked(this.#settings) !== undefined) {
+      if (writer && tenantId !== null && untracked(this.#settings)) {
         untracked(() => writer.release(tenantId, stored));
       }
     });
@@ -449,8 +459,8 @@ export class TmLocalization {
       const language = this.#language();
       const tenantId = this.#tenantId();
       untracked(() => {
-        if (previous !== null && previous.tenantId === tenantId && previous.locale !== locale) {
-          this.#telemetry.event('tm.l10n.locale-changed', { from: previous.locale, to: locale });
+        if (previous?.tenantId === tenantId) {
+          this.#changed('tm.l10n.locale-changed', previous.locale, locale);
         }
         previous = { locale, tenantId };
         if (fellBack && !this.#fellBack.has(language)) {
@@ -497,20 +507,7 @@ export class TmLocalization {
    * @throws Error in development when the language or the calendar is not offered here.
    */
   setLocale(change: TmLocaleChange): void {
-    if (typeof change.language === 'string' && !this.languages().some((language) => language.code === change.language)) {
-      this.#refuse('language', change.language);
-      return;
-    }
-    if (typeof change.calendar === 'string' && !this.calendars().includes(change.calendar)) {
-      this.#refuse('calendar', change.calendar);
-      return;
-    }
-    this.#applying = this.#applying
-      .then(() => this.#apply(change))
-      .catch((error: unknown) => {
-        this.#report(error, 'switch');
-        this.#lost(error, change);
-      });
+    this.#make(change);
   }
 
   /**
@@ -609,7 +606,7 @@ export class TmLocalization {
    * calendar's entry point, once the store's boot step has filled the launch
    * documents. Internal: the startup sequence awaits it before the first
    * render, so a cached calendar or language never flashes another first. A
-   * switch that failed in the tab's last document is made first. A
+   * pick the tab's last document reloaded for is made first. A
    * load that fails leaves the boot language or `gc` in place. An app torn
    * down before its launch documents arrived loads nothing. When both are in
    * memory already it returns `null`, so the route host can create a page in
@@ -617,21 +614,20 @@ export class TmLocalization {
    *
    * @returns A promise that settles once both loads have, or `null` when nothing is left to load or the app was torn down.
    */
-  ɵready(): Promise<void> | null {
+  ɵready(): Promise<unknown> | null {
     // A torn-down app reads none of its signals: their sources reach its destroyed injector.
     if (this.#destroyed) {
       return null;
     }
-    // The last document's switch waits for the tenant's settings, without which it would not be saved.
-    const failed = this.#failed;
-    if (failed && (this.#tenantId() === null || this.#settings())) {
-      this.#failed = null;
-      // One made in another place, which may offer other languages, was left behind with it; another user's is not this one's.
-      if (failed.at === this.#place()) {
-        this.setLocale(failed.change);
-        return this.#applying.then(() => this.ɵready() ?? undefined);
+    // The last document's pick waits for the tenant's settings, without which it would not be saved.
+    const kept = this.#kept;
+    if (kept && (this.#tenantId() === null || this.#settings())) {
+      this.#kept = null;
+      // One made in another place, or by another user, is not this document's.
+      if (kept.at === this.#place()) {
+        this.#make(kept.change, true);
+        return this.#applying.then(() => this.ɵready());
       }
-      tmWriteItem(this.#tab, TM_SWITCH_KEY, null);
     }
     const language = this.#wantedLanguage();
     const calendar = this.#wantedCalendar();
@@ -639,9 +635,9 @@ export class TmLocalization {
     if (this.#loadedLanguages().has(language) && this.#language() === language && this.#loadedCalendars().has(calendar)) {
       return null;
     }
-    return Promise.allSettled([this.#loadLanguage(language), this.#loadCalendar(calendar)]).then((loads) =>
-      loads.forEach((load) => load.status === 'rejected' && this.#lost(load.reason)),
-    );
+    const asked = performance.now();
+    const lost = (error: unknown): void => this.#lost(error, asked);
+    return Promise.all([this.#loadLanguage(language).catch(lost), this.#loadCalendar(calendar).catch(lost)]);
   }
 
   /**
@@ -655,27 +651,67 @@ export class TmLocalization {
     return this.#requestLocale();
   }
 
+  /**
+   * Makes a pick, which replaces any other, after those made before it; `replay` for one the last document reloaded
+   * for. One not offered here is a development error, except in a replay, as the offer may have changed since.
+   */
+  #make(change: TmLocaleChange, replay = false): void {
+    const { language, calendar } = change;
+    if ((typeof language === 'string' && !this.languages().some(({ code }) => code === language)) || (typeof calendar === 'string' && !this.calendars().includes(calendar))) {
+      // The build folds ngDevMode away, and the message with it.
+      if (typeof ngDevMode !== 'undefined' && ngDevMode && !replay && this.#injector.get(TM_DEV_MODE)()) {
+        const languages = this.languages().map(({ code }) => code);
+        const [what, code, offered] =
+          language && !languages.includes(language) ? ['language', language, languages] : ['calendar', calendar, this.calendars()];
+        throw new Error(`TmLocalization: the ${what} "${code}" is not offered here; offer one of ${offered.join(', ')}.`);
+      }
+      return;
+    }
+    const at = this.#place();
+    const here = (): boolean => this.#place() === at;
+    const pick: TmLocalePick = {
+      change,
+      replay,
+      wanted: () => this.ɵpick() === pick && here(),
+      keep: () => tmWriteItem(this.#tab, TM_SWITCH_KEY, { at, change }),
+    };
+    this.#kept = null;
+    this.ɵpick.set(pick);
+    // A reload already on its way takes the latest pick over.
+    if (tmReadItem(this.#tab, TM_SWITCH_KEY)) {
+      pick.keep();
+    }
+    this.#applying = this.#applying
+      // One that waited behind another while the user left the place is not for the next one.
+      .then(() => (here() ? this.#apply(change) : undefined))
+      .then(
+        () => void (this.ɵpick() === pick && this.ɵpick.set(null)),
+        (error: unknown) => {
+          this.#report(error, 'switch');
+          this.ɵfailures.update((count) => count + 1);
+          this.#lost(error, pick);
+        },
+      );
+  }
+
   /** Applies a change: the loads, then every member in one pass, then the boot record and the write. */
   async #apply(change: TmLocaleChange): Promise<void> {
     this.#forgetLost();
-    // The latest switch is the one the user wants.
-    tmWriteItem(this.#tab, TM_SWITCH_KEY, null);
     const tenantId = this.#tenantId();
     const settings = this.#settings();
-    const inTenant = tenantId !== null && settings !== undefined;
 
     // --- 1. Load: nothing changes until the language's strings, the calendar and the writer arrive ---
     const primary = tmOfferedLanguage(this.#offered, settings?.languages[0]?.code) ?? this.#offered[0];
     const language = change.language === undefined ? undefined : (change.language ?? primary);
-    const calendar = !inTenant || change.calendar === undefined ? undefined : (change.calendar ?? settings.calendars[0] ?? 'gc');
+    const calendar = !settings || change.calendar === undefined ? undefined : (change.calendar ?? settings.calendars[0] ?? 'gc');
     const members = Object.entries(change).filter(([, value]) => value !== undefined);
     const [writer] = await Promise.all([
-      inTenant && members.length > 0 ? this.#loadWriter() : undefined,
-      language === undefined ? undefined : this.#loadLanguage(language),
-      calendar === undefined ? undefined : this.#loadCalendar(calendar),
+      settings && members.length > 0 ? this.#loadWriter() : undefined,
+      language && this.#loadLanguage(language),
+      calendar && this.#loadCalendar(calendar),
     ]);
     // A feature first used while the others loaded is part of what switches.
-    if (language !== undefined) {
+    if (language) {
       await this.#loadLanguage(language);
     }
     if (this.#destroyed) {
@@ -683,11 +719,12 @@ export class TmLocalization {
     }
 
     // --- 2. Apply, in one pass: the members, then the document, Transloco and the boot record ---
-    const from = { language: this.#language(), calendar: this.#calendarCode() };
-    if (language !== undefined) {
+    const fromLanguage = this.#language();
+    const fromCalendar = this.#calendarCode();
+    if (language) {
       this.#bootLang.set(language);
     }
-    if (inTenant && writer !== undefined) {
+    if (tenantId !== null && writer) {
       // The queue makes each member's latest choice, which stands over the stored one at once.
       writer.queue(tenantId, Object.fromEntries(members) as TmLocaleQueue, this.#stored());
       this.#writer.set(writer);
@@ -695,14 +732,17 @@ export class TmLocalization {
     this.#applyDocument(this.#language(), this.dir());
 
     // --- 3. Save: the other tabs keep the language; the locale write saves the members ---
-    if (language !== undefined) {
+    if (language) {
       this.#bus.post({ type: 'l10n.switched', lang: this.#language() });
     }
-    if (from.language !== this.#language()) {
-      this.#telemetry.event('tm.l10n.language-changed', { from: from.language, to: this.#language() });
-    }
-    if (from.calendar !== this.#calendarCode()) {
-      this.#telemetry.event('tm.l10n.calendar-changed', { from: from.calendar, to: this.#calendarCode() });
+    this.#changed('tm.l10n.language-changed', fromLanguage, this.#language());
+    this.#changed('tm.l10n.calendar-changed', fromCalendar, this.#calendarCode());
+  }
+
+  /** Reports a member that moved. */
+  #changed(event: string, from: string, to: string): void {
+    if (from !== to) {
+      this.#telemetry.event(event, { from, to });
     }
   }
 
@@ -713,20 +753,20 @@ export class TmLocalization {
     }
   }
 
-  /** Recovers from a load that failed, or tells the user of a switch that did. Without the code for it, a press gets what any press gets. */
-  #lost(error: unknown, change?: TmLocaleChange): void {
+  /**
+   * Recovers from a load that failed, or tells the user of a pick that did. A load nobody picked passes when it was
+   * asked for. Without the code for it, a pick gets what any press gets.
+   */
+  #lost(error: unknown, cause: TmLocalePick | number): void {
     if (!this.#destroyed) {
-      if (change) {
-        tmWriteItem(this.#tab, TM_SWITCH_KEY, { at: this.#place(), change });
-      }
       void TM_SWITCH_FAILURE.load().then(
-        ({ tmSwitchFailure }) => tmSwitchFailure(this.#injector, error, change),
-        (lost: unknown) => change && tmPressFailure(this.#injector, lost),
+        ({ tmSwitchFailure }) => tmSwitchFailure(this.#injector, error, cause),
+        (lost: unknown) => typeof cause !== 'number' && tmPressFailure(this.#injector, lost, cause),
       );
     }
   }
 
-  /** The user and the tenant the app is in, for a switch that only the same user's document of the same place may make. */
+  /** The user and the tenant the app is in: a pick is for the place it was made in alone. */
   #place(): string {
     return `${this.#store.boot.read().sub}/${this.#tenantId()}`;
   }
@@ -810,12 +850,12 @@ export class TmLocalization {
       return Promise.resolve();
     }
     const load = this.#config.calendars?.find((calendar) => calendar.code === code)?.load ?? CALENDAR_LOADERS[code];
-    if (load === undefined) {
-      // The advice is for whoever configures the app, so a production build drops it.
-      const advice = typeof ngDevMode !== 'undefined' && ngDevMode ? "; register it in the app configuration's calendars" : '';
-      return Promise.reject(new Error(`No calendar has the code "${code}"${advice}.`));
-    }
     return this.#once(`calendar:${code}`, async () => {
+      if (!load) {
+        // The advice is for whoever configures the app, so a production build drops it.
+        const advice = typeof ngDevMode !== 'undefined' && ngDevMode ? "; register it in the app configuration's calendars" : '';
+        throw new Error(`No calendar has the code "${code}"${advice}.`);
+      }
       const calendar = await load();
       this.#loadedCalendars.update((loaded) => new Map(loaded).set(code, calendar));
     });
@@ -823,25 +863,13 @@ export class TmLocalization {
 
   /** Runs a load once at a time per key. */
   #once(key: string, load: () => Promise<void>): Promise<void> {
-    let promise = this.#loads.get(key);
-    if (promise === undefined) {
-      promise = load().finally(() => this.#loads.delete(key));
-      this.#loads.set(key, promise);
-    }
+    const promise = this.#loads.get(key) ?? load().finally(() => this.#loads.delete(key));
+    this.#loads.set(key, promise);
     return promise;
   }
 
   /** The definition of an offered language. */
   #definition(code: string): TmLanguageDefinition | undefined {
     return this.#config.languages.find((language) => language.code === code);
-  }
-
-  /** Refuses a switch: a development error, ignored in production. */
-  #refuse(what: 'language' | 'calendar', code: string): void {
-    // The build folds ngDevMode away, and the message with it.
-    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#injector.get(TM_DEV_MODE)()) {
-      const offered = what === 'language' ? this.languages().map((language) => language.code) : this.calendars();
-      throw new Error(`TmLocalization: the ${what} "${code}" is not offered here; offer one of ${offered.join(', ')}.`);
-    }
   }
 }

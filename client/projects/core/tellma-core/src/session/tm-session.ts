@@ -155,11 +155,9 @@ export class TmSession {
       // tab returns to that page.
       hash: returnUrl === current ? location.hash : '',
     });
-    if (stepUp !== undefined) {
-      this.#telemetry.event('tm.session.step-up');
-    }
     let url = tmLoginUrl(returnUrl, this.#host.language() || 'en');
     if (stepUp !== undefined) {
+      this.#telemetry.event('tm.session.step-up');
       // The class and the age the call asked for (spec 0024 §8.3).
       url += `&acr_values=${encodeURIComponent(stepUp.acr)}`;
       if (stepUp.maxAge !== null) {

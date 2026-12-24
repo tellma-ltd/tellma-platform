@@ -205,8 +205,8 @@ export function tmPrintSearchQuery(query: TmSearchQuery, defaults: TmSearchDefau
   if (query.tab && query.tab !== defaults.tab) {
     add('tab', query.tab);
   }
-  const q = query.q === undefined ? '' : tmStripBidiControls(query.q);
-  if (q !== '') {
+  const q = tmStripBidiControls(query.q ?? '');
+  if (q) {
     add('q', q);
   }
   for (const path of Object.keys(query.columnFilters ?? {}).sort(ordinal)) {
@@ -221,7 +221,7 @@ export function tmPrintSearchQuery(query: TmSearchQuery, defaults: TmSearchDefau
   if (query.order) {
     add('order', query.order);
   }
-  if (query.cols && query.cols.length > 0 && !sameList(query.cols, defaults.cols)) {
+  if (query.cols?.length && !sameList(query.cols, defaults.cols)) {
     add('cols', query.cols.join(','));
   }
   if (query.page !== undefined && query.page !== 1) {
@@ -345,7 +345,8 @@ function positive(value: string): number | undefined {
 
 /**
  * Parses a search page's URL into its query state. Parsing is lenient: an
- * invalid parameter is dropped and reported, and the rest stands. A filter
+ * invalid parameter is dropped, and reported in a development build, and the
+ * rest stands. A filter
  * whose Queryex is invalid is kept, since the server reports it; only a
  * malformed `#d=` payload is dropped. Parameters the codec does not own are
  * ignored. `q` comes back without bidi control characters.
@@ -353,7 +354,7 @@ function positive(value: string): number | undefined {
  * @param params - The URL's query parameters.
  * @param hash - The raw `location.hash`, with its `#`, never the router's
  * decoded fragment.
- * @param report - Receives a sentence for each dropped entry.
+ * @param report - Receives a sentence for each dropped entry, in a development build alone.
  * @returns The query state.
  *
  * @example
@@ -402,7 +403,7 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
     if (typeof ngDevMode !== 'undefined' && ngDevMode) {
       report("The '#d=' payload is malformed and was dropped.");
     }
-  } else if (payload !== undefined && payload['filter'] !== '') {
+  } else if (payload?.['filter']) {
     query.filter = payload['filter'] as string;
   }
   return reorder(query);

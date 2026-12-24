@@ -89,14 +89,9 @@ export function tmSwitchLanguages(
   if (contentLanguages === undefined) {
     return offered;
   }
-  const codes: string[] = [];
-  for (const code of contentLanguages) {
-    const match = tmOfferedLanguage(offered, code);
-    if (match !== undefined && !codes.includes(match)) {
-      codes.push(match);
-    }
-  }
-  return codes.includes(active) ? codes : [...codes, active];
+  // A set keeps each language once, where it came first.
+  const matches = contentLanguages.map((code) => tmOfferedLanguage(offered, code)).filter((code) => code !== undefined);
+  return [...new Set([...matches, active])];
 }
 
 /**
@@ -141,10 +136,7 @@ export function tmResolveRegion(
   language: TmLanguageMetadata | undefined,
   candidates: readonly (string | null | undefined)[],
 ): string | undefined {
-  if (language === undefined) {
-    return undefined;
-  }
-  return candidates.find((region): region is string => !!region && language.regions.includes(region)) ?? language.region;
+  return language && (candidates.find((region): region is string => !!region && language.regions.includes(region)) ?? language.region);
 }
 
 /** The default numbering systems of locales, by locale tag. */

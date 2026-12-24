@@ -17,6 +17,7 @@ import {
   tmWarmTenant,
 } from '@tellma/core-testing';
 import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
+import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TM_API_UPDATES, TM_UPDATES_LOAD, type TmApiUpdateCheck } from '../api/tm-api-seams';
 import { TmFakeApiUpdates } from '../api/tm-api.testing.util';
@@ -27,6 +28,7 @@ import { TM_RECOVERY_KEY } from '../boot/tm-script-recovery';
 import { TM_T17, TM_TEST_SUB, tmNavigate, tmRouteTestConfig, tmSettle, tmSettleUntil } from '../routes/tm-app.testing.util';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmFakeSessionHost } from '../session/tm-session.testing.util';
+import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import type { TmMeResult, TmTenantSettingsForClient } from '../state/launch/tm-launch-docs';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_HOST, type TmStoreHost } from '../state/store/tm-store-host';
@@ -52,6 +54,9 @@ class Language {
   /** What the next loads reject with, or `null` for loads that succeed. */
   error: Error | null = null;
 
+  /** Settles the loads when a test lets it; at once when omitted. */
+  hold: Promise<void> | null = null;
+
   /** How many times the file was asked for. */
   loads = 0;
 
@@ -68,8 +73,11 @@ class Language {
       dir,
       strings: () => {
         this.loads++;
-        const { error, late } = this;
+        const { error, late, hold } = this;
         this.late = false;
+        if (hold) {
+          return hold.then(() => (error ? Promise.reject(error) : strings));
+        }
         if (error && late) {
           return new Promise((_, reject) => setTimeout(() => reject(error), 50));
         }
@@ -95,6 +103,18 @@ class Tab {
 
   /** What the worker's update check answers. */
   update: TmApiUpdateCheck = 'none';
+
+  /** Holds the update check's answer until a test lets it go; none when `null`. */
+  checking: Promise<void> | null = null;
+
+  /** How many update checks ran. */
+  checks = 0;
+
+  /** Holds the server's sync until a test lets it go; none when `null`. */
+  syncing: Promise<void> | null = null;
+
+  /** The languages tenant 17 offers. */
+  offered: readonly string[] = ['ar', 'en', 'fr'];
 
   /** The user's stored language in tenant 17, or `null` for a user with none, who follows the device's. */
   stored: string | null = 'en';
@@ -168,7 +188,10 @@ class Tab {
         { provide: TmChunkRecovery, useClass: TmChunkRecovery },
         { provide: TM_SESSION_HOST, useValue: this.host },
         { provide: TM_STORE_HOST, useValue: store },
-        { provide: TM_API_UPDATES, useValue: { check: () => Promise.resolve(this.update) } },
+        { provide: TM_API_UPDATES, useValue: { check: () => {
+              this.checks++;
+              return (this.checking ?? Promise.resolve()).then(() => this.update);
+            } } },
         { provide: TM_UPDATES_LOAD, useValue: () => Promise.resolve({ TmUpdates: TmFakeApiUpdates, ɵtmUpdateToast: this.updateToast }) },
       ],
     });
@@ -180,7 +203,7 @@ class Tab {
       const settings: TmTenantSettingsForClient = {
         tenantId: 17,
         names: ['Acme'],
-        languages: ['ar', 'en', 'fr'].map((code) => ({ code, nativeName: code, symbol: code, isRightToLeft: code === 'ar' })),
+        languages: this.offered.map((code) => ({ code, nativeName: code, symbol: code, isRightToLeft: code === 'ar' })),
         calendars: ['gc', 'zz'],
         timeZone: 'Asia/Riyadh',
         region: 'AE',
@@ -198,7 +221,8 @@ class Tab {
         await tmWarmTenant(client, { ...TM_T17, sub: this.sub }, { settings, me, tenant });
       }
       const api = TestBed.inject(TmFakeApi);
-      api.respond('client/sync', { tenant, tags: me.tags, settings, me, staleEntities: [] });
+      const sync = { tenant, tags: me.tags, settings, me, staleEntities: [] };
+      api.respond('client/sync', () => (this.syncing ?? Promise.resolve()).then(() => sync));
       api.respond('users/me/locale', { modifiedAt: '2026-11-02T00:00:00.0000000+00:00', preferencesTag: 'P2' });
       warmed();
       await status.donePromise;
@@ -213,6 +237,12 @@ class Tab {
       history.replaceState(history.state, '', address);
     }
     return TestBed.inject(TmLocalization);
+  }
+
+  /** Has the tab's last recovery reload run long enough ago for another to be allowed. */
+  forgive(): void {
+    const mark = JSON.parse(this.host.sessionStorage.getItem(TM_RECOVERY_KEY)!) as { at: number };
+    this.host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ ...mark, at: mark.at - 3_600_000 }));
   }
 
   /** Has a recovery reload run a moment ago in the tab, so that no other may. */
@@ -237,6 +267,19 @@ async function press(button = '.tm-toast__action'): Promise<void> {
   await tmSettle();
 }
 
+/** Something a test holds back: a promise, and what lets it go. */
+function held(): { readonly until: Promise<void>; readonly release: () => Promise<void> } {
+  let resolve!: () => void;
+  const until = new Promise<void>((done) => (resolve = done));
+  return {
+    until,
+    release: () => {
+      resolve();
+      return tmSettle();
+    },
+  };
+}
+
 /** Picks a language whose load fails, and waits for what follows. */
 async function pick(l10n: TmLocalization, code: string): Promise<void> {
   l10n.setLanguage(code);
@@ -251,6 +294,8 @@ describe('a language that did not load', () => {
 
   beforeEach(() => {
     tab = new Tab();
+    // The specs share one page, which another may have used.
+    vi.spyOn(navigator, 'userActivation', 'get').mockReturnValue({ hasBeenActive: false, isActive: false });
   });
 
   afterEach(() => {
@@ -342,9 +387,11 @@ describe('a language that did not load', () => {
       const l10n = await tab.start('/17');
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
+      // However long the file took to fail: the guard of 30 s is not what ends it.
+      tab.forgive();
       const next = await tab.start('/17');
       expect(next.language()).toBe('en');
-      expect(tab.host.reloads).toBe(1);
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, null]);
       expect(toasts()).toEqual([expect.stringContaining("Couldn't load Arabic Check your connection, then try again. Try again")]);
     });
 
@@ -444,8 +491,8 @@ describe('a language that did not load', () => {
       await pick(l10n, 'ar');
       expect(tab.updateToast).toHaveBeenCalledTimes(1);
       expect([toasts(), tab.host.reloads]).toEqual([[], 0]);
-      // Its Reload lands in the language picked.
-      expect(tab.kept()).toEqual({ language: 'ar' });
+      // Its Reload is the update's to time, and comes in the language the app is in.
+      expect(tab.kept()).toBeNull();
     });
 
     it('names the language in the language the app is in', async () => {
@@ -464,6 +511,16 @@ describe('a language that did not load', () => {
       l10n.setLocale({ language: null });
       await tmSettle();
       expect(toasts()).toEqual([expect.stringContaining("Couldn't load Arabic")]);
+    });
+
+    it('reloads on Try again however recent the last reload, into the language picked', async () => {
+      const l10n = await tab.start('/17');
+      tab.spend();
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      expect([tab.host.reloads, toasts()]).toEqual([0, [expect.stringContaining("Couldn't load Arabic")]]);
+      await press();
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
     });
 
     it('takes the message away once the user picks a language that loads, and forgets the one that did not', async () => {
@@ -486,14 +543,215 @@ describe('a language that did not load', () => {
       expect([toasts(), tab.kept()]).toEqual([[], null]);
     });
 
-    it('forgets the pick once the user closes the message', async () => {
+    it('keeps nothing for a later document, while the message stands or once the user closes it', async () => {
       const l10n = await tab.start();
       tab.spend();
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
-      expect(tab.kept()).toEqual({ language: 'ar' });
+      // Nor does the message keep it for a reload that comes for another reason.
+      expect([toasts().length, tab.kept()]).toEqual([1, null]);
       await press('.tm-toast__close');
       expect([toasts(), tab.kept()]).toEqual([[], null]);
+    });
+
+    it('lets the latest pick stand when the first one fails behind it, while that one still loads', async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      const french = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      tab.french.hold = french.until;
+      await pick(l10n, 'fr');
+      await check.release();
+      expect([l10n.language(), tab.host.reloads, toasts(), tab.kept()]).toEqual(['en', 0, [], null]);
+      await french.release();
+      expect([l10n.language(), tab.host.reloads, toasts(), tab.kept()]).toEqual(['fr', 0, [], null]);
+    });
+
+    it('takes over the latest pick when the user makes another while the document is already reloading', async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
+      tab.french.hold = new Promise(() => undefined);
+      await pick(l10n, 'fr');
+
+      tab.arabic.error = null;
+      tab.french.hold = null;
+      expect((await tab.start('/17')).language()).toBe('fr');
+    });
+
+    it('says nothing of a pick the user took back by picking the active language again', async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      await pick(l10n, 'en');
+      await check.release();
+      expect([l10n.language(), tab.host.reloads, toasts(), tab.kept()]).toEqual(['en', 0, [], null]);
+
+      // Nor does the message stay for it.
+      tab.spend();
+      tab.checking = null;
+      await pick(l10n, 'ar');
+      expect(toasts()).toHaveLength(1);
+      await pick(l10n, 'en');
+      expect(toasts()).toEqual([]);
+    });
+
+    it('is not stored once another has replaced it, even when something else makes the document reload', async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      await pick(l10n, 'fr');
+      expect(TestBed.inject(TmChunkRecovery).reload(LOST, 'lazy')).toBe(true);
+      await check.release();
+      expect([l10n.language(), tab.kept()]).toEqual(['fr', null]);
+    });
+
+    it('does not reload over a time zone picked just after the language', async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      l10n.setLocale({ timeZone: 'Asia/Dubai' });
+      await tmSettle();
+      await check.release();
+      expect([l10n.timeZone(), tab.host.reloads, tab.kept()]).toEqual(['Asia/Dubai', 0, null]);
+    });
+
+    it('never shows a message, not even for a moment, for a pick the user has replaced', async () => {
+      const l10n = await tab.start('/17');
+      const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
+      const check = held();
+      tab.checking = check.until;
+      tab.spend();
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      await pick(l10n, 'fr');
+      await check.release();
+      expect([l10n.language(), show.mock.calls]).toEqual(['fr', []]);
+    });
+
+    it("shows no update's toast for a pick the user has replaced", async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      tab.checking = check.until;
+      tab.update = 'ready';
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      await pick(l10n, 'fr');
+      await check.release();
+      expect(tab.updateToast).not.toHaveBeenCalled();
+      expect([l10n.language(), toasts()]).toEqual(['fr', []]);
+    });
+
+    it("gives way to another tab's later switch", async () => {
+      const l10n = await tab.start();
+      const check = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      TestBed.inject(TmFakeTabBus).receive({ type: 'l10n.switched', lang: 'fr' });
+      await tmSettle();
+      await check.release();
+      expect([l10n.language(), tab.host.reloads, toasts()]).toEqual(['fr', 0, []]);
+    });
+
+    it('ends in silence when its file fails only after the user has left the tenant', async () => {
+      const l10n = await tab.start('/17');
+      const file = held();
+      tab.arabic.error = LOST;
+      tab.arabic.hold = file.until;
+      await pick(l10n, 'ar');
+      await tab.navigate('/tenants');
+      await file.release();
+      expect([l10n.language(), tab.host.reloads, toasts(), tab.kept()]).toEqual(['en', 0, [], null]);
+    });
+
+    it('does not make a pick that waited behind another while the user left the tenant', async () => {
+      const l10n = await tab.start('/17');
+      const file = held();
+      tab.arabic.hold = file.until;
+      await pick(l10n, 'ar');
+      await pick(l10n, 'fr');
+      await tab.navigate('/tenants');
+      const loads = tab.french.loads;
+      await file.release();
+      expect([l10n.language(), tab.french.loads]).toEqual(['ar', loads]);
+    });
+
+    it('keeps the pick only for the document of the reload: one more finds none, even where that one could not make it', async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      expect(tab.kept()).toEqual({ language: 'ar' });
+      // The tenant's settings never come, so the pick waits; storage holds it no more.
+      tab.warm = false;
+      tab.syncing = new Promise(() => undefined);
+      const next = await tab.start('/17');
+      expect([next.language(), tab.kept()]).toEqual(['en', null]);
+    });
+
+    it("replaces a pick that waits for the tenant's settings with the one the user makes meanwhile", async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      tab.arabic.error = null;
+      tab.warm = false;
+      const settings = held();
+      tab.syncing = settings.until;
+      const next = await tab.start('/17');
+      const loads = tab.arabic.loads;
+      await pick(next, 'fr');
+      expect(next.language()).toBe('fr');
+      await settings.release();
+      await tmSettleUntil(() => TestBed.inject(TmLaunchCache).docs.settings() !== undefined);
+      await tmSettle();
+      expect([next.language(), tab.arabic.loads]).toEqual(['en', loads]);
+    });
+
+    it("drops a pick that waits for the tenant's settings once another tab switches", async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      tab.arabic.error = null;
+      tab.warm = false;
+      const settings = held();
+      tab.syncing = settings.until;
+      const next = await tab.start('/17');
+      const loads = tab.arabic.loads;
+      TestBed.inject(TmFakeTabBus).receive({ type: 'l10n.switched', lang: 'fr' });
+      await settings.release();
+      await tmSettleUntil(() => TestBed.inject(TmLaunchCache).docs.settings() !== undefined);
+      await tmSettle();
+      expect([next.language(), tab.arabic.loads]).toEqual(['en', loads]);
+    });
+
+    it('drops, without a word, a pick the tenant no longer offers', async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      tab.arabic.error = null;
+      tab.offered = ['en', 'fr'];
+      const next = await tab.start('/17');
+      expect([next.language(), tab.kept(), toasts()]).toEqual(['en', null, []]);
+    });
+
+    it("shows the update service's toast, and never reloads, when the next document finds a newer version", async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      tab.forgive();
+      tab.update = 'ready';
+      await tab.start('/17');
+      expect(tab.updateToast).toHaveBeenCalledTimes(1);
+      expect([tab.host.reloads, toasts()]).toEqual([1, []]);
     });
 
     describe("when the message's own code is lost too", () => {
@@ -511,7 +769,7 @@ describe('a language that did not load', () => {
         expect((await tab.start('/17')).language()).toBe('ar');
       });
 
-      it('still answers the press, with what the app has loaded already, and Try again reloads into the language picked', async () => {
+      it('still answers the press, with what the app has loaded already, and Try again reloads', async () => {
         const l10n = await tab.start();
         tab.spend();
         // Not even a failure that is no module goes without a word.
@@ -519,7 +777,7 @@ describe('a language that did not load', () => {
         await pick(l10n, 'ar');
         expect(toasts()).toEqual([expect.stringContaining("You're offline Check your connection, then try again. Try again")]);
         await press();
-        expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
+        expect([tab.host.reloads, tab.kept()]).toEqual([1, null]);
       });
     });
   });
@@ -531,7 +789,89 @@ describe('a language that did not load', () => {
     expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([1, { calendar: 'zz' }, []]);
   });
 
+  it('says nothing of a calendar the user has replaced', async () => {
+    const l10n = await tab.start('/17');
+    const check = held();
+    tab.checking = check.until;
+    l10n.setCalendar('zz');
+    await tmSettle();
+    l10n.setCalendar('gc');
+    await tmSettle();
+    await check.release();
+    expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([0, null, []]);
+  });
+
   describe('that nobody picked here', () => {
+    it('never reloads once the user has pressed or typed since the load was asked for, and asks again at the next navigation', async () => {
+      tab.stored = 'ar';
+      tab.spend();
+      tab.arabic.error = LOST;
+      const l10n = await tab.start('/17');
+      expect(tab.host.reloads).toBe(0);
+
+      for (const input of [new PointerEvent('pointerdown', { bubbles: true }), new KeyboardEvent('keydown', { key: 'a', bubbles: true })]) {
+        tab.forgive();
+        const check = held();
+        tab.checking = check.until;
+        await tab.navigate(input instanceof KeyboardEvent ? '/17/credit-review' : '/17');
+        document.body.dispatchEvent(input);
+        await check.release();
+        expect([l10n.language(), tab.host.reloads, toasts()]).toEqual(['en', 0, []]);
+      }
+
+      tab.checking = null;
+      await tab.navigate('/17');
+      expect([tab.host.reloads, toasts()]).toEqual([1, []]);
+    });
+
+    it('never reloads at the first loss of a page the user has used already, as nothing says when', async () => {
+      tab.stored = null;
+      await tab.start('/17');
+      vi.spyOn(navigator, 'userActivation', 'get').mockReturnValue({ hasBeenActive: true, isActive: false });
+      tab.arabic.error = LOST;
+      TestBed.inject(TmFakeTabBus).receive({ type: 'l10n.switched', lang: 'ar' });
+      await tab.navigate('/17/credit-review');
+      expect([tab.host.reloads, toasts()]).toEqual([0, []]);
+
+      // From here on the app knows, and the next navigation asks again.
+      await tab.navigate('/17');
+      expect([tab.host.reloads, toasts()]).toEqual([1, []]);
+    });
+
+    it('may reload again once the pick the user made has applied', async () => {
+      tab.stored = 'ar';
+      const l10n = await tab.start();
+      await pick(l10n, 'fr');
+      expect(l10n.language()).toBe('fr');
+      tab.arabic.error = LOST;
+      await tab.navigate('/17');
+      await tab.navigate('/17/credit-review');
+      expect([tab.host.reloads, toasts()]).toEqual([1, []]);
+    });
+
+    it("never reloads over the user's own pick", async () => {
+      tab.stored = 'ar';
+      tab.spend();
+      tab.arabic.error = LOST;
+      const l10n = await tab.start('/17');
+      tab.forgive();
+      const french = held();
+      tab.french.hold = french.until;
+      await pick(l10n, 'fr');
+      await tab.navigate('/17/credit-review');
+      expect(tab.host.reloads).toBe(0);
+      await french.release();
+      expect([l10n.language(), tab.host.reloads]).toEqual(['fr', 0]);
+    });
+
+    it('asks the worker nothing about a file that is no module, for which no reload can come', async () => {
+      tab.stored = 'ar';
+      tab.arabic.error = new Error('The server answered 503.');
+      await tab.start('/17');
+      await tab.navigate('/17/credit-review');
+      expect([tab.checks, tab.host.reloads, toasts()]).toEqual([0, 0, []]);
+    });
+
     it("says nothing for another tab's switch, reports the loss, and loads the document again once at the next navigation", async () => {
       tab.stored = null;
       const l10n = await tab.start('/17');
