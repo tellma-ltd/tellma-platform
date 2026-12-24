@@ -18,8 +18,7 @@ import { TmConfirmHarness, TmModalHarness } from '@tellma/core-ui-testing';
 import { provideTellmaIcons, type TmIconSource } from '@tellma/core-ui/icon';
 import { ɵtmModalsUnsaved } from '@tellma/core-ui/overlay';
 import { TmToasts } from '@tellma/core-ui/toast';
-import type {} from '@vitest/browser-playwright';
-import { cdp, page } from 'vitest/browser';
+import { page } from 'vitest/browser';
 
 import { TmAttention } from './tm-attention';
 import { TM_ATTENTION_PANELS_LOAD } from './tm-attention-buttons';
