@@ -1219,8 +1219,10 @@ declare class TmDrafts {
 - **Quota.** A `QuotaExceededError` (about 5 MB per tab) deletes this tab's oldest other drafts and
   retries once. If that fails, the draft lives in memory only, with `tm.drafts.quota-exceeded`.
 - **Session storage holds** drafts, the sign-in mark `tm.login` (spec 0024 §4.2), the recovery
-  reload's guard (spec 0024 §4.4) and a session end not yet reported (spec 0024 §8.4), and nothing
-  else.
+  reload's guard (spec 0024 §4.4), a session end not yet reported (spec 0024 §8.4) and
+  `tm.switch`, and nothing else. `tm.switch` holds the pick of a language or a calendar that the
+  document reloads for, with any other change of the locale that has not applied yet. It is there only
+  during that reload: written in its turn, removed as the next document starts (spec 0024 §7.3).
 
 ## 12. Tree expansion memory
 
