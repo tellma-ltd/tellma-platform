@@ -10,7 +10,7 @@ jobs:
   probe:
     if: github.ref == 'refs/heads/pc/PC-FB67'
     name: probe (${{ matrix.setting }} ${{ matrix.shard }})
-    timeout-minutes: 25
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -35,7 +35,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install browsers
         timeout-minutes: 10
-        run: bash eng/playwright-browsers/install-browsers.sh firefox -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
+        run: bash eng/playwright-browsers/install-browsers.sh chromium firefox -- distributions/acme/test/Tellma.Distro.Acme.E2E/node_modules/.bin/playwright
       - name: Publish the Acme web host
         run: dotnet publish distributions/acme/src/Tellma.Distro.Acme.Web -c Release -o "${{ runner.temp }}/acme-web"
       - name: Probe
@@ -45,7 +45,7 @@ jobs:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
           PROBE_SHIPPED: ${{ matrix.setting == 'shipped' && '1' || '' }}
-          PROBE_SECONDS: 600
+          PROBE_SECONDS: 540
           DEBUG: pw:browser
         run: |
           python3 -I distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/zz-probe-browser.py "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox)/omni.ja"
