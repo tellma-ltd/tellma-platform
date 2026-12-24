@@ -47,7 +47,7 @@ export interface TmLostNeed {
   readonly wanted: () => boolean;
   /** Whether a reload has answered this loss already, so that no other follows by itself. */
   readonly replay?: boolean;
-  /** Stores what the next document takes over, in the turn of the reload. */
+  /** Stores what is still wanted for the next document, in the turn of the reload. */
   readonly keep?: () => void;
 }
 
@@ -176,14 +176,12 @@ export async function tmChunkFailure(
     update === 'none' ||
     (update === 'unreachable' && lost && nav.onLine && !!nav.serviceWorker?.controller && (await injector.get(TmApiOnline).reach()));
   // Asked last, as the check takes its time.
-  const needed = !need || (!need.replay && need.wanted());
+  const needed = !need?.replay && need?.wanted() !== false;
   if (!injector.get(TmChunkRecovery).reload(error, eligible && needed && kind)) {
     return 'offline';
   }
-  if (needed) {
-    // The document lives until this turn ends.
-    need?.keep?.();
-  }
+  // The document lives until this turn ends.
+  need?.keep?.();
   return TM_NEVER;
 }
 

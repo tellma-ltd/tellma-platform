@@ -33,6 +33,7 @@ import type { TmMeResult, TmTenantSettingsForClient } from '../state/launch/tm-l
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TM_STORE_HOST, type TmStoreHost } from '../state/store/tm-store-host';
 import { tmEnglish } from './tm-english';
+import { TmLocaleWrite } from './tm-locale-write';
 import { TM_SWITCH_FAILURE, TM_SWITCH_KEY, TmLocalization } from './tm-localization';
 
 // A language whose files are lost, in a whole app over a fake browser: what
@@ -122,6 +123,9 @@ class Tab {
   /** The user signed in. */
   sub = TM_TEST_SUB;
 
+  /** Whether the code that saves a change is lost. */
+  saverLost = false;
+
   /** Whether the device holds tenant 17's documents, as after an earlier visit. */
   warm = true;
 
@@ -159,7 +163,7 @@ class Tab {
     const languages = [tmEnglish(), this.arabic.definition, this.french.definition];
     const metadata = tmTestMetadata({
       languages: languages.map(({ code, dir }) => ({ code, nativeName: code, dir, region: 'AE', regions: ['AE'], nativeDigits: null })),
-      calendars: ['gc', 'zz'],
+      calendars: ['gc', 'uq'],
     });
     // The Core chunk waits until the tenant's documents are in, as on a warm launch.
     let warmed!: () => void;
@@ -170,8 +174,8 @@ class Tab {
         provideTellma({
           ...base,
           languages,
-          calendars: [{ code: 'zz', load: () => Promise.reject(LOST) }],
-          metadata: { ...base.metadata, core: () => warm.then(() => metadata), strings: { en: () => Promise.resolve({}) } },
+          calendars: [{ code: 'uq', load: () => Promise.reject(LOST) }],
+          metadata: { ...base.metadata, core: () => warm.then(() => metadata), strings: { en: () => Promise.resolve({ Calendar_uq: 'Umm al-Qura' }) } },
         }),
         provideTellmaTesting(),
         provideTellmaStateTesting(),
@@ -188,6 +192,15 @@ class Tab {
         { provide: TmChunkRecovery, useClass: TmChunkRecovery },
         { provide: TM_SESSION_HOST, useValue: this.host },
         { provide: TM_STORE_HOST, useValue: store },
+        {
+          provide: TmLocaleWrite,
+          useFactory: () => {
+            if (this.saverLost) {
+              throw LOST;
+            }
+            return new TmLocaleWrite();
+          },
+        },
         { provide: TM_API_UPDATES, useValue: { check: () => {
               this.checks++;
               return (this.checking ?? Promise.resolve()).then(() => this.update);
@@ -204,7 +217,7 @@ class Tab {
         tenantId: 17,
         names: ['Acme'],
         languages: this.offered.map((code) => ({ code, nativeName: code, symbol: code, isRightToLeft: code === 'ar' })),
-        calendars: ['gc', 'zz'],
+        calendars: ['gc', 'uq'],
         timeZone: 'Asia/Riyadh',
         region: 'AE',
         entries: {},
@@ -250,9 +263,17 @@ class Tab {
     this.host.sessionStorage.setItem(TM_RECOVERY_KEY, JSON.stringify({ at: Date.now(), kind: 'lazy', sent: true }));
   }
 
-  /** The switch the tab's next document is to make, or `null`. */
+  /** The changes the tab's next document is to make, or `null`. */
   kept(): unknown {
-    return (JSON.parse(this.host.sessionStorage.getItem(TM_SWITCH_KEY) ?? 'null') as { change?: unknown } | null)?.change ?? null;
+    return (JSON.parse(this.host.sessionStorage.getItem(TM_SWITCH_KEY) ?? 'null') as { changes?: unknown } | null)?.changes ?? null;
+  }
+
+  /** The members of the locale the running document has saved, one entry for each request. */
+  saved(): readonly unknown[] {
+    return TestBed.inject(TmFakeApi)
+      .calls()
+      .filter((call) => call.route === 'users/me/locale')
+      .map((call) => call.body);
   }
 }
 
@@ -327,27 +348,19 @@ describe('a language that did not load', () => {
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
       expect(tab.host.reloads).toBe(1);
-      expect(TestBed.inject(TmFakeApi).calls().some((call) => call.route === 'users/me/locale')).toBe(false);
+      expect(tab.saved()).toEqual([]);
 
       tab.arabic.error = null;
       const next = await tab.start('/17');
       expect(next.language()).toBe('ar');
-      expect(next.localeSave()).toBe('saving');
-      await vi.waitFor(() =>
-        expect(
-          TestBed.inject(TmFakeApi)
-            .calls()
-            .filter((call) => call.route === 'users/me/locale')
-            .map((call) => call.body),
-        ).toEqual([{ language: 'ar' }]),
-      );
+      await vi.waitFor(() => expect(tab.saved()).toEqual([{ language: 'ar' }]));
     });
 
     it('drops the pick in a document of another place than the one it was made in', async () => {
       const l10n = await tab.start('/17');
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
-      expect(tab.kept()).toEqual({ language: 'ar' });
+      expect(tab.kept()).toEqual([{ language: 'ar' }]);
       tab.arabic.error = null;
       const next = await tab.start('/tenants');
       expect([next.language(), tab.kept()]).toEqual(['en', null]);
@@ -379,7 +392,8 @@ describe('a language that did not load', () => {
       tab.arabic.error = null;
       tab.warm = false;
       const next = await tab.start('/17');
-      await tmSettleUntil(() => next.localeSave() === 'saving');
+      // The save starts here, and may have landed by the time the test looks.
+      await tmSettleUntil(() => next.localeSave() !== 'idle');
       expect([next.language(), tab.kept()]).toEqual(['ar', null]);
     });
 
@@ -415,7 +429,7 @@ describe('a language that did not load', () => {
       unsaved = false;
       await press();
       expect([tab.host.reloads, toasts()]).toEqual([1, []]);
-      expect(tab.kept()).toEqual({ language: 'ar' });
+      expect(tab.kept()).toEqual([{ language: 'ar' }]);
     });
 
     it('switches in place on Try again where the browser asks for the file again, losing no unsaved work', async () => {
@@ -468,7 +482,7 @@ describe('a language that did not load', () => {
       online.mockReturnValue(true);
       tab.update = 'none';
       await pick(l10n, 'ar');
-      expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, [{ language: 'ar' }]]);
     });
 
     it('never reloads for a file that is no module: the message offers a Try again that loads in place', async () => {
@@ -520,7 +534,7 @@ describe('a language that did not load', () => {
       await pick(l10n, 'ar');
       expect([tab.host.reloads, toasts()]).toEqual([0, [expect.stringContaining("Couldn't load Arabic")]]);
       await press();
-      expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, [{ language: 'ar' }]]);
     });
 
     it('takes the message away once the user picks a language that loads, and forgets the one that did not', async () => {
@@ -573,7 +587,7 @@ describe('a language that did not load', () => {
       const l10n = await tab.start('/17');
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
-      expect([tab.host.reloads, tab.kept()]).toEqual([1, { language: 'ar' }]);
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, [{ language: 'ar' }]]);
       tab.french.hold = new Promise(() => undefined);
       await pick(l10n, 'fr');
 
@@ -610,10 +624,10 @@ describe('a language that did not load', () => {
       await pick(l10n, 'fr');
       expect(TestBed.inject(TmChunkRecovery).reload(LOST, 'lazy')).toBe(true);
       await check.release();
-      expect([l10n.language(), tab.kept()]).toEqual(['fr', null]);
+      expect([l10n.language(), tab.kept()]).toEqual(['fr', []]);
     });
 
-    it('does not reload over a time zone picked just after the language', async () => {
+    it('still reloads for the language when a time zone is picked just after it, which is saved by itself', async () => {
       const l10n = await tab.start('/17');
       const check = held();
       tab.checking = check.until;
@@ -621,8 +635,71 @@ describe('a language that did not load', () => {
       await pick(l10n, 'ar');
       l10n.setLocale({ timeZone: 'Asia/Dubai' });
       await tmSettle();
+      expect(l10n.timeZone()).toBe('Asia/Dubai');
       await check.release();
-      expect([l10n.timeZone(), tab.host.reloads, tab.kept()]).toEqual(['Asia/Dubai', 0, null]);
+      // The time zone is not carried too, or it would be saved twice.
+      expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([1, [{ language: 'ar' }], []]);
+      window.dispatchEvent(new Event('pagehide'));
+      expect(tab.saved()).toEqual([{ timeZone: 'Asia/Dubai' }]);
+    });
+
+    it('keeps the message while the user picks a time zone under it, and Try again still lands in the language', async () => {
+      const l10n = await tab.start('/17');
+      tab.spend();
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      const message = toasts();
+      expect(message).toEqual([expect.stringContaining("Couldn't load Arabic")]);
+      l10n.setLocale({ timeZone: 'Asia/Dubai' });
+      await tmSettle();
+      expect([l10n.timeZone(), toasts()]).toEqual(['Asia/Dubai', message]);
+      await press();
+      expect([tab.host.reloads, tab.kept()]).toEqual([1, [{ language: 'ar' }]]);
+    });
+
+    it('leaves a time zone picked while the document is already reloading to the next one, which makes both and saves each once', async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      l10n.setLocale({ timeZone: 'Asia/Dubai' });
+      await tmSettle();
+      expect(l10n.timeZone()).toBe('Asia/Riyadh');
+      window.dispatchEvent(new Event('pagehide'));
+      expect(tab.saved()).toEqual([]);
+
+      tab.arabic.error = null;
+      const next = await tab.start('/17');
+      expect([next.language(), next.timeZone(), tab.kept()]).toEqual(['ar', 'Asia/Dubai', null]);
+      await vi.waitFor(() => expect(tab.saved()).toEqual([{ language: 'ar', timeZone: 'Asia/Dubai' }]));
+    });
+
+    it('takes the time zone over even where the language is lost again', async () => {
+      const l10n = await tab.start('/17');
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      l10n.setLocale({ timeZone: 'Asia/Dubai' });
+      await tmSettle();
+      const next = await tab.start('/17');
+      expect([next.language(), next.timeZone(), toasts()]).toEqual(['en', 'Asia/Dubai', [expect.stringContaining("Couldn't load Arabic")]]);
+    });
+
+    it('neither loses nor repeats a change that is still waiting as the document reloads', async () => {
+      const l10n = await tab.start('/17');
+      const check = held();
+      tab.checking = check.until;
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      const later = [{ timeZone: 'Asia/Dubai' }, { digits: 'Latin' }, { region: 'AE' }, { timeZone: 'Asia/Aden' }, { digits: 'Native' }] as const;
+      later.forEach((change) => l10n.setLocale(change));
+      await check.release();
+      window.dispatchEvent(new Event('pagehide'));
+      const [first, ...waiting] = tab.kept() as object[];
+      expect(first).toEqual({ language: 'ar' });
+      // The rest have applied here, one after another, and gone out as the page hid.
+      const applied = later.slice(0, later.length - waiting.length);
+      expect(waiting).toEqual(later.slice(applied.length));
+      expect(waiting).not.toHaveLength(0);
+      expect(tab.saved()).toEqual(applied.length > 0 ? [Object.assign({}, ...applied)] : []);
     });
 
     it('never shows a message, not even for a moment, for a pick the user has replaced', async () => {
@@ -663,6 +740,25 @@ describe('a language that did not load', () => {
       expect([l10n.language(), tab.host.reloads, toasts()]).toEqual(['fr', 0, []]);
     });
 
+    it('ends in silence when the app ends while the code of the message still loads', async () => {
+      const l10n = await tab.start();
+      const code = held();
+      const chunk = await TM_SWITCH_FAILURE.load();
+      const answer = vi.fn(chunk.tmSwitchFailure);
+      vi.spyOn(TM_SWITCH_FAILURE, 'load').mockImplementation(() => code.until.then(() => ({ ...chunk, tmSwitchFailure: answer })));
+      const unhandled = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+      window.addEventListener('unhandledrejection', unhandled);
+      onTestFinished(() => window.removeEventListener('unhandledrejection', unhandled));
+      tab.arabic.error = LOST;
+      await pick(l10n, 'ar');
+      TestBed.resetTestingModule();
+      await code.release();
+      await expect(answer.mock.results[0].value).rejects.toThrow('NG0205');
+      // The browser tells of a rejection nobody handles in a task of its own.
+      await tmSettle();
+      expect(unhandled).not.toHaveBeenCalled();
+    });
+
     it('ends in silence when its file fails only after the user has left the tenant', async () => {
       const l10n = await tab.start('/17');
       const file = held();
@@ -690,7 +786,7 @@ describe('a language that did not load', () => {
       const l10n = await tab.start('/17');
       tab.arabic.error = LOST;
       await pick(l10n, 'ar');
-      expect(tab.kept()).toEqual({ language: 'ar' });
+      expect(tab.kept()).toEqual([{ language: 'ar' }]);
       // The tenant's settings never come, so the pick waits; storage holds it no more.
       tab.warm = false;
       tab.syncing = new Promise(() => undefined);
@@ -782,18 +878,40 @@ describe('a language that did not load', () => {
     });
   });
 
-  it('answers a calendar the user picked that did not load as any other press', async () => {
+  it('does for a calendar what it does for a language: one reload, then a message that names it, and Try again keeps it', async () => {
     const l10n = await tab.start('/17');
-    l10n.setCalendar('zz');
+    l10n.setCalendar('uq');
     await tmSettle();
-    expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([1, { calendar: 'zz' }, []]);
+    expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([1, [{ calendar: 'uq' }], []]);
+
+    await tab.start('/17');
+    expect([tab.host.reloads, toasts()]).toEqual([1, [expect.stringMatching(/^Couldn't load Umm al-Qura Check your connection, then try again\. Try again/)]]);
+    await press();
+    expect([tab.host.reloads, tab.kept()]).toEqual([2, [{ calendar: 'uq' }]]);
+  });
+
+  it('says so, and loses nothing, when the code that saves a time zone is lost', async () => {
+    tab.saverLost = true;
+    tab.spend();
+    let l10n = await tab.start('/17');
+    l10n.setLocale({ timeZone: 'Asia/Dubai' });
+    await tmSettle();
+    expect([tab.host.reloads, toasts()]).toEqual([0, [expect.stringContaining("Couldn't load Language & region Check your connection")]]);
+
+    tab.forgive();
+    l10n = await tab.start('/17');
+    l10n.setLocale({ timeZone: 'Asia/Dubai' });
+    await tmSettle();
+    expect([tab.host.reloads, tab.kept(), toasts()]).toEqual([1, [{ timeZone: 'Asia/Dubai' }], []]);
+    tab.saverLost = false;
+    expect((await tab.start('/17')).timeZone()).toBe('Asia/Dubai');
   });
 
   it('says nothing of a calendar the user has replaced', async () => {
     const l10n = await tab.start('/17');
     const check = held();
     tab.checking = check.until;
-    l10n.setCalendar('zz');
+    l10n.setCalendar('uq');
     await tmSettle();
     l10n.setCalendar('gc');
     await tmSettle();
@@ -809,18 +927,25 @@ describe('a language that did not load', () => {
       const l10n = await tab.start('/17');
       expect(tab.host.reloads).toBe(0);
 
-      for (const input of [new PointerEvent('pointerdown', { bubbles: true }), new KeyboardEvent('keydown', { key: 'a', bubbles: true })]) {
+      const inputs = [
+        { path: '/17/credit-review', input: new PointerEvent('pointerdown', { bubbles: true }) },
+        { path: '/17', input: new KeyboardEvent('keydown', { key: 'a', bubbles: true }) },
+      ];
+      for (const { path, input } of inputs) {
         tab.forgive();
         const check = held();
         tab.checking = check.until;
-        await tab.navigate(input instanceof KeyboardEvent ? '/17/credit-review' : '/17');
+        const checks = tab.checks;
+        await tab.navigate(path);
+        // The load was asked for again and lost, so only the press stands between it and a reload.
+        expect(tab.checks).toBeGreaterThan(checks);
         document.body.dispatchEvent(input);
         await check.release();
         expect([l10n.language(), tab.host.reloads, toasts()]).toEqual(['en', 0, []]);
       }
 
       tab.checking = null;
-      await tab.navigate('/17');
+      await tab.navigate('/17/credit-review');
       expect([tab.host.reloads, toasts()]).toEqual([1, []]);
     });
 
@@ -846,6 +971,19 @@ describe('a language that did not load', () => {
       tab.arabic.error = LOST;
       await tab.navigate('/17');
       await tab.navigate('/17/credit-review');
+      expect([tab.host.reloads, toasts()]).toEqual([1, []]);
+    });
+
+    it('may reload once the user has left the place a failed pick was for', async () => {
+      tab.stored = 'ar';
+      const l10n = await tab.start();
+      tab.spend();
+      tab.french.error = LOST;
+      await pick(l10n, 'fr');
+      expect(toasts()).toHaveLength(1);
+      tab.forgive();
+      tab.arabic.error = LOST;
+      await tab.navigate('/17');
       expect([tab.host.reloads, toasts()]).toEqual([1, []]);
     });
 

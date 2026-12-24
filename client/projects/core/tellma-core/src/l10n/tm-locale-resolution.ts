@@ -36,10 +36,7 @@ export function tmLanguageSubtag(code: string): string {
  * @returns The offered code, or `undefined` when the code names none.
  */
 export function tmOfferedLanguage(offered: readonly string[], code: string | null | undefined): string | undefined {
-  if (!code) {
-    return undefined;
-  }
-  const subtag = tmLanguageSubtag(code);
+  const subtag = code && tmLanguageSubtag(code);
   return offered.find((candidate) => tmLanguageSubtag(candidate) === subtag);
 }
 
@@ -63,12 +60,8 @@ export interface TmLanguageInputs {
  */
 export function tmResolveLanguage(inputs: TmLanguageInputs): string {
   const { offered, bootLang, tenant } = inputs;
-  return (
-    (tenant && tmOfferedLanguage(offered, tenant.preferred)) ??
-    tmOfferedLanguage(offered, bootLang) ??
-    (tenant && tmOfferedLanguage(offered, tenant.contentLanguages[0])) ??
-    offered[0]
-  );
+  const candidates = [tenant?.preferred, bootLang, tenant?.contentLanguages[0], offered[0]];
+  return candidates.map((code) => tmOfferedLanguage(offered, code)).find((code) => code !== undefined)!;
 }
 
 /**
@@ -104,7 +97,7 @@ export function tmSwitchLanguages(
  */
 export function tmContentSlot(language: string, contentLanguages: readonly string[] | undefined): 1 | 2 | 3 {
   const subtag = tmLanguageSubtag(language);
-  const index = (contentLanguages ?? []).findIndex((code) => tmLanguageSubtag(code) === subtag);
+  const index = contentLanguages?.findIndex((code) => tmLanguageSubtag(code) === subtag);
   return index === 1 || index === 2 ? ((index + 1) as 2 | 3) : 1;
 }
 
@@ -117,10 +110,7 @@ export function tmContentSlot(language: string, contentLanguages: readonly strin
  * @returns The code.
  */
 export function tmResolveCalendarCode(calendars: readonly string[] | undefined, preferred: string | null | undefined): string {
-  if (calendars === undefined || calendars.length === 0) {
-    return 'gc';
-  }
-  return preferred && calendars.includes(preferred) ? preferred : calendars[0];
+  return preferred && calendars?.includes(preferred) ? preferred : (calendars?.[0] ?? 'gc');
 }
 
 /**
@@ -136,20 +126,7 @@ export function tmResolveRegion(
   language: TmLanguageMetadata | undefined,
   candidates: readonly (string | null | undefined)[],
 ): string | undefined {
-  return language && (candidates.find((region): region is string => !!region && language.regions.includes(region)) ?? language.region);
-}
-
-/** The default numbering systems of locales, by locale tag. */
-const defaultDigits = new Map<string, string>();
-
-/** The numbering system a locale tag writes numbers in by default. */
-function defaultDigitsOf(tag: string): string {
-  let digits = defaultDigits.get(tag);
-  if (digits === undefined) {
-    digits = new Intl.NumberFormat(tag).resolvedOptions().numberingSystem;
-    defaultDigits.set(tag, digits);
-  }
-  return digits;
+  return language && (candidates.find((region): region is string => language.regions.includes(region!)) ?? language.region);
 }
 
 /**
@@ -165,7 +142,7 @@ function defaultDigitsOf(tag: string): string {
  */
 export function tmLocaleString(base: string, digits: TmDigitStyle | null, nativeDigits: string | null): string {
   const wanted = digits === 'Latin' ? 'latn' : digits === 'Native' ? nativeDigits : null;
-  return wanted !== null && defaultDigitsOf(base) !== wanted ? `${base}-u-nu-${wanted}` : base;
+  return wanted !== null && new Intl.NumberFormat(base).resolvedOptions().numberingSystem !== wanted ? `${base}-u-nu-${wanted}` : base;
 }
 
 /** The browser check's verdicts, by `<language>-<region>`. */

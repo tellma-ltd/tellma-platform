@@ -8,7 +8,7 @@ import { effect, InjectionToken, type Injector } from '@angular/core';
 import { TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { ɵTM_APP_CONFIG } from '../app/tm-app-config';
 import { tmIsChunkError, tmReloadSafety } from '../app/tm-chunk-error';
-import { tmChunkFailure, tmPressFailure, tmPressToast, tmReloadedBy } from '../app/tm-chunk-recovery';
+import { tmChunkFailure, tmPressToast, tmReloadedBy } from '../app/tm-chunk-recovery';
 import { tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
@@ -55,7 +55,7 @@ const TM_LAST_INPUT = new InjectionToken('TM_LAST_INPUT', {
     const stamp = (): void => void (input.at = performance.now());
     // For the life of the document, which is the app's.
     for (const type of ['pointerdown', 'keydown']) {
-      addEventListener(type, stamp, { capture: true, passive: true });
+      addEventListener(type, stamp, true);
     }
     return input;
   },
@@ -79,16 +79,11 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
     // --- Nobody picked it: one reload at most, and never a word ---
     const mark = tmReadRecoveryMark(host.sessionStorage);
     if (lost && !(mark && tmReloadedBy(mark))) {
-      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && l10n.ɵpick() === null });
+      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && !l10n.ɵpick()?.wanted() });
     }
     return;
   }
   const { change } = cause;
-  if (change.language === undefined) {
-    // A calendar, or the writer of a change that needs no files of its own: a press like any other.
-    await tmPressFailure(injector, error, cause);
-    return;
-  }
 
   // --- The first press: the update check, then the recovery reload where the rules allow it ---
   const again = change === retried;
@@ -113,25 +108,34 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
 
   // --- The message ---
   l10n.ɵregisterStrings('languageSwitch', TM_LANGUAGE_SWITCH_STRINGS_EN);
-  const text = (key: string, params?: Readonly<Record<string, unknown>>): string => l10n.ɵtext(`tm.${key}`, params)();
-  // A return to the tenant's default is a pick of its first language.
-  const from = l10n.language();
-  const offered = injector.get(ɵTM_APP_CONFIG).languages.map((language) => language.code);
-  const code = change.language ?? tmOfferedLanguage(offered, injector.get(TmLaunchCache).docs.settings()?.languages[0]?.code) ?? offered[0];
+  const text = (key: string, params?: Readonly<Record<string, unknown>>): string => l10n.ɵtext(key, params)();
+  const { language, calendar } = change;
+  const offered = injector.get(ɵTM_APP_CONFIG).languages.map(({ code }) => code);
+  // A return to the tenant's default is a pick of its first language or calendar. Any other change needs only the code
+  // that saves it.
+  const primary = tmOfferedLanguage(offered, injector.get(TmLaunchCache).docs.settings()?.languages[0]?.code) ?? offered[0];
+  const name =
+    language !== undefined
+      ? new Intl.DisplayNames(l10n.locale(), { type: 'language' }).of(language ?? primary)
+      : calendar !== undefined
+        ? text(`Calendar_${calendar ?? l10n.calendars()[0]}`)
+        : text('tm.nav.me.region');
+  const active = (): string => (language === undefined ? l10n.calendarCode() : l10n.language());
+  const from = active();
   const toast = tmPressToast(
     injector,
-    text('languageSwitch.failed', { language: new Intl.DisplayNames(l10n.locale(), { type: 'language' }).of(code) }),
-    text(!navigator.onLine ? 'languageSwitch.offline' : lost && !safe ? 'errors.reloadBlocked' : 'errors.offline.retry'),
+    text('tm.languageSwitch.failed', { language: name }),
+    text(!navigator.onLine ? 'tm.languageSwitch.offline' : lost && !safe ? 'tm.errors.reloadBlocked' : 'tm.errors.offline.retry'),
     () => {
       retried = change;
       l10n.setLocale(change);
     },
   );
 
-  // --- The message goes once it no longer holds: another pick, another tenant, or the language came by itself ---
+  // --- The message goes once it no longer holds: another pick, another tenant, or what was picked came by itself ---
   const watch = effect(
     () => {
-      if (!cause.wanted() || l10n.language() !== from) {
+      if (!cause.wanted() || active() !== from) {
         toast.close();
       }
     },
