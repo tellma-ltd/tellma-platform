@@ -27372,7 +27372,7 @@
           },
           "dependsOnViewer": {
             "type": "boolean",
-            "description": "Whether more users may have the grant's access than it counts, depending on who they are: the\ngrant is a stored permission whose filter reads the current user (`me()`), or a row seen\nthrough that such a permission reaches. Such a permission counts no member and gives no member\na reason: its holders reach the row only when the row satisfies the filter for them. A row\nseen through counts the users its other grants reach."
+            "description": "Whether more users may have the grant's access than it counts, depending on who they are: the\ngrant is a stored permission whose filter reads the current user (`me()`), or a row seen\nthrough that such a permission reaches. Such a permission counts no member and gives no member\na reason: its holders reach the row only when the row satisfies the filter for them. A row\nseen through counts the users its other grants reach. False beside a grant that reaches\nevery audience user, since nobody is then left out of the count."
           }
         },
         "description": "One grant that can reach a shareable row, with the audience users it reaches: the owner, a\nuser, role or Everyone grant, a stored permission, or a row seen through. Only the ids that\nfit the kind are set."

@@ -184,9 +184,11 @@ Two in `tm-dashboard-grid.spec.ts`, which failed without the fix, and one browse
 | 0011 §5.10 | `ITellmaLinks` gains `Page(tenantId, page)` |
 | 0024 §4.4, Failure | A press that finds no code, where nothing on the page can show a view, follows the same rule and says why in a sticky toast. A preload's failure stays quiet |
 | 0024 §4.4, Failure | Once the document loads again for a lost script, a later loss in it says nothing. Nothing reloads for a dialog or a tile that is gone |
+| 0024 §4.4, Failure | Work a reload would lose includes a picked file that still uploads, or whose upload failed and waits for a retry |
 | 0024 §11, `client-outdated` | In a press's toast, Reload runs the same update as the views, in the toast, which stays under the update's title |
 | 0028 §3.6 | The example's summary arguments, as in deviation 3 |
 | 0028 §10.2, and the arrival toast | A notice with no target opens the page its type names; the toast's View shows for such a type too |
+| 0031 §3.4, §11.3 | The questions before an edit's changes are lost load again under another address after a failed load. While they stay lost online, a press's toast says that a reload is needed |
 | 0033 §6 | No grant is marked as depending on the viewer when another grant reaches the whole audience |
 | 0034 (the studio) | The Definition, Preview and checks show the error view in their own place |
 | 0035 (a tile's states) | A tile whose body did not load shows the platform's error view |
@@ -402,10 +404,10 @@ Not fully met.
 
 ### Responses
 
-Ten findings hold. R1-4 holds for the toast and not for the inline views. R1-7 and R1-11 build on what PC-FB56 and PC-FB57
-landed, so their fixes follow the merge of `pc/PC-FB61`, in a commit of their own. Every new or changed test was seen failing
-with its fix taken out: twelve in the client, two in `AudienceComposerTests`. The test of R1-1 pins a behaviour that did not
-change.
+All eleven findings were checked against the code. R1-4 holds for the toast and not for the inline views; the other ten hold.
+R1-7 and R1-11 build on what PC-FB56 and PC-FB57 landed, so their answers follow the merge of `pc/PC-FB61`, in a commit of
+their own. Every new or changed test was seen failing with its fix taken out: fifteen in the client, two in
+`AudienceComposerTests`. The test of R1-1 pins a behaviour that did not change.
 
 - **R1-1. Corrected and pinned.** Two types stay, both off by default, and nothing is copied. Deviation 1 now says what
   happens, for the owner to decide again. The two switches read "A sales invoice is assigned to you on its own" and "Several
@@ -420,15 +422,106 @@ change.
   Everyone total reads as exact. `AudienceComposerTests` has both forms on the row itself and on a row seen through.
 - **R1-4. Fixed for the toast.** The inline views already ran the update: `TmRouteError.ngOnInit` loads the error views and
   shows their client-outdated state, whose Reload is `TmErrorUpdates.update()`, and falls back to the plain reload only when
-  that code cannot load. `tm-route-error.spec.ts` has held this since before the batch. The toast now runs the same service, in
-  `errors/src/tm-update-toast.ts`: busy while the version downloads, the failure said, Reload anyway from the second. It keeps
-  "… was updated" as its title, with the unsaved-work text as its detail. A toast blocks nothing, so it asks about unsaved
-  work at the press and again once the download ends. It has the same fallback.
+  that code cannot load. `tm-route-error.spec.ts` has held this since before the batch. The toast now runs the same flow, over
+  the same update service, in `updates/src/tm-update-toast.ts` (it did not fit in the errors entry point): busy while the
+  version downloads, the failure said, Reload anyway from the second. It keeps "… was updated" as its title, with the
+  unsaved-work text as its detail. A toast blocks nothing, so it asks about unsaved work at the press and again once the
+  download ends. The update service gave the verdict, so its code has always loaded by then.
 - **R1-5. Fixed.** `TmChunkRecovery` remembers that it started a reload, and answers true from then on. The older test
   "reports nothing for a reload this document starts" expected `offline` for the second failure, which is the fault found
   here, so that one expectation changed.
 - **R1-6. Fixed in all four places.** The failure is still reported. The tiles that share a load are counted, and one that
   goes leaves the count, so the page reloads only while a tile is left. Each has a test that closes first.
+- **R1-7. Met by the merge, and pinned.** PC-FB56 made the record count an upload that runs, or that failed and waits, among
+  its unsaved changes (`uploads.ɵheld()` in `tm-details-record.ts`), and the page context publishes that. So the reload is
+  unsafe from the pick on, and no source changed here. A test in `tm-details-host.spec.ts` asks `tmReloadSafety` itself:
+  unsafe while the file uploads, safe once it is cancelled. An action dialog's upload was already covered by its open modal.
 - **R1-8. Fixed.** The input is `titleKey`, and the test holds that the element has no `title`.
 - **R1-9. Fixed.** The bell's flow writes the mark just before the press. The studio's writes it from an init script.
 - **R1-10. Fixed.** The reference is a line comment, and the function has its `@param` and `@returns`.
+- **R1-11. Fixed.** The questions load through PC-FB61's `tmReimport`, so the next Cancel, or the next navigation, loads the
+  lost chunk under another address, and the edit is never stuck once the network is back. While the chunk stays lost and the
+  browser is online, the press's toast says that a reload is needed and to save first, and never that the user is offline.
+  Offline, the error dialog says so as before. The changes stay in the page either way. A browser flow in
+  `chunk-retry.spec.ts` holds both halves in one document. The entity picker's Create and Edit page said nothing at all when
+  the question could not load; it now says why too, with a test. The comment in `tm-details-draft.ts` is corrected.
+
+### The merge of `pc/PC-FB61`
+
+The merge of `b0644f446` is a commit of its own, `af9e48e38`. Five files conflicted:
+
+| File | How it was settled |
+|---|---|
+| `attention/src/tm-attention-panels.spec.ts`, `src/app/tm-chunk-recovery.spec.ts` | The imports of both sides |
+| `report-studio/src/tm-report-studio.ts` | Their trigger for the checks (also at once for a reader, and once a detail changed), with this batch's error view |
+| `report-studio/src/tm-studio-item-editor.ts` | This batch's shared label keys, with their read-only binding |
+| Acme's `README.md`, the Services row | Both texts |
+
+`entities-chunk.json` merged by itself, and holds every entry of both sides. A report-page test of this batch gained the
+`hasDirectGrant` their type now requires. `client/api` and Acme's `web.json` were written again with their switches. The latter
+changed by one sentence, the documentation of R1-3's flag.
+
+### Sizes on the merged tree
+
+KB gzip. No limit was raised.
+
+| Chunk | Size | Limit |
+|---|---|---|
+| `@tellma/core` | 57.82 | 58 |
+| support host; session panels | 2.50; 6.24 | 2.5; 6.25 |
+| details; its save, questions and picker page | 30.47; 6.98, 1.29, 1.78 | 30.5; 7, 1.5, 2 |
+| dashboards; its editor | 12.91; 12.14 | 13; 12.2 |
+| report studio; its checks, definition, preview | 12.40; 7.92, 11.14, 1.69 | 12.5; 8, 11.15, 1.7 |
+| errors; updates | 6.48; 2.49 | 6.5; 2.5 |
+| sharing; its dialog body | 2.17; 8.28 | 2.2; 8.3 |
+| Acme `initialJs` | 243.81 | 260, warns at 244 |
+| Acme `corePrimaryFirstFrame` | 56.45 | 56.5 |
+| Acme `searchRoute`, `detailsRoute` | 121.82, 86.21 | 122, 94.5 |
+| Acme `editableGrid`, `firstChart` | 164.85, 208.88 | 165.5, 209 |
+| Acme `reportStudio`, `dashboardEditor` | 105.60, 18.74 | 106, 19 |
+| Acme `echartsEngine`, `workerShell` | 199.83, 1460.80 | 200, warns at 1536 |
+
+The bytes came from older code, with no change of behaviour meant. Read these for that:
+
+- `updates/src/tm-updates.ts`, `errors/src/tm-error-presenter.ts` and `shell/src/session/tm-session-panels.ts`.
+- `dashboards/src/tm-dashboard-tile.ts`, whose "View all" is now a router link instead of its own press handling, and
+  `tm-pack-dashboard.ts` and `tm-list-tiles.ts`.
+- `details/src/tm-details-controller.ts`, and `tm-details-model.ts`, which now holds three helpers that
+  `tm-details-schema.ts`, `tm-field.ts` and `tm-details-extra.ts` each had.
+- For Acme's `corePrimaryFirstFrame`, which the merge put 54 bytes over: `src/json/tm-decimals.ts` (two checks that could not
+  fail are gone), `src/support/tm-support.ts` (`canSend`), `src/app/tm-app-init.ts` and `src/app/tm-chunk-recovery.ts`.
+
+### Checks on the merged tree
+
+Two other agents used the machine at the same time. The last source change is the one for `corePrimaryFirstFrame`. The client
+gates, the core unit project, the Acme build and the browser flows ran on the tree that holds it. The rest does not depend on it.
+
+| Check | Result |
+|---|---|
+| Solution build | 0 warnings, 0 errors |
+| `Tellma.Core.Tests`; `Tellma.Core.Abstractions.Tests`; `Tellma.Core.AspNetCore.Tests` | 8,044 passed and 2 skipped; 1,093 passed; 1,221 passed |
+| Acme `Web.Tests` | 81 passed, once `web.json` was written again |
+| Acme `SampleDataTests`, on a container | 23 passed |
+| `Tellma.Core.AspNetCore.IntegrationTests` (`ProjectedRoute`, `ReportOperation`, `WebApiProjection`, `RoleOperation`, `RoundTripBudget`) | 9 passed |
+| `Tellma.Core.IntegrationTests` (`ReportExport`, `ExcelBackground`, `Dashboard`, `ReportAudience`, `UserWrite`, `SupportRequest`, `UserSelfService`) | 163 passed |
+| Client typecheck, typecheck:emitted, lint, build, size:check, api:check | Passed |
+| `lint:test`, before the last source change | 636 passed |
+| Core unit project in full | 5,513 passed |
+| `core-ui` specs the merge touched; Acme client unit tests; both before the last source change | 124 passed; 55 passed |
+| Acme Release build with its budgets | 0 errors, 0 warnings |
+| `chunk-retry`, `recovery-reload`, `attention-assignments`, in English and Arabic | 34 passed |
+| 13 more spec files (attention panels and settings, dashboards, reports, home, details, My settings, support, studio, credit review), in both languages | 94 passed, 1 skipped, 1 failed, below |
+
+**The browser failure.** "A summary over invoice lines is built and saved in the studio…" in `report-journeys.spec.ts` failed once, in
+Arabic. It waits for `?child=` in the address, which the details page removes once it has gone to the line. The trace shows the
+address with `child` when the click ended, and without it at the test's first look. So it is a race in the test, older than
+this batch. Run alone, it
+passed 6 times in 6. The test was left as it is.
+
+"The launcher finds the Assignments page by search", which the first "Checks" above list as failing, passed in both languages.
+Why was not looked into.
+
+**The new flow without its fix.** With a client of this tree that lacks only the fix of R1-11, the flow of the lost question
+fails in both languages, where it waits for the toast.
+
+**Not run:** the full gate, other browsers than Chromium, the other flows and integration classes, and anything on Linux.
