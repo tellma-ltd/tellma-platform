@@ -13,8 +13,8 @@ import { tmLoadOnce } from './tm-load-once';
 // that cannot recover is a lost file the module itself imports: the module
 // names it by its one address, which has failed, so only a new document helps.
 
-/** The address in a loader's source, which the app's build wrote: `() => import('./chunk-ABC.js')`. */
-const ADDRESS = /import\((["'`])(.+?)\1/;
+/** Splits a loader's source at its imports and takes their addresses, which the app's build wrote: `() => import('./chunk-ABC.js')`. */
+const ADDRESS = /import\(["'`](.+?)["'`]/;
 
 /** How many imports this document has repeated, which gives each an address no other has. */
 let tries = 0;
@@ -23,13 +23,13 @@ let tries = 0;
  * Imports the file a loader imports again, under an address it has not
  * failed at. A file that then loads is another copy of its module.
  *
- * @param load - The loader, whose first import's address is read from its source.
- * @returns The module, or `undefined` when the source names no address.
+ * @param load - The loader, whose import's address is read from its source.
+ * @returns The module, or `undefined` when the source names no address, or two, of which either may be the lost one.
  */
 export async function tmImportAgain(load: () => Promise<unknown>): Promise<object | undefined> {
-  const address = ADDRESS.exec(String(load))?.[2];
+  const [, address, , second] = String(load).split(ADDRESS);
   // Resolved against this file, which the app's build puts beside the lost one.
-  return address === undefined ? undefined : ((await import(/* @vite-ignore */ `${address}#${++tries}`)) as object);
+  return !address || second ? undefined : ((await import(/* @vite-ignore */ `${address}#${++tries}`)) as object);
 }
 
 /**

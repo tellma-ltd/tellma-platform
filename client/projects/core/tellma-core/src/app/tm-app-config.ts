@@ -43,7 +43,11 @@ export type TmStringsFeature =
 
 /**
  * A language's string tables by feature, each loaded once by its own loader,
- * in parallel with that feature's code.
+ * in parallel with that feature's code. Write each loader as one `import()`
+ * of a module that exports nothing but the feature's `tm` trees in that
+ * language, as in `() => import('./search-am').then((module) => ({ tm: module.SEARCH_AM }))`.
+ * When a browser loses the file, the platform imports it again itself, by the
+ * address in the loader's source, and takes every tree the module exports.
  */
 export type TmFeatureStrings = {
   /** The loader of one feature's strings. */
@@ -76,8 +80,9 @@ export interface TmLanguageDefinition {
   /**
    * Loads the language's client string tables: all of them, or, beside
    * `featureStrings`, those every page needs: the component library's, the
-   * platform's and the shell's. Its texts win over a feature's. May be called
-   * more than once.
+   * platform's and the shell's. Its texts win over a feature's. It is called
+   * again with each of `featureStrings`, so a call after one that succeeded
+   * must answer from memory, as an `import()` does; keep the result of a `fetch`.
    */
   readonly strings?: () => Promise<TmStringTable>;
   /** Loads the strings of each feature that has its own part, when the feature is first used. */

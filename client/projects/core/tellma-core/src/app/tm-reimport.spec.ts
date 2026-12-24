@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { tmReimport } from './tm-reimport';
+import { tmImportAgain, tmReimport } from './tm-reimport';
 
 // The import of an entry point that recovers from a failure. A browser keeps
 // a failed module as failed, which these loaders act out by failing each
@@ -52,6 +52,14 @@ describe('tmReimport', () => {
     await expect(load()).rejects.toBe(LOST);
     await expect(load()).rejects.toBe(LOST);
     expect(calls).toBe(2);
+  });
+
+  it('imports neither file of a loader that names two, since the other may be the lost one', async () => {
+    const loader = (source: string): (() => Promise<unknown>) => Object.assign(() => Promise.reject(LOST), { toString: () => source });
+    const file = URL.createObjectURL(new Blob(['export const FOUND = true;'], { type: 'text/javascript' }));
+    expect(await tmImportAgain(loader(`() => import('${file}')`))).toMatchObject({ FOUND: true });
+    expect(await tmImportAgain(loader(`() => Promise.all([import('${file}'), import('${file}')])`))).toBeUndefined();
+    URL.revokeObjectURL(file);
   });
 
   it('rejects with the failure of a loader that names no address', async () => {

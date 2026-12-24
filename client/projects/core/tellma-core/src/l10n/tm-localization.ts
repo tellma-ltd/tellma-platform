@@ -25,6 +25,7 @@ import { TM_API_HOST } from '../api/tm-api-host';
 import { ɵTM_APP_CONFIG, type TmLanguageDefinition, type TmStringTree } from '../app/tm-app-config';
 import { TM_DEV_MODE } from '../app/tm-dev-mode';
 import { tmLoadOnce } from '../app/tm-load-once';
+import { tmReimport } from '../app/tm-reimport';
 import { TmClientMetadataStore } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmTabBus } from '../state/bus/tm-tab-bus';
@@ -69,7 +70,7 @@ import { tmUseStringsLoader } from './tm-with-strings';
 // language's own arrive. A language becomes the active one once the strings
 // of every feature used so far, which holds all that is on screen, the open
 // dialogs and overlays too, have loaded or cannot: only the shared strings
-// can keep the app out of a language.
+// and the chunk that loads the others can keep the app out of a language.
 
 /**
  * A change of the user's language and regional formats, as the Language &
@@ -97,6 +98,9 @@ const CALENDAR_LOADERS: Readonly<Record<string, () => Promise<TmCalendar>>> = {
   uq: () => import('@tellma/core-ui/calendar-umalqura').then((module) => module.tmUmalquraCalendar()),
   et: () => import('@tellma/core-ui/calendar-ethiopic').then((module) => module.tmEthiopicCalendar()),
 };
+
+/** The load of the tables' code, which a test may replace before the app starts. */
+export const TM_FEATURE_TABLES = { load: () => import('./tm-feature-tables') };
 
 /** The browser's time zone now. */
 function browserZone(): string {
@@ -160,6 +164,9 @@ export class TmLocalization {
   /** The languages whose shared strings have loaded; set anew, so that readers look again, when a feature's have. */
   readonly #loadedLanguages = signal<ReadonlySet<string>>(new Set());
 
+  /** Loads the code of the tables, which a switch cannot do without, so a lost file is asked for again. */
+  readonly #loadTables = tmReimport(TM_FEATURE_TABLES.load, 'tmFeatureTables');
+
   /** The tables loaded by feature, once a language that has any has begun to load. */
   #tables: TmFeatureTables | undefined;
 
@@ -175,7 +182,7 @@ export class TmLocalization {
   /** Has every message resolve again. */
   readonly #bump = (): void => this.#version.update((version) => version + 1);
 
-  /** The strings in use: the features whose code was asked for, by name, and the scopes entry points registered, as `scope:admin.access`. */
+  /** The strings in use: the features whose code was asked for, by name, and the scopes entry points registered, as `tm.admin.access`. */
   readonly #uses = new Set<string>();
 
   /** The browser's time zone, read again when the page shows. */
@@ -347,6 +354,10 @@ export class TmLocalization {
     const languageChanges = this.#transloco.langChanges$.subscribe(this.#bump);
     const loads = this.#transloco.events$.subscribe((event) => {
       if (event.type === 'translationLoadSuccess') {
+        // Transloco makes English its active language when another cannot load. The app keeps the one it is in.
+        if (event.wasFailure) {
+          this.#transloco.setActiveLang(untracked(this.#language));
+        }
         this.#bump();
       }
     });
@@ -544,7 +555,7 @@ export class TmLocalization {
    * @param strings - The scope's English strings.
    */
   ɵregisterStrings(scope: string, strings: TmStringTree): void {
-    const use = `scope:${scope}`;
+    const use = `tm.${scope}`;
     if (!this.#uses.has(use)) {
       // The code may have come by a load that named no feature, so its strings may only start to load now.
       this.#use([use], (tables, language) => tables.register(language, use));
@@ -606,6 +617,7 @@ export class TmLocalization {
 
   /** Applies a change: the loads, then every member in one pass, then the boot record and the write. */
   async #apply(change: TmLocaleChange): Promise<void> {
+    this.#forgetLost();
     const tenantId = this.#tenantId();
     const settings = this.#settings();
     const inTenant = tenantId !== null && settings !== undefined;
@@ -677,6 +689,11 @@ export class TmLocalization {
     }
   }
 
+  /** Has the languages that are not active ask again for the tables they lost, in a switch that failed too, before one is entered. */
+  #forgetLost(): void {
+    this.#tables?.entered(untracked(this.#language));
+  }
+
   /** Whether a language is ready to show: its shared strings have loaded, and those of every feature in use have or cannot. */
   #complete(code: string): boolean {
     return this.#loadedLanguages().has(code) && !this.#tables?.lacks(code);
@@ -688,6 +705,7 @@ export class TmLocalization {
       return Promise.resolve();
     }
     return this.#once(`language:${code}`, async () => {
+      this.#forgetLost();
       // Transloco answers any failure with an error of its own, which hides that a chunk was lost. The tables'
       // own load, shared with Transloco's, fails first and with the browser's error, which the callers go by.
       const definitions = [code, 'en'].map((language) => this.#definition(language));
@@ -695,7 +713,7 @@ export class TmLocalization {
         ...definitions.map((definition) => definition?.strings?.()),
         firstValueFrom(this.#transloco.load(code)),
         definitions.some((definition) => definition?.featureStrings) &&
-          import('./tm-feature-tables').then(({ tmFeatureTables }) => {
+          this.#loadTables().then(({ tmFeatureTables }) => {
             this.#tables ??= tmFeatureTables(
               this.#config.languages,
               this.#uses,

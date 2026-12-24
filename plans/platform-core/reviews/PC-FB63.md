@@ -256,21 +256,21 @@ branch with PC-FB60, PC-FB61 and PC-FB62 merged, so it holds their changes too. 
 
 | Acme Release | Before | After | Limit |
 |---|---:|---:|---:|
-| `initialJs` | 243.90 | 243.76 | 244 warns, 260 fails |
-| `searchRoute` | 121.81 | 121.77 | 122 |
-| `detailsRoute` | 86.18 | 86.17 | 94.5 |
-| `corePrimaryFirstFrame` | 56.48 | 56.34 | 56.5 |
+| `initialJs` | 243.90 | 243.80 | 244 warns, 260 fails |
+| `searchRoute` | 121.81 | 121.75 | 122 |
+| `detailsRoute` | 86.18 | 86.16 | 94.5 |
+| `corePrimaryFirstFrame` | 56.48 | 56.39 | 56.5 |
 | `bootScript` | 3.45 | 3.45 | 3.55 |
 
 | Package entry points and chunks that moved | Before | After | Limit |
 |---|---:|---:|---:|
-| `@tellma/core` | 57.83 | 57.91 | 58 |
-| `@tellma/core (cap, gzip 9)` | 57.73 | 57.80 | 58 |
+| `@tellma/core` | 57.83 | 57.98 | 58 |
+| `@tellma/core (cap, gzip 9)` | 57.73 | 57.87 | 58 |
 | `@tellma/core (tm-zone-check chunk)` | 2.49 | 2.48 | 2.5 |
 | `@tellma/core (tm-zone-doc chunk)` | 0.61 | 0.60 | 1 |
 | `@tellma/core (tm-json-text-rules chunk)` | 0.29 | 0.34 | 0.5 |
-| `@tellma/core (tm-core-entity-parts chunk)` | 2.10 | 2.07 | 2.5 |
-| `@tellma/core (tm-feature-tables chunk)` | new | 0.99 | 1 |
+| `@tellma/core (tm-core-entity-parts chunk)` | 2.10 | 2.08 | 2.5 |
+| `@tellma/core (tm-feature-tables chunk)` | new | 1.00 | 1 |
 | `@tellma/core/admin` | 32.16 | 32.21 | 32.5 |
 | `@tellma/core/admin (tm-role-members chunk)` | 3.74 | 3.74 | 4 |
 | `@tellma/core/admin (tm-user-preferences-dialog chunk)` | 3.37 | 3.39 | 3.5 |
@@ -555,6 +555,260 @@ A load nobody waits for asks for no recovery reload. The two loads that still di
 (`admin/src/users/tm-user-preferences-dialog.ts`), now report the error and stop there when their owner has ended. One test each, "asks for no
 reload when the page went before its body's module was lost, and still reports it" and "…when the dialog closed before
 the section's code was lost…". Both failed with the check taken out.
+
+## Review 2
+
+Scope: how the client loads a language's strings by feature and switches languages, the guard, and the two changes of
+957b61ac8, at 827d6d9e6. Read, not run (D-424): no build and no test. What only a run can settle is marked. Besides the sources
+I read Transloco 8.4.0's service and the Acme output in `distributions/acme/src/Tellma.Distro.Acme.Client/dist` (built
+2026-12-23 23:25; its tables' chunk matches the code of 102326d0d). Paths under `src/` are `client/projects/core/tellma-core/src/`.
+
+Counts: 0 blocking, 2 major, 6 minor.
+
+The five claims hold for the shipped configuration (English whole, Arabic by feature) once the languages' shared files and the
+tables' own chunk are in. I found no way for a text to stay on "…" for good, and no page that never opens, with loaders that are
+`import()`s. The two major findings are about a switch that fails.
+
+### Findings
+
+#### Major
+
+**R2-1. One lost file of 1 KB, the tables' own chunk, keeps the app out of Arabic until a reload, and the user is told nothing.**
+`src/l10n/tm-localization.ts:698` (`import('./tm-feature-tables')`), `:474-477` (`setLocale`'s catch), `:593` (`ɵready`).
+Claim 2 and the README say that only the shared `strings()` can fail a switch. This chunk can too, and this batch added it.
+
+*Interleaving, Chromium, English active:*
+1. The user picks Arabic. `#loadLanguage('ar')` starts `strings()`, Transloco's load and the chunk's `import()`.
+2. The chunk is lost: a network blip, or the worker's cache bug that `src/boot/tm-script-recovery.ts` describes, which can lose
+   any script the worker answers, on a healthy network.
+3. `Promise.all` rejects, `#apply` stops, and `#report` writes telemetry. The menu closes and nothing else happens.
+4. Every later press imports the same address, which Chromium answers from memory as failed, with no request. Arabic's
+   shared strings are in and the file is available, but the switch fails each time.
+
+*User sees:* choosing Arabic does nothing, for the life of the document. Entering a tenant whose language is Arabic, or following
+another tab's switch, stays in English in the same way: `ɵready` tries again on each navigation and fails at once.
+
+*Fix, small:* `readonly #loadTables = tmReimport(() => import('./tm-feature-tables'), 'tmFeatureTables')`, and call it where the
+`import()` is. `tmReimport` is already in the primary, and the published chunk keeps that export's name. Measure it: the core has
+about 0.09 KB left, which R2-2's fix needs a part of.
+
+*Left open, and older than this batch:* the four shared Arabic files have the same weakness, which the notes list as a
+deviation. A switch is a press whose code was lost, and `tmPressFailure` already has the rule for that (one recovery reload, else a
+toast). Using it for a failed switch would cover both. I suggest a PC-F item, since silence is the worse half.
+
+**R2-2. A switch that fails while the active language is not English turns every text on the page to English.**
+`src/l10n/tm-localization.ts:348-352` (the events subscription), `:505` (`translate` with no language), `:696` (`transloco.load`).
+Older than this batch (PC-104). It needs a third offered language. Acme offers two, so Acme does not show it.
+
+*Interleaving, languages `en`, `ar`, `fr`, Arabic active:*
+1. The user picks French. Its string pack answers 503, or one of its shared files is lost.
+2. Transloco's `handleFailure('fr')` adds `fr` to `failedLangs`. English is in its cache, so it calls `handleSuccess('en', …)`,
+   which sends `translationLoadSuccess` with `wasFailure: true`.
+3. Transloco's own constructor hears that event and calls `setActiveLang('en')`.
+4. `#loadLanguage('fr')` rejects, so `#applyDocument` never runs. `language()` stays `ar`, and so do `<html lang dir>`, the
+   formats and `Accept-Language`. The effect that would put Transloco back depends on `#language`, which did not change.
+5. `ɵtext`, `displayName` and the library's `TM_UI_TRANSLATE` all resolve in Transloco's active language, now English.
+
+*User sees:* the whole app in English words, right to left, in Arabic's formats, until they pick a language again, change another
+regional format, or reload. A tenant or another tab that wants French does it again on each navigation.
+The rule "keeps the language when a switch cannot load the shared strings" is tested from English only, where step 3 is harmless.
+
+*Fix, small:* in that subscription, before the bump:
+`if (event.wasFailure) this.#transloco.setActiveLang(untracked(this.#language));`. Transloco's own subscriber runs first, so this
+puts the language back in the same task, before a render. Test: three languages, Arabic active, French's shared strings lost; a
+`tm` text and a library text both stay Arabic. That test would also confirm steps 2 and 3, which I read and did not run.
+
+#### Minor
+
+**R2-3. A table lost in a switch that failed is not asked for again by the next switch.**
+`src/l10n/tm-feature-tables.ts:174, 208, 236`, `src/l10n/tm-localization.ts:667`.
+`lost` is cleared only by `entered`, when a language becomes the active one. A mark made by a switch that failed, or after the
+language was left, stays.
+
+*Interleaving 1, English active, the customers list on screen:*
+1. The user picks Arabic. The shared tables and the tables' chunk load. `strings-ar-….json` answers 503, and so do both asks for
+   the search table. `lost` = {`ar:search`}. The switch fails; no language is entered.
+2. The network is fine again. The user picks Arabic again. The pack is a `fetch`, so it loads this time, in Chromium too.
+   `prepare('ar')` skips `ar:search`, and Arabic becomes active without asking for that table.
+
+*Interleaving 2, Arabic active:* the support table is slow. The user switches to English, which is immediate, and `entered('en')`
+finds nothing to clear. Then the table fails, and `lost` takes `ar:support`. The switch back to Arabic does not ask for it.
+
+*User sees:* Arabic with the list, or the support dialog, in English although every file can be had. It stays until they switch
+away and back, or open something that names the feature.
+The README says "the next switch to the language asks for it again".
+
+*Fix:* call `this.#tables?.entered(untracked(this.#language))` first in the `#once` callback of `#loadLanguage` too. That covers
+interleaving 1 on every path. For 2, call it at the start of `#apply` as well; a switch by another tab then keeps the gap, which
+is rare enough to leave. Test 1: lose the shared strings and a part together, recover both, switch again.
+
+**R2-4. A `strings()` that fetches is called again, and its failure undoes claims 2 and 3.**
+`src/l10n/tm-feature-tables.ts:199-203`, `src/l10n/tm-localization.ts:695`.
+Arabic's own is safe, since `import()` answers from memory. The TSDoc asks only that it "may be called more than once", so
+`strings: () => fetch('/ar.json').then((r) => r.json())` is allowed.
+
+- *Wording lost.* Arabic is active and `strings()` rewords `tm.search.title`. The user opens a list; the table arrives and the
+  second `strings()` fails. `.catch(() => undefined)` leaves `strings ?? {}` empty, so the table alone merges over what the
+  language held. The platform's wording replaces the distribution's until another feature's table loads.
+- *Switch refused.* Arabic was loaded earlier. In English the user first opens the support dialog, then picks Arabic. `lacks('ar')` is
+  true, so `#loadLanguage` calls `strings()` again. It fails, and so does the switch, though those strings are in memory.
+  The next press works, since the table came in meanwhile.
+
+*Fix:* for the first, `.catch(() => transloco.getTranslation(language))` in place of `undefined`: what the language held goes back
+over the table. For the second, run the first `Promise.all` only when `#loadedLanguages()` lacks the code; the loop below it loads
+the parts. Or, at no cost in bytes, have the TSDoc require that a repeated call answers from memory.
+
+**R2-5. The second ask for a lost file can take part of a feature's strings, or another language's, as the whole.**
+`src/l10n/tm-feature-tables.ts:191-197`, `src/app/tm-reimport.ts:20, 34-38`.
+It ignores the loader's own `.then` and merges every tree that the module at the first `import(` in its source exports. One
+matching scope is enough to accept it. The part then counts as loaded: no telemetry, and it is never asked for again.
+- `search: () => Promise.all([import('./search-am'), import('./search-extra-am')]).then(…)`: when either file is lost, the first
+  is imported again and accepted. The texts of the second show in English for the rest of the document.
+- A module that exports the table of two languages, of which the loader picks one: the last export wins, so the user reads the
+  wrong language.
+- A loader that also returns `tmUi`: that half is dropped.
+
+Arabic's ten loaders are safe: in the published output each is `()=>import('./chunk-….js').then(e)` over a module with that
+feature's trees alone. *Fix:* state it on `TmFeatureStrings` in `tm-app-config.ts` (one `import()` of a module that exports nothing
+but the feature's `tm` trees in that language), as `tmReimport` states its own. A look-ahead in `ADDRESS` that refuses a source with a
+second `import(` would close the first case.
+
+**R2-6. A loader that throws instead of rejecting leaves its entry behind, and a later switch then freezes the tab.**
+`src/l10n/tm-feature-tables.ts:189, 205-209, 216-219`, `src/l10n/tm-localization.ts:711-713`.
+Unlikely, since an `import()` or an `async` loader never throws synchronously, but the result is severe.
+1. `load()` (or `own()`) throws in the call. `join` runs its `catch` at once: `loads.delete(key)`, `lost.add(key)`. Only then
+   does `start` run `loads.set(part.key, load)`, with the rejected promise.
+2. Every later named load gets that promise back, so the feature never opens in this language, even once its loader works.
+3. The user switches away: `entered` clears the mark. They switch back: `lacks` is true, `prepare` gets the old promise, reports it
+   and settles, and `lost` stays empty. The `while` loop turns on microtasks alone and never ends. The tab hangs, with one
+   telemetry error a turn.
+
+*Fix, a few bytes:* `(async () => load())().catch(…)` at line 191, and the same for `own`. The loader still starts in the call, and
+the `catch` now comes after `loads.set`.
+
+**R2-7. Two rules have no test, and the guard passes a load it cannot follow.**
+- *English by feature.* Claims 1 and 3 include English's own tables, and no spec has an English with `featureStrings`. Taking
+  `'en'` out of `[code, 'en']` at `src/l10n/tm-feature-tables.ts:172` should leave every test green (read, not run). Add one: English
+  and Arabic both by feature; a named load in Arabic waits for both, and English's table goes over the registered English and
+  under English's `strings()`.
+- *A failed switch from a language other than English* (R2-2), and *the tables' own chunk lost* (R2-1).
+- *The guard.* `client/tools/tests/feature-loads.mts:263, 278-281` finds a named load's code only from an `import()` written inside the
+  call, or from a variable of the same declaration. `tmWithStrings(loadPage, 'search')` with a top-level `loadPage`, or
+  `tmWithStrings(this.load, …)`, gives no declaration and no scope, so `feature-strings.spec.mts:52-57` passes whatever it
+  names. No load is written so today. *Fix:* have `NamedLoad` say whether its code was found, and expect that of every load.
+- The guard reads `tellma-core` alone. I followed Acme's and the GL module's loads by hand: none lacks a name today. The
+  development warning and `cold-deep-link.spec.ts` are the only net there.
+
+**R2-8. The `chunk-retry` failure: the wait is too short, and nothing in this code explains it.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/chunk-retry.spec.ts:250-252`, `support/details.ts:240-242`.
+The test calls `failChunksWith` before `page.goto`, so every chunk of a cold page goes through the test's own process
+(`route.fetch`, `text()`, `fulfill`). Then `landed` waits the default 5 s for the title. The file's other three tests that open a page
+that way wait 20 s (lines 287, 331 and 369), two of them with the comment "a busy machine takes longer than the usual wait". This one, from
+PC-FB60, has no such wait.
+
+What I checked in the code: the page waits for the details code, the `details` table, the entity metadata and `ɵready()`, with no
+timer in any of them. The language is Arabic from the start, so no switch runs. The aborted text is in one chunk, which only
+Cancel's question imports. This batch asks for fewer Arabic files before the title than before (the four shared, the tables'
+chunk and the page's own, against every table). A lost `details` table would show the route's error view, not a page that is slow.
+The trace of the failed run would tell the two apart: skeleton or error view. *Fix:* before `landed(page)` at line 252,
+`await expect(page.locator(DETAILS.title)).toBeVisible({ timeout: 20_000 })`, with the same comment. If it fails again with 20 s,
+treat it as a fault.
+
+### Interleavings checked that hold
+
+1. **Two named loads of one feature at once.** The second finds the promise in `loads`; one request, both settle together. When it
+   fails, both reject and the entry is gone before either hears of it, so the next call asks anew.
+2. **Named load during the user's switch, before `#loadedLanguages` has the language.** The use is counted, English needs nothing, so
+   the code opens at once; the `while` loop finds the part before it marks the language.
+3. **The same after `#loadedLanguages` has it, while the calendar or the writer still loads.** `#apply`'s second `#loadLanguage` finds
+   it. Between that check and `bootLang.set` lies one microtask, which no press can enter.
+4. **The same on another tab's switch or a tenant's settings.** `#use` reads `#language` before it counts the use, so the language
+   becomes active first and the load then waits for its table in the new language.
+5. **A scope registered before the tables' chunk is in.** It is only counted; `prepare` runs once the chunk lands and reads every use.
+   At a boot in Arabic nothing renders before that.
+6. **A scope registered while another language is active.** It loads for the active one, and the next switch takes it along.
+7. **A part that fails once, then loads.** English meanwhile, never "…" again (`lost` keeps the text while a named load
+   asks); Arabic when it lands.
+8. **A part that stays lost: away and back, by the user or another tab.** Asked for once on each entry, reported once, and the switch goes
+   through (R2-3 has the two exceptions).
+9. **Two switches overlapping.** `#applying` runs them in order, each shown whole. Another tab's switch in between shows its
+   language first, then the user's own, which is also the one announced.
+10. **Torn down during a load.** `forget` takes the loader away unless a later app has set its own, `#report` stays silent, Transloco's
+    empty result rejects into a handler, and the loop ends.
+11. **"…" for good.** `loading` needs an entry in flight that is not lost. `join` removes or nulls the entry and then bumps, on
+    success and failure. Only an `import()` that never settles would keep it, and then the code would not arrive either.
+12. **Rejections with nobody listening.** Each stored promise has a handler from the caller that started it (`prepare` and `register` report,
+    `load` hands it on), and `Promise.all` holds the late ones. None found.
+13. **The loop in `#loadLanguage`.** A failed part leaves `untried`, a loaded one leaves `missing`, and a use can only add a part once, so it ends
+    (except R2-6).
+14. **Merge order.** Transloco keeps flat keys, so a merge is deep by key and never drops a sibling. `ɵregisterStrings` spreads the held
+    keys last, so with `merge: false` nothing held is lost. I compared the first frame's English with the scopes registered
+    under the same names: no key has two wordings, so the new order changes no shipped text.
+15. **`tmImportAgain` in the published output.** The loaders keep a literal address, the table's module exports its tree under any
+    name, and the second address resolves beside the main bundle. It hides the first error only behind another of the same kind, which
+    `tmIsChunkError` matches, `#n` included.
+16. **Scope patterns.** I matched every registered scope by hand. `attention` itself, `arrivals` and `entityActionLabel_…` stay shared;
+    `dashboardEditor` comes before `dashboards`. No pack or distribution registers a scope.
+17. **A named load in Arabic, then a switch to English before it settles.** The page still waits for Arabic's table and fails with
+    it, though English needs none; Try again opens it. Too rare to spend bytes on.
+18. **957b61ac8.** Both early returns come after the telemetry and only once the owner is destroyed. `#loading` then stays true on an
+    object nobody reads. Their tests check that no reload is asked after a fixed number of turns, so a slow machine could hide a
+    regression there but cannot fail them.
+19. **Slow machines.** The spec's waits are on states, with a 4 s limit; its fixed turns only guard "nothing happened yet" or
+    follow a step that needs microtasks alone. The guard reads the sources while its file loads, outside any test's time limit.
+
+### Responses
+
+**R2-1. Fixed as proposed.** The service loads the tables' chunk through `tmReimport`, so a lost file is imported again under
+another address in the same switch. The loader is a small exported object, `TM_FEATURE_TABLES`, which the test replaces.
+Telling the user when a switch fails is left out, as asked.
+
+**R2-2. Confirmed, then fixed.** The three-language test ran first, on the old code: after the failed switch to French,
+a platform text and a library text both read English while `language()` was still `ar`. The events subscription now puts
+Transloco back to the active language. Transloco retries a load before it gives up, so its move to English comes some
+turns after the switch has failed; the test waits for that.
+
+**R2-3. Fixed, both interleavings.** `#forgetLost` runs at the start of `#apply` and first in `#loadLanguage`'s load. The
+gap you accept stays: another tab's switch back does not ask again for a table that failed after its language was left.
+
+**R2-4. Fixed, the first half in code and the second by TSDoc.** When the repeated `strings()` fails, what the language
+held goes back over the table. For the second I chose the requirement: `strings` must answer a call after one that
+succeeded from memory. It costs no bytes, and the core had 0.02 KB left.
+
+**R2-5. Fixed.** `TmFeatureStrings` states the shape, with an example. `tmImportAgain` splits the source at its imports
+instead of searching for the first, so it sees a second one and then imports neither.
+
+**R2-6. Fixed as proposed**, for `load` and for `strings()`, through one small `call`.
+
+**R2-7. Done.** The three tests are in: English by feature, the failed switch from Arabic, and the tables' own chunk lost.
+`NamedLoad` has `found`, and the guard expects it of every load. All of today's have it.
+
+**R2-8. Done**, with the comment the file's other tests have.
+
+Each fix, taken out to see its test fail:
+
+| Taken out | The one test that failed |
+|---|---|
+| The tables' chunk through `tmReimport` | "switches though the file that holds the tables' own code is lost…" |
+| Transloco put back | "keeps every text in a language other than English when a switch to a third one cannot load" |
+| `#forgetLost` in `#apply` | "asks again, on the way back, for the strings of a feature lost after the language was left" |
+| `#forgetLost` in `#loadLanguage` | "asks again, on the next try, … one another tab made" |
+| What the language held goes back | "keeps a text of `strings()` over the feature's own when the call that comes with the feature fails" |
+| The second address refused | "imports neither file of a loader that names two…" |
+| A throwing loader made to reject | "fails only the use at hand when a loader throws…" |
+| English's own part in a named load | "loads English by feature too…" |
+| The guard's `found` | it names a probe load whose `import()` is in a constant outside the call |
+
+**Bytes.** No limit moved. To make room in the tables' chunk, a registered scope counts as a use under its keys' own
+prefix, `tm.admin.access` in place of `scope:admin.access`, so one lookup serves uses, keys and scopes. "Sizes" above has the
+figures of this last code.
+
+**Checks, on this last code.** `build`, `size:check`, `typecheck`, `typecheck:emitted`, `lint` and `api:check`: exit 0.
+`lint:test`: 646 passed. `core` in full: 5,578 passed. The Acme Release publish: 0 errors, 0 warnings. The browser suite's own `typecheck` and
+`lint`: exit 0. The browser specs `chunk-retry`, `cold-deep-link` and `launch`, in English and Arabic: 44 passed, the
+`chunk-retry` test of R2-8 among them. The fixes were taken out one by one just before the change that made room in the
+chunk; the full `core` run came after it. Not run on this code: the other browser specs, Firefox and WebKit, the `locale-ar` and Acme
+client unit tests, .NET, the nightly and Linux.
 
 ## For issue 58
 

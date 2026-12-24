@@ -24,6 +24,8 @@ export interface NamedLoad {
   readonly at: string;
   /** The features it names. */
   readonly names: readonly string[];
+  /** Whether the walk found the code it loads; without it, `scopes` is empty whatever the code registers. */
+  readonly found: boolean;
   /** The scopes the code behind it registers, each with the declarations that lead there. */
   readonly scopes: ReadonlyMap<string, string>;
   /** The loads whose code this one is in, as indexes in the list; empty when it is in the app's main bundle. */
@@ -356,9 +358,10 @@ export function readFeatureLoads(core: string): FeatureLoads {
   return {
     registered: new Set(files.flatMap((file) => [...moduleOf(file).declarations.keys()].flatMap((name) => usesOf(`${file}#${name}`).scopes))),
     main: scopesIn(main),
-    named: sites.map(({ at, names, reached }) => ({
+    named: sites.map(({ at, names, to, reached }) => ({
       at: short(at),
       names,
+      found: to.length > 0,
       scopes: scopesIn(reached),
       within: main.has(at) ? [] : sites.flatMap((outer, index) => (outer.reached.has(at) ? [index] : [])),
     })),

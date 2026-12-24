@@ -55,6 +55,8 @@ describe('the strings that load by feature', () => {
       return [...featuresOf(load.scopes)].filter(([name]) => !there.has(name)).map(([name, way]) => `${load.at} does not name '${name}': ${way}`);
     });
     expect(missing).toEqual([]);
+    // A load the walk cannot follow would pass whatever it names: write its import() inside the call.
+    expect(named.filter(({ found }) => !found).map(({ at }) => at)).toEqual([]);
     // The walk finds the loads it is about, and what lies behind them.
     expect(named.length).toBeGreaterThan(40);
     expect(new Set(named.flatMap((load) => [...featuresOf(load.scopes).keys()])).size).toBe(Object.keys(TM_FEATURE_SCOPES).length);

@@ -2130,10 +2130,11 @@ English and telemetry records it (`tm.l10n.strings`). In development the console
 feature to name, when the app runs in a language that loads by feature.
 
 A language switch loads the shared tables and those of every feature used since the app started,
-which covers the open dialogs and overlays, and only then switches everything in one pass. Only the
-shared tables can fail it. The platform cannot tell which of the used features are on screen, so it
+which covers the open dialogs and overlays, and only then switches everything in one pass. A feature's
+table never fails it; only the shared tables can, and the chunk below when it cannot be had under
+another address either. Then every text stays in the active language. The platform cannot tell which of the used features are on screen, so it
 waits for each to load or fail, and shows one it cannot load in English, with telemetry; the next
-switch to the language asks for it again. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
+switch to the language asks for it again, after a switch that failed too. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
 a chunk that loads only for a language with `featureStrings`.
 
 ## Dashboards and the home page

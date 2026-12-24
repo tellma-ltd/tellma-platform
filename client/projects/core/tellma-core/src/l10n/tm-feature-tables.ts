@@ -20,7 +20,8 @@ import { tmImportAgain } from '../app/tm-reimport';
 //   the active one, and never fails with one. The service cannot tell which
 //   features are on screen, so it neither shows one in English that it could
 //   have loaded nor stays out of a language for one nobody sees. Only the
-//   strings every page shows, which `strings()` loads, can fail a language.
+//   strings every page shows, which `strings()` loads, and this chunk can
+//   fail a language. A part lost before is asked for again in each try.
 
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;
@@ -52,10 +53,13 @@ export const TM_FEATURE_NEEDS: Readonly<Partial<Record<TmStringsFeature, readonl
   studio: ['reports', 'details', 'queryex'],
 };
 
-/** The feature that a scope's strings are of, or `undefined` for a shared scope. */
-function featureOf(scope: string): string | undefined {
-  return Object.entries(TM_FEATURE_SCOPES).find(([, scopes]) => scopes.test(scope))?.[0];
+/** The feature that a key under `tm` is of, as `tm.search.title`, or `undefined` for a shared scope's and for what is no key. */
+function featureOf(key: string): string | undefined {
+  return Object.entries(TM_FEATURE_SCOPES).find(([, scopes]) => scopes.test(key.split('.')[1]!))?.[0];
 }
+
+/** Starts a load in the call. One that throws instead of rejecting rejects too, so that what waits for it cleans up after it. */
+const call = async <T>(load: () => Promise<T>): Promise<T> => load();
 
 /** A part of a language that has not loaded. */
 interface TmPart {
@@ -73,8 +77,8 @@ interface TmPart {
 
 /** The parts of some strings in use, those of the features their views are built from included. */
 function partsOf(uses: Iterable<string>): TmStringsFeature[] {
-  // A scope counts as its feature. One that no feature has is shared, and names no part.
-  const names = [...uses].map((use) => (use.startsWith('scope:') ? featureOf(use.split(/[:.]/)[1]!) : use) as TmStringsFeature);
+  // A scope counts as its feature. One that no feature has is shared, and stays a name that no part has.
+  const names = [...uses].map((use) => (featureOf(use) ?? use) as TmStringsFeature);
   return names.flatMap((name) => [name, ...(TM_FEATURE_NEEDS[name] ?? [])]);
 }
 
@@ -144,7 +148,7 @@ export interface TmFeatureTables {
  *
  * @param languages - The offered languages.
  * @param uses - The strings in use, read again on every call: a feature's name, or a scope the loaded code registered,
- *   as `scope:admin.access`.
+ *   as `tm.admin.access`.
  * @param transloco - Holds the languages' strings, which a loaded table joins.
  * @param changed - Hears that texts may read otherwise from now on: a part has loaded, or cannot.
  * @param report - Hears why a part cannot load, whose texts fall back to English.
@@ -188,19 +192,20 @@ export function tmFeatureTables(
       const [table, strings] = await Promise.all([
         // A lost chunk is asked for again under another address, as the platform's own entry points are. The module
         // found there is the part when it exports a tree with one of the feature's scopes.
-        load().catch(async (error: unknown) => {
+        call(load).catch(async (error: unknown) => {
           const tm = Object.assign({}, ...Object.values((await tmImportAgain(load)) ?? {})) as TmStringTable['tm'];
-          if (Object.keys(tm).some((scope) => featureOf(scope) === name)) {
+          if (Object.keys(tm).some((scope) => featureOf(`tm.${scope}`) === name)) {
             return { tm };
           }
           throw error;
         }),
-        // The browser answers a second import() from memory. Whoever loads the language hears of a failure, not the part.
-        own?.().catch(() => undefined),
+        // A repeated call answers from memory. Should it fail, what the language holds goes back over the part; whoever
+        // loads the language hears of the failure, not the part.
+        own ? call(own).catch(() => transloco.getTranslation(language)) : {},
       ]);
       // Merged without re-publishing the language: the localization service resolves its texts again itself. The
       // language's own `strings()` go over the part, so a distribution's wording wins whichever loaded first.
-      [table, strings ?? {}].forEach((tree) => transloco.setTranslation(tree, language, { emitChange: false }));
+      [table, strings].forEach((tree) => transloco.setTranslation(tree, language, { emitChange: false }));
       loads.set(key, null);
       lost.delete(key);
     } catch (error) {
@@ -238,7 +243,7 @@ export function tmFeatureTables(
       if ((transloco.getTranslation(code) as Readonly<Record<string, unknown>>)[key]) {
         return false;
       }
-      const part = `${code}:${featureOf(key.split('.')[1]!)}`;
+      const part = `${code}:${featureOf(key)}`;
       return !!loads.get(part) && !lost.has(part);
     },
   };

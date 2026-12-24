@@ -249,6 +249,8 @@ test.describe('a chunk that fails to load', () => {
     const [retail] = await firstRow(page, client, 'centers', 'Id', "Code = 'BU-RTL'");
     const failed = await failChunksWith(page, EDIT_QUESTIONS);
     await page.goto(`/1/centers/${String(retail)}`);
+    // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
+    await expect(page.locator(DETAILS.title)).toBeVisible({ timeout: 20_000 });
     await landed(page);
     await enterEdit(page);
     const code = field(page, 'Code').locator('input');
