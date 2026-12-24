@@ -2645,7 +2645,7 @@ export type TmStoreRefusedReason = 'cookie' | 'other-user' | 'session';
 export type TmStringPack = Readonly<Record<string, string>>;
 
 // @public
-export type TmStringsFeature = 'admin' | 'attention' | 'dashboardEditor' | 'dashboards' | 'details' | 'pins' | 'queryex' | 'reports' | 'search' | 'studio' | 'support';
+export type TmStringsFeature = 'admin' | 'attention' | 'dashboardEditor' | 'dashboards' | 'details' | 'queryex' | 'reports' | 'search' | 'studio' | 'support';
 
 // @public
 export interface TmStringTable {

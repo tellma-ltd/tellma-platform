@@ -35,7 +35,6 @@ export type TmStringsFeature =
   | 'dashboardEditor'
   | 'dashboards'
   | 'details'
-  | 'pins'
   | 'queryex'
   | 'reports'
   | 'search'

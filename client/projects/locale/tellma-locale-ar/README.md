@@ -73,7 +73,7 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   pages' part, the locale fields' names and default option
   and the numbering systems' names, in `admin-strings/strings-admin-ar.ts`,
   the `@tellma/locale-ar/admin-strings` entry point), which `tmArabic()`
-  hands the platform. The library's, the platform's and the shell's tables load
+  hands the platform. The library's, the platform's, the shell's and the pinned bar's tables load
   with the language, each of the others with its feature's code, so a launch in
   Arabic downloads only what its first page shows, an app's other languages
   download none of them, and an app on the component library alone never
@@ -114,7 +114,7 @@ Copy this package's structure:
    in a launch in the language; skip fonts entirely for Latin-script locales.
 3. `platform-strings/strings-tm-xx.ts` — translate every key of the platform's English
    `tm` table (`tmEnglish()` in `@tellma/core`) but the `home`, `admin` and `studio` scopes; `shell-strings/strings-shell-xx.ts` —
-   those three scopes' keys of that table, and the `shell`, `tenantless`, `tenantShell`, `shellOverlays`, `shellHistory`, `aboutDialog` and
+   those three scopes' keys of that table, `admin.json`, which the JSON text rule holds in English, and the `shell`, `tenantless`, `tenantShell`, `shellOverlays`, `shellHistory`, `aboutDialog` and
    `shortcutsDialog` scopes the shell frame, the tenantless pages and the tenant
    shell register in English; `pins-strings/strings-pins-xx.ts` — the `pins`,
    `pinOverlays`, `pinCommands` and `managePins` scopes the pinned bar, its
@@ -146,8 +146,8 @@ Copy this package's structure:
    `digits` scope.
 4. `provide-tellma-locale-xx.ts` — register the strings; `tm-xx.ts` — the
    language definition `tmXx()`, with its direction and its tables, loaded with
-   `import()`: `strings` loads the `strings`, `platform-strings` and
-   `shell-strings` entry points, and `featureStrings` each of the others by the
+   `import()`: `strings` loads the `strings`, `platform-strings`,
+   `shell-strings` and `pins-strings` entry points, and `featureStrings` each of the others by the
    feature it belongs to;
    `styles.css` — import the pack's fonts.
 5. If the script's leading differs from Latin, add the language to the token

@@ -4,7 +4,8 @@
  * under `tm.pinOverlays`, the launcher's and the Shortcuts dialog's pin
  * commands under `tm.pinCommands`, and the Manage pins dialog under
  * `tm.managePins`.
- * A Tellma app's `tmArabic()` loads this entry point with the feature, and merges it into the platform's table.
+ * A Tellma app's `tmArabic()` loads this entry point with the language, since
+ * every tenant page shows the pinned bar, and merges it into the platform's table.
  *
  * @packageDocumentation
  */

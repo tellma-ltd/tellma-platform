@@ -19,7 +19,7 @@ const projects = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'p
 const core = join(projects, 'core', 'tellma-core');
 const arabic = join(projects, 'locale', 'tellma-locale-ar');
 
-/** The feature whose strings each entry point's views show, by the entry point. The shell's views are the pinned bar's. */
+/** The feature whose strings each entry point's views show, by the entry point. The shell's strings are among those every page loads. */
 const ENTRY_POINTS: Readonly<Record<string, string>> = {
   admin: 'admin',
   'attention-pages': 'attention',
@@ -29,7 +29,6 @@ const ENTRY_POINTS: Readonly<Record<string, string>> = {
   reports: 'reports',
   search: 'search',
   sharing: 'reports',
-  shell: 'pins',
   support: 'support',
 };
 
@@ -96,7 +95,11 @@ describe('the strings that load by feature', () => {
   it('every scope the core registers is one feature’s or in the tables every page loads', async () => {
     const table = async (entry: string, file: string): Promise<string[]> =>
       Object.values((await import(join(arabic, entry, `${file}.ts`))) as Record<string, object>).flatMap((tree) => Object.keys(tree));
-    const shared = [...(await table('platform-strings', 'strings-tm-ar')), ...(await table('shell-strings', 'strings-shell-ar'))];
+    const shared = [
+      ...(await table('platform-strings', 'strings-tm-ar')),
+      ...(await table('shell-strings', 'strings-shell-ar')),
+      ...(await table('pins-strings', 'strings-pins-ar')),
+    ];
     const scopes = Object.values(TM_FEATURE_SCOPES).flat();
     expect(scopes.filter((scope, index) => scopes.indexOf(scope) !== index)).toEqual([]);
     const registered = sources(core).flatMap((file) =>

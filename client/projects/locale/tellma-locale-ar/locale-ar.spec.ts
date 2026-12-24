@@ -445,7 +445,6 @@ describe("the platform's Arabic plurals", () => {
 describe('tmArabic', () => {
   /** Each feature's table, by the feature it loads with. */
   const FEATURES: Readonly<Record<TmStringsFeature, TmStringTree>> = {
-    pins: TM_PINS_STRINGS_AR,
     details: TM_DETAILS_STRINGS_AR,
     dashboards: TM_DASHBOARDS_STRINGS_AR,
     dashboardEditor: TM_DASHBOARD_EDITOR_STRINGS_AR,
@@ -458,11 +457,11 @@ describe('tmArabic', () => {
     admin: TM_ADMIN_STRINGS_AR,
   };
 
-  it("loads the platform's table, the shell's and the component library's with the language, and no feature's", async () => {
+  it("loads the platform's table, the shell's, the pinned bar's and the component library's with the language, and no feature's", async () => {
     const arabic = tmArabic();
     expect(arabic).toMatchObject({ code: 'ar', dir: 'rtl' });
     await expect(arabic.strings!()).resolves.toEqual({
-      tm: { ...TM_STRINGS_AR, ...TM_SHELL_STRINGS_AR },
+      tm: { ...TM_STRINGS_AR, ...TM_SHELL_STRINGS_AR, ...TM_PINS_STRINGS_AR },
       tmUi: TM_LOCALE_AR_STRINGS,
     });
   });
@@ -476,10 +475,10 @@ describe('tmArabic', () => {
   });
 
   it('holds every key once, across all of its tables', () => {
-    // The two shared tables merge under `tm` one scope deep, so a scope in both would lose one side.
-    const scopes = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR].flatMap((table) => Object.keys(table));
+    // The shared tables merge under `tm` one scope deep, so a scope in two of them would lose one side.
+    const scopes = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR, TM_PINS_STRINGS_AR].flatMap((table) => Object.keys(table));
     expect(scopes.filter((scope, index) => scopes.indexOf(scope) !== index)).toEqual([]);
-    const keys = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR, ...Object.values(FEATURES)].flatMap((table) => keyPaths(table));
+    const keys = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR, TM_PINS_STRINGS_AR, ...Object.values(FEATURES)].flatMap((table) => keyPaths(table));
     expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
   });
 });

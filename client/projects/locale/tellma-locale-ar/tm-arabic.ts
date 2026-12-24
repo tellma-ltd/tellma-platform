@@ -6,8 +6,8 @@
 import type { TmLanguageDefinition, TmStringTree } from '@tellma/core';
 
 // Arabic as a Tellma app's language (spec 0024 §7.3): the component
-// library's table, the platform's and the shell's, which every page shows,
-// load on Arabic's first use; every other table is a feature's, and loads
+// library's table, the platform's, the shell's and its pinned bar's, which
+// every page shows, load on Arabic's first use; every other table is a feature's, and loads
 // with the feature. Each table is an entry point of its own, so an app's
 // other languages never download it and each one's growth stays under its
 // own ceiling.
@@ -42,9 +42,9 @@ export function tmArabic(): TmLanguageDefinition {
         import('@tellma/locale-ar/strings'),
         import('@tellma/locale-ar/platform-strings'),
         import('@tellma/locale-ar/shell-strings'),
+        import('@tellma/locale-ar/pins-strings'),
       ]).then(([{ TM_LOCALE_AR_STRINGS: tmUi }, ...tables]) => ({ tmUi, ...merged(...tables) })),
     featureStrings: {
-      pins: () => import('@tellma/locale-ar/pins-strings').then(merged),
       details: () => import('@tellma/locale-ar/details-strings').then(merged),
       dashboards: () => import('@tellma/locale-ar/dashboards-strings').then(merged),
       dashboardEditor: () => import('@tellma/locale-ar/dashboard-editor-strings').then(merged),

@@ -68,7 +68,7 @@ const loaded: { -readonly [Name in keyof TmShellComponents]?: Type<unknown> } = 
  */
 export function tmShellComponent(name: keyof TmShellComponents): TmLazyComponent {
   return () =>
-    ɵtmWithStrings(() => import('@tellma/core/shell' as string) as Promise<TmShellModule>, 'pins')
+    (import('@tellma/core/shell' as string) as Promise<TmShellModule>)
       .then((shell) => {
         // Whichever component brings the module in also settles the tenant
         // shell, which is in the module itself. The picker comes through this
@@ -151,7 +151,8 @@ interface TmReportsModule {
 export const TM_ROUTE_HOSTS = {
   // Each entry point's specifier is cast for the reason tmShellComponent
   // gives: the entry point imports this one. Each loader names the features
-  // whose strings its page shows, which load beside it.
+  // whose strings its page shows, which load beside it. The shell's own are
+  // among those every page loads at startup.
   /** The tenant home's host, from `@tellma/core/dashboards`, which picks the `home` hatch or the default home. */
   home: () =>
     ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards'),

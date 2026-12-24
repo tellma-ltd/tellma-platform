@@ -2078,17 +2078,19 @@ and a set of the scopes registered.
 
 Another language's strings may load by feature too. A `TmLanguageDefinition` supplies its tables
 through one `strings()` loader, through a loader per feature in `featureStrings` (`shared`, for what
-every page shows, and `admin`, `attention`, `dashboardEditor`, `dashboards`, `details`, `pins`,
-`queryex`, `reports`, `search`, `studio` and `support`), or through both; a language with
+every page shows, the shell and its pinned bar included, and `admin`, `attention`,
+`dashboardEditor`, `dashboards`, `details`, `queryex`, `reports`, `search`, `studio` and `support`), or through both; a language with
 `strings()` alone loads whole. The shared tables load at startup. An `import()` that leads into a
-feature goes through `ɵtmWithStrings`, which names the features whose text its views show:
+feature goes through `ɵtmWithStrings`, which names the feature whose text its views show:
 
 ```ts
 details: () => ɵtmWithStrings(() => import('@tellma/core/details').then((m) => m.TmDetailsHost), 'details'),
 ```
 
 The code and the tables load in parallel, and the promise settles once both are in, so no view
-renders before its text; a table that fails to load fails the call as a lost chunk does, and the
+renders before its text. The features that a feature's views are built from load with it, such as
+the details fields with an administration page, and an `import()` names any further one, such as the
+expression editor on a role's page. A table that fails to load fails the call as a lost chunk does, and the
 next call tries again. A loaded table is reused. Where code reaches a feature by an `import()` that
 names none, such as a distribution's page that uses a platform component, registering the feature's
 English starts the load, and its texts are empty until it lands; when it fails, they fall back to

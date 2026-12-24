@@ -19,7 +19,6 @@ export const TM_FEATURE_SCOPES: Readonly<Record<TmStringsFeature, readonly strin
   dashboardEditor: ['dashboardEditor'],
   dashboards: ['home', 'dashboard', 'dashboardPage'],
   details: ['details', 'detailsSave', 'detailsDialogs', 'detailsActions', 'detailsDraft', 'detailsRestore'],
-  pins: ['pins', 'pinCommands', 'pinOverlays', 'managePins'],
   queryex: ['queryex', 'pathPicker'],
   reports: ['report', 'reportOutput', 'reportPage', 'reportList', 'sharing'],
   search: [
