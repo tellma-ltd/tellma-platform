@@ -5,6 +5,8 @@
 
 import type { Type } from '@angular/core';
 
+import type { TmStringsFeature } from '../app/tm-app-config';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 import { tmWidget, type TmWidgetTypeDeclaration } from './tm-widget';
 
 // The widget types Core registers on the server, declared for the client
@@ -28,13 +30,19 @@ interface TmCoreWidgetBodies {
   readonly ɵTmRecentsWidget: Type<unknown>;
 }
 
+/** A loader of a widget's body, with the dashboards' strings and those of the other features the body shows. */
+const tmWidgetPart =
+  (pick: (bodies: TmCoreWidgetBodies) => Type<unknown> | Promise<Type<unknown>>, ...features: readonly TmStringsFeature[]) =>
+  (): Promise<Type<unknown>> =>
+    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then(pick), 'dashboards', ...features);
+
 /** The widget types of the platform's implicit `core` feature. */
 export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   // The open assignments waiting on the user, first on the home page.
   tmWidget('core.assignments-to-me', {
     labelKey: 'tm.dashboard.toMe.title',
     icon: 'inbox',
-    component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵTmAssignmentsWidget),
+    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget, 'attention'),
     defaultSize: { w: 7, h: 9 },
     minSize: { w: 4, h: 5 },
   }),
@@ -42,7 +50,7 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   tmWidget('core.assignments-by-me', {
     labelKey: 'tm.dashboard.byMe.title',
     icon: 'send',
-    component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵTmAssignmentsWidget),
+    component: tmWidgetPart((m) => m.ɵTmAssignmentsWidget, 'attention'),
     defaultSize: { w: 7, h: 9 },
     minSize: { w: 4, h: 5 },
   }),
@@ -50,7 +58,7 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   tmWidget('core.recents', {
     labelKey: 'tm.dashboard.recents.title',
     icon: 'history',
-    component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵTmRecentsWidget),
+    component: tmWidgetPart((m) => m.ɵTmRecentsWidget),
     defaultSize: { w: 5, h: 9 },
     minSize: { w: 3, h: 4 },
   }),
@@ -58,7 +66,7 @@ export const TM_CORE_WIDGETS: readonly TmWidgetTypeDeclaration[] = [
   tmWidget('core.report', {
     labelKey: 'tm.dashboard.report.title',
     icon: 'chart-column',
-    component: () => (import('@tellma/core/dashboards' as string) as Promise<TmCoreWidgetBodies>).then((m) => m.ɵtmReportWidget()),
+    component: tmWidgetPart((m) => m.ɵtmReportWidget(), 'reports'),
     defaultSize: { w: 6, h: 9 },
     minSize: { w: 3, h: 5 },
     status: true,

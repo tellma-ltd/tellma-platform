@@ -5,7 +5,9 @@
 
 import { InjectionToken, type Type } from '@angular/core';
 
+import { tmAdminPart } from '../admin/tm-admin-entities';
 import type { TmLazyComponent } from '../declarations/tm-declaration-types';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The components the route table loads from other entry points: the shells,
 // and the hosts of the page families (spec 0024 §9.2, §4.4): the home page's
@@ -66,7 +68,7 @@ const loaded: { -readonly [Name in keyof TmShellComponents]?: Type<unknown> } = 
  */
 export function tmShellComponent(name: keyof TmShellComponents): TmLazyComponent {
   return () =>
-    (import('@tellma/core/shell' as string) as Promise<TmShellModule>)
+    ɵtmWithStrings(() => import('@tellma/core/shell' as string) as Promise<TmShellModule>, 'pins')
       .then((shell) => {
         // Whichever component brings the module in also settles the tenant
         // shell, which is in the module itself. The picker comes through this
@@ -145,32 +147,28 @@ interface TmReportsModule {
   readonly TmCodedReportPage: Type<unknown>;
 }
 
-/** What `@tellma/core/admin` holds for the route table. */
-interface TmAdminModule {
-  /** The settings page. */
-  readonly TmSettingsPage: Type<unknown>;
-  /** The My settings hub. */
-  readonly TmMeHub: Type<unknown>;
-}
-
 /** The host of each route family whose component the route data does not name. */
 export const TM_ROUTE_HOSTS = {
   // Each entry point's specifier is cast for the reason tmShellComponent
-  // gives: the entry point imports this one. Each loader is written in
-  // place, so the bundle holds no binding of its own for it.
+  // gives: the entry point imports this one. Each loader names the features
+  // whose strings its page shows, which load beside it.
   /** The tenant home's host, from `@tellma/core/dashboards`, which picks the `home` hatch or the default home. */
-  home: () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost),
+  home: () =>
+    ɵtmWithStrings(() => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.TmHomeHost), 'dashboards', 'attention'),
   /**
    * The search host, from `@tellma/core/search`: an entity's search page and
    * a drill-through list, which hosts the entity's `search` hatch.
    */
-  search: () => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost),
+  search: () =>
+    ɵtmWithStrings(() => (import('@tellma/core/search' as string) as Promise<TmSearchModule>).then((module) => module.TmSearchHost), 'search'),
   /** The details host, from `@tellma/core/details`, which hosts an entity's `details` page, for create and view. */
-  details: () => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost),
+  details: () =>
+    ɵtmWithStrings(() => (import('@tellma/core/details' as string) as Promise<TmDetailsModule>).then((module) => module.TmDetailsHost), 'details'),
   /** The coded report page, from `@tellma/core/reports`: a coded report by its key, under its own header. */
-  report: () => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage),
+  report: () =>
+    ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmCodedReportPage), 'reports', 'details'),
   /** The settings page, from `@tellma/core/admin`. */
-  settings: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmSettingsPage),
+  settings: tmAdminPart((module) => module.TmSettingsPage),
   /** The My settings hub, from `@tellma/core/admin`. */
-  me: () => (import('@tellma/core/admin' as string) as Promise<TmAdminModule>).then((module) => module.TmMeHub),
+  me: tmAdminPart((module) => module.TmMeHub),
 } as const satisfies Readonly<Record<string, TmLazyComponent>>;

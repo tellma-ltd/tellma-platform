@@ -10,7 +10,7 @@ import { tmWidget } from '../dashboards/tm-widget';
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
 import type { TmNavEntry, TmNavSection } from '../nav/tm-nav-declarations';
 import type { TmShellSlot } from '../nav/tm-shell-slot';
-import { tmFeature, type TmFeatureDefinition } from './tm-feature';
+import { tmFeature, type TmFeature, type TmFeatureDefinition } from './tm-feature';
 import { ɵtmMergeAppDeclarations, type ɵTmMergeResult } from './tm-merge';
 import { tmOverride } from './tm-override';
 import { tmPage } from './tm-page';
@@ -39,7 +39,36 @@ const EMPTY_CORE = tmFeature({ key: 'core' });
 
 /** Merges features against the test metadata, after an empty platform feature. */
 function merge(...definitions: TmFeatureDefinition[]): ɵTmMergeResult {
-  return ɵtmMergeAppDeclarations(definitions.map(tmFeature), tmTestMetadata(), EMPTY_CORE);
+  return mergeAfter(EMPTY_CORE, ...definitions);
+}
+
+/**
+ * Merges features against the test metadata, after a platform feature. Every
+ * merge runs again as a production page runs it, where it must reach the
+ * same declarations and record no problem.
+ */
+function mergeAfter(core: TmFeature, ...definitions: TmFeatureDefinition[]): ɵTmMergeResult {
+  const features = definitions.map(tmFeature);
+  const result = ɵtmMergeAppDeclarations(features, tmTestMetadata(), core);
+  const page = globalThis as { ngDevMode?: unknown };
+  const development = page.ngDevMode;
+  try {
+    page.ngDevMode = false;
+    const production = ɵtmMergeAppDeclarations(features, tmTestMetadata(), core);
+    expect(shape(production.declarations)).toEqual(shape(result.declarations));
+    expect(production.problems).toEqual([]);
+  } finally {
+    page.ngDevMode = development;
+  }
+  return result;
+}
+
+/** A merge's declarations to compare with another run's: each `lazy` composed of parts is a function of its own, so only its presence counts. */
+function shape(declarations: ɵTmMergeResult['declarations']): unknown {
+  return {
+    ...declarations,
+    entities: [...declarations.entities.values()].map(({ lazy: parts, ...entity }) => ({ ...entity, lazy: parts !== undefined })),
+  };
 }
 
 /** The problems of a merge as `code key feature` lines. */
@@ -491,11 +520,7 @@ describe('ɵtmMergeAppDeclarations', () => {
 
     it('lets the platform feature fill a reserved slot beside three others', () => {
       const core = tmFeature({ key: 'core', appBar: [slot('help')] });
-      const result = ɵtmMergeAppDeclarations(
-        [tmFeature({ key: 'acme', appBar: [slot('one'), slot('two'), slot('three')] })],
-        tmTestMetadata(),
-        core,
-      );
+      const result = mergeAfter(core, { key: 'acme', appBar: [slot('one'), slot('two'), slot('three')] });
       expect(result.problems).toEqual([]);
       expect(result.declarations.appBar.map((s) => s.id)).toEqual(['help', 'one', 'two', 'three']);
     });

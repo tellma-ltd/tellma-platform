@@ -26,16 +26,57 @@ export interface TmStringTable {
 }
 
 /**
+ * A platform feature whose client strings a language may load with the
+ * feature's code rather than at the app's start.
+ */
+export type TmStringsFeature =
+  | 'admin'
+  | 'attention'
+  | 'dashboardEditor'
+  | 'dashboards'
+  | 'details'
+  | 'pins'
+  | 'queryex'
+  | 'reports'
+  | 'search'
+  | 'studio'
+  | 'support';
+
+/**
+ * A language's string tables in parts, each loaded once by its own loader:
+ * the shared one as the language first loads, and each feature's in parallel
+ * with that feature's code.
+ */
+export type TmFeatureStrings = {
+  /** One part's loader. `shared` is what every page needs: the component library's, the platform's and the shell's strings. */
+  readonly [Part in 'shared' | TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
+};
+
+/**
  * One language the app ships client strings for. The server owns the rest of
- * the language's facts, such as its regions.
+ * the language's facts, such as its regions. Its strings come from one
+ * loader, from a loader per feature, or from both; a key in none of them
+ * falls back to English.
+ *
+ * @example
+ * ```ts
+ * const amharic: TmLanguageDefinition = {
+ *   code: 'am',
+ *   dir: 'ltr',
+ *   strings: () => import('./shared-am').then((module) => module.SHARED_AM),
+ *   featureStrings: { search: () => import('./search-am').then((module) => ({ tm: module.SEARCH_AM })) },
+ * };
+ * ```
  */
 export interface TmLanguageDefinition {
   /** The language's code, such as `ar`. */
   readonly code: string;
   /** The language's text direction. */
   readonly dir: 'ltr' | 'rtl';
-  /** Loads the language's client string tables. */
-  readonly strings: () => Promise<TmStringTable>;
+  /** Loads the language's client string tables: all of them, or those no loader of `featureStrings` holds. */
+  readonly strings?: () => Promise<TmStringTable>;
+  /** Loads the strings of each feature that has its own part, when the feature is first used. */
+  readonly featureStrings?: TmFeatureStrings;
 }
 
 /** A calendar the distribution registers on the server and the platform lacks. */

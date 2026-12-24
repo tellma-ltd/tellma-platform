@@ -6,11 +6,9 @@
 import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the home page and the dashboard grid, which they read under
-// `tm.home` and `tm.dashboard`. It is a table of its own beside the
-// platform's main one, so each one's ceiling holds; `tmArabic()` merges them
-// under `tm` on the first switch to Arabic. The merge is shallow, so the
-// `home` scope holds the home page's title too, which the primary reads
-// before the home page's chunk loads. The report host's Arabic is a table of
+// `tm.home` and `tm.dashboard`. It is a table of its own, which loads with
+// them. The home page's title, which shows before the page loads, is in the
+// shell's table. The report host's Arabic is a table of
 // its own, ./reports-strings. The stored dashboard's page reads its own under
 // `tm.dashboardPage`. Every string reads the same to either gender: the
 // empty states' lines are passive or impersonal, and the grid's label, the
@@ -18,7 +16,7 @@ import type { TmStringTree } from '@tellma/core';
 
 /**
  * The Arabic of the home page and the dashboard grid, under `tm`: the home
- * page's title, its three greetings and its grid's label; and the grid's
+ * page's three greetings and its grid's label; and the grid's
  * tile states, header and status line with the built-in widgets' titles,
  * empty and offline states, a report tile's menu and waiting state; and
  * the dashboard page's actions, announcements, placeholder and empty state
@@ -26,7 +24,6 @@ import type { TmStringTree } from '@tellma/core';
  */
 export const TM_DASHBOARDS_STRINGS_AR: TmStringTree = {
   home: {
-    title: 'الرئيسية',
     greeting: {
       morning: 'صباح الخير، {name}',
       afternoon: 'مساء الخير، {name}',

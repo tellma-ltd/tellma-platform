@@ -5,7 +5,7 @@
 
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
 import type { TmEntityType } from '../entity/tm-entity-types';
-import { type TmAdminParts, tmJsonTextSchema, TM_USER_STATE_TONES } from './tm-admin-entities';
+import { tmAdminPart, tmJsonTextSchema, TM_USER_STATE_TONES } from './tm-admin-entities';
 
 // The lazy parts of the core feature's stock entity declarations (spec 0032
 // §3): their search defaults, their badges and tiles, their filters, their
@@ -89,7 +89,7 @@ export const tmUsersPart: TmEntityDeclaration = tmEntity('core.User', {
         const { kind, state, isActive } = facts<TmUserFacts>(user);
         return kind === 'Individual' && state !== 'Joined' && isActive === true;
       },
-      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.invite()),
+      dialog: tmAdminPart((m) => m.ɵTM_ADMIN_DIALOGS.invite()),
     },
     {
       name: 'issue-credentials',
@@ -99,7 +99,7 @@ export const tmUsersPart: TmEntityDeclaration = tmEntity('core.User', {
         const { kind, isActive } = facts<TmUserFacts>(user);
         return kind === 'Service' && isActive === true;
       },
-      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.credentials()),
+      dialog: tmAdminPart((m) => m.ɵTM_ADMIN_DIALOGS.credentials()),
     },
     // "Preferences" (spec 0032 §4.8).
     {
@@ -107,7 +107,7 @@ export const tmUsersPart: TmEntityDeclaration = tmEntity('core.User', {
       icon: 'sliders-horizontal',
       button: true,
       visible: (user) => facts<TmUserFacts>(user).kind === 'Individual',
-      dialog: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_DIALOGS.preferences()),
+      dialog: tmAdminPart((m) => m.ɵTM_ADMIN_DIALOGS.preferences(), 'attention'),
     },
     // The preferences dialog runs these two itself; neither is a command of its own.
     { name: 'preferences/set', visible: () => false },
@@ -134,7 +134,7 @@ export const tmSchedulesPart: TmEntityDeclaration = tmEntity('core.Schedule', {
   columns: [
     'Name',
     // The job, as its handler's label.
-    { path: 'HandlerKey', display: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.jobHandlerCell()) },
+    { path: 'HandlerKey', display: tmAdminPart((m) => m.ɵTM_ADMIN_LAYOUTS.jobHandlerCell(), 'attention') },
     'CronExpression',
     'RunAsUser',
     'PausedReason',
@@ -191,7 +191,7 @@ export const tmOutgoingEmailsPart: TmEntityDeclaration = tmEntity('core.Outgoing
 /** The column of an export's or an import's entity, shown as the entity's plural label; its text filter matches the stored name. */
 const resource = {
   path: 'Resource',
-  display: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmEntityNameCell),
+  display: tmAdminPart((m) => m.TmEntityNameCell),
 } as const;
 
 /** The exports' lazy part: the grid's columns and where an export's rows come from while there are none. */

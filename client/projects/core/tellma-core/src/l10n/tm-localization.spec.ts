@@ -239,7 +239,7 @@ function written(members: Partial<TmMeLocaleResult>): TmMeLocaleResult {
 
 /** A deferred Arabic: its strings arrive when the test resolves the promise. */
 function deferredArabic(strings: Promise<void>): TmLanguageDefinition {
-  return { ...ARABIC, strings: () => strings.then(() => ARABIC.strings()) };
+  return { ...ARABIC, strings: () => strings.then(() => ARABIC.strings!()) };
 }
 
 /** A deferred Umm al-Qura calendar: its entry point arrives when the test resolves the promise. */
@@ -560,7 +560,7 @@ describe('TmLocalization', () => {
   describe('a switch', () => {
     it('changes nothing until the strings land, then switches every member in one pass and keeps the language in the boot record', async () => {
       const strings = deferred();
-      const arabic: TmLanguageDefinition = { ...ARABIC, strings: () => strings.promise.then(() => ARABIC.strings()) };
+      const arabic: TmLanguageDefinition = { ...ARABIC, strings: () => strings.promise.then(() => ARABIC.strings!()) };
       const { l10n, store, telemetry, api } = await rig({ languages: [tmEnglish(), arabic] });
       api.respond('users/me/locale', written({ preferredLanguage: 'ar' }));
       const transloco = TestBed.inject(TranslocoService);
@@ -629,6 +629,24 @@ describe('TmLocalization', () => {
 
       expect(retry()).toBe('حاول مرة أخرى');
       expect(reload()).toBe('Reload');
+    });
+
+    it("takes a feature first used while the calendar still loads into the switch, so the language changes with the calendar", async () => {
+      const load = deferred();
+      const strings = { search: () => Promise.resolve({ tm: { search: { title: 'البحث' } } }) };
+      const { l10n, telemetry } = await rig({
+        languages: [tmEnglish(), { ...ARABIC, featureStrings: strings }],
+        calendars: [deferredUmalqura(load.promise)],
+      });
+      l10n.setLocale({ language: 'ar', calendar: 'uq' });
+      await tmSettle();
+      expect([l10n.language(), l10n.calendarCode()]).toEqual(['en', 'gc']);
+
+      l10n.ɵregisterStrings('search', { title: 'Search' });
+      load.resolve();
+      await tmSettleUntil(() => l10n.calendarCode() === 'uq');
+      expect([l10n.language(), l10n.ɵtext('tm.search.title')()]).toEqual(['ar', 'البحث']);
+      expect(events(telemetry, 'tm.l10n.language-changed')).toEqual([{ from: 'en', to: 'ar' }]);
     });
 
     it("switches the calendar once the platform's entry point loads", async () => {

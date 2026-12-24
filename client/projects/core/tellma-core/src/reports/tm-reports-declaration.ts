@@ -7,6 +7,7 @@ import type { Type } from '@angular/core';
 
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The stored reports' declaration in the implicit core feature (spec 0034
 // §2.3). It carries the launcher placement, the results region and the
@@ -36,6 +37,14 @@ interface TmReportStudioModule {
   readonly TmReportStudioPage: Type<unknown>;
 }
 
+/** A loader of a part of the reports, with the strings it shows. */
+const tmReportPart = (pick: (module: TmReportsModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
+  ɵtmWithStrings(() => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then(pick), 'reports', 'details');
+
+/** A loader of a part of the studio, with the strings it shows, its preview's and its path picker's included. */
+const tmStudioPart = (pick: (module: TmReportStudioModule) => Type<unknown>) => (): Promise<Type<unknown>> =>
+  ɵtmWithStrings(() => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then(pick), 'studio', 'reports', 'details', 'queryex');
+
 /**
  * The stored reports: the reports page under Analysis, its All, Mine and
  * Shared with me tabs over the reports page's own results, the report page
@@ -51,11 +60,11 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
   icon: 'chart-column',
   synonymsKey: 'Core_Report_Synonyms',
   // The results region: the fixed columns, the kinds' icons and the launcher line (spec 0034 §11).
-  search: () => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmReportsPage),
+  search: tmReportPart((module) => module.TmReportsPage),
   details: {
-    page: () => (import('@tellma/core/reports' as string) as Promise<TmReportsModule>).then((module) => module.TmReportPage),
+    page: tmReportPart((module) => module.TmReportPage),
     // Create mode is the studio, with `?root=` and `?clone=` as its inputs (spec 0034 §12.1).
-    create: () => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then((module) => module.TmReportStudio),
+    create: tmStudioPart((module) => module.TmReportStudio),
     // The studio's Preview shows with Save and Cancel, disabled until the studio's code takes it over.
     createActions: [{ id: 'studio.preview', labelKey: 'tm.studio.preview', icon: 'refresh-cw', order: 30 }],
     // Edit opens the studio; Refresh is the page's own report.refresh; one header row and a band (spec 0034 §10).
@@ -75,7 +84,7 @@ export const tmReports: TmEntityDeclaration = tmEntity('core.Report', {
  * Edit opens.
  */
 export const tmReportStudioPage: TmPageDeclaration = tmPage('reports/:id/studio', {
-  component: () => (import('@tellma/core/report-studio' as string) as Promise<TmReportStudioModule>).then((module) => module.TmReportStudioPage),
+  component: tmStudioPart((module) => module.TmReportStudioPage),
   titleKey: 'tm.studio.title',
   // The first frame's route kind (spec 0024 §2.4).
   kind: 'studio',

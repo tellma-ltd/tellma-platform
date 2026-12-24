@@ -1125,6 +1125,12 @@ export interface TmFeatureMetadata {
 }
 
 // @public
+export type TmFeatureStrings = {
+    /** One part's loader. `shared` is what every page needs: the component library's, the platform's and the shell's strings. */
+    readonly [Part in 'shared' | TmStringsFeature]?: () => Promise<Partial<TmStringTable>>;
+};
+
+// @public
 export interface TmFeatureVersion {
     readonly key: string;
     readonly version: string;
@@ -1297,7 +1303,8 @@ export function tmJsonTextSchema<T = TmJsonObject>(member: Extract<keyof T, stri
 export interface TmLanguageDefinition {
     readonly code: string;
     readonly dir: 'ltr' | 'rtl';
-    readonly strings: () => Promise<TmStringTable>;
+    readonly featureStrings?: TmFeatureStrings;
+    readonly strings?: () => Promise<TmStringTable>;
 }
 
 // @public
@@ -2636,6 +2643,9 @@ export type TmStoreRefusedReason = 'cookie' | 'other-user' | 'session';
 
 // @public
 export type TmStringPack = Readonly<Record<string, string>>;
+
+// @public
+export type TmStringsFeature = 'admin' | 'attention' | 'dashboardEditor' | 'dashboards' | 'details' | 'pins' | 'queryex' | 'reports' | 'search' | 'studio' | 'support';
 
 // @public
 export interface TmStringTable {

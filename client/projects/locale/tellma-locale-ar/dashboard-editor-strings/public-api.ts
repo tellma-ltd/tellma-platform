@@ -3,7 +3,7 @@
  * tiles' grips and edit menus, the layout announcements, the editor's
  * actions and empty canvas, the gallery, the widget dialog and the settings
  * dialog, under `tm.dashboardEditor`. A Tellma app's `tmArabic()` loads
- * this entry point on the first switch to Arabic, beside the other tables,
+ * this entry point with the feature,
  * and merges it into the platform's table.
  *
  * @packageDocumentation

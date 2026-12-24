@@ -6,6 +6,7 @@
 import type { Type } from '@angular/core';
 
 import type { TmLazyComponent } from '../declarations/tm-declaration-types';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The loaders of the sharing dialogs (spec 0034 §2.3, §10.3, §10.4): a
 // shareable entity's declaration names them as its `share` and `transfer`
@@ -38,7 +39,7 @@ interface TmSharingModule {
  * ```
  */
 export function tmShareDialog(): TmLazyComponent {
-  return () => (import('@tellma/core/sharing' as string) as Promise<TmSharingModule>).then((module) => module.TmShareDialog);
+  return () => ɵtmWithStrings(() => (import('@tellma/core/sharing' as string) as Promise<TmSharingModule>).then((module) => module.TmShareDialog), 'reports');
 }
 
 /**
@@ -53,5 +54,5 @@ export function tmShareDialog(): TmLazyComponent {
  * ```
  */
 export function tmTransferDialog(): TmLazyComponent {
-  return () => (import('@tellma/core/sharing' as string) as Promise<TmSharingModule>).then((module) => module.TmTransferDialog);
+  return () => ɵtmWithStrings(() => (import('@tellma/core/sharing' as string) as Promise<TmSharingModule>).then((module) => module.TmTransferDialog), 'reports');
 }

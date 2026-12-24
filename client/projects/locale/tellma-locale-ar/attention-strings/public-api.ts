@@ -5,8 +5,7 @@
  * `tm.attentionRows`, the Notifications section of My settings, under
  * `tm.attentionPages`, the Notifications and Jobs pages' cells, under
  * `tm.attentionCells`, and the job details page, under `tm.attentionJob`.
- * A Tellma app's `tmArabic()` loads this entry point on
- * the first switch to Arabic, beside the other tables, and merges it into the
+ * A Tellma app's `tmArabic()` loads this entry point with the feature, and merges it into the
  * platform's table.
  *
  * @packageDocumentation

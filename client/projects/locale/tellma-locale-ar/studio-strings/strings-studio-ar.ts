@@ -5,11 +5,10 @@
 
 import type { TmStringTree } from '@tellma/core';
 
-// The Arabic of the report studio, which it reads under `tm.studio`,
-// together with the studio page's title, which the route shows before the
-// studio loads: the scope lives whole in this table, since `tmArabic()`
-// merges the tables under `tm` one scope deep. It is a table of its own
-// beside the report pages' one, so each one's ceiling holds. Every string
+// The Arabic of the report studio, which it reads under `tm.studio`. It is
+// a table of its own, which loads with the studio. The page's title and the
+// Preview action, which show before the studio loads, are in the shell's
+// table. Every string
 // reads the same to either gender: the remedies are stated as what can be
 // done, not as commands, and the buttons are nouns.
 
@@ -21,9 +20,7 @@ import type { TmStringTree } from '@tellma/core';
  */
 export const TM_STUDIO_STRINGS_AR: TmStringTree = {
   studio: {
-    title: 'استوديو التقارير',
     definition: 'التعريف',
-    preview: 'المعاينة',
     view: 'العرض',
     panels: 'تغيير حجم التعريف والمعاينة',
     fields: 'الحقول',

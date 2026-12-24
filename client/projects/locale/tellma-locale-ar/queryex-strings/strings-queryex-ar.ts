@@ -9,7 +9,7 @@ import type { TmStringTree } from '@tellma/core';
 // and the path picker read under `tm.queryex` and `tm.pathPicker`. It is a
 // table of its own beside the platform's main one, so that table's ceiling
 // holds, and the search page's Arabic is another, ./search-strings;
-// `tmArabic()` merges them under `tm` on the first switch to Arabic. Code
+// `tmArabic()` merges them under `tm` as the feature first loads. Code
 // stays left to right; only the words around it are Arabic.
 
 /**

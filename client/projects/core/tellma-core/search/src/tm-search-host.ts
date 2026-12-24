@@ -87,6 +87,7 @@ import {
   type ɵTmRouteErrorKind,
   ɵtmRetryInPlace,
   ɵtmRoutedTenant,
+  ɵtmWithStrings,
 } from '@tellma/core';
 import { TmConfirmations, TmFormats, TmValue, tmGridColumnFor } from '@tellma/core/entity';
 import { tmPageStateKey, ɵtmStoredExpansion } from '@tellma/core/memory';
@@ -311,7 +312,7 @@ export const ɵtmSearchChunks: {
   model: null,
   grid: null,
   tree: () => Promise.all([import('./tm-search-tree-model'), import('./tm-search-tree-grid')]),
-  filters: () => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels),
+  filters: () => ɵtmWithStrings(() => import('./tm-search-filters').then((chunk) => chunk.ɵTmSearchFilterPanels), 'queryex'),
 };
 
 /**
@@ -2907,7 +2908,12 @@ export class TmSearchHost implements OnInit {
    * @param run - What the press does with the editor.
    */
   #withEditor(run: (editor: ɵTmSearchColumnEditorApi) => void): void {
-    this.#attach(this.#editor, () => import('./tm-search-columns').then((chunk) => chunk.ɵTmSearchColumnEditor), this.#columnsPage, run);
+    this.#attach(
+      this.#editor,
+      () => ɵtmWithStrings(() => import('./tm-search-columns').then((chunk) => chunk.ɵTmSearchColumnEditor), 'queryex'),
+      this.#columnsPage,
+      run,
+    );
   }
 
   /**

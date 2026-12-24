@@ -30,7 +30,9 @@ import type { TmPageDeclaration } from './tm-page';
 // declaration or patch, and goes on, so one run reports every problem. The
 // runtime keeps only the merged declarations; the config check (the
 // `@tellma/core/config-check` entry point) words the problems and adds the
-// rules that need more than the merge knows.
+// rules that need more than the merge knows. The check runs in Node over the
+// published package, so a production page folds away what only it reads: the
+// problems, and who patched what.
 //
 // An entity declaration may keep the members the first frame does not need
 // in a `lazy` part (spec 0029 §3). The merge merges the eager members as
@@ -38,6 +40,13 @@ import type { TmPageDeclaration } from './tm-page';
 // merged declaration's `lazy` then loads every part's lazy members and folds
 // the parts in that order, each part's eager members before its lazy ones,
 // so a later feature's eager member still replaces an earlier lazy one.
+
+/**
+ * Angular's development-mode flag, which `@angular/core` sets as it loads and
+ * a production build defines as false. What it guards here is written with
+ * the flag in place, since the bundler folds nothing through a constant.
+ */
+declare const ngDevMode: unknown;
 
 /** The codes of the problems the merge itself finds. */
 export type ɵTmMergeProblemCode =
@@ -65,7 +74,10 @@ export interface ɵTmMergeProblem {
   readonly facts: Readonly<Record<string, string | number>>;
 }
 
-/** What the merge returns: the merged declarations, and what it learned on the way. */
+/**
+ * What the merge returns: the merged declarations, and what it learned on the
+ * way, of which a production build records neither problems nor patches.
+ */
 export interface ɵTmMergeResult {
   /** The merged declarations, with `hide` applied. */
   readonly declarations: TmAppDeclarations;
@@ -277,8 +289,11 @@ class Merge {
    * @param value - The declaration.
    */
   #declared(key: string, feature: string, value: object): void {
+    // The app bar's rule reads its slots' features, so this one is recorded in every build.
     this.#origins.set(key, feature);
-    this.#patched(key, feature, setMembers(value));
+    if (ngDevMode) {
+      this.#patched(key, feature, setMembers(value));
+    }
   }
 
   /**
@@ -307,7 +322,9 @@ class Merge {
   feature(feature: TmFeature): void {
     // A feature key may appear once; a repeat would merge every declaration twice.
     if (this.#features.includes(feature.key)) {
-      this.#problem('duplicate-key', `feature:${feature.key}`, feature.key);
+      if (ngDevMode) {
+        this.#problem('duplicate-key', `feature:${feature.key}`, feature.key);
+      }
       return;
     }
     this.#features.push(feature.key);
@@ -358,7 +375,9 @@ class Merge {
     }
     for (const widget of feature.widgets ?? []) {
       if (this.#widgets.has(widget.key)) {
-        this.#problem('duplicate-key', `widget:${widget.key}`, key);
+        if (ngDevMode) {
+          this.#problem('duplicate-key', `widget:${widget.key}`, key);
+        }
         continue;
       }
       this.#widgets.set(widget.key, widget);
@@ -385,7 +404,9 @@ class Merge {
     const slots = this.#client[kind];
     const derivedFrom = kind === 'entry' ? this.#derivedEntries.get(id) : undefined;
     if (slots.has(id) || derivedFrom !== undefined) {
-      this.#problem('duplicate-key', `${kind}:${id}`, feature, derivedFrom === undefined ? {} : { takenBy: derivedFrom });
+      if (ngDevMode) {
+        this.#problem('duplicate-key', `${kind}:${id}`, feature, derivedFrom === undefined ? {} : { takenBy: derivedFrom });
+      }
       return false;
     }
     slots.set(id, { value: value as Record<string, unknown>, hidden: false });
@@ -404,11 +425,15 @@ class Merge {
     const key = `entity:${entity.name}`;
     const summary = this.#summaries.get(entity.name);
     if (summary === undefined) {
-      this.#problem('unknown-entity', key, feature, { entity: entity.name });
+      if (ngDevMode) {
+        this.#problem('unknown-entity', key, feature, { entity: entity.name });
+      }
       return;
     }
     if (this.#entities.has(entity.name)) {
-      this.#problem('duplicate-key', key, feature);
+      if (ngDevMode) {
+        this.#problem('duplicate-key', key, feature);
+      }
       return;
     }
     this.#entities.set(entity.name, entity);
@@ -430,7 +455,9 @@ class Merge {
   #derive(id: string, source: string, feature: string): void {
     const taken = this.#derivedEntries.get(id) ?? (this.#client.entry.has(id) ? `entry:${id}` : undefined);
     if (taken !== undefined) {
-      this.#problem('duplicate-key', `entry:${id}`, feature, { derivedFrom: source, takenBy: taken });
+      if (ngDevMode) {
+        this.#problem('duplicate-key', `entry:${id}`, feature, { derivedFrom: source, takenBy: taken });
+      }
       return;
     }
     this.#derivedEntries.set(id, source);
@@ -468,7 +495,9 @@ class Merge {
         return;
       case undefined:
         // A copy of a declaration, or any value no declaration function made.
-        this.#problem('dangling-override', `override:${index}`, feature, { reason: 'not-a-declaration' });
+        if (ngDevMode) {
+          this.#problem('dangling-override', `override:${index}`, feature, { reason: 'not-a-declaration' });
+        }
     }
   }
 
@@ -482,12 +511,15 @@ class Merge {
     const separator = patch.key.indexOf(':');
     const kind = separator < 0 ? '' : patch.key.slice(0, separator);
     if (!isClientKind(kind)) {
-      this.#problem('dangling-override', patch.key, feature, { reason: 'unknown-kind' });
+      if (ngDevMode) {
+        this.#problem('dangling-override', patch.key, feature, { reason: 'unknown-kind' });
+      }
       return;
     }
     const id = patch.key.slice(separator + 1);
-    // A derived entry has no declaration of its own: its source is patched instead.
-    if (kind === 'entry' && this.#derivedEntries.has(id)) {
+    // A derived entry has no declaration of its own to patch, so its source is patched instead. Without this message,
+    // the client override would skip it as one that is missing.
+    if (ngDevMode && kind === 'entry' && this.#derivedEntries.has(id)) {
       this.#problem('dangling-override', patch.key, feature, { reason: 'derived', source: this.#derivedEntries.get(id) ?? '' });
       return;
     }
@@ -506,19 +538,25 @@ class Merge {
     const key = `${kind}:${id}`;
     const slot = this.#client[kind].get(id);
     if (slot === undefined || slot.hidden) {
-      this.#problem('dangling-override', key, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
+      if (ngDevMode) {
+        this.#problem('dangling-override', key, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
+      }
       return;
     }
     // The key member names the declaration; a patch may restate it, never change it.
     const keyMember = CLIENT_KINDS[kind];
     const changed = (members as Record<string, unknown>)[keyMember];
     if (changed !== undefined && changed !== id) {
-      this.#problem('dangling-override', key, feature, { reason: 'key-member', member: keyMember });
+      if (ngDevMode) {
+        this.#problem('dangling-override', key, feature, { reason: 'key-member', member: keyMember });
+      }
       return;
     }
     const applied = setMembers(members).filter((member) => member !== keyMember);
     slot.value = this.#apply(slot.value, members, applied);
-    this.#patched(key, feature, applied);
+    if (ngDevMode) {
+      this.#patched(key, feature, applied);
+    }
   }
 
   /**
@@ -532,16 +570,22 @@ class Merge {
     const earlier = this.#entities.get(patch.name);
     if (earlier === undefined) {
       if (this.#summaries.has(patch.name)) {
-        this.#problem('dangling-override', key, feature, { reason: 'missing' });
+        if (ngDevMode) {
+          this.#problem('dangling-override', key, feature, { reason: 'missing' });
+        }
       } else {
-        this.#problem('unknown-entity', key, feature, { entity: patch.name });
+        if (ngDevMode) {
+          this.#problem('unknown-entity', key, feature, { entity: patch.name });
+        }
       }
       return;
     }
     const applied = setMembers(patch).filter((member) => member !== 'name');
     this.#entities.set(patch.name, this.#apply(earlier, patch, applied));
     this.#entityParts.get(patch.name)?.push([feature, patch]);
-    this.#patched(key, feature, applied);
+    if (ngDevMode) {
+      this.#patched(key, feature, applied);
+    }
   }
 
   /**
@@ -554,12 +598,16 @@ class Merge {
     const key = `widget:${patch.key}`;
     const earlier = this.#widgets.get(patch.key);
     if (earlier === undefined) {
-      this.#problem('dangling-override', key, feature, { reason: 'missing' });
+      if (ngDevMode) {
+        this.#problem('dangling-override', key, feature, { reason: 'missing' });
+      }
       return;
     }
     const applied = setMembers(patch).filter((member) => member !== 'key');
     this.#widgets.set(patch.key, this.#apply(earlier, patch, applied));
-    this.#patched(key, feature, applied);
+    if (ngDevMode) {
+      this.#patched(key, feature, applied);
+    }
   }
 
   /**
@@ -571,12 +619,14 @@ class Merge {
   #patchReport(patch: TmCodedReportDeclaration, feature: string): void {
     const key = `report:${patch.key}`;
     if (!this.#reports.has(patch.key)) {
-      this.#problem('coded-report-not-registered', key, feature);
+      if (ngDevMode) {
+        this.#problem('coded-report-not-registered', key, feature);
+      }
       return;
     }
-    const patchers = this.#reportPatchers.get(patch.key) ?? [];
-    patchers.push(feature);
-    this.#reportPatchers.set(patch.key, patchers);
+    if (ngDevMode) {
+      this.#reportPatchers.set(patch.key, [...(this.#reportPatchers.get(patch.key) ?? []), feature]);
+    }
 
     // A member the server owns is refused; every other set member applies.
     const applied: string[] = [];
@@ -585,13 +635,17 @@ class Merge {
         continue;
       }
       if (SERVER_OWNED_REPORT_MEMBERS.has(member)) {
-        this.#problem('coded-report-redeclared', key, feature, { member });
+        if (ngDevMode) {
+          this.#problem('coded-report-redeclared', key, feature, { member });
+        }
       } else {
         applied.push(member);
       }
     }
     this.#reportPatches.set(patch.key, this.#apply(this.#reportPatches.get(patch.key) ?? {}, patch, applied));
-    this.#patched(key, feature, applied);
+    if (ngDevMode) {
+      this.#patched(key, feature, applied);
+    }
   }
 
   /**
@@ -625,22 +679,25 @@ class Merge {
     const separator = key.indexOf(':');
     const kind = separator < 0 ? '' : key.slice(0, separator);
     if (!isClientKind(kind)) {
-      this.#problem('dangling-hide', key, feature, { reason: 'unknown-kind' });
+      if (ngDevMode) {
+        this.#problem('dangling-hide', key, feature, { reason: 'unknown-kind' });
+      }
       return;
     }
     const id = key.slice(separator + 1);
     // A derived entry is dropped from the launcher alone; its source stays.
     if (kind === 'entry' && this.#derivedEntries.has(id)) {
-      if (this.#hiddenDerivedEntries.has(id)) {
+      if (ngDevMode && this.#hiddenDerivedEntries.has(id)) {
         this.#problem('dangling-hide', key, feature, { reason: 'hidden' });
-        return;
       }
       this.#hiddenDerivedEntries.add(id);
       return;
     }
     const slot = this.#client[kind].get(id);
     if (slot === undefined || slot.hidden) {
-      this.#problem('dangling-hide', key, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
+      if (ngDevMode) {
+        this.#problem('dangling-hide', key, feature, { reason: slot === undefined ? 'missing' : 'hidden' });
+      }
       return;
     }
     slot.hidden = true;
@@ -660,10 +717,11 @@ class Merge {
     const origins = this.#origins;
     return Object.freeze({
       declarations,
-      problems: Object.freeze([...this.#problems]),
+      // The merge ends here, so its own collections are handed over as they are.
+      problems: this.#problems,
       declaredSections: new Set(this.#client.section.keys()),
-      reportPatchers: new Map([...this.#reportPatchers].map(([key, patchers]) => [key, Object.freeze([...patchers])])),
-      entityParts: new Map([...this.#entityParts].map(([name, parts]) => [name, Object.freeze([...parts])])),
+      reportPatchers: this.#reportPatchers,
+      entityParts: this.#entityParts,
       origin: (key: string, member?: string) => origins.get(member === undefined ? key : `${key}#${member}`),
     });
   }
@@ -741,11 +799,15 @@ class Merge {
       if (RESERVED_APP_BAR_IDS.has(slot.id)) {
         // Only the platform's own feature may fill a reserved slot.
         if (feature !== TM_CORE_FEATURE_KEY) {
-          this.#problem('app-bar-reserved-id', `appBar:${slot.id}`, feature);
+          if (ngDevMode) {
+            this.#problem('app-bar-reserved-id', `appBar:${slot.id}`, feature);
+          }
           continue;
         }
       } else if (++added > MAX_APP_BAR_SLOTS) {
-        this.#problem('app-bar-overflow', `appBar:${slot.id}`, feature, { max: MAX_APP_BAR_SLOTS });
+        if (ngDevMode) {
+          this.#problem('app-bar-overflow', `appBar:${slot.id}`, feature, { max: MAX_APP_BAR_SLOTS });
+        }
         continue;
       }
       allowed.push(slot);

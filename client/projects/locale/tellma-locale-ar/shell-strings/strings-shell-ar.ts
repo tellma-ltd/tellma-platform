@@ -37,6 +37,17 @@ function imperative(male: string, female: string): string {
  * synonyms). The same shape as their English.
  */
 export const TM_SHELL_STRINGS_AR: TmStringTree = {
+  // The texts that show before their feature's own table loads: the pages' titles in the tab, the header and the
+  // launcher, the outgoing emails' attention filter, the JSON check and the studio's Preview.
+  home: { title: 'الرئيسية' },
+  admin: {
+    settings: { title: 'الإعدادات' },
+    me: { title: 'إعداداتي' },
+    access: { title: 'الوصول' },
+    emails: { attention: 'تحتاج إلى متابعة' },
+    json: { invalid: 'هذا النص ليس JSON صالحًا.' },
+  },
+  studio: { title: 'استوديو التقارير', preview: 'المعاينة' },
   shell: {
     signedOut: { signIn: 'تسجيل الدخول' },
     skip: 'الانتقال إلى المحتوى',

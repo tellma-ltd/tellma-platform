@@ -13,7 +13,8 @@ import type { TmMetadataLoaders } from '../metadata/tm-metadata-loaders';
 // then its `tm` table. A pack key that begins `tm.` or `tmUi.` would shadow
 // the client tables' keys once Transloco flattens the dictionary, so it is a
 // `string-key-collision`: it is dropped, with a development warning. Scoped
-// loads have nothing of their own, since every table loads at the root.
+// loads have nothing of their own, since every table loads at the root. The
+// parts a definition loads by feature merge in later (tm-feature-tables.ts).
 
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;
@@ -42,7 +43,7 @@ export function tmTranslationsLoader(
     // The pack and the tables of one language load side by side.
     const [pack, tables] = await Promise.all([
       metadata.strings[lang]?.() ?? {},
-      languages.find((language) => language.code === lang)?.strings(),
+      languages.find((language) => language.code === lang)?.strings?.(),
     ]);
     const dictionary: Record<string, string | TmUiTranslationTable> = {};
     for (const [key, message] of Object.entries(pack)) {

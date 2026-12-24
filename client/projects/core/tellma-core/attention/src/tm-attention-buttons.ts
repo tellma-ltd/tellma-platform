@@ -21,7 +21,7 @@ import {
   viewChild,
   ViewContainerRef,
 } from '@angular/core';
-import { TmShortcuts, TmTelemetry } from '@tellma/core';
+import { TmShortcuts, TmTelemetry, ɵtmWithStrings } from '@tellma/core';
 import { TmCounter } from '@tellma/core-ui/counter';
 import { TmIcon, TmIconRegistry } from '@tellma/core-ui/icon';
 import { tmAriaKeyShortcuts, type TmKeys } from '@tellma/core-ui/keys';
@@ -54,7 +54,7 @@ export interface TmAttentionPanelsChunk {
 /** Loads the panels' chunk. Internal: a test delays it or makes it fail. */
 export const TM_ATTENTION_PANELS_LOAD = new InjectionToken<() => Promise<TmAttentionPanelsChunk>>('TM_ATTENTION_PANELS_LOAD', {
   providedIn: 'root',
-  factory: () => () => import('./tm-attention-panels'),
+  factory: () => () => ɵtmWithStrings(() => import('./tm-attention-panels'), 'attention'),
 });
 
 /** Each panel's shortcut: its id, its keys and the string key of its label. */

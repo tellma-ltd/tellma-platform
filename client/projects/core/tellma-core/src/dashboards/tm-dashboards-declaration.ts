@@ -6,6 +6,7 @@
 import type { Type } from '@angular/core';
 
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The stored dashboards' declaration in the implicit core feature (spec 0035
 // §12.1, §14). It carries the launcher placement and the dashboard page
@@ -39,7 +40,12 @@ export const tmDashboards: TmEntityDeclaration = tmEntity('core.Dashboard', {
   icon: 'layout-dashboard',
   synonymsKey: 'Core_Dashboard_Synonyms',
   details: {
-    page: () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.tmDashboardPage()),
+    page: () =>
+      ɵtmWithStrings(
+        () => (import('@tellma/core/dashboards' as string) as Promise<TmDashboardsModule>).then((module) => module.tmDashboardPage()),
+        'dashboards',
+        'details',
+      ),
     // Refresh is the page's own dashboard.refresh; one header row and a band (spec 0035 §12.2).
     refresh: 'page',
     header: 'compact',

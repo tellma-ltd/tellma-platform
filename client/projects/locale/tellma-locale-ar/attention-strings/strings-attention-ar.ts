@@ -12,8 +12,7 @@ import type { TmStringTree } from '@tellma/core';
 // `tm.attentionPages`, the Notifications and Jobs pages' cells, under
 // `tm.attentionCells`, and the job details page, under `tm.attentionJob`.
 // It is a table of its own beside the platform's main
-// one, so each one's ceiling holds; `tmArabic()` merges it under `tm` on the
-// first switch to Arabic. Labels and button names are verbal nouns, as
+// one, so each one's ceiling holds; `tmArabic()` merges it under `tm` as the feature first loads. Labels and button names are verbal nouns, as
 // Arabic interfaces write them; the questions conjugate for the addressee.
 
 /**

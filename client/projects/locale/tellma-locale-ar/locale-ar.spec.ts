@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { email, form, FormField, minLength, required } from '@angular/forms/signals';
 
+import type { TmStringsFeature, TmStringTree } from '@tellma/core';
 import {
   provideTellmaUi,
   TM_UI_MESSAGE_CONTEXT,
@@ -442,46 +443,43 @@ describe("the platform's Arabic plurals", () => {
 });
 
 describe('tmArabic', () => {
-  it("loads the platform's table, its shell's, pinned bar's, details page's, dashboards', dashboard editor's, report host's, report studio's, Queryex tools', search page's, support tools', attention panels' and stock admin pages' parts and the component library's, each from its own entry point", async () => {
+  /** Each feature's table, by the feature it loads with. */
+  const FEATURES: Readonly<Record<TmStringsFeature, TmStringTree>> = {
+    pins: TM_PINS_STRINGS_AR,
+    details: TM_DETAILS_STRINGS_AR,
+    dashboards: TM_DASHBOARDS_STRINGS_AR,
+    dashboardEditor: TM_DASHBOARD_EDITOR_STRINGS_AR,
+    reports: TM_REPORTS_STRINGS_AR,
+    studio: TM_STUDIO_STRINGS_AR,
+    queryex: TM_QUERYEX_STRINGS_AR,
+    search: TM_SEARCH_STRINGS_AR,
+    support: TM_SUPPORT_STRINGS_AR,
+    attention: TM_ATTENTION_STRINGS_AR,
+    admin: TM_ADMIN_STRINGS_AR,
+  };
+
+  it("loads the platform's table, the shell's and the component library's with the language, and no feature's", async () => {
     const arabic = tmArabic();
     expect(arabic).toMatchObject({ code: 'ar', dir: 'rtl' });
-    await expect(arabic.strings()).resolves.toEqual({
-      tm: {
-        ...TM_STRINGS_AR,
-        ...TM_SHELL_STRINGS_AR,
-        ...TM_PINS_STRINGS_AR,
-        ...TM_DETAILS_STRINGS_AR,
-        ...TM_DASHBOARDS_STRINGS_AR,
-        ...TM_DASHBOARD_EDITOR_STRINGS_AR,
-        ...TM_REPORTS_STRINGS_AR,
-        ...TM_STUDIO_STRINGS_AR,
-        ...TM_QUERYEX_STRINGS_AR,
-        ...TM_SEARCH_STRINGS_AR,
-        ...TM_SUPPORT_STRINGS_AR,
-        ...TM_ATTENTION_STRINGS_AR,
-        ...TM_ADMIN_STRINGS_AR,
-      },
+    await expect(arabic.strings!()).resolves.toEqual({
+      tm: { ...TM_STRINGS_AR, ...TM_SHELL_STRINGS_AR },
       tmUi: TM_LOCALE_AR_STRINGS,
     });
   });
 
-  it("keeps the shell's, the pinned bar's, the details page's, the dashboards', the dashboard editor's, the report host's, the report studio's, the Queryex tools', the search page's, the support tools', the attention panels' and the stock admin pages' parts apart from the platform's table and from each other", () => {
-    // The merge under `tm` is shallow, so a scope in two tables would lose one side.
-    const scopes = [
-      TM_STRINGS_AR,
-      TM_SHELL_STRINGS_AR,
-      TM_PINS_STRINGS_AR,
-      TM_DETAILS_STRINGS_AR,
-      TM_DASHBOARDS_STRINGS_AR,
-      TM_DASHBOARD_EDITOR_STRINGS_AR,
-      TM_REPORTS_STRINGS_AR,
-      TM_STUDIO_STRINGS_AR,
-      TM_QUERYEX_STRINGS_AR,
-      TM_SEARCH_STRINGS_AR,
-      TM_SUPPORT_STRINGS_AR,
-      TM_ATTENTION_STRINGS_AR,
-      TM_ADMIN_STRINGS_AR,
-    ].flatMap((table) => Object.keys(table));
+  it("loads each feature's table by its own loader", async () => {
+    const parts = tmArabic().featureStrings!;
+    expect(Object.keys(parts).sort()).toEqual(Object.keys(FEATURES).sort());
+    for (const [feature, tm] of Object.entries(FEATURES) as [TmStringsFeature, TmStringTree][]) {
+      await expect(parts[feature]!(), feature).resolves.toEqual({ tm });
+    }
+  });
+
+  it('holds every key once, across all of its tables', () => {
+    // The two shared tables merge under `tm` one scope deep, so a scope in both would lose one side.
+    const scopes = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR].flatMap((table) => Object.keys(table));
     expect(scopes.filter((scope, index) => scopes.indexOf(scope) !== index)).toEqual([]);
+    const keys = [TM_STRINGS_AR, TM_SHELL_STRINGS_AR, ...Object.values(FEATURES)].flatMap((table) => keyPaths(table));
+    expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
   });
 });

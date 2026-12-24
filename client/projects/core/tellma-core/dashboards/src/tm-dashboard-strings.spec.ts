@@ -6,6 +6,7 @@
 import { tmEnglish, type TmStringTree } from '@tellma/core';
 import { TM_DASHBOARD_EDITOR_STRINGS_AR } from '@tellma/locale-ar/dashboard-editor-strings';
 import { TM_DASHBOARDS_STRINGS_AR } from '@tellma/locale-ar/dashboards-strings';
+import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 
 import { TM_DASHBOARD_EDITOR_STRINGS_EN } from './tm-dashboard-editor-strings';
 import { TM_DASHBOARD_PAGE_STRINGS_EN } from './tm-dashboard-page-strings';
@@ -53,15 +54,15 @@ function argumentsOf(message: string | undefined): string[] {
 
 describe("the home page's, the dashboard grid's and the dashboard page's strings", () => {
   it("have their Arabic under the same keys, the home page's title included, each message with the English arguments", async () => {
-    const platform = (await tmEnglish().strings())['tm'] as { readonly home: TmStringTree };
+    const platform = (await tmEnglish().strings!())['tm'] as { readonly home: TmStringTree };
     const english = messages({
       home: { ...platform.home, ...TM_HOME_STRINGS_EN },
       dashboard: TM_DASHBOARD_STRINGS_EN,
       dashboardPage: TM_DASHBOARD_PAGE_STRINGS_EN,
     });
-    // The part holds the report host's scope too, which its own spec checks.
+    // The page's title, which shows before the page loads, is in the shell's table.
     const arabic = messages({
-      home: TM_DASHBOARDS_STRINGS_AR['home'] as TmStringTree,
+      home: { ...(TM_SHELL_STRINGS_AR['home'] as TmStringTree), ...(TM_DASHBOARDS_STRINGS_AR['home'] as TmStringTree) },
       dashboard: TM_DASHBOARDS_STRINGS_AR['dashboard'] as TmStringTree,
       dashboardPage: TM_DASHBOARDS_STRINGS_AR['dashboardPage'] as TmStringTree,
     });

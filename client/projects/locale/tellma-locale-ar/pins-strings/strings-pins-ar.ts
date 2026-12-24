@@ -10,7 +10,7 @@ import type { TmStringTree } from '@tellma/core';
 // `tm.pinOverlays`, the launcher's and the Shortcuts dialog's pin commands,
 // under `tm.pinCommands`, and the Manage pins dialog, under `tm.managePins`. It is
 // a table of its own beside the shell's, whose ceiling it would pass;
-// `tmArabic()` merges it under `tm` on the first switch to Arabic. Labels
+// `tmArabic()` merges it under `tm` as the feature first loads. Labels
 // and button names are verbal nouns, as Arabic interfaces write them; the
 // lines addressed to the user conjugate for the addressee.
 

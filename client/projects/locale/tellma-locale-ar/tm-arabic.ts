@@ -5,19 +5,22 @@
 
 import type { TmLanguageDefinition, TmStringTree } from '@tellma/core';
 
-// Arabic as a Tellma app's language (spec 0024 §7.3): the platform's `tm`
-// table and the component library's Arabic, which the localization service
-// merges into the language's strings on Arabic's first use. The tables live
-// in thirteen entry points, ./platform-strings, ./shell-strings,
-// ./pins-strings, ./details-strings, ./dashboards-strings,
-// ./reports-strings, ./studio-strings, ./queryex-strings, ./search-strings,
-// ./support-strings, ./attention-strings and ./admin-strings (the shell's,
-// the pinned bar's, the details page's, the home page's and dashboards',
-// the report host's, the report studio's, the Queryex tools', the search
-// page's, the support tools', the attention panels' and the stock admin
-// pages' parts of the tm table) and ./strings, all loaded at once on that first use, so an app's other languages never download them (as §7.4
-// loads a calendar); one entry point per table keeps each one's growth
-// under its own ceiling.
+// Arabic as a Tellma app's language (spec 0024 §7.3): the component
+// library's table, the platform's and the shell's, which every page shows,
+// load on Arabic's first use; every other table is a feature's, and loads
+// with the feature. Each table is an entry point of its own, so an app's
+// other languages never download it and each one's growth stays under its
+// own ceiling.
+
+/**
+ * The tables some entry points export, merged under `tm`.
+ *
+ * @param modules - The entry points' modules, which export tables and nothing else.
+ * @returns The strings.
+ */
+const merged = (...modules: readonly object[]): { readonly tm: TmStringTree } => ({
+  tm: Object.assign({}, ...modules.flatMap(Object.values)) as TmStringTree,
+});
 
 /**
  * Arabic, right to left, with the platform's and the component library's
@@ -39,21 +42,19 @@ export function tmArabic(): TmLanguageDefinition {
         import('@tellma/locale-ar/strings'),
         import('@tellma/locale-ar/platform-strings'),
         import('@tellma/locale-ar/shell-strings'),
-        import('@tellma/locale-ar/pins-strings'),
-        import('@tellma/locale-ar/details-strings'),
-        import('@tellma/locale-ar/dashboards-strings'),
-        import('@tellma/locale-ar/dashboard-editor-strings'),
-        import('@tellma/locale-ar/reports-strings'),
-        import('@tellma/locale-ar/studio-strings'),
-        import('@tellma/locale-ar/queryex-strings'),
-        import('@tellma/locale-ar/search-strings'),
-        import('@tellma/locale-ar/support-strings'),
-        import('@tellma/locale-ar/attention-strings'),
-        import('@tellma/locale-ar/admin-strings'),
-      ]).then(([library, ...tables]) => ({
-        // Each part's entry point exports its one table, so every export merges under tm, in this order.
-        tm: Object.assign({}, ...tables.flatMap((table) => Object.values(table))) as TmStringTree,
-        tmUi: library.TM_LOCALE_AR_STRINGS,
-      })),
+      ]).then(([{ TM_LOCALE_AR_STRINGS: tmUi }, ...tables]) => ({ tmUi, ...merged(...tables) })),
+    featureStrings: {
+      pins: () => import('@tellma/locale-ar/pins-strings').then(merged),
+      details: () => import('@tellma/locale-ar/details-strings').then(merged),
+      dashboards: () => import('@tellma/locale-ar/dashboards-strings').then(merged),
+      dashboardEditor: () => import('@tellma/locale-ar/dashboard-editor-strings').then(merged),
+      reports: () => import('@tellma/locale-ar/reports-strings').then(merged),
+      studio: () => import('@tellma/locale-ar/studio-strings').then(merged),
+      queryex: () => import('@tellma/locale-ar/queryex-strings').then(merged),
+      search: () => import('@tellma/locale-ar/search-strings').then(merged),
+      support: () => import('@tellma/locale-ar/support-strings').then(merged),
+      attention: () => import('@tellma/locale-ar/attention-strings').then(merged),
+      admin: () => import('@tellma/locale-ar/admin-strings').then(merged),
+    },
   };
 }

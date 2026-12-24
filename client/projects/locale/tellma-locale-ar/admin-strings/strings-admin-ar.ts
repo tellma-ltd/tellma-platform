@@ -5,27 +5,24 @@
 
 import type { TmStringTree } from '@tellma/core';
 
-// The Arabic of the stock admin pages: the titles and labels the platform's
-// first frame reads under `tm.admin` (Settings, My settings, the access
-// page, the outgoing emails' attention filter and the JSON check), the locale
+// The Arabic of the stock admin pages: the locale
 // fields' names and default option, under `tm.admin.locale`, the user page,
 // its memberships' Period and its Invite and Issue credentials dialogs,
 // under `tm.admin.users`, `tm.admin.memberships`, `tm.admin.invite` and
 // `tm.admin.credentials`, the role page, under `tm.admin.roles`, the
 // settings page, under `tm.admin.settingsPage`,
 // and the numbering systems' names, under `tm.digits`. It is a table of its
-// own beside the platform's main one, so each one's ceiling holds, and it holds
-// the whole `admin` scope, since `tmArabic()` merges the tables under `tm`
-// one scope deep. Labels are nouns, as Arabic interfaces write them; the
+// own, which loads with those pages. The pages' titles and the other `tm.admin`
+// texts that show before they load are in the shell's table. Labels are nouns, as Arabic interfaces write them; the
 // tenant is "الشركة", as the shell's strings name it. The My settings hub's
-// strings sit under `tm.admin.me`, beside its title. The Access tab, the
+// strings sit under `tm.admin.me`. The Access tab, the
 // access page's tabs and another user's Preferences dialog sit under
-// `tm.admin.userAccess`, `tm.admin.access` (beside the page's title) and
+// `tm.admin.userAccess`, `tm.admin.access` and
 // `tm.admin.preferences`. The Exports and Imports pages' strings sit under
 // `tm.admin.exports` and `tm.admin.imports`, and what both share under
 // `tm.admin.transfers`. The schedule page's strings sit under
 // `tm.admin.schedules`, and the outgoing email page's and its body
-// viewer's under `tm.admin.emails`, beside the attention filter's label.
+// viewer's under `tm.admin.emails`.
 
 /**
  * The Arabic of the stock admin pages, under `tm`: the `admin` and `digits`
@@ -33,9 +30,7 @@ import type { TmStringTree } from '@tellma/core';
  */
 export const TM_ADMIN_STRINGS_AR: TmStringTree = {
   admin: {
-    settings: { title: 'الإعدادات' },
     me: {
-      title: 'إعداداتي',
       // The My settings hub: its sections, Account, the scope line and a frozen tenant's notice.
       profile: 'الملف الشخصي',
       region: 'اللغة والمنطقة',
@@ -63,7 +58,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       pinnedBarHint: 'ينطبق في {tenant} على جميع أجهزتك.',
     },
     access: {
-      title: 'الوصول',
       // The access page's tabs and their pickers.
       byPermission: 'حسب الصلاحية',
       byUser: 'حسب المستخدم',
@@ -124,7 +118,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       close: 'إغلاق',
     },
     emails: {
-      attention: 'تحتاج إلى متابعة',
       message: 'الرسالة',
       delivery: 'التسليم',
       body: 'المحتوى',
@@ -154,7 +147,6 @@ export const TM_ADMIN_STRINGS_AR: TmStringTree = {
       notScheduled: 'غير مجدول',
       job: 'المهمة {id}',
     },
-    json: { invalid: 'هذا النص ليس JSON صالحًا.' },
     transfers: {
       request: 'الطلب',
     },

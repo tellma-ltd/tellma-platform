@@ -52,6 +52,7 @@ import {
   type TmWidgetDefinition,
   type TmWidgetReportSummary,
   type TmWidgetTypeDeclaration,
+  ɵtmWithStrings,
 } from '@tellma/core';
 import { TmAttention } from '@tellma/core/attention';
 import { injectTmDetails, ɵTM_DETAILS_RECORD, type TmDetailsFieldRef } from '@tellma/core/details';
@@ -1410,7 +1411,7 @@ export class TmDashboardEditor implements ɵTmDashboard {
   async editWidget(key: string, focus?: string): Promise<void> {
     // A report a failed read left unknown is read again, so the dialog shows its parameters.
     const dialog = await this.#load(
-      () => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog),
+      () => ɵtmWithStrings(() => import('./tm-widget-dialog').then((module) => module.ɵTmWidgetDialog), 'reports'),
       untracked(this.widgets).filter((widget) => widget.key === key),
     );
     const index = untracked(this.widgets).findIndex((widget) => widget.key === key);

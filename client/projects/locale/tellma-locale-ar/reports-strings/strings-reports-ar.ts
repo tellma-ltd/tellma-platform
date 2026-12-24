@@ -9,8 +9,7 @@ import type { TmStringTree } from '@tellma/core';
 // `tm.report`, of a report's drill-through and export, under
 // `tm.reportOutput`, of the report pages, under `tm.reportPage` and
 // `tm.reportList`, and of the sharing dialogs, under `tm.sharing`. It is a table of its own beside the dashboards' one, so each
-// one's ceiling holds; `tmArabic()` merges it under `tm` on the first switch
-// to Arabic. Every string reads the same to either gender: the remedies are
+// one's ceiling holds; `tmArabic()` merges it under `tm` as the feature first loads. Every string reads the same to either gender: the remedies are
 // stated as what can be done, not as commands, and the bar's buttons are
 // nouns.
 

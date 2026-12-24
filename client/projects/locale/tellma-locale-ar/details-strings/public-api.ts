@@ -1,8 +1,7 @@
 /**
  * The Arabic of the platform's details page, of @tellma/locale-ar: the
  * header's buttons and badges, the status lines and the discard question,
- * under `tm.details`. A Tellma app's `tmArabic()` loads this entry point on
- * the first switch to Arabic, beside the other tables, and merges it into
+ * under `tm.details`. A Tellma app's `tmArabic()` loads this entry point with the feature, and merges it into
  * the platform's table.
  *
  * @packageDocumentation

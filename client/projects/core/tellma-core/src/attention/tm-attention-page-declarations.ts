@@ -7,6 +7,7 @@ import type { Type } from '@angular/core';
 
 import { tmPage } from '../declarations/tm-page';
 import { tmEntity } from '../entity/tm-entity-declaration';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The core feature's attention pages (spec 0028 §10): the Notifications and
 // Jobs search pages, the notification open route and the job details page,
@@ -38,6 +39,17 @@ export interface TmAttentionPageBodies {
 }
 
 /**
+ * A loader of one of `@tellma/core/attention-pages`' parts, with the strings
+ * its parts show. Internal: these declarations and their lazy parts use it.
+ *
+ * @param pick - Picks the part.
+ * @returns The lazy component.
+ */
+export function tmAttentionPart(pick: (parts: TmAttentionPageBodies) => Type<unknown>): () => Promise<Type<unknown>> {
+  return () => ɵtmWithStrings(() => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then(pick), 'attention', 'details');
+}
+
+/**
  * The Notifications page: the user's notifications, newest first, with the
  * Unread tab, rows that open through the open route, and the inbox verbs.
  */
@@ -50,7 +62,7 @@ export const tmNotifications = tmEntity('core.Notification', {
  * its URL with the notification's target.
  */
 export const tmNotificationOpen = tmPage('notifications/:id/open', {
-  component: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationOpenPage),
+  component: tmAttentionPart((m) => m.ɵTmNotificationOpenPage),
   titleKey: 'Core_Notification_Plural',
 });
 
@@ -63,6 +75,6 @@ export const tmJobs = tmEntity('core.Job', {
   section: 'administration',
   order: 60,
   icon: 'loader',
-  details: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobDetails),
+  details: tmAttentionPart((m) => m.ɵTmJobDetails),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmJobsPart),
 });

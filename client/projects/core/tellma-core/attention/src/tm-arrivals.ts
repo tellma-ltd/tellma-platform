@@ -20,6 +20,7 @@ import {
   TmTelemetry,
   type TmTenantFacts,
   TmUrls,
+  ɵtmWithStrings,
 } from '@tellma/core';
 import { TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmToasts } from '@tellma/core-ui/toast';
@@ -171,7 +172,7 @@ export class TmArrivals {
 
   /** Hands a copy to the arrival toasts, in order, once their chunk has loaded; a chunk that cannot load toasts nothing and loads again next time. */
   #arrive(show: (toasts: TmArrivalToasts) => void): void {
-    this.#arrivals ??= import('./tm-arrival-toasts').then(({ TmArrivalToasts }) =>
+    this.#arrivals ??= ɵtmWithStrings(() => import('./tm-arrival-toasts'), 'attention').then(({ TmArrivalToasts }) =>
       runInInjectionContext(this.#injector, () => new TmArrivalToasts()),
     );
     this.#arrivals.then(show, (error: unknown) => {

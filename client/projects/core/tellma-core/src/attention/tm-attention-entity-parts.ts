@@ -10,7 +10,7 @@ import { tmEntity, type TmEntityDeclaration, type TmPlanRow, type TmSearchPageAc
 import type { TmEntityType } from '../entity/tm-entity-types';
 import type { TmId } from '../json/tm-json';
 import { TmUrls } from '../urls/tm-urls';
-import type { TmAttentionPageBodies } from './tm-attention-page-declarations';
+import { tmAttentionPart } from './tm-attention-page-declarations';
 
 // The lazy parts of the attention pages' declarations (spec 0028 §10): the
 // Notifications, Jobs and Assignments search pages' columns, orders, tabs,
@@ -51,7 +51,7 @@ export const tmNotificationsPart: TmEntityDeclaration = tmEntity('core.Notificat
     {
       path: 'Type',
       select: ['Severity', 'ArgumentsJson', 'ReadAt', 'TargetResource', 'TargetId'],
-      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmNotificationTextCell),
+      display: tmAttentionPart((m) => m.ɵTmNotificationTextCell),
       queryable: false,
     },
     'ActorUser',
@@ -100,14 +100,14 @@ export const tmJobsPart: TmEntityDeclaration = tmEntity('core.Job', {
     {
       path: 'HandlerKey',
       select: ['LabelKey', 'LabelArgumentsJson'],
-      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobLabelCell),
+      display: tmAttentionPart((m) => m.ɵTmJobLabelCell),
     },
     'Status',
     {
       path: 'ProgressPercent',
       // The handler key too, which Review's owner lookup needs when the label column is hidden.
       select: ['Status', 'ProgressKey', 'ProgressArgumentsJson', 'ErrorCode', 'ErrorArgumentsJson', 'HandlerKey'],
-      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmJobProgressCell),
+      display: tmAttentionPart((m) => m.ɵTmJobProgressCell),
     },
     'RequestedBy',
     'CreatedAt',
@@ -142,7 +142,7 @@ export const tmAssignmentsPart: TmEntityDeclaration = tmEntity('core.Assignment'
     {
       path: 'Resource',
       select: ['TargetId', 'CaptionJson'],
-      display: () => (import('@tellma/core/attention-pages' as string) as Promise<TmAttentionPageBodies>).then((m) => m.ɵTmAssignmentTargetCell),
+      display: tmAttentionPart((m) => m.ɵTmAssignmentTargetCell),
     },
     'Comment',
     'Assignee',

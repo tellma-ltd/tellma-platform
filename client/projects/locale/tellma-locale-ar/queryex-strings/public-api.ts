@@ -1,9 +1,7 @@
 /**
  * The Arabic of the platform's Queryex tools, of @tellma/locale-ar: the
  * expression editor's and the path picker's strings under `tm`. A Tellma
- * app's `tmArabic()` loads this entry point on the first switch to Arabic,
- * beside `@tellma/locale-ar/platform-strings` and
- * `@tellma/locale-ar/strings`, and merges it into the platform's table.
+ * app's `tmArabic()` loads this entry point with the feature, and merges it into the platform's table.
  *
  * @packageDocumentation
  */

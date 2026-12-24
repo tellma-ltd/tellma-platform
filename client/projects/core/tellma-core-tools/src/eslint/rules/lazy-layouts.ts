@@ -65,6 +65,27 @@ const OBJECT_FORM_MEMBERS: ReadonlySet<string> = new Set(['details']);
  */
 const PLATFORM_DIALOG_LOADERS: ReadonlySet<string> = new Set(['tmShareDialog', 'tmTransferDialog']);
 
+/**
+ * The function that loads a feature's strings beside its code (spec 0024
+ * §7.3). Its first argument is the code's loader, so a call of it is as lazy
+ * as that loader.
+ */
+const STRINGS_LOADER = 'ɵtmWithStrings';
+
+/**
+ * The platform's own part loaders, which its stock declarations call in any
+ * layout member: each returns a loader that imports one of `@tellma/core`'s
+ * lazy entry points with its strings and picks a part of it, so the call
+ * itself loads nothing.
+ */
+const PLATFORM_PART_LOADERS: ReadonlySet<string> = new Set([
+  'tmAdminPart',
+  'tmAttentionPart',
+  'tmReportPart',
+  'tmStudioPart',
+  'tmWidgetPart',
+]);
+
 /** Unwraps `x as T` and `x satisfies T`. */
 function unwrap(node: TSESTree.Node): TSESTree.Node {
   return node.type === AST_NODE_TYPES.TSAsExpression || node.type === AST_NODE_TYPES.TSSatisfiesExpression
@@ -86,7 +107,8 @@ function isLiteralImport(node: TSESTree.Node): boolean {
 /**
  * Whether `node` is a lazy loader: an arrow function with no parameters whose
  * body is `import('…')`, optionally cast, and optionally followed by one
- * `.then(…)` that picks the export.
+ * `.then(…)` that picks the export; or whose body gives such a loader to the
+ * platform's strings loader.
  */
 function isLazyLoader(node: TSESTree.Node): boolean {
   if (node.type !== AST_NODE_TYPES.ArrowFunctionExpression || node.params.length > 0) {
@@ -95,6 +117,9 @@ function isLazyLoader(node: TSESTree.Node): boolean {
   const body = unwrap(node.body);
   if (isLiteralImport(body)) {
     return true;
+  }
+  if (body.type === AST_NODE_TYPES.CallExpression && body.callee.type === AST_NODE_TYPES.Identifier && body.callee.name === STRINGS_LOADER) {
+    return body.arguments[0] !== undefined && isLazyLoader(body.arguments[0]);
   }
   return (
     body.type === AST_NODE_TYPES.CallExpression &&
@@ -118,6 +143,17 @@ function isPlatformDialogLoader(node: TSESTree.Node): boolean {
   );
 }
 
+/** Whether `node` calls one of the platform's part loaders with an inline pick, such as `tmAdminPart((m) => m.TmAccessPage)`. */
+function isPlatformPartLoader(node: TSESTree.Node): boolean {
+  const call = unwrap(node);
+  return (
+    call.type === AST_NODE_TYPES.CallExpression &&
+    call.callee.type === AST_NODE_TYPES.Identifier &&
+    PLATFORM_PART_LOADERS.has(call.callee.name) &&
+    call.arguments[0]?.type === AST_NODE_TYPES.ArrowFunctionExpression
+  );
+}
+
 /**
  * `tm/lazy-layouts`: in the arguments of a declaration function (`tmEntity`,
  * `tmPage`, `tmFeature`, `tmWidget`, `tmOverride`, `tmCodedReport`), every
@@ -127,7 +163,9 @@ function isPlatformDialogLoader(node: TSESTree.Node): boolean {
  * `() => import('…')`, its specifier a literal, even when cast. An entity's `details` may instead be an object whose
  * own layout members (`page`, `create`) are checked; `icons` and `providers`
  * are not entered. A `dialog` may also call the platform's
- * `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy.
+ * `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy. The
+ * platform's stock declarations may load a part's strings beside it, through
+ * its strings loader or its own part loaders.
  */
 export const tmLazyLayouts = tmCreateRule({
   name: 'lazy-layouts',
@@ -177,7 +215,11 @@ export const tmLazyLayouts = tmCreateRule({
           const value = unwrap(property.value);
           if (OBJECT_FORM_MEMBERS.has(name) && value.type === AST_NODE_TYPES.ObjectExpression) {
             walk(value);
-          } else if (!isLazyLoader(property.value) && !(name === 'dialog' && isPlatformDialogLoader(property.value))) {
+          } else if (
+            !isLazyLoader(property.value) &&
+            !isPlatformPartLoader(property.value) &&
+            !(name === 'dialog' && isPlatformDialogLoader(property.value))
+          ) {
             context.report({ node: property.value, messageId: 'notLazy', data: { member: name } });
           }
           continue;

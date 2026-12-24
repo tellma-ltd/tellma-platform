@@ -2076,6 +2076,27 @@ registers `tm.attention` when its first service is created, its arrival toasts' 
 `@tellma/core/attention-rows` registers `tm.attentionRows` with its first service or list. `@tellma/core/attention-pages` registers `tm.attentionPages` when its first section body is created, from the body's chunk, `tm.attentionCells` when its first list cell is, and `tm.attentionJob` when the job details page's body is, from that body's chunk. `@tellma/core/admin` registers `tm.admin`'s keys of its own (the locale fields' names and default option, the user page's, its memberships' and its dialogs' strings, the role page's, beside the titles the launcher reads from the primary) and `tm.digits` when its first component is created; the Exports and Imports pages' layouts register `tm.admin.transfers`, `tm.admin.exports` and `tm.admin.imports`, the schedule page's `tm.admin.schedules` and the outgoing email page's its keys under `tm.admin.emails`, beside the primary's filter label, from their own chunks; the empty states' copy is the server's (`Core_Export_Empty`, `Core_Import_Empty`), so no bundle carries it. The seam itself costs the primary one method
 and a set of the scopes registered.
 
+Another language's strings may load by feature too. A `TmLanguageDefinition` supplies its tables
+through one `strings()` loader, through a loader per feature in `featureStrings` (`shared`, for what
+every page shows, and `admin`, `attention`, `dashboardEditor`, `dashboards`, `details`, `pins`,
+`queryex`, `reports`, `search`, `studio` and `support`), or through both; a language with
+`strings()` alone loads whole. The shared tables load at startup. An `import()` that leads into a
+feature goes through `ɵtmWithStrings`, which names the features whose text its views show:
+
+```ts
+details: () => ɵtmWithStrings(() => import('@tellma/core/details').then((m) => m.TmDetailsHost), 'details'),
+```
+
+The code and the tables load in parallel, and the promise settles once both are in, so no view
+renders before its text; a table that fails to load fails the call as a lost chunk does, and the
+next call tries again. A loaded table is reused. Where code reaches a feature by an `import()` that
+names none, such as a distribution's page that uses a platform component, registering the feature's
+English starts the load, and its texts are empty until it lands; when it fails, they fall back to
+English and telemetry records it. A language switch loads the shared tables and those of every
+feature used since the app started, which covers the open dialogs and overlays, and only then
+switches everything in one pass. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
+a chunk that loads only for a language with `featureStrings`.
+
 ## Dashboards and the home page
 
 A widget type is a `tmWidget(key, …)` declaration in a feature's `widgets`: its label, icon, body

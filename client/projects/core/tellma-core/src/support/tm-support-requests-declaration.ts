@@ -6,6 +6,7 @@
 import type { Type } from '@angular/core';
 
 import { tmEntity, type TmEntityDeclaration } from '../entity/tm-entity-declaration';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The Support requests pages (spec 0026 §12.5): a stock search page and a
 // details page on the page frameworks, declared in the implicit core
@@ -39,7 +40,12 @@ export const tmSupportRequests: TmEntityDeclaration = tmEntity('core.SupportRequ
   icon: 'life-buoy',
   // Shown only while the distribution accepts support requests (spec 0027 §3.1).
   visibleWhen: ({ distribution }) => distribution.support.enabled,
-  details: () => (import('@tellma/core/support' as string) as Promise<TmSupportRequestParts>).then((m) => m.TmSupportRequestDetails),
+  details: () =>
+    ɵtmWithStrings(
+      () => (import('@tellma/core/support' as string) as Promise<TmSupportRequestParts>).then((m) => m.TmSupportRequestDetails),
+      'support',
+      'details',
+    ),
   // The grid's columns and the actions, which load with the entity metadata.
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmSupportRequestsPart),
 });

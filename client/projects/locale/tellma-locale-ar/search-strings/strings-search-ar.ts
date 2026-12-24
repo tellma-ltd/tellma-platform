@@ -15,7 +15,7 @@ import type { TmStringTree } from '@tellma/core';
 // `tm.searchImport` and `tm.searchImportCheck`, and the import result view
 // under `tm.importResult`. It is a table of its own beside the platform's
 // main one and the Queryex tools', so each table's ceiling holds;
-// `tmArabic()` merges them under `tm` on the first switch to Arabic. Code stays left to right; only the words around it are
+// `tmArabic()` merges them under `tm` as the feature first loads. Code stays left to right; only the words around it are
 // Arabic.
 
 /**

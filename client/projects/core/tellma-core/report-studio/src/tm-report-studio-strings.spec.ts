@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { TmStringTree } from '@tellma/core';
+import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 import { TM_STUDIO_STRINGS_AR } from '@tellma/locale-ar/studio-strings';
 
 import { TM_STUDIO_STRINGS_EN } from './tm-report-studio-strings';
@@ -49,7 +50,8 @@ function argumentsOf(message: string | undefined): string[] {
 describe("the report studio's strings", () => {
   it('have their Arabic under the same keys, each message with the English arguments', () => {
     const english = messages(TM_STUDIO_STRINGS_EN);
-    const arabic = messages(TM_STUDIO_STRINGS_AR['studio'] as TmStringTree);
+    // The page's title and the Preview action, which show before the studio loads, are in the shell's table.
+    const arabic = messages({ ...(TM_SHELL_STRINGS_AR['studio'] as TmStringTree), ...(TM_STUDIO_STRINGS_AR['studio'] as TmStringTree) });
 
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {

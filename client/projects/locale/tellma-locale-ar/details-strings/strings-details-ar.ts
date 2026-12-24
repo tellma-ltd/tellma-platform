@@ -7,8 +7,7 @@ import type { TmStringTree } from '@tellma/core';
 
 // The Arabic of the details page, which the page reads under `tm.details`.
 // It is a table of its own beside the platform's main one and the shell's,
-// so each one's ceiling holds; `tmArabic()` merges them under `tm` on the
-// first switch to Arabic. Button labels are verbal nouns, as Arabic
+// so each one's ceiling holds; `tmArabic()` merges them under `tm` as the feature first loads. Button labels are verbal nouns, as Arabic
 // toolbars write them, so they need no gendered forms.
 
 /**

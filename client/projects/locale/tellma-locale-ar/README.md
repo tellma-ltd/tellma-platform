@@ -30,7 +30,8 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   `@tellma/locale-ar/platform-strings` entry point, with the shell's part, the
   shell frame's, the tenantless shell's, the tenant picker's, the
   signed-out page's, the tenant app bar's, the session menu's, the markers'
-  and the About and Shortcuts dialogs' strings, in `shell-strings/strings-shell-ar.ts`, the
+  and the About and Shortcuts dialogs' strings, with the texts that show before their
+  feature's own table loads, such as the pages' titles, in `shell-strings/strings-shell-ar.ts`, the
   `@tellma/locale-ar/shell-strings` entry point, the pinned bar's part, the
   bar's chips and controls, its menus and popover, the pin commands and the
   Manage pins dialog's strings, in `pins-strings/strings-pins-ar.ts`, the
@@ -38,7 +39,7 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   its header's buttons and badges, status lines and discard question, in
   `details-strings/strings-details-ar.ts`, the
   `@tellma/locale-ar/details-strings` entry point, the home page's and
-  dashboards' part, the home page's title, greeting and grid label and the
+  dashboards' part, the home page's greeting and grid label and the
   dashboard grid's tile states and built-in widgets, in
   `dashboards-strings/strings-dashboards-ar.ts`, the
   `@tellma/locale-ar/dashboards-strings` entry point, the dashboard editor's
@@ -51,8 +52,7 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   line) and the share and Change owner dialogs, in
   `reports-strings/strings-reports-ar.ts`, the
   `@tellma/locale-ar/reports-strings` entry point, the report studio's part,
-  its panel, sections, item editor, drop hints and preview, with the studio
-  page's title, in `studio-strings/strings-studio-ar.ts`, the
+  its panel, sections, item editor, drop hints and preview, in `studio-strings/strings-studio-ar.ts`, the
   `@tellma/locale-ar/studio-strings` entry point, the Queryex tools' part,
   the expression editor's and the path picker's strings, in
   `queryex-strings/strings-queryex-ar.ts`, the
@@ -70,19 +70,23 @@ providers: [provideTellmaUi(), provideTellmaLocaleAr()]
   cells and the job details page, in
   `attention-strings/strings-attention-ar.ts`, the
   `@tellma/locale-ar/attention-strings` entry point, and the stock admin
-  pages' part, their titles, the locale fields' names and default option
+  pages' part, the locale fields' names and default option
   and the numbering systems' names, in `admin-strings/strings-admin-ar.ts`,
-  the `@tellma/locale-ar/admin-strings` entry point), which `tmArabic()` merges
-  and hands the platform. `tmArabic()` loads the eleven entry points at once on
-  the first switch to Arabic, so an app's other languages never download
-  them, and an app on the component library alone never downloads the
-  platform's tables.
+  the `@tellma/locale-ar/admin-strings` entry point), which `tmArabic()`
+  hands the platform. The library's, the platform's and the shell's tables load
+  with the language, each of the others with its feature's code, so a launch in
+  Arabic downloads only what its first page shows, an app's other languages
+  download none of them, and an app on the component library alone never
+  downloads the platform's tables.
   Plurals carry the full Arabic ICU
   categories (one/two/few/many/other); imperative verbs conjugate for the
   addressee via the ambient `{gender}` parameter (see below).
 - **Fonts** — self-hosted Noto Sans Arabic woff2 with an Arabic
   `unicode-range`, so the face downloads only when Arabic glyphs render.
-  `fonts/fonts.css` carries the `@font-face`, `styles.css` imports it, and
+  `fonts/fonts.css` carries the `@font-face`, `styles.css` imports it, with
+  a rule that renders one unseen Arabic letter in `<tm-app>` while a launch
+  in Arabic loads the app's scripts, so the face is there for the first text
+  (a launch in another language never fetches it), and
   OFL.txt ships alongside; the pipeline fingerprints the binary like any
   other asset.
 
@@ -106,11 +110,11 @@ Copy this package's structure:
    of the grid; keep the ICU categories your language needs, leaving out one
    whose words equal `other`'s; branch on `{gender}` only where grammar requires it.
 2. Vendor the script's font subsets (see `tools/fonts/vendor-fonts-ar.mjs`)
-   if the language needs a non-Latin face; skip fonts entirely for
-   Latin-script locales.
+   if the language needs a non-Latin face, with the rule that fetches it
+   in a launch in the language; skip fonts entirely for Latin-script locales.
 3. `platform-strings/strings-tm-xx.ts` — translate every key of the platform's English
-   `tm` table (`tmEnglish()` in `@tellma/core`) but `home.title` and the `admin` scope; `shell-strings/strings-shell-xx.ts` —
-   the `shell`, `tenantless`, `tenantShell`, `shellOverlays`, `shellHistory`, `aboutDialog` and
+   `tm` table (`tmEnglish()` in `@tellma/core`) but the `home`, `admin` and `studio` scopes; `shell-strings/strings-shell-xx.ts` —
+   those three scopes' keys of that table, and the `shell`, `tenantless`, `tenantShell`, `shellOverlays`, `shellHistory`, `aboutDialog` and
    `shortcutsDialog` scopes the shell frame, the tenantless pages and the tenant
    shell register in English; `pins-strings/strings-pins-xx.ts` — the `pins`,
    `pinOverlays`, `pinCommands` and `managePins` scopes the pinned bar, its
@@ -118,14 +122,13 @@ Copy this package's structure:
    English;
    `details-strings/strings-details-xx.ts` — the `details`
    scope the details page registers in English; `dashboards-strings/strings-dashboards-xx.ts` — the
-   `home` and `dashboard` scopes the home page and the dashboard grid register in English,
-   with the home page's `title` from the `tm` table; `dashboard-editor-strings/strings-dashboard-editor-xx.ts` — the
+   `home` and `dashboard` scopes the home page and the dashboard grid register in English; `dashboard-editor-strings/strings-dashboard-editor-xx.ts` — the
    `dashboardEditor` scope the dashboard editor registers in English; `reports-strings/strings-reports-xx.ts` — the
    `report` scope the report host and its parameter bar register in English, and the
    `reportOutput` scope its drill-through and export register with their first use, the
    `reportPage` and `reportList` scopes the report pages register, and the `sharing` scope the
-   sharing dialogs register; `studio-strings/strings-studio-xx.ts` — the whole `studio`
-   scope (the `tm` table's studio page title and the keys the report studio registers in English);
+   sharing dialogs register; `studio-strings/strings-studio-xx.ts` — the `studio`
+   scope the report studio registers in English, but the keys the shell's table holds;
    `queryex-strings/strings-queryex-xx.ts` — the `queryex`
    and `pathPicker` scopes the expression editor and the path picker register in
    English; `search-strings/strings-search-xx.ts` — the `search`, `searchFilters`,
@@ -138,13 +141,14 @@ Copy this package's structure:
    `attentionRows`, `attentionPages`, `attentionCells` and `attentionJob`
    scopes the bell's and the tray's panels, the attention rows, the
    Notifications section, the attention list cells and the job details page
-   register in English; `admin-strings/strings-admin-xx.ts` — the whole
-   `admin` scope (the `tm` table's titles and the keys the stock admin
-   pages register in English) and the `digits` scope.
+   register in English; `admin-strings/strings-admin-xx.ts` — the keys
+   of the `admin` scope that the stock admin pages register in English, and the
+   `digits` scope.
 4. `provide-tellma-locale-xx.ts` — register the strings; `tm-xx.ts` — the
-   language definition `tmXx()`, with its direction and its tables, loaded
-   together with `import()` from the `platform-strings`, `shell-strings`,
-   `pins-strings`, `details-strings`, `dashboards-strings`, `dashboard-editor-strings`, `reports-strings`, `studio-strings`, `queryex-strings`, `search-strings`, `support-strings`, `attention-strings`, `admin-strings` and `strings` entry points;
+   language definition `tmXx()`, with its direction and its tables, loaded with
+   `import()`: `strings` loads the `strings`, `platform-strings` and
+   `shell-strings` entry points, and `featureStrings` each of the others by the
+   feature it belongs to;
    `styles.css` — import the pack's fonts.
 5. If the script's leading differs from Latin, add the language to the token
    preset's `leadingByLang`; if it needs a new face, add the family to the

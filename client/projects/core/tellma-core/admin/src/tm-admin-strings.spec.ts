@@ -5,6 +5,7 @@
 
 import { tmEnglish, type TmStringTree } from '@tellma/core';
 import { TM_ADMIN_STRINGS_AR } from '@tellma/locale-ar/admin-strings';
+import { TM_SHELL_STRINGS_AR } from '@tellma/locale-ar/shell-strings';
 
 import { TM_ACCESS_PAGE_STRINGS_EN } from './access/tm-access-page-strings';
 import { TM_USER_ACCESS_STRINGS_EN } from './access/tm-user-access-strings';
@@ -70,7 +71,7 @@ describe("the stock admin pages' strings", () => {
    * @returns The keys' tree.
    */
   async function eager(): Promise<TmStringTree> {
-    return ((await tmEnglish().strings()).tm as Readonly<Record<string, TmStringTree>>)['admin']!;
+    return ((await tmEnglish().strings!()).tm as Readonly<Record<string, TmStringTree>>)['admin']!;
   }
 
   it('have their Arabic under the same keys, each message with the English arguments', async () => {
@@ -90,7 +91,8 @@ describe("the stock admin pages' strings", () => {
       emails: { ...(primary['emails'] as TmStringTree), ...TM_EMAIL_STRINGS_EN },
     };
     const english = messages({ admin, digits: TM_DIGITS_STRINGS_EN });
-    const arabic = messages(TM_ADMIN_STRINGS_AR);
+    // The titles and the other texts that show before the admin pages load are in the shell's table.
+    const arabic = new Map([...messages({ admin: TM_SHELL_STRINGS_AR['admin']! }), ...messages(TM_ADMIN_STRINGS_AR)]);
 
     expect([...arabic.keys()].sort()).toEqual([...english.keys()].sort());
     for (const [path, message] of english) {

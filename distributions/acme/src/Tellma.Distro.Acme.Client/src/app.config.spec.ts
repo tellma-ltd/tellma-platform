@@ -23,7 +23,7 @@ describe('Acme app configuration', () => {
   });
 
   it("ships the platform's and the library's strings for both languages", async () => {
-    const [english, arabic] = (await Promise.all(tmAppConfigOf(appConfig)!.languages.map((language) => language.strings()))).map(
+    const [english, arabic] = (await Promise.all(tmAppConfigOf(appConfig)!.languages.map((language) => language.strings!()))).map(
       (table) => table.tm['errors'] as Readonly<Record<string, unknown>>,
     );
 

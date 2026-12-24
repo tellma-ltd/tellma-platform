@@ -6,8 +6,10 @@
 import type { Type } from '@angular/core';
 
 import type { TmJsonObject } from '../json/tm-json';
+import type { TmStringsFeature } from '../app/tm-app-config';
 import { tmPage, type TmPageDeclaration } from '../declarations/tm-page';
 import { tmEntity, type TmBadgeTones, type TmEntityDeclaration, type TmEntityRules } from '../entity/tm-entity-declaration';
+import { ɵtmWithStrings } from '../l10n/tm-with-strings';
 
 // The core feature's stock entity declarations and the access page (spec
 // 0032 §3): each one's launcher place in Administration (spec 0027 §3.2's
@@ -45,6 +47,10 @@ export interface TmAdminParts {
   };
   /** The access page. */
   readonly TmAccessPage: Type<unknown>;
+  /** The settings page. */
+  readonly TmSettingsPage: Type<unknown>;
+  /** The My settings hub. */
+  readonly TmMeHub: Type<unknown>;
   /** The cell that shows a stored entity name as the entity's plural label. */
   readonly TmEntityNameCell: Type<unknown>;
   /** The loaders of the layouts and cells that load in a chunk of their own. */
@@ -60,6 +66,19 @@ export interface TmAdminParts {
     /** Loads the import page's layout. */
     readonly import: () => Promise<Type<unknown>>;
   };
+}
+
+/**
+ * A loader of one of `@tellma/core/admin`'s parts, with the strings of the
+ * administration and of the details fields its parts show. Internal: these
+ * declarations and their lazy parts use it.
+ *
+ * @param pick - Picks the part, which may load in a chunk of its own.
+ * @param features - The other features whose strings the part shows.
+ * @returns The lazy component.
+ */
+export function tmAdminPart(pick: (parts: TmAdminParts) => Type<unknown> | Promise<Type<unknown>>, ...features: readonly TmStringsFeature[]): () => Promise<Type<unknown>> {
+  return () => ɵtmWithStrings(() => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then(pick), 'admin', 'details', ...features);
 }
 
 /**
@@ -98,7 +117,7 @@ export const tmUsers: TmEntityDeclaration = tmEntity('core.User', {
   section: 'administration',
   order: 10,
   icon: 'users',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmUserDetails),
+  details: tmAdminPart((m) => m.TmUserDetails),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmUsersPart),
 });
 
@@ -107,7 +126,7 @@ export const tmRoles: TmEntityDeclaration = tmEntity('core.Role', {
   section: 'administration',
   order: 20,
   icon: 'shield',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmRoleDetails),
+  details: tmAdminPart((m) => m.TmRoleDetails, 'queryex'),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmRolesPart),
 });
 
@@ -121,7 +140,7 @@ export const tmSchedules: TmEntityDeclaration = tmEntity('core.Schedule', {
   section: 'administration',
   order: 50,
   icon: 'calendar-clock',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.schedule()),
+  details: tmAdminPart((m) => m.ɵTM_ADMIN_LAYOUTS.schedule(), 'attention'),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmSchedulesPart),
 });
 
@@ -134,7 +153,7 @@ export const tmOutgoingEmails: TmEntityDeclaration = tmEntity('core.OutgoingEmai
   section: 'administration',
   order: 90,
   icon: 'mail',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.outgoingEmail()),
+  details: tmAdminPart((m) => m.ɵTM_ADMIN_LAYOUTS.outgoingEmail()),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmOutgoingEmailsPart),
 });
 
@@ -147,7 +166,7 @@ export const tmExports: TmEntityDeclaration = tmEntity('core.Export', {
   section: 'administration',
   order: 70,
   icon: 'file-down',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.export()),
+  details: tmAdminPart((m) => m.ɵTM_ADMIN_LAYOUTS.export()),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmExportsPart),
 });
 
@@ -160,7 +179,7 @@ export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
   section: 'administration',
   order: 80,
   icon: 'file-up',
-  details: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.ɵTM_ADMIN_LAYOUTS.import()),
+  details: tmAdminPart((m) => m.ɵTM_ADMIN_LAYOUTS.import(), 'search'),
   lazy: () => import('../declarations/tm-core-entity-parts').then((parts) => parts.tmImportsPart),
 });
 
@@ -169,7 +188,7 @@ export const tmImports: TmEntityDeclaration = tmEntity('core.Import', {
  * with Read on roles, which the page's reads require.
  */
 export const tmAccessPage: TmPageDeclaration = tmPage('access', {
-  component: () => (import('@tellma/core/admin' as string) as Promise<TmAdminParts>).then((m) => m.TmAccessPage),
+  component: tmAdminPart((m) => m.TmAccessPage),
   titleKey: 'tm.admin.access.title',
   kind: 'access',
   section: 'administration',

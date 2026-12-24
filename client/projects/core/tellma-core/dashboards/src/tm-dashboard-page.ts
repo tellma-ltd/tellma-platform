@@ -49,6 +49,7 @@ import {
   type TmPreferenceKey,
   type TmReportArgs,
   type TmReportParameter,
+  ɵtmWithStrings,
 } from '@tellma/core';
 import { injectTmDetails, TmDetailsHeaderBand, ɵTM_PAGE_ACTION_BAR_HOST } from '@tellma/core/details';
 import { TmEntityActions } from '@tellma/core/entity';
@@ -1209,7 +1210,8 @@ export class TmDashboardPage {
    *
    * @returns The editor's component.
    */
-  ɵloadEditor = (): Promise<Type<unknown>> => import('./tm-dashboard-editor').then((module) => module.TmDashboardEditor as Type<unknown>);
+  ɵloadEditor = (): Promise<Type<unknown>> =>
+    ɵtmWithStrings(() => import('./tm-dashboard-editor').then((module) => module.TmDashboardEditor as Type<unknown>), 'dashboardEditor');
 
   // spec 0035 §13
   /**

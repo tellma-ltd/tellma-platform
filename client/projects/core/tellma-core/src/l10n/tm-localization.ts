@@ -32,6 +32,7 @@ import { TmLaunchCache } from '../state/launch/tm-launch-cache';
 import type { TmDigitStyle } from '../state/launch/tm-launch-docs';
 import { TmClientStore } from '../state/store/tm-client-store';
 import { TmCacheRefresher } from '../state/sync/tm-cache-refresher';
+import type { TmFeatureTables } from './tm-feature-tables';
 import {
   TM_LOCALE_FIELDS,
   tmContentSlot,
@@ -44,6 +45,7 @@ import {
   tmSwitchLanguages,
 } from './tm-locale-resolution';
 import type { TmLocaleMember, TmLocaleQueue, TmLocaleSave, TmLocaleStored, TmLocaleWrite } from './tm-locale-write';
+import { tmUseStringsLoader } from './tm-with-strings';
 
 // The localization service (spec 0024 §7.1–§7.4, §7.7): the active language,
 // region, digits, locale, direction, calendar, content slot and display zone,
@@ -59,6 +61,15 @@ import type { TmLocaleMember, TmLocaleQueue, TmLocaleSave, TmLocaleStored, TmLoc
 // service is also the app's message resolver: platform (`tm.`) keys and
 // server keys resolve through Transloco, fall back to English, and carry no
 // bidi control character (§7.3, §7.9).
+//
+// A language may load its strings by feature (§7.3). Each load of a
+// feature's code names the feature (tm-with-strings.ts) and waits for its
+// strings beside it. A part of the code whose load named none, such as a
+// distribution's page that uses a platform component, still names its
+// feature as it registers its English, and its texts are empty until the
+// language's own arrive. A language becomes the active one only with the
+// strings of every feature used so far, which holds all that is on screen,
+// the open dialogs and overlays too.
 
 /**
  * A change of the user's language and regional formats, as the Language &
@@ -147,20 +158,23 @@ export class TmLocalization {
   /** Loads the locale write's chunk once and creates the writer; a failed load is tried again on the next change. */
   readonly #loadWriter = tmLoadOnce(async () => this.#injector.get((await import('./tm-locale-write')).TmLocaleWrite));
 
-  /** The languages whose strings have loaded. */
+  /** The languages whose shared strings have loaded; set anew, so that readers look again, when a feature's have. */
   readonly #loadedLanguages = signal<ReadonlySet<string>>(new Set());
+
+  /** The tables loaded by feature, once a language that has any has begun to load. */
+  #tables: TmFeatureTables | undefined;
 
   /** The calendars that have loaded, by code. */
   readonly #loadedCalendars = signal<ReadonlyMap<string, TmCalendar>>(new Map([['gc', tmGregorianCalendar()]]));
 
-  /** The loads started, by language or calendar code, so each loads once. */
+  /** The loads in flight, by language or calendar code, so each loads once at a time. */
   readonly #loads = new Map<string, Promise<void>>();
 
   /** Bumped by every language switch and string load, so messages resolve again. */
   readonly #version = signal(0);
 
-  /** The scopes entry points registered strings under. */
-  readonly #scopes = new Set<string>();
+  /** The strings in use: the features whose code was asked for, by name, and the scopes entry points registered, as `scope:admin.access`. */
+  readonly #uses = new Set<string>();
 
   /** The browser's time zone, read again when the page shows. */
   readonly #deviceZone = signal(browserZone());
@@ -223,9 +237,9 @@ export class TmLocalization {
   });
 
   /** The active language: the resolved one once its strings have loaded, the previous one until then. */
-  readonly #language = linkedSignal<{ readonly wanted: string; readonly loaded: ReadonlySet<string> }, string>({
-    source: () => ({ wanted: this.#wantedLanguage(), loaded: this.#loadedLanguages() }),
-    computation: ({ wanted, loaded }, previous) => (loaded.has(wanted) || previous === undefined ? wanted : previous.value),
+  readonly #language = linkedSignal<{ readonly wanted: string; readonly loaded: boolean }, string>({
+    source: () => ({ wanted: this.#wantedLanguage(), loaded: this.#complete(this.#wantedLanguage()) }),
+    computation: ({ wanted, loaded }, previous) => (loaded || previous === undefined ? wanted : previous.value),
   });
 
   /** The calendar code the inputs resolve to, whether or not its entry point has loaded. */
@@ -336,6 +350,9 @@ export class TmLocalization {
       }
     });
 
+    // --- The loads of the features' code bring their strings along ---
+    const forget = tmUseStringsLoader((features) => this.#use(features));
+
     // --- Another tab's language switch moves the boot record's language here too ---
     // Only a switch: another tab's settled preference also writes the boot
     // record, for that tab's next launch, and must not move this tab.
@@ -354,6 +371,7 @@ export class TmLocalization {
     ];
     destroyRef.onDestroy(() => {
       this.#destroyed = true;
+      forget();
       languageChanges.unsubscribe();
       loads.unsubscribe();
       switches.unsubscribe();
@@ -387,13 +405,7 @@ export class TmLocalization {
     effect(() => {
       const language = this.#language();
       const dir = this.dir();
-      untracked(() => {
-        this.#applyDocument(language, dir);
-        const record = this.#store.boot.read();
-        if (record.lang !== language || record.dir !== dir) {
-          this.#store.boot.patch({ lang: language, dir });
-        }
-      });
+      untracked(() => this.#applyDocument(language, dir));
     });
 
     // --- Telemetry: the locale's changes, and a browser that lacks the locale ---
@@ -488,6 +500,11 @@ export class TmLocalization {
       this.locale();
       this.calendar();
       this.timeZone();
+      // A text whose feature's strings are on their way is neither its key nor its English.
+      const language = this.#language();
+      if (this.#tables?.loading(language, key)) {
+        return '';
+      }
       const text = this.#transloco.translate<string>(key, { ...this.#context(), ...params });
       // A text the same as its key is the translator's echo of a missing
       // key, unless a table holds it: the English for `Name` is `Name`.
@@ -514,11 +531,7 @@ export class TmLocalization {
    */
   ɵhas(key: string): boolean {
     this.#version();
-    const has = (language: string): boolean => {
-      const value = (this.#transloco.getTranslation(language) as Readonly<Record<string, unknown>>)[key];
-      return typeof value === 'string' && value !== '';
-    };
-    return has(this.#language()) || has('en');
+    return [this.#language(), 'en'].some((language) => !!(this.#transloco.getTranslation(language) as Readonly<Record<string, unknown>>)[key]);
   }
 
   /**
@@ -534,8 +547,13 @@ export class TmLocalization {
    * @param strings - The scope's English strings.
    */
   ɵregisterStrings(scope: string, strings: TmStringTree): void {
-    if (!this.#scopes.has(scope)) {
-      this.#scopes.add(scope);
+    const use = `scope:${scope}`;
+    if (!this.#uses.has(use)) {
+      // The code may have come by a load that named no feature, so its strings may only start to load now. When they
+      // cannot load, the texts fall back to English.
+      this.#use([use])?.catch(
+        (error: unknown) => this.#destroyed || this.#telemetry.error(error, { where: 'tm.l10n.strings' }),
+      );
       // Merged into English without re-publishing the language; the version
       // bump re-resolves every message instead.
       this.#transloco.setTranslation({ tm: { [scope]: strings } }, 'en', { merge: true, emitChange: false });
@@ -573,12 +591,11 @@ export class TmLocalization {
     }
     const language = this.#wantedLanguage();
     const calendar = this.#wantedCalendar();
-    if (this.#loadedLanguages().has(language) && this.#loadedCalendars().has(calendar)) {
+    // Once the language is the active one, each page's own load waits for its feature's strings.
+    if (this.#loadedLanguages().has(language) && this.#language() === language && this.#loadedCalendars().has(calendar)) {
       return null;
     }
-    return Promise.all([this.#loadLanguage(language).catch(() => undefined), this.#loadCalendar(calendar).catch(() => undefined)]).then(
-      () => undefined,
-    );
+    return Promise.allSettled([this.#loadLanguage(language), this.#loadCalendar(calendar)]).then(() => undefined);
   }
 
   /**
@@ -614,11 +631,15 @@ export class TmLocalization {
       language === undefined ? undefined : this.#loadLanguage(language),
       calendar === undefined ? undefined : this.#loadCalendar(calendar),
     ]);
+    // A feature first used while the others loaded is part of what switches.
+    if (language !== undefined) {
+      await this.#loadLanguage(language);
+    }
     if (this.#destroyed) {
       return;
     }
 
-    // --- 2. Apply, in one pass: the members, then the document and Transloco ---
+    // --- 2. Apply, in one pass: the members, then the document, Transloco and the boot record ---
     const from = { language: this.#language(), calendar: this.#calendarCode() };
     if (language !== undefined) {
       this.#bootLang.set(language);
@@ -630,11 +651,7 @@ export class TmLocalization {
     }
     this.#applyDocument(this.#language(), this.dir());
 
-    // --- 3. Save: the boot record and the other tabs keep the language; the locale write saves the members ---
-    const record = this.#store.boot.read();
-    if (record.lang !== this.#language() || record.dir !== this.dir()) {
-      this.#store.boot.patch({ lang: this.#language(), dir: this.dir() });
-    }
+    // --- 3. Save: the other tabs keep the language; the locale write saves the members ---
     if (language !== undefined) {
       this.#bus.post({ type: 'l10n.switched', lang: this.#language() });
     }
@@ -646,7 +663,7 @@ export class TmLocalization {
     }
   }
 
-  /** Points Transloco and `<html lang dir>` at a language. */
+  /** Points Transloco, `<html lang dir>` and the boot record at a language. */
   #applyDocument(language: string, dir: 'ltr' | 'rtl'): void {
     if (this.#transloco.getActiveLang() !== language) {
       this.#transloco.setActiveLang(language);
@@ -657,20 +674,54 @@ export class TmLocalization {
     if (this.#root.dir !== dir) {
       this.#root.dir = dir;
     }
+    const record = this.#store.boot.read();
+    if (record.lang !== language || record.dir !== dir) {
+      this.#store.boot.patch({ lang: language, dir });
+    }
   }
 
-  /** Loads a language's strings once; a failed load is tried again on the next call. */
+  /** Whether a language can show every text on screen: its shared strings and those of every feature in use have loaded. */
+  #complete(code: string): boolean {
+    return this.#loadedLanguages().has(code) && !this.#tables?.lacks(code);
+  }
+
+  /** Loads what a language's strings lack; a failed load is tried again on the next call. */
   #loadLanguage(code: string): Promise<void> {
-    if (this.#loadedLanguages().has(code)) {
+    if (this.#complete(code)) {
       return Promise.resolve();
     }
     return this.#once(`language:${code}`, async () => {
       // Transloco answers any failure with an error of its own, which hides that a chunk was lost. The tables'
       // own load, shared with Transloco's, fails first and with the browser's error, which the callers go by.
-      await Promise.all([this.#definition(code)?.strings(), this.#definition('en')?.strings(), firstValueFrom(this.#transloco.load(code))]);
+      const definitions = [code, 'en'].map((language) => this.#definition(language));
+      await Promise.all([
+        ...definitions.map((definition) => definition?.strings?.()),
+        firstValueFrom(this.#transloco.load(code)),
+        definitions.some((definition) => definition?.featureStrings) &&
+          import('./tm-feature-tables').then(({ TmFeatureTables }) => {
+            this.#tables ??= new TmFeatureTables(this.#config.languages, this.#uses, this.#transloco);
+            return this.#tables.load(code);
+          }),
+      ]);
+      // A feature first used meanwhile, by a click during a switch, joins the language before it can become the active one.
+      while (this.#tables?.lacks(code)) {
+        await this.#tables.load(code);
+      }
       // Loading a language other than English loads English beside it, as its fallback.
       this.#loadedLanguages.update((loaded) => new Set(loaded).add(code).add('en'));
     });
+  }
+
+  /**
+   * Counts features as in use, and loads what the active language lacks of
+   * their strings; `null` when it lacks nothing.
+   */
+  #use(uses: readonly string[]): Promise<unknown> | null {
+    // A language whose strings have just loaded becomes the active one before the use counts against it.
+    const language = this.#tables && untracked(this.#language);
+    uses.forEach((use) => this.#uses.add(use));
+    // Texts resolve again whether the load succeeds or fails.
+    return (language && this.#tables?.load(language)?.finally(() => this.#version.update((version) => version + 1))) || null;
   }
 
   /** Loads a calendar once; a failed load is tried again on the next call. */
@@ -690,14 +741,11 @@ export class TmLocalization {
     });
   }
 
-  /** Runs a load once at a time per key, forgetting it when it fails so a later call tries again. */
+  /** Runs a load once at a time per key. */
   #once(key: string, load: () => Promise<void>): Promise<void> {
     let promise = this.#loads.get(key);
     if (promise === undefined) {
-      promise = load().catch((error: unknown) => {
-        this.#loads.delete(key);
-        throw error;
-      });
+      promise = load().finally(() => this.#loads.delete(key));
       this.#loads.set(key, promise);
     }
     return promise;

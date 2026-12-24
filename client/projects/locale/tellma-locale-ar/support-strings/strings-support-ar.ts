@@ -10,7 +10,7 @@ import type { TmStringTree } from '@tellma/core';
 // the Diagnostics panel and the support dialog, under `tm.support`, and the
 // support request details page, under `tm.supportRequest`. It is a
 // table of its own beside the platform's main one, so each one's ceiling
-// holds; `tmArabic()` merges it under `tm` on the first switch to Arabic.
+// holds; `tmArabic()` merges it under `tm` as the feature first loads.
 // Labels and button names are verbal nouns, as Arabic interfaces write them;
 // the lines that address the user (the offline lines, the dialog's hints,
 // warnings and notes) conjugate their imperatives for the addressee.

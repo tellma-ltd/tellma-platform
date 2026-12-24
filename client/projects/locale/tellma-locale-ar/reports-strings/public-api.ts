@@ -2,7 +2,7 @@
  * The Arabic of the platform's report host, of @tellma/locale-ar: its
  * states, calculation errors, footer and notice strip, and its parameter
  * bar's strings, under `tm.report`. A Tellma app's `tmArabic()` loads this
- * entry point on the first switch to Arabic, beside the other tables, and
+ * entry point with the feature, and
  * merges it into the platform's table.
  *
  * @packageDocumentation

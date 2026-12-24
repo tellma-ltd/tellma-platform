@@ -67,8 +67,32 @@ describe('tm/lazy-layouts', () => {
         { code: "tmInlineReport('acme.sales', { component: Eager });" },
         // The platform's sharing dialogs, whose loaders import their entry point.
         { code: "tmEntity('core.Report', { actions: [{ name: 'share', dialog: tmShareDialog() }, { name: 'transfer', dialog: tmTransferDialog() }] });" },
+        // The platform's stock declarations load a part's strings beside it.
+        {
+          code: `tmPage('x', {
+            component: () => ɵtmWithStrings(() => (import('@tellma/core/search' as string) as Promise<M>).then((m) => m.X), 'search'),
+            titleKey: 'X',
+          });`,
+        },
+        { code: "tmEntity('core.User', { details: tmAdminPart((m) => m.TmUserDetails, 'queryex') });" },
       ],
       invalid: [
+        // The strings loader and the part loaders are only as lazy as what they are given.
+        {
+          code: "tmPage('x', { component: () => ɵtmWithStrings(() => Eager, 'search'), titleKey: 'X' });",
+          errors: [{ messageId: 'notLazy', data: { member: 'component' } }],
+        },
+        {
+          code: "tmPage('x', { component: () => ɵtmWithStrings(load, 'search'), titleKey: 'X' });",
+          errors: [{ messageId: 'notLazy', data: { member: 'component' } }],
+        },
+        {
+          code: "tmEntity('core.User', { details: tmAdminPart(TmUserDetails), search: otherPart((m) => m.X) });",
+          errors: [
+            { messageId: 'notLazy', data: { member: 'details' } },
+            { messageId: 'notLazy', data: { member: 'search' } },
+          ],
+        },
         {
           code: "import { CustomerDetails } from './customer-details'; tmEntity('acme.Customer', { details: CustomerDetails });",
           errors: [{ messageId: 'notLazy', data: { member: 'details' } }],
