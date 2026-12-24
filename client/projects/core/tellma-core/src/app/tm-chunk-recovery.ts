@@ -7,7 +7,7 @@ import { inject, Injectable, Injector } from '@angular/core';
 import { TmToasts } from '@tellma/core-ui/toast';
 
 import { TmApiOnline } from '../api/tm-api-online';
-import { TM_API_UPDATES, TM_ERRORS_LOAD, TM_UPDATES_LOAD } from '../api/tm-api-seams';
+import { TM_API_UPDATES, TM_UPDATES_LOAD } from '../api/tm-api-seams';
 import { tmReadRecoveryMark, tmRecoveryAllowed, TM_RECOVERY_KEY, type TmLostScript, type TmRecoveryMark } from '../boot/tm-script-recovery';
 import { TmLocalization } from '../l10n/tm-localization';
 import { TmTelemetry } from '../observe/tm-telemetry';
@@ -169,40 +169,32 @@ export async function tmChunkFailure(injector: Injector, error: unknown, kind: '
  * is offline, the app was updated, or a reload could lose unsaved work. Its
  * action is the error views' Try again: it loads the document again when
  * that loses nothing, and the toast comes back while it may not. After an
- * update its action is the error views' Reload, which downloads the new
- * version first; it lives in their entry point, which loads with the toast.
- * Call it for a press only: a preload's failure stays quiet. Any other failure than a
+ * update the toast is the update service's own, whose Reload gets the new
+ * version first; the service has loaded, as it gave the verdict. Call it for
+ * a press only: a preload's failure stays quiet. Any other failure than a
  * module's does nothing here, since the next press loads again in place.
  *
  * @param injector - An injector of the app.
  * @param error - What the load rejected with.
+ * @returns Whether a toast says why; false for any other failure than a module's.
  */
-export async function tmPressFailure(injector: Injector, error: unknown): Promise<void> {
+export async function tmPressFailure(injector: Injector, error: unknown): Promise<boolean> {
   if (!tmIsChunkError(error)) {
-    return;
+    return false;
   }
   const kind = await tmChunkFailure(injector, error);
+  if (kind === 'client-outdated') {
+    (await injector.get(TM_UPDATES_LOAD)())?.ɵtmUpdateToast(injector);
+    return true;
+  }
   const view = TM_ROUTE_ERROR_VIEWS[kind];
-  const outdated = kind === 'client-outdated';
-  const errors = outdated ? injector.get(TM_ERRORS_LOAD)().catch(() => null) : null;
   const l10n = injector.get(TmLocalization);
-  const text = (key: string): string => l10n.ɵtext(key, { displayName: l10n.displayName() })();
-  // The action runs once the toast has closed: showing the same key from it would close the new one with it.
-  const run = async (): Promise<void> => {
-    const loaded = await errors;
-    if (loaded) {
-      await loaded.ɵtmUpdateToast(injector);
-    } else {
-      tmRetryInPlace(injector, error, (reason) => refuse(reason()));
-    }
-  };
+  const text = (key: string): string => l10n.ɵtext(key)();
+  // The retry runs once the toast has closed: showing the same key from its action would close the new one with it.
+  const run = (): void => queueMicrotask(() => tmRetryInPlace(injector, error, (reason) => show(reason())));
   const show = (title: string, detail?: string): unknown =>
     injector.get(TmToasts).show({ tone: 'warning', title, detail, duration: 'sticky', key: 'press', action: { label: text(view.action![1]), run } });
-  // Why the document does not load again; an update stays the title, since it is why the code is gone.
-  const refuse = (reason: string): unknown => (outdated ? show(text(view.title), reason) : show(reason));
-  if (navigator.onLine && tmReloadSafety(injector) !== 'safe') {
-    refuse(text('tm.errors.reloadBlocked'));
-  } else {
-    show(text(view.title), text(view.message));
-  }
+  const blocked = navigator.onLine && tmReloadSafety(injector) !== 'safe';
+  show(text(blocked ? 'tm.errors.reloadBlocked' : view.title), blocked ? undefined : text(view.message));
+  return true;
 }

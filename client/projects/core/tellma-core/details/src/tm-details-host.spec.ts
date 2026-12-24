@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Location } from '@angular/common';
-import { Component, computed, type ElementRef, inject, type Provider, signal, viewChild } from '@angular/core';
+import { Component, computed, type ElementRef, inject, Injector, type Provider, signal, viewChild } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type FieldTree, required, type SchemaPath, type SchemaPathTree } from '@angular/forms/signals';
 import { manualChangeDetection } from '@angular/cdk/testing';
@@ -12,7 +12,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { By, Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 import type { RouterTestingHarness } from '@angular/router/testing';
-import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, TmPageContexts, ɵTmChunkRecovery } from '@tellma/core';
+import { TmApiError, type TmBlobDescriptor, type TmJsonObject, TmPageActions, TmPageContexts, ɵTmChunkRecovery, ɵtmReloadSafety } from '@tellma/core';
 import { TmDrafts } from '@tellma/core/drafts';
 import { TmDetailsPageHarness, type TmFakeApiCall } from '@tellma/core-testing';
 import { TmCardHarness, TmConfirmHarness } from '@tellma/core-ui-testing';
@@ -445,9 +445,33 @@ describe('the details host', () => {
     expect(customerCalls().map((call) => call.route)).toEqual(['customers/get']);
   });
 
-  it("keeps the edit and says why when Cancel's question cannot load, and asks once it can", async () => {
+  it("keeps the edit and says that a reload is needed when Cancel's question stays lost online", async () => {
     const load = ɵtmDetailsDialogsLoader.load;
     onTestFinished(() => void (ɵtmDetailsDialogsLoader.load = load));
+    ɵtmDetailsDialogsLoader.load = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    await start();
+    const page = await openCustomer(5);
+    const { TmErrorPresenter } = await import('@tellma/core/errors');
+    const describe = vi.spyOn(TestBed.inject(TmErrorPresenter), 'describe');
+    await page.click('edit');
+    latest()!.details.update((model) => ({ ...model, name1: 'Renamed' }));
+    await tmSettle();
+
+    // The toast alone, which says how to keep the changes: the browser is online, so nothing says it is not.
+    await page.click('cancel');
+    await tmSettleUntil(() => document.querySelector('.tm-toast') !== null, 'the toast says why');
+    expect(document.querySelector('.tm-toast')!.textContent).toContain('This needs a reload, which could lose unsaved work. Save your changes');
+    await tmSettle();
+    expect(document.querySelector('.tm-error-dialog, [role="alertdialog"]')).toBeNull();
+    expect(describe).not.toHaveBeenCalled();
+    expect([await page.getMode(), latest()!.details.model()['name1']]).toEqual(['edit', 'Renamed']);
+  });
+
+  it("keeps the edit and says why when Cancel's question cannot load offline, and asks once it can", async () => {
+    const load = ɵtmDetailsDialogsLoader.load;
+    onTestFinished(() => void (ɵtmDetailsDialogsLoader.load = load));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    onTestFinished(() => void vi.restoreAllMocks());
     ɵtmDetailsDialogsLoader.load = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
     await start();
     const page = await openCustomer(5);
@@ -1469,6 +1493,24 @@ describe('the details host', () => {
     expect(record.uploads.running().size).toBe(0);
     expect(TestBed.inject(Location).path()).toBe('/17');
     expect(rig.api.calls().some((call) => call.route === 'customers/save')).toBe(false);
+  });
+
+  it('counts a picked file that still uploads as work the document loading again would lose, though no field has changed', async () => {
+    await start();
+    const page = await openCustomer(5);
+    await page.click('edit');
+    const { record } = latest()!;
+    await tmSettle();
+    const safety = (): string => ɵtmReloadSafety(TestBed.inject(Injector));
+    expect(safety()).toBe('safe');
+
+    void record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>(() => undefined)).catch(() => undefined);
+    await tmSettle();
+    expect(safety()).toBe('unsafe');
+
+    record.uploads.cancel('imageId');
+    await tmSettle();
+    expect(safety()).toBe('safe');
   });
 
   it('asks before Cancel or a navigation discards a picked file that still uploads, though no field has changed, and keeps no draft of it', async () => {

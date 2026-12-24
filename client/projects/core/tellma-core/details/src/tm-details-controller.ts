@@ -1183,10 +1183,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
         return true;
       }
     }
-    if (this.#gone(record)) {
-      return true;
+    if (!this.#gone(record)) {
+      this.#leaveClean(record);
     }
-    this.#leaveClean(record);
     return true;
   }
 
@@ -1212,12 +1211,9 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
     this.#busy.set(true);
     this.#writeFailure.set(null);
     try {
-      let chunk: typeof import('./tm-details-save');
-      try {
-        chunk = await ɵtmLoad(ɵtmDetailsSaveLoader.load);
-      } catch (error) {
-        // The save flow did not load, as when the network dropped: the edit stays, and the presenter says so.
-        void this.#present(error as TmApiError, 'save');
+      // The save flow may not load, as when the network dropped: the edit stays, and the presenter says so.
+      const chunk = await ɵtmLoad(ɵtmDetailsSaveLoader.load).catch((error: TmApiError) => void this.#present(error, 'save'));
+      if (!chunk) {
         return false;
       }
       const saved = await chunk.ɵtmDetailsSave(this.#saveHost(), record);
@@ -1496,23 +1492,20 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
    * @param fresh - The fresh read of an edited record; `null` for a create.
    */
   async #resume(record: TmDetailsRecordState<T>, draft: TmDetailsDraft, fresh: TmDetailsRecord<T> | null): Promise<void> {
-    let chunk: typeof import('./tm-details-resume');
-    try {
-      chunk = await ɵtmDetailsResumeLoader.load();
-    } catch {
-      if (!this.#gone(record)) {
-        record.ɵdraftUnopened = true;
-        this.#draftNotice.set(this.#l10n.ɵtext('tm.details.draftFailed'));
-        if (fresh === null) {
-          record.start(tmDetailsCreateModel(record.descriptor) as T);
-        } else {
-          record.land(fresh);
-        }
-      }
+    const chunk = await ɵtmDetailsResumeLoader.load().catch(() => null);
+    if (this.#gone(record)) {
       return;
     }
-    if (!this.#gone(record)) {
+    if (chunk !== null) {
       await chunk.ɵtmDetailsRestoreDraft(this.#draftHost(), record, draft, fresh);
+      return;
+    }
+    record.ɵdraftUnopened = true;
+    this.#draftNotice.set(this.#l10n.ɵtext('tm.details.draftFailed'));
+    if (fresh === null) {
+      record.start(tmDetailsCreateModel(record.descriptor) as T);
+    } else {
+      record.land(fresh);
     }
   }
 

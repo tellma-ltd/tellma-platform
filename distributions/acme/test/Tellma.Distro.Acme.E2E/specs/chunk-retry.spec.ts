@@ -27,7 +27,9 @@ import { settleRead } from '../support/search';
 // reload first, so the failure shows its view: the reload itself has a flow
 // of its own (recovery-reload.spec.ts). The bell, whose panel has no place on
 // the page until it opens, says it in a toast with Try again; the report
-// studio's Definition panel says it in the panel's own place.
+// studio's Definition panel says it in the panel's own place. Cancel's
+// question over an edit says it in a toast too, and asks once its code can
+// be had, in the same document, so the edit is never stuck.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -78,6 +80,9 @@ const BAR_VIEW = 'selectors:[["tm-page-action-bar-view"]]';
 
 /** The compiled definition of the bell's panel, which marks the chunk that holds it. */
 const BELL_PANEL = 'selectors:[["tm-bell-panel"]]';
+
+/** The English text of Cancel's question over an edit, which marks the chunk that holds the editor's questions. */
+const EDIT_QUESTIONS = 'Your changes to this record will be lost.';
 
 /** The compiled definition of the studio's Definition panel, which marks the chunk that holds it. */
 const DEFINITION_PANEL = 'selectors:[["tm-studio-definition"]]';
@@ -231,6 +236,41 @@ test.describe('a chunk that fails to load', () => {
       .getByRole('button', { name: text.discard, exact: true })
       .click();
     await expect(page.locator(DETAILS.edit)).toBeVisible();
+  });
+
+  test("says why Cancel can't ask over an edit, keeps the changes, and asks in the same document once it can", async ({
+    page,
+    cast,
+    lang,
+    text,
+  }) => {
+    await signInAs(page, cast.admin);
+    const client = await openReadingClient(page, '/1');
+    const [retail] = await firstRow(page, client, 'centers', 'Id', "Code = 'BU-RTL'");
+    const failed = await failChunksWith(page, EDIT_QUESTIONS);
+    await page.goto(`/1/centers/${String(retail)}`);
+    await landed(page);
+    await enterEdit(page);
+    const code = field(page, 'Code').locator('input');
+    await code.fill('UNSAVED');
+    await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+
+    // --- Cancel: a toast says why nothing is asked, and never that the browser is offline ---
+    const question = page.getByRole('alertdialog');
+    const toast = page.locator('.tm-toast');
+    await page.locator(DETAILS.cancel).click();
+    await expect(toast).toHaveCount(1);
+    await expect(toast).toContainText(BLOCKED[lang]);
+    await expect(question).toHaveCount(0);
+    expect(failed.length).toBeGreaterThan(1);
+    await expect(code).toHaveValue('UNSAVED');
+
+    // --- The chunk can be had again: Cancel asks, though the browser holds the first load as failed ---
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.locator(DETAILS.cancel).click();
+    await question.getByRole('button', { name: text.discard, exact: true }).click();
+    await expect(page.locator(DETAILS.edit)).toBeVisible();
+    expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
   });
 
   test('says in a toast why the bell does not open, whose Try again stays while offline and then loads the page', async ({

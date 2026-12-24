@@ -32,7 +32,7 @@ own.
 | `@tellma/core/sharing` | The sharing dialogs a shareable entity's actions declare through the primary's `tmShareDialog()` and `tmTransferDialog()`: `TmShareDialog`, which reads a row's grants and audience, stages user grants, role grants and the Everyone grant, warns who among them can't read the data, lists who can see the row and why (confirmed viewers only, and says so, when a grant's filter depends on the viewer), and saves at most one `share` and one `publish`, its body in a chunk of its own; and `TmTransferDialog`, Change owner's one field of active individual members. It loads none of `@tellma/core/reports` | lazy, through `import()`, when a dialog opens |
 | `@tellma/core/leader` | The leader election of the routed tenant over a Web Lock, and the leader tab's work: its realtime connection, the relay of hub events, the leader documents' reads and the polls of degraded mode; the app loads it with `import()` after its first render, and `TmLeader` reports what it decides | lazy, through `import()` after first render |
 | `@tellma/core/realtime` | The leader tab's realtime connection to its tenant's hub over `@microsoft/signalr`, which nothing else imports, with its own reconnect loop; platform-internal | lazy, through `import()` once a tab leads |
-| `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version and the update banner; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
+| `@tellma/core/updates` | The app's updates through its service worker (`TmUpdates`): the worker's registration through the `tellma` Trusted Types policy, the update checks, the reload into a new version, the update banner, and the toast of a press whose code an update removed; the app loads it with `import()` after its first render, and the HTTP layer's update check loads it on demand | lazy, through `import()` after first render |
 | `@tellma/core/errors` | Error presentation: `TmErrorPresenter`, whose one table turns a `TmApiError` into an error view, and which shows a write's or an action's error in the shared 5xx or 400 dialog, asks before a step-up, and handles a tenant that is gone or suspended; `tm-error-state` (`TmErrorState`), the inline state a page renders for a failed read | lazy, through `import()` with the first error presented |
 | `@tellma/core/support` | The support tools: the Diagnostics panel (`tm-diagnostics`, `TmDiagnosticsPanel`: the builds, the tenant, the tab and its connection, the recent requests with their references, Copy diagnostics, the diagnostic file and Report a problem), the support dialog (`TmSupportDialog`: Compose with the message, the diagnostic information and the screenshot, the page-data box and the warning; Download only; Sending; Sent; Failed with Try again), the screenshot (`TmScreenCapture`: one frame of the shared screen, or an attached image, each within 8 MiB, behind the `TM_DISPLAY_MEDIA` seam) the support dump (`tmBuildSupportDump`, `tmDownloadSupportDump`, `tmSupportDumpFileName`), which `TmSupport` loads on first use, and the Support requests details layout (`TmSupportRequestDetails`, with `tm-support-dump-summary`) | lazy, through `import()` by `TmSupport` and the Support requests declaration |
 | `@tellma/core/config-check` | `tmCheckAppConfig`, the check of an app's configuration against the client metadata, which the build runs in Node and a development app at startup, and `tmCheckEntityDeclaration`, the check of one entity declaration against the Entities chunk | lazy |
@@ -830,7 +830,8 @@ follows the same rule through `ɵtmPressFailure`: the bell's and the tray's pane
 the session menu, the marker's and a slot's popover, the pins' overlays, the launcher and its Menu
 sheet, and the support tools. The document loads again once when that loses nothing, and the user
 presses again. Otherwise a sticky toast says why: offline, client-outdated, or a reload that could
-lose unsaved work. Its action, Reload or Try again, does what the views' does. A preload that fails
+lose unsaved work. Its action, Reload or Try again, does what the views' does; after an update the
+toast is the update service's, which downloads the new version first, as the error dialog does. A preload that fails
 stays quiet, whatever it was for: only a press asks. A drawer, a dialog of the shell, the report
 studio's definition, preview and checks, and a dashboard's tile show the views in their own place.
 Each page gets its own page scope and leave checks, which a
@@ -1885,7 +1886,9 @@ export default class CustomerDetails {
   text that is not in the copy yet, or while a picked file is held that no field has yet: one that
   still uploads, or whose upload failed and waits for a retry. Cancel asks "Discard changes?" when
   dirty, from the dialogs' chunk, which loads as the edit starts, then puts the base back and sends
-  nothing; if that chunk cannot load, the edit stays and `TmErrorPresenter` says why.
+  nothing. If that chunk cannot load, the edit stays: offline, `TmErrorPresenter` says so; online, the
+  press's toast says that a reload is needed, once the changes are saved, and the next Cancel loads
+  the chunk again under another address, so no new document is needed when the network is back.
 - **A new record.** `new` starts in create mode from the entity's defaults (every child
   collection empty, every non-nullable flag the client writes `false`, then the declaration's
   `defaults()`), sending nothing; Cancel leaves the page, Back when the app opened another page

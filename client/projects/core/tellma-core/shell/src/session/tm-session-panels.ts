@@ -243,11 +243,8 @@ export class TmSessionPanels implements TmShellPanels {
   /** A sandbox's live tenant, when it is in the user's list: its name and home. */
   protected readonly live = computed(() => {
     const id = this.#identity.liveTenantId();
-    const membership = id === null ? undefined : this.#cache.tenants()?.find((tenant) => tenant.id === id);
-    if (id === null || membership === undefined) {
-      return null;
-    }
-    return { name: tmTenantNames(membership, this.#l10n.language()).name.text, href: this.#urls.forTenant(id).home() };
+    const membership = this.#cache.tenants()?.find((tenant) => tenant.id === id);
+    return membership ? { name: tmTenantNames(membership, this.#l10n.language()).name.text, href: this.#urls.forTenant(membership.id).home() } : null;
   });
 
   /** Creates the host, whose buttons it releases and whose drawers and dialogs it closes at its end. */

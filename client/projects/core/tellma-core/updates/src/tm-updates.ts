@@ -26,7 +26,6 @@ import { TmIconRegistry } from '@tellma/core-ui/icon';
 import {
   TM_NOW,
   TmBanners,
-  type TmBannerRef,
   TmLocalization,
   type TmStringTree,
   TmTelemetry,
@@ -57,10 +56,10 @@ export const TM_UPDATES_STRINGS_EN = {
 } as const satisfies TmStringTree;
 
 /** How long a tab must stay hidden before coming back into view checks, in milliseconds: an hour. */
-export const TM_UPDATE_HIDDEN_MS = 60 * 60 * 1000;
+export const TM_UPDATE_HIDDEN_MS = 3_600_000;
 
 /** How often a visible tab checks, in milliseconds: every 6 hours. */
-export const TM_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const TM_UPDATE_INTERVAL_MS = 21_600_000;
 
 /** The service worker container, as far as the update service uses it. */
 export interface TmUpdatesContainer extends TmWorkerContainer {
@@ -154,8 +153,8 @@ export class TmUpdates {
   readonly #controlled = signal(this.#host.updates !== null && (this.#host.container?.controller ?? null) !== null);
   /** A newer version, ready to apply. */
   readonly #available = signal<string | null>(null);
-  /** How many checks and updates are running. */
-  readonly #running = signal(0);
+  /** Whether a check is running; an update runs while its check does. */
+  readonly #checking = signal(false);
   /** The check in progress, which another check joins. */
   #check: Promise<TmUpdateCheck> | null = null;
 
@@ -171,7 +170,7 @@ export class TmUpdates {
   readonly available: Signal<string | null> = this.#available.asReadonly();
 
   /** Whether a check or an update is running. */
-  readonly checking: Signal<boolean> = computed(() => this.#running() > 0);
+  readonly checking: Signal<boolean> = this.#checking.asReadonly();
 
   /** Starts following the worker: its registration, its events, the periodic checks and the banner. */
   constructor() {
@@ -251,16 +250,11 @@ export class TmUpdates {
    * @returns What the check found; the page is reloading when it is `ready` or `disabled`.
    */
   async update(): Promise<TmUpdateCheck> {
-    this.#running.update((count) => count + 1);
-    try {
-      const result = await this.check();
-      if (result === 'ready' || result === 'disabled') {
-        this.reload();
-      }
-      return result;
-    } finally {
-      this.#running.update((count) => count - 1);
+    const result = await this.check();
+    if (result === 'ready' || result === 'disabled') {
+      this.reload();
     }
+    return result;
   }
 
   /** Loads the page again; unsaved drafts survive in session storage. */
@@ -270,7 +264,7 @@ export class TmUpdates {
 
   /** One check: the worker's answer, read from the event that arrives while it runs. */
   async #checkNow(updates: TmSwUpdates): Promise<TmUpdateCheck> {
-    this.#running.update((count) => count + 1);
+    this.#checking.set(true);
     let seen: TmUpdateCheck | null = null;
     const subscription = updates.versionUpdates.subscribe((event) => {
       if (this.#readyVersion(event) !== null) {
@@ -281,17 +275,11 @@ export class TmUpdates {
         seen = 'failed';
       }
     });
-    try {
-      const found = await updates.checkForUpdate();
-      // `false` with no event: the worker could not fetch the manifest.
-      return found || untracked(this.#available) !== null ? 'ready' : (seen ?? 'unreachable');
-    } catch {
-      // The worker could not be asked.
-      return seen ?? 'unreachable';
-    } finally {
-      subscription.unsubscribe();
-      this.#running.update((count) => count - 1);
-    }
+    // `false` with no event: the worker could not fetch the manifest, or could not be asked.
+    const found = await updates.checkForUpdate().catch(() => false);
+    subscription.unsubscribe();
+    this.#checking.set(false);
+    return found || untracked(this.#available) !== null ? 'ready' : (seen ?? 'unreachable');
   }
 
   /**
@@ -301,7 +289,8 @@ export class TmUpdates {
    */
   #readyVersion(event: VersionEvent): string | null {
     if (event.type === 'VERSION_READY') {
-      return versionOf(event.latestVersion);
+      // Named by its UI version, else by its manifest's hash.
+      return appVersionOf(event.latestVersion) ?? event.latestVersion.hash;
     }
     if (event.type === 'NO_NEW_VERSION_DETECTED') {
       const name = appVersionOf(event.version);
@@ -368,28 +357,24 @@ export class TmUpdates {
     if (icons.get('refresh-cw') === undefined) {
       icons.register({ 'refresh-cw': RefreshCw });
     }
-    let ref: TmBannerRef | null = null;
     effect(() => {
       const version = this.#available();
-      untracked(() => {
-        if (version === null) {
-          ref?.close();
-          ref = null;
-          return;
-        }
-        ref = banners.ɵshow(
-          {
-            id: 'tm.update',
-            level: 3,
-            tone: 'info',
-            icon: 'refresh-cw',
-            message: l10n.ɵtext('tm.updates.banner'),
-            action: { label: l10n.ɵtext('tm.errors.reload'), run: () => this.reload() },
-            dismissible: true,
-          },
-          version,
+      if (version !== null) {
+        untracked(() =>
+          banners.ɵshow(
+            {
+              id: 'tm.update',
+              level: 3,
+              tone: 'info',
+              icon: 'refresh-cw',
+              message: l10n.ɵtext('tm.updates.banner'),
+              action: { label: l10n.ɵtext('tm.errors.reload'), run: () => this.reload() },
+              dismissible: true,
+            },
+            version,
+          ),
         );
-      });
+      }
     });
   }
 }
@@ -398,9 +383,4 @@ export class TmUpdates {
 function appVersionOf(version: { readonly appData?: object }): string | null {
   const name = (version.appData as { readonly version?: unknown } | undefined)?.version;
   return typeof name === 'string' && name !== '' ? name : null;
-}
-
-/** A worker version's name: its UI version, else its manifest hash. */
-function versionOf(version: { readonly hash: string; readonly appData?: object }): string {
-  return appVersionOf(version) ?? version.hash;
 }

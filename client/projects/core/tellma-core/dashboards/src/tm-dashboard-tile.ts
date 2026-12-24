@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { LocationStrategy, NgComponentOutlet } from '@angular/common';
+import { NgComponentOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,7 +21,7 @@ import {
   type Signal,
   type Type,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   TM_NOW,
   TmLocalization,
@@ -128,7 +128,7 @@ let tiles = 0;
  */
 @Component({
   selector: 'tm-dashboard-tile',
-  imports: [NgComponentOutlet, TmButton, TmCard, TmEmptyState, TmIcon, TmMenu, TmMenuTrigger, ɵTmRouteError, TmSkeleton, TmTooltip],
+  imports: [NgComponentOutlet, RouterLink, TmButton, TmCard, TmEmptyState, TmIcon, TmMenu, TmMenuTrigger, ɵTmRouteError, TmSkeleton, TmTooltip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The card's own elements are filled to the tile's height, so the rules
   // reach into its markup, each one through child combinators so a card
@@ -146,7 +146,7 @@ let tiles = 0;
         <!-- The header's end: a list's "View all", or the options menu; neither on a denied tile, nor in present mode.
              Each branch has one root, which the card projects into its actions. -->
         @if (viewAllUrl(); as url) {
-          <a tmCardActions class="tm-dashboard-tile__view-all" [href]="href(url)" [attr.aria-label]="viewAllLabel()" (click)="viewAll($event, url)">{{ viewAllText() }}</a>
+          <a tmCardActions class="tm-dashboard-tile__view-all" [routerLink]="url" [attr.aria-label]="viewAllLabel()" (click)="viewAll()">{{ viewAllText() }}</a>
         } @else if (menuShown()) {
           <ng-container ngProjectAs="[tmCardActions]">
             <button
@@ -333,7 +333,6 @@ export class TmDashboardTile {
   readonly #formats = inject(TmL10n);
   readonly #permissions = inject(TmPermissions);
   readonly #router = inject(Router);
-  readonly #location = inject(LocationStrategy);
   readonly #telemetry = inject(TmTelemetry);
   readonly #chunks = inject(ɵTmDashboardChunks);
   readonly #home = inject(TM_HOME_SURFACE);
@@ -469,19 +468,19 @@ export class TmDashboardTile {
   /** The body to render: the one loaded for this tile's type, by any tile. */
   protected readonly body: Signal<Type<unknown> | null> = computed(() => {
     const component = this.tile().component;
-    if (component === undefined) {
-      return null;
-    }
     // Read again once this tile's load ends.
     this.#ended();
-    return loaded.get(component) ?? null;
+    return (component && loaded.get(component)) ?? null;
   });
 
   /** Whether the options menu shows: a type that is not a list, in view mode, not denied, not presented. */
   protected readonly menuShown = computed(() => this.tile().list === null && this.tile().denied === null && !this.presenting());
 
   /** A list's "View all" page, when it shows: in view mode, not denied, not presented; else `null`. */
-  protected readonly viewAllUrl = computed(() => (this.tile().denied === null && !this.presenting() ? (this.tile().list?.viewAll ?? null) : null));
+  protected readonly viewAllUrl = computed(() => {
+    const url = this.tile().denied === null && !this.presenting() && this.tile().list?.viewAll;
+    return url ? this.#router.parseUrl(url) : null;
+  });
 
   /** The options menu's accessible name: "Widget options for {title}". */
   protected readonly optionsLabel: Signal<string> = computed(() => this.#l10n.ɵtext('tm.dashboard.options', { title: this.tile().title })());
@@ -605,33 +604,12 @@ export class TmDashboardTile {
     this.#chunks.retry(this.failed()!, () => this.#ended.set(null));
   }
 
-  /**
-   * A link's `href`, under the app's base.
-   *
-   * @param url - The app URL.
-   * @returns The `href`.
-   */
-  protected href(url: string): string {
-    return this.#location.prepareExternalUrl(url);
-  }
-
-  /**
-   * Follows "View all" in the app, and reports it on the home page; a click
-   * that opens a new tab or window stays the browser's.
-   *
-   * @param event - The click.
-   * @param url - The list's page.
-   */
-  protected viewAll(event: MouseEvent, url: string): void {
+  /** Reports that "View all" was followed on the home page. */
+  protected viewAll(): void {
     const list = this.tile().list?.list;
     if (this.#home && (list === 'to-me' || list === 'by-me')) {
       this.#telemetry.event('tm.home.view-all', { list });
     }
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    event.preventDefault();
-    void this.#router.navigateByUrl(url);
   }
 
   /**
@@ -658,24 +636,22 @@ export class TmDashboardTile {
     }
     this.#run.set(state);
     const tick = untracked(this.#tick);
-    if (state.executedAt) {
+    const result = state.executedAt || null;
+    // A cleared refresh drops the held numbers once, and the line waits
+    // again; a later run in the same generation (a parameter change, say)
+    // keeps whatever the refresh brought back.
+    const cleared = result === null && state.status === 'loading' && tick.clear && tick.generation !== this.#cleared;
+    if (cleared) {
+      this.#cleared = tick.generation;
+    }
+    if (result !== null || cleared) {
       // A result replaces the held numbers, and clears the stale marker; the
       // stale numbers a return or a swap of mode handed over, shown again
       // (and while a run over them loads), keep it.
-      const handedStale = state.executedAt === this.#staleAt;
-      this.#executedAt.set(state.executedAt);
+      const handedStale = result !== null && result === this.#staleAt;
+      this.#executedAt.set(result);
       this.#stale.set(handedStale);
-      if (!handedStale) {
-        this.#staleAt = null;
-      }
-    } else if (state.status === 'loading' && tick.clear && tick.generation !== this.#cleared) {
-      // A cleared refresh drops the held numbers once, and the line waits
-      // again; a later run in the same generation (a parameter change, say)
-      // keeps whatever the refresh brought back.
-      this.#cleared = tick.generation;
-      this.#executedAt.set(null);
-      this.#stale.set(false);
-      this.#staleAt = null;
+      this.#staleAt = handedStale ? result : null;
     } else if (state.status === 'error' && untracked(this.#executedAt) !== null) {
       // A failure over held numbers marks them stale until a run succeeds;
       // a run that starts meanwhile keeps the marker (0035 §8.5).

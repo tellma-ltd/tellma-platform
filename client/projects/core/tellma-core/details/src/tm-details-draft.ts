@@ -213,7 +213,7 @@ export function ɵtmDetailsDraftWriter<T>(host: TmDetailsDraftHost, record: TmDe
   const { injector } = host;
   const l10n = tmDetailsDraftL10n(injector);
   // The edit's questions, Cancel's first, are at hand before they are asked, so a network that drops
-  // meanwhile takes none away; one that asks after a failed load loads again and says so.
+  // meanwhile takes none away; one that asks after a failed load loads it again, under another address.
   void ɵtmDetailsDialogsLoader.load().catch(() => undefined);
 
   // --- The cells the grids hold: a grid that went away, or was replaced by another, no longer does ---

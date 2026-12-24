@@ -477,7 +477,7 @@ export class TmFakeApiUpdates implements TmWorkerUpdates {
 export function tmFakeUpdatesProviders(updates: TmFakeApiUpdates): Provider[] {
   return [
     { provide: TmFakeApiUpdates, useValue: updates },
-    { provide: TM_UPDATES_LOAD, useValue: () => Promise.resolve({ TmUpdates: TmFakeApiUpdates }) },
+    { provide: TM_UPDATES_LOAD, useValue: () => Promise.resolve({ TmUpdates: TmFakeApiUpdates, ɵtmUpdateToast: () => undefined }) },
   ];
 }
 

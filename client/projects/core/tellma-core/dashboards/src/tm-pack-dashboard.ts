@@ -112,23 +112,16 @@ export function tmPackDashboard(widgets: readonly TmDashboardWidgetModel[]): rea
   }
 
   // --- Reading order: bands top to bottom, each read by x, then y ---
-  const unread = [...tiles].sort((a, b) => a.y - b.y || a.x - b.x);
+  const unread = tiles.sort((a, b) => a.y - b.y || a.x - b.x);
   const ordered: TmPackedTile[] = [];
   while (unread.length > 0) {
-    let bottom = unread[0]!.y + unread[0]!.h;
+    let bottom = unread[0]!.y + 1;
     const band: TmPackedTile[] = [];
-    // A joining tile can push the edge down, so the scan repeats until no tile joins.
-    let joined = true;
-    while (joined) {
-      joined = false;
-      for (const tile of [...unread]) {
-        if (tile.y < bottom) {
-          band.push(tile);
-          unread.splice(unread.indexOf(tile), 1);
-          bottom = Math.max(bottom, tile.y + tile.h);
-          joined = true;
-        }
-      }
+    // The unread tiles go down by y, so the first that starts below the edge ends the band.
+    while (unread.length > 0 && unread[0]!.y < bottom) {
+      const tile = unread.shift()!;
+      band.push(tile);
+      bottom = Math.max(bottom, tile.y + tile.h);
     }
     ordered.push(...band.sort((a, b) => a.x - b.x || a.y - b.y));
   }
