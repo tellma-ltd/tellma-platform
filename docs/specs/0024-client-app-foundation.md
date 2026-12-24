@@ -870,9 +870,11 @@ interface TmRouteData {
   connection, then try again.", and a press announces "You're offline".
   - **A press with no place for a view.** A panel, menu or dialog that did not load has nowhere to
     show one. The press follows the same rule, and a sticky toast says why instead: the view's text
-    with its Try again, or its Reload (§11), or that a reload could lose unsaved work.
+    with its Try again, or its Reload (§11), or that a reload could lose unsaved work. A pick of a
+    language or a calendar is such a press, with rules of its own (§7.3).
   - **A load nobody waits for.** A preload that fails says nothing. The document does not reload for a
-    dialog or a dashboard tile that is gone when its load fails.
+    dialog or a dashboard tile that is gone when its load fails. A language nobody picked here says
+    nothing either (§7.3).
 - **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
   every Try again that reloads, a failed navigation's included. It covers the writes in flight, the
   routed page and every open dialog. That a page keeps a draft does not by itself make a reload safe.
@@ -895,9 +897,9 @@ interface TmRouteData {
 **The recovery reload.** A Chromium bug can lose a script that the service worker answers from its
 cache, although the whole script arrived. A document cannot load that script again, so the app
 reloads the document once instead of showing `offline`, a chunk's error view or a blank page. It
-covers `tm-boot.js`, the main bundle, the startup's chunks (§4.3), a route's chunk and a chunk
-inside a page. This is a temporary workaround, removed once browsers with the bug are rare and the
-telemetry shows the reload firing for a negligible share of sessions.
+covers `tm-boot.js`, the main bundle, the startup's chunks (§4.3), a route's chunk, a chunk inside a
+page and the files of a language or a calendar. This is a temporary workaround, removed once browsers
+with the bug are rare and the telemetry shows the reload firing for a negligible share of sessions.
 
 - **`@defer` blocks.** One without an `@error` block whose code did not load asks for the reload too,
   through the app's error handler, with `kind` `lazy`: its place in the page would otherwise stay
@@ -1172,7 +1174,7 @@ interface TmLocaleChange {                                     // a member set t
    The language's strings load if absent (a cache read): its string pack, its shared tables and those
    of the features in use (§7.3). Nothing changes until they arrive, so no key flashes. When the
    string pack, the shared tables or the code that reads the features' tables cannot load, the app
-   stays as it is, in its language.
+   stays as it is, in its language, and §7.3 says what follows.
 2. **Apply, in one change-detection pass:** Transloco's active language, `<html lang dir>`,
    `locale` and `contentSlot`. Labels, messages, formats and display names re-render in place, and
    open overlays follow the live direction (0010 §B.3).
@@ -1238,6 +1240,24 @@ member set to `null` goes in `reset`.
     Try again. The support tools open in English instead, since users report failed loads there;
   - a language switch goes through. The feature shows in English, telemetry records the loss, and the
     next switch to the language, or code that names the feature, asks for the table again.
+- **A language or a calendar that does not load** changes nothing: the app stays whole in the one it
+  had, and a launch starts in the device's last language. What follows depends on who asked.
+  - **The user picked it here.** Where the recovery reload is allowed (§4.4), the document reloads
+    once and carries the pick (0025 §11). The new document makes the pick over the stored preference
+    and saves it: before its first frame, or once the tenant's settings are in. If the pick fails again
+    there, the message below shows, and nothing reloads by itself.
+  - **The message.** Where no reload is allowed, a sticky toast says "Couldn't load {language}" and
+    why, such as "You're offline. Check your connection, then try again." Its Try again loads the files in
+    place. If a module stays lost and a reload would lose nothing, it then reloads the document into
+    the pick.
+  - **When a pick ends.** Another pick of a language or a calendar replaces it, and so does a switch in
+    another tab. Leaving the tenant ends it. From then on its failure reloads nothing and says nothing.
+    A change of the time zone, region or digits leaves it standing. The next document drops a pick of
+    another user or tenant, and one no longer offered. An update's Reload does not carry it.
+  - **Nobody picked it here:** a stored language, the tenant's, or another tab's switch. Nothing is
+    said, and telemetry records the loss. Each navigation asks for the files again and may ask for the
+    recovery reload. It does not once the user has pressed or typed since it asked for the files, over
+    a pick that still stands, or in a document that such a reload started.
 - **Code that loaded without naming its feature** shows an ellipsis for each text until the table
   arrives, or English if it cannot. A text that the shared tables hold shows throughout. Development
   warns with the call to write.
@@ -2482,7 +2502,7 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
 | Route assembly, launch redirect, `TmUrls`, `TmSearchQuery` | unit, PR | §9.2's table; `/17/currencies/5` matching no details route and `target('acme.Currency', 5)` null, since Acme declares no `details` member for it; §9.3's conditions; `tmSingleLiveTenant` over `launch-landing-vectors.json`, which spec 0011's BFF tests share; `TmLaunch`: each way the mark ends; `forTenant`, the routed default and the no-tenant rule; `/017`, `/17/`, `/17/Centers`; §9.5's tables; `search(parseSearch(x))` is canonical `x`, and `list` over `parseList` likewise, a malformed `d` parsing to a null payload; a `#d=` payload with Arabic text and `&` survives `navigateByUrl` and parses from the raw hash; a malformed `d` dropped on a search page; `describe` telling two lists apart by `d`; a `q` holding §7.9's characters parses and builds without them, ZWNJ kept; `preload` of an entity route loads its layout and hatch chunks once and runs no guard |
 | Plain JSON, `TmDecimals` | unit, PR | §10.4's table through `JSON.parse` and `JSON.stringify` (`"9007199254740993"` stays exact); `parse` of `1e3`, `-0.0` and 30 digits; `add`, `subtract` and `compare` at 28 digits; `toNumber`; `fromNumber`; `tm/no-decimal-operators` refuses each of its operators on a `TmDecimal` and passes them on numbers and plain strings |
 | `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the three `429` rows, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); no retry on `committed-result-lost` or `commit-unknown`; `ngsw-bypass` on every call but a keepalive `send`; a path off this origin; the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
-| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English, and which a lost feature table does not stop; code that waits for the tables of the features it names, and for no others; `strings()` over a feature's table in either order; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
+| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English, and which a lost feature table does not stop; a picked language that does not load: the reload into it, the message, Try again, offline, and a pick replaced or left behind meanwhile; one nobody picked: silence and one reload at a navigation; code that waits for the tables of the features it names, and for no others; `strings()` over a feature's table in either order; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
 | The features' strings | unit, PR | over the sources: each `import()` that leads into a platform feature names the features whose strings the code behind it registers, and each Arabic table holds its own feature's scopes alone |
 | `TmDeviceZone`, the zone dialog | unit; harness, PR | each step of §7.8's check with a fake clock, locks and store, a `Frozen` and a `ReadOnly` tenant among them: two tabs and one dialog, Keep with the box ticked, each failure; the dialog in `en` and `ar`, both themes, 390 and 1440 px, focus, Escape and axe |
 | `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
@@ -2538,7 +2558,8 @@ The Playwright flows on the Acme host:
   - a preference changed just before is saved first.
 - **Lost chunks:** a route's, a page's and a startup chunk lost once reload the document once and
   land on the page; a second loss within 30 s shows the error view, and so does a loss while a form
-  holds unsaved changes; Try again reloads only when nothing would be lost.
+  holds unsaved changes; Try again reloads only when nothing would be lost. The lost files of a
+  language picked reload the document once into it, or show the message over unsaved changes.
 - **Updates and network:** 412 with a newer and with an older server build; a 412 with the update
   download blocked shows "Couldn't download the update", then "Reload anyway"; the update banner;
   an old tab whose background `client/sync` answers 412 after a deployment shows the update banner;

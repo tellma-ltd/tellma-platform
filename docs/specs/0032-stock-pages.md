@@ -1279,7 +1279,8 @@ The section is one card of always-editable fields: no Edit, no Save, no draft.
 - **Saving.** A change calls `TmLocalization.setLocale` (spec 0024 §7.2). It applies at once: a
   language re-renders the app, and a region or digits value re-formats it in place (spec 0024
   §7.7). One `users/me/locale` follows 600 ms after the last change, and "Tenant default" sends the
-  member in `reset`.
+  member in `reset`. A language or a calendar whose files do not load is taken back: the field shows
+  what is in force (spec 0024 §7.3).
 - **Status.** A line under the card, at a reserved height, reads `localeSave`: "Saving…", "All
   changes saved", or "Couldn't save your changes" with Try again. A 422 marks its field invalid,
   with the message in the field's error popover.
