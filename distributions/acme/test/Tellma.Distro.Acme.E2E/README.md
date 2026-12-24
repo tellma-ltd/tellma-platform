@@ -389,9 +389,9 @@ the development host on `ACME_WEB` or with another worktree.
   `blockServiceWorkerOffChromium()` in its `describe`: Playwright neither reports nor routes the
   requests a worker carries in Firefox and WebKit, so the flow's routes and request records would
   miss them.
-- Playwright's WebKit on Windows now and then loses its network process in the middle of a flow
-  (3 of 43 local runs of `warm-launch.spec.ts`'s coded report flow; never seen on the Linux
-  runners, where CI runs WebKit). Every load in flight then fails with
+- Playwright's WebKit now and then loses its network process in the middle of a flow: on Windows in
+  3 of 43 local runs of `warm-launch.spec.ts`'s coded report flow, and once so far on the Linux
+  runners, where CI runs WebKit. Every load in flight then fails with
   "WebKit encountered an internal error", the browser's connections to the host are reset at once,
   and the context's cookies, storage, service worker and its caches are gone, since a Playwright
   context keeps them in that process alone. The app answers as it should when its session goes:
