@@ -1339,6 +1339,10 @@ the set's spelling. Then
 `PreprocessAsync(context)` runs once with the payload in order and `context.Loader` available (its
 loads join round 1).
 
+Error paths index the payload as it was sent. A child row keeps its own index when the hook drops a
+row before it. A row a preprocessing hook adds takes an index past every row the payload sent in that
+collection, so its errors never carry a sent row's path.
+
 ### 6.4 Ids and temporary ids
 
 After preprocessing the pipeline calls spec 0012's `IIdAllocator.Reserve(batch, EntityType, rows)`

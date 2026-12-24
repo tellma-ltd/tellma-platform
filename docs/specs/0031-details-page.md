@@ -315,8 +315,8 @@ Only the record's data waits: everything else renders at its final size before t
   "Discard changes?" / "Your changes to this record will be lost.", with Discard changes (ghost)
   and Keep editing (primary). The host then cancels the edit's uploads, clears server errors (§8.5),
   resets the form to `base` and returns to view mode. It clears the draft and moves focus as §5.4
-  says. Cancel refuses while a save runs. The question comes from the dialogs' chunk (§9), which
-  loads as an edit starts. If it cannot load, the edit stays and `TmErrorPresenter` says why.
+  says. Cancel refuses while a save runs. The question comes from the dialogs' chunk, which loads as
+  an edit starts. If it cannot load, the edit stays (§9).
 - **Cancel in create mode** leaves the page instead of returning to view mode: Back, else the
   search page.
 
@@ -1087,6 +1087,15 @@ interface TmConflictInfo {                                                 // sp
 }
 ```
 
+**When the dialogs' chunk did not load,** the edit stays and the page says why. This covers these
+dialogs, Cancel's question (§3.4) and the leave guard's (§11.3).
+
+- **It loads again under another address,** in the same press and in each later one, because a browser
+  keeps a module that failed as failed for the life of its document. So a brief loss needs no reload.
+- **Offline,** `TmErrorPresenter` says so.
+- **Still lost online,** as after a deployment removed the file, only a reload helps, and spec 0024
+  §4.4's toast for a press says so. The user saves first, since a reload could lose the edit.
+
 ### 9.1 The concurrency dialog (409 `concurrency-conflict`)
 
 The title is always "This record changed while you were editing". The message and choices depend on
@@ -1437,7 +1446,8 @@ declare function tmLeaveGuard(check: { readonly dirty: Signal<boolean>; readonly
 - **The dialog** is `TmDetailsDialogs.leave()`: "Leave without saving?" / "This record has unsaved
   changes. They're lost if you leave now.", with Discard changes (ghost) and Stay (primary,
   focused). Discard runs the check's `discard`, which on a details page clears the draft, and allows
-  the navigation. Stay or Escape refuses it, and history stays put.
+  the navigation. Stay or Escape refuses it, and history stays put. So does a question that cannot
+  load (§9).
 - **Exempt:** the host's own navigations (after a create's save, `createdUrl` included, clone,
   delete, §9.2's Discard). Also exempt are full-page navigations (step-up, sign-in), which the
   draft covers. Sign-out asks through spec 0024 §8.4.

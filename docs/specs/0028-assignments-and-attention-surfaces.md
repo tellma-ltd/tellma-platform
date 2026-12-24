@@ -431,12 +431,17 @@ context.Notify(context.Entities is [var invoice]
         new { number = invoice.SerialNumber, comment = args.Comment },
         "acme.SalesInvoice", invoice.Id, context.Context.UserId, DedupKey: null)
     : new NotificationRequest("acme.invoices.assigned", [args.AssigneeId],     // the summary: no record of its own
-        new { count = context.Entities.Count, comment = args.Comment },
+        // assigner: the calling User, null for the platform's own work
+        new { count = context.Entities.Count, byUser = assigner is not null,
+              actorName = assigner is null ? null : LocalizedText.Names(assigner),
+              hasComment = !string.IsNullOrWhiteSpace(args.Comment), comment = args.Comment },
         null, null, context.Context.UserId, DedupKey: null));
 ```
 
-A notification without a record links to a page rather than to the tenant's home, here
-`/{t}/assignments`.
+- **The flags.** `byUser` and `hasComment` let the message leave out the assigner or the comment when
+  there is none.
+- **The link.** The summary's type declares `TargetPage: "assignments"` (spec 0021 §2.3), so its link
+  opens `/{t}/assignments` rather than the tenant's home.
 
 ## 4. Reading assignments: the stack, the summary, seen, events
 
@@ -626,6 +631,7 @@ type TmNotificationSeverity = 'Info' | 'Success' | 'Warning' | 'Error';
 interface TmNotificationTypeMetadata {                        // one notificationTypes entry (spec 0021 §2.3)
   readonly key: string; readonly category: string; readonly mutable: boolean; readonly severity: TmNotificationSeverity;
   readonly toast: boolean; readonly inbox: boolean; readonly targetResource?: string;
+  readonly targetPage?: string;
 }
 interface TmInboxRunningJob {                                 // spec 0021's InboxRunningJob
   readonly id: number; readonly handlerKey: string; readonly status: 'Pending' | 'Running' | 'Held' | 'PendingConfirmation';
@@ -916,7 +922,7 @@ outcomes that nothing else shows. Everything else waits in a badge, a panel or a
 
 | Trigger | Toast | Shown in | Tone | Duration | Action |
 |---|---|---|---|---|---|
-| A notification arrives whose type has `Toast = true` | its title and detail (§11.1) | the visible, focused tab (§8.2) | by severity: `Success` success, `Warning` warning, `Error` error, `Info` neutral | 6 s; `Error` sticky | "Download" for `core.export.ready`; else "View" when it has a target |
+| A notification arrives whose type has `Toast = true` | its title and detail (§11.1) | the visible, focused tab (§8.2) | by severity: `Success` success, `Warning` warning, `Error` error, `Info` neutral | 6 s; `Error` sticky | "Download" for `core.export.ready`; else "View" when it has a target or its type names a page (spec 0021 §2.3) |
 | One assignment arrives, not self-assigned | "{title} assigned to you" or "{title} returned to you"; detail "{assigner}: {comment}" | same | accent, icon `inbox` | 6 s | "Open" |
 | Several assignments arrive in one copy | "{n} documents assigned to you" | same | accent | 6 s | "View" (opens the tray) |
 | The tenant turns `ReadOnly` | "{tenant} is now read-only. You can view data but not change it." | same | warning | 6 s | — |
@@ -1188,9 +1194,9 @@ export const tmNotificationsPart = tmEntity('core.Notification', {              
      `notifications/get`;
   2. calls `TmAttention.read([id])` (§5.2) when the row is unread and `writable()` holds (§5.4);
   3. without waiting for that write, replaces the URL with the row's target
-     (`TmUrls.target(targetResource, targetId)`), else with `/{t}/notifications`. A
-     `core.job.pending-confirmation` or `core.job.failed` row's target is its job's owning record
-     when one exists (§10.5). A `core.job.held` row opens
+     (`TmUrls.target(targetResource, targetId)`), else with the page its type names (`targetPage`),
+     else with `/{t}/notifications`. A `core.job.pending-confirmation` or `core.job.failed` row's
+     target is its job's owning record when one exists (§10.5). A `core.job.held` row opens
      `TmUrls.search('core.Job', { tab: 'mine' })`.
 
   A row gone or hidden (`404`) shows spec 0024 §11's not-found view in place.

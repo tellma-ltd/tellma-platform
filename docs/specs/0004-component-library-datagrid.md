@@ -1036,11 +1036,20 @@ Measured with Playwright traces, not aspirational:
   mounts without measurable proportional cost. No main-thread task runs over 50ms while scrolling;
   keydown→paint for navigation ≤ 16ms at the window sizes above.
 - **The rendering probes** run nightly on the production build under a mid-tier mobile profile (a 4×
-  CPU slowdown), on the flat grid, the expanded tree grid, the tiles and the pivot. The 50ms rule has no
-  CI multiplier. Frame times, scroll response and key-to-paint are recorded separately, so a scroll step
-  that takes longer than 50ms in several shorter tasks breaks no rule. The probes start in reporting
-  mode while the runners' baselines are established, and a probe becomes a gate once it is stable. The
-  16ms key-to-paint target stands until the throttled results have been reviewed.
+  CPU slowdown). The flat grid, the expanded tree grid, the tiles and the pivot are scrolled, and the two
+  grids are also navigated by keyboard. The 50ms rule has no CI multiplier. Frame times, scroll response
+  and key-to-paint are recorded separately, so a scroll step that takes longer than 50ms in several
+  shorter tasks breaks no rule. The probes start in reporting mode while the runners' baselines are
+  established, and a probe becomes a gate once it is stable. The 16ms key-to-paint target stands until
+  the throttled results have been reviewed.
+  - *Scroll response.* Each scroll step is one screen, from a page at rest. Its response runs from the
+    wheel to the painted frame that shows the cells scrolled to. A tile counts as shown with its
+    placeholder, before its photo.
+  - *Frame time* is the longest wait between two frames within that response.
+  - *Long tasks* are counted over the whole scroll, so the overscan rendered between two steps counts.
+  - *Key-to-paint* runs from the key to the painted frame that shows the focus on its new cell. Keys
+    that scroll the grid are recorded apart from those that stay within the view.
+  - A probe that measured nothing fails: the CPU was not slowed, or no frame showed a step or a key.
 - **Interaction costs**: selection ops are O(ranges); column resize is one custom-property write;
   paste of 10k cells (excluding server resolution) < 1s with one undo entry; copy serialization
   ≤ 150ms up to ~100k cells on the sync path, and a whole-grid select-all (3M formatted cells) via

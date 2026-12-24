@@ -142,6 +142,9 @@ export const customerSales = tmInlineReport('acme.customer-sales', {
 });
 ```
 
+- **Loaded with its strings.** The layout shows a report, so the customer's declaration names the
+  feature (spec 0024 §7.3): `details: () => tmWithStrings(() => import('./customers/customer-details'),
+  'reports')`.
 - **Bound.** The host sends `Customer` with every run and never shows it.
 - **Inline.** The document ships with the code, so the card needs no stored row, grant or share
   after deployment. Its only gates are the root's `Read` and the traversal rule (spec 0033 §8.2):
@@ -1361,6 +1364,7 @@ and `definitionJson`.
     technology and reachable by keyboard, and their text can be selected and copied.
   - No gesture edits the definition. Controls are read-only or disabled, and add, remove, reorder,
     drag and "Add to" are hidden or disabled.
+  - Drill-through columns show in one read-only text box, a path on each line, in place of the picker.
   - The notice "You can view this report. Save a copy to change it." shows in the top row. "Save a
     copy" is a link to the create hatch with `?clone={id}`, the report's Save as (§2.3); the host's
     Clone action is not offered here.
@@ -1384,6 +1388,10 @@ and `definitionJson`.
   §12.3's sections. Below `md`, the top row's toggle swaps the panel and the preview.
 - **Dark panel.** In both app themes, the dark scope's controls use their dark tokens, plus
   `--studio-panel-bg` (`ink-900`) and `--studio-fields-bg`.
+- **Code that did not load.** The definition column and the preview each load their own code. When it
+  does not load, the platform's error view (spec 0024 §4.4) shows in that region. The checks (§12.7)
+  have no region, so their error view shows over the panels, titled "The checks, the parameters and
+  the preview didn't load".
 
 ### 12.3 Sections
 
@@ -1425,6 +1433,9 @@ and `definitionJson`.
   `@Key`, and each gets one card, in order of appearance. Types, conflicts and the compared entity
   merge in from the last check (spec 0029 §10.2). A vanished name keeps its settings for the
   session, unsaved.
+- **With no card,** a user who can edit reads "Write @Name in the filter or an expression to add a
+  parameter." The hint shows from the first render until the checks (§12.7) find a parameter, so
+  nothing moves when they load and find none.
 - **A card** shows:
   - `@Key`, mono, weight 600;
   - a type tag, or a warning-toned `tm-select` when inference is unconstrained or conflicting;
@@ -1469,7 +1480,8 @@ only the active type's block (spec 0033 §3.4 rule 2).
 
 **The checks** are a chunk of their own: the validation, the problems badge, live inference and
 auto-preview. It loads at the first idle moment after the studio opens, or as soon as editing
-begins, whichever comes first. Preview and Share show with the record and do not wait for it.
+begins, whichever comes first. On a read-only report (§12.1) it loads at once, since the parameter
+cards come from it. Preview and Share show with the record and do not wait for it.
 Viewing a report loads no studio code.
 
 1. **On every keystroke,** the studio runs the lexer (spec 0029 §8.1) and the structural rules

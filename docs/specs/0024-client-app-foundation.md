@@ -211,7 +211,7 @@ beside the server projects (Non-goals). Acme's files are the reference.
   typescript-eslint's `restrict-plus-operands` at its strictest (§10.4), and the icon rule below.
   - `tm/lazy-layouts` requires `details`, `page`, `create`, `search`, `component`, `display`,
     `dialog`, `panel`, `home`, `settingsEditor` and an entity's `lazy` (0029 §3) to be an inline
-    `() => import(…)`.
+    `() => import(…)`, alone or inside `tmWithStrings` (§7.3).
   - The icon rule refuses an import of `lucide`'s index or of any `@lucide/*` package, which reach
     every icon. Its message names the form to use, one module per icon:
     `import Check from 'lucide/dist/esm/icons/check.mjs'`.
@@ -230,9 +230,13 @@ interface TmAppConfig {
 }
 interface TmLanguageDefinition {
   code: string; dir: 'ltr' | 'rtl';                          // 'ar', 'rtl'; the server owns the region (§7.7)
-  strings?: () => Promise<TmStringTable>;                    // one loader for every client table (§7.3)
-  featureStrings?: Readonly<Record<string, () => Promise<TmStringTable>>>; // a loader per feature key (§7.3)
+  strings?: () => Promise<TmStringTable>;                    // every client table, or the shared ones alone (§7.3)
+  featureStrings?: TmFeatureStrings;                         // a loader per platform feature (§7.3)
 }
+type TmStringsFeature = 'admin' | 'attention' | 'dashboardEditor' | 'dashboards' | 'details' | 'queryex'
+  | 'reports' | 'search' | 'studio' | 'support';
+type TmFeatureStrings = { readonly [Feature in TmStringsFeature]?: () => Promise<Partial<TmStringTable>> };
+declare function tmWithStrings<T>(code: () => Promise<T>, ...features: readonly TmStringsFeature[]): Promise<T>; // §7.3
 interface TmStringTable { readonly tm: TmStringTree; readonly tmUi: TmStringTree }  // one language's client scopes
 type TmStringTree = { readonly [key: string]: string | TmStringTree };
 interface TmCalendarDefinition { code: string; load: () => Promise<TmCalendar> } // @tellma/core-ui/l10n
@@ -427,10 +431,10 @@ no worker. In Acme, it first runs the platform's generated-asset steps (`tokens:
    `generated/root/`, so no stale copy reaches the output, and runs `ng build --stats-json`;
 2. copies the brand files (§7.6), writes `tm-boot.js` (§4.2) and adds the localized names to the
    manifest (§5.1);
-3. injects preloads: fonts for Latin and each offered language's script, from the fragment map
-   that moves from `client/scripts/inject-font-preloads.mjs` into `@tellma/core-tools`;
-   `<link rel="preload" as="fetch" crossorigin>` for the Core chunk and the default language's
-   string pack; `<link rel="modulepreload">` for `/shell`, `/attention` and their static imports;
+3. injects preloads: `<link rel="preload" as="font" crossorigin>` for Latin's text face alone
+   (§7.6); `<link rel="preload" as="fetch" crossorigin>` for the Core chunk and the default
+   language's string pack; `<link rel="modulepreload">` for `/shell`, `/attention` and their static
+   imports;
 4. copies `ngsw-worker.js` and `safety-worker.js` from `@angular/service-worker` into the output
    root, which the builder skips under `serviceWorker: false`, then writes the worker config
    (§5.3);
@@ -569,10 +573,10 @@ These rules govern the emit and its files:
 
 | When | What |
 |---|---|
-| before first render | the Core chunk, the string packs of the active language and English, and the active language's client tables for the shared parts and the initial page (§7.3), on every route |
-| with a feature's code | that feature's client tables, which its text waits for (§7.3) |
+| before first render | the Core chunk, the string packs of the active language and English, and the active language's shared client tables (§7.3), on every route |
+| with a feature's code, the initial page's included | that feature's client tables, which its views wait for (§7.3) |
 | before the first API call | the Contracts chunk, awaited once by `TmApi` |
-| on entity routes | the Entities chunk, through `TmEntities.load()` (0029 §4.1), awaited by the route host beside the page chunk (§4.4) |
+| on entity routes, and on the report studio's (0034 §2.3), whose read also asks for extras | the Entities chunk, through `TmEntities.load()` (0029 §4.1), awaited by the route host beside the page chunk (§4.4) |
 
 Every chunk sits in the worker's `shell` group, so a warm launch reads it from CacheStorage. On a
 cold launch, the preload links fetch Core and the default language's string pack with the
@@ -791,8 +795,8 @@ config's `displayName` fills a missing one.
    `run`.
 2. **Initializers.** `bootstrapApplication(TmApp, …)` runs its initializers in parallel:
    - the Core chunk;
-   - the string packs of the active language and English, and the client tables of the shared parts
-     and the initial page (§7.3);
+   - the string packs of the active language and English, and their shared client tables; the
+     initial page's tables come with its code (§7.3);
    - `TmSession` parses the cookie;
    - `TmClientStore` opens and runs its boot step's one store read: the device partition, the user's
      partition and session partition and, on a tenant path, the tenant partition (0025 §2.6).
@@ -864,11 +868,17 @@ interface TmRouteData {
   document, so Try again reloads the document when the browser is online and the reload would lose
   nothing (below). Otherwise the view stays and says why. While offline the view reads "Check your
   connection, then try again.", and a press announces "You're offline".
+  - **A press with no place for a view.** A panel, menu or dialog that did not load has nowhere to
+    show one. The press follows the same rule, and a sticky toast says why instead: the view's text
+    with its Try again, or its Reload (§11), or that a reload could lose unsaved work.
+  - **A load nobody waits for.** A preload that fails says nothing. The document does not reload for a
+    dialog or a dashboard tile that is gone when its load fails.
 - **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
   every Try again that reloads, a failed navigation's included. It covers the writes in flight, the
   routed page and every open dialog. That a page keeps a draft does not by itself make a reload safe.
   - A page says it holds input with `dirty: true` in its context's `state`, or with a `form` that
-    is `dirty` (spec 0026 §9.1).
+    is `dirty` (spec 0026 §9.1). A details page counts a picked file that is still uploading, or
+    whose failed upload waits for Try again (0031 §4.2).
   - A dialog says so with `unsaved`, on the modal's configuration or its reference (spec 0010 §D.2).
     One that says nothing counts as unknown, and unknown blocks the reload.
 - **Title and focus.** `TmTitleStrategy` sets `document.title` to `<page title> · {displayName}`.
@@ -901,7 +911,8 @@ telemetry shows the reload firing for a negligible share of sessions.
     another browser, may cost one needless reload.
 - **Guards.** At most one automatic reload per tab within 30 s, kept in session storage, so it never
   loops. In the running app, none happens while the check above finds a write in flight, unsaved
-  changes or an unknown dialog.
+  changes or an unknown dialog. Once a document has asked to be loaded again, a further loss in it
+  shows nothing.
 - **Report.** Each reload is reported once, by a later document, as
   `tm.sw.recovery-reload { kind, loaded }`. `kind` is `boot`, `main`, `route` or `lazy`, and
   `loaded` says whether the reloaded document showed its page.
@@ -1158,8 +1169,10 @@ interface TmLocaleChange {                                     // a member set t
 ### 7.2 A language switch
 
 1. **Load.** `setLanguage(code)` refuses a code outside `languages()`, throwing in development.
-   The language's strings load if absent (a cache read). Nothing changes until they arrive, so no
-   key flashes.
+   The language's strings load if absent (a cache read): its string pack, its shared tables and those
+   of the features in use (§7.3). Nothing changes until they arrive, so no key flashes. When the
+   string pack, the shared tables or the code that reads the features' tables cannot load, the app
+   stays as it is, in its language.
 2. **Apply, in one change-detection pass:** Transloco's active language, `<html lang dir>`,
    `locale` and `contentSlot`. Labels, messages, formats and display names re-render in place, and
    open overlays follow the live direction (0010 §B.3).
@@ -1199,20 +1212,39 @@ member set to `null` goes in `reset`.
   and the definition's `tmUi` and `tm` tables. `tmEnglish()` ships English for both scopes, and
   `tmArabic()` (`@tellma/locale-ar`) ships Arabic. A string pack key that begins `tm.` or `tmUi.`
   is `string-key-collision`.
-- **Loading.** The string packs of the active language and English load at boot (§4.3). A language
-  definition supplies its client tables in one `strings()` loader, in a loader per feature
-  (`featureStrings`), or both.
-  - At startup load the shared tables (the component library, the platform and the shell) and those
-    of the initial page, a direct link's included.
-  - Each feature's tables load in parallel with its code, and its text renders only when they are
-    ready. A loaded table is reused. The service worker may still prefetch the tables in the
-    background, under §5.3's caching policy.
-  - A language switch first loads the shared tables and those of every visible feature, open
-    dialogs and overlays included, then switches everything in one pass. So no raw key and no
-    interim English shows.
-  - A definition with only `strings()` loads whole.
-- **Pins.** The pins' Arabic strings ship in `@tellma/locale-ar/pins-strings`, which loads with the
-  pins chunk (spec 0027 §8) and not with the platform's strings.
+- **The client tables' parts.** The string packs of the active language and English load at boot
+  (§4.3). A language definition supplies its client tables whole, in `strings()` alone, or in two
+  parts, as `tmArabic()` does:
+  - **`strings()`** loads the shared tables, which every page needs: the component library's, the
+    platform's, the shell's and its pinned bar's. They also hold the texts that show before their
+    feature's code arrives, such as page titles. They load before the first render.
+  - **`featureStrings`** has a loader for each platform feature (§2.2). Each loader is one `import()`
+    of a module that exports only that feature's `tm` trees in that language.
+- **A feature's tables load in parallel with its code.** `tmWithStrings(code, …features)` starts both
+  and settles once both are in, so the feature's views first render with their texts. The platform
+  loads its own features through it. A loaded table is reused, and the service worker prefetches the
+  tables in the background with the other chunks (§5.3).
+  - A feature brings the tables of the features its views are built from: the studio's come with the
+    reports', the details page's and the expression editor's.
+  - A distribution wraps the `import()` of a page, layout or widget that shows a platform feature's
+    component. It need not name the feature that opens the code: a details layout never names
+    `details`, but one with a report on it names `reports`.
+- **A language switch** waits for the shared tables and for those of every feature used since the app
+  started. That covers everything on screen, open dialogs and overlays included. A feature first used
+  during the switch joins it. Then everything switches in one pass, so no raw key and no interim
+  English shows.
+- **A lost feature table** is asked for once more, under another address. If it stays lost:
+  - code that names the feature fails as a lost chunk does (§4.4), so a route shows its error view with
+    Try again. The support tools open in English instead, since users report failed loads there;
+  - a language switch goes through. The feature shows in English, telemetry records the loss, and the
+    next switch to the language, or code that names the feature, asks for the table again.
+- **Code that loaded without naming its feature** shows an ellipsis for each text until the table
+  arrives, or English if it cannot. A text that the shared tables hold shows throughout. Development
+  warns with the call to write.
+- **Which text wins.** A key in a language's `strings()` wins over the same key in a feature's table,
+  whichever loads first, and over the English that the feature's code brings. So a distribution
+  rewords a text in `strings()` alone. The platform calls `strings()` again with each feature's table,
+  so a call after one that succeeded must answer from memory, as an `import()` does.
 - **Messages with arguments** use ICU MessageFormat, which the component library's own interpreter
   reads at run time (spec 0002 §5). It generates no code, so the CSP needs no `unsafe-eval`.
 - **The seam.** `provideTellmaUi({ translations })` (0010 §B.3) receives a loader that merges a
@@ -1270,7 +1302,12 @@ request.
   and a same-named file in `public/brand/` replaces one. 0027 renders them. `build` fails with
   `brand-file-invalid` on a file without a `viewBox`, or with `<script>` or an event-handler
   attribute.
-- **Fonts.** `build` preloads them (§2.6).
+- **Fonts.** `build` preloads Latin's text face alone (§2.6), so no launch waits behind the face of a
+  script it does not show.
+  - A launch in a language of another script fetches that script's face before the app runs, through
+    a rule in its locale package's stylesheet. For Arabic the rule is `tm-app:empty:lang(ar)::before`,
+    with one unseen letter.
+  - The monospaced faces load on first use.
 
 ### 7.7 Regional formats
 
@@ -2281,6 +2318,10 @@ declare class TmErrorPresenter {
      message "Couldn't download the update. Check your connection and try again."
   4. After a second failure, a "Reload anyway" action does a plain `reload()`, which the degraded
      worker sends to the network. Drafts survive every reload (0025 §11).
+
+  In the toast of a press (§4.4), Reload runs the same steps inside the toast, which keeps the title
+  "{displayName} was updated". The user can go on working under a toast, so whether a reload could
+  lose work is asked at the press and again when the download ends.
 - **`present` on reads** handles only the kinds that cross pages. Other read kinds return without
   UI, and the page renders `tm-error-state` from `describe`.
   - `tenant-not-found` runs `TmClientStore.sweep({ tenant: t })` (0025 §2.6), clears a matching
@@ -2379,19 +2420,30 @@ warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute
   | spec 0027 | 4.90 | spec 0035 | 0.25 |
 - **Deferred chunks.** Every chunk loaded by `import()` or `@defer` has a hard ceiling on its own
   code in its package's `lazyChunkBudgetsInKb`, such as 0.5 KB for the back-navigation chunk of
-  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none. The app
-  build reports each one's full static closure beyond the initial set with no level, because shared
-  code can move between chunks.
+  `@tellma/core/details`, and 1 KB for the chunk of `@tellma/core` that loads the features' string
+  tables (§7.3). `size:check` fails for a chunk loaded by `import()` that has none, and for a
+  ceiling on a chunk its entry point loads at once, whose code the entry point's own figure would then
+  miss. The app build reports each one's full static closure beyond the initial set with no level,
+  because shared code can move between chunks.
 - **Interactions.** Hard limits on the incremental download apply to four interactions, each
   measured from a stated starting state with the files already loaded left out. Their levels come
   from measured application builds and follow the raise rule below.
 
-  | Interaction | Starting state |
-  |---|---|
-  | opening an editable grid | the details route |
-  | opening the report studio | the reports route |
-  | showing the first chart | a report without one |
-  | entering the dashboard editor | the dashboard page |
+  | Interaction | Starting state | Name | Error |
+  |---|---|---|---|
+  | opening an editable grid | the details route | `editableGrid` | 165.5 KB |
+  | opening the report studio | the reports route | `reportStudio` | 106 KB |
+  | showing the first chart | a report without one | `firstChart` | 209 KB |
+  | entering the dashboard editor | the dashboard page | `dashboardEditor` | 19 KB |
+
+  - **Left out:** a distribution's layouts on the starting page, so a layout that loads a part itself
+    cannot hide the interaction's growth, and the string tables of other languages.
+  - **What grew.** A level is recorded with the weights of its files, so a failure names the files that
+    grew.
+  - **Every chunk is accounted for.** The interaction's definition lists each platform chunk its files
+    load by `import()`, as part of the interaction or as waiting for a later action. One in neither
+    list is `budget-unmeasurable`, so code moved behind a new `import()` cannot leave the figure
+    unnoticed.
 - **The ECharts engine** loads by `import()` on the first chart that draws and stays in the worker's
   `on-demand` group (§5.3). A page without a chart never downloads it.
 - **Raising a budget** takes a note in `package.json`, for example
@@ -2416,7 +2468,9 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
   that on the CI runners, the gate holds at an interim 500 ms (1,000 ms on CI, with its
   multiplier).
 - **Landing pages.** The tenant home and a stored dashboard are measured warm, with 4× CPU
-  throttling (spec 0035 §17).
+  throttling (spec 0035 §17). The dashboard is launched with every server request held, so its figures
+  are the device's part of the launch. The times at which its title row and its body's skeleton show are
+  recorded apart, and are reported without a limit.
 
 ## 13. Testing
 
@@ -2428,7 +2482,8 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
 | Route assembly, launch redirect, `TmUrls`, `TmSearchQuery` | unit, PR | §9.2's table; `/17/currencies/5` matching no details route and `target('acme.Currency', 5)` null, since Acme declares no `details` member for it; §9.3's conditions; `tmSingleLiveTenant` over `launch-landing-vectors.json`, which spec 0011's BFF tests share; `TmLaunch`: each way the mark ends; `forTenant`, the routed default and the no-tenant rule; `/017`, `/17/`, `/17/Centers`; §9.5's tables; `search(parseSearch(x))` is canonical `x`, and `list` over `parseList` likewise, a malformed `d` parsing to a null payload; a `#d=` payload with Arabic text and `&` survives `navigateByUrl` and parses from the raw hash; a malformed `d` dropped on a search page; `describe` telling two lists apart by `d`; a `q` holding §7.9's characters parses and builds without them, ZWNJ kept; `preload` of an entity route loads its layout and hatch chunks once and runs no guard |
 | Plain JSON, `TmDecimals` | unit, PR | §10.4's table through `JSON.parse` and `JSON.stringify` (`"9007199254740993"` stays exact); `parse` of `1e3`, `-0.0` and 30 digits; `add`, `subtract` and `compare` at 28 digits; `toNumber`; `fromNumber`; `tm/no-decimal-operators` refuses each of its operators on a `TmDecimal` and passes them on numbers and plain strings |
 | `TmApi` | unit, PR | headers, `priority` and `confirmations` included; the user check at both ends; §10.6 row by row (fake `fetch`); retries, the three `429` rows, the one 30 s retry on `server-outdated`, and an aborted wait (fake clock); no retry on `committed-result-lost` or `commit-unknown`; `ngsw-bypass` on every call but a keepalive `send`; a path off this origin; the watchdog, and 6 min for a long route without the option; `read` on a non-idempotent route (development throw, production without retry); a tenant route with no tenant; an offline write; `send`'s cap; `upload` progress and abort (fake XHR); `begin`/`end`; `settle` on the first 2xx; `observe` one task after the body |
-| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
+| `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English, and which a lost feature table does not stop; code that waits for the tables of the features it names, and for no others; `strings()` over a feature's table in either order; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
+| The features' strings | unit, PR | over the sources: each `import()` that leads into a platform feature names the features whose strings the code behind it registers, and each Arabic table holds its own feature's scopes alone |
 | `TmDeviceZone`, the zone dialog | unit; harness, PR | each step of §7.8's check with a fake clock, locks and store, a `Frozen` and a `ReadOnly` tenant among them: two tabs and one dialog, Keep with the box ticked, each failure; the dialog in `en` and `ar`, both themes, 390 and 1440 px, focus, Escape and axe |
 | `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
 | Offered pairs | unit, `@cross-engine`, PR | every offered (language, region) pair resolves exactly in each engine, apart from the known gap list (`om`, `ti` and `so` on Chromium) |
@@ -2444,8 +2499,9 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
   --no-launch-profile`, so the SPA proxy is off (spec 0011 §1.2). It passes `--webroot` set to the
   built `dist/<app>/browser`, so the host serves the built output with its worker, CSP and hashed
   names, and `Tellma__PublicOrigin` set to the host's own `https://localhost:<web port>`, which
-  also moves the in-proc authority (spec 0011 §5.7). The database is LocalDB on Windows and a
-  Testcontainers SQL Server on Linux.
+  also moves the in-proc authority (spec 0011 §5.7). An app published together with its web host, as
+  CI's is, runs on that published host instead, which serves its scripts and styles precompressed.
+  The database is LocalDB on Windows and a Testcontainers SQL Server on Linux.
 - **Principals.** The administrator `admin@localhost` from the bootstrap, and the e2e principals
   that `acme.sample-data` writes and binds, in Development, to fixed subjects the in-process identity
   server seeds (spec 0018 §6.3). They are not invited. One of them, `editor@localhost`, may read and

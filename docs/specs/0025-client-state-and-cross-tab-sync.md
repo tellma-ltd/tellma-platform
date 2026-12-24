@@ -622,7 +622,9 @@ the caller's grants, or null.
    - an `access` refresh finds the held `me.access.validUntil` null or later than now.
 4. **Throttle.** When `now − sync.at < 2 s`, wait the remainder inside the lock, never more than
    2 s. Triggers arriving meanwhile join this run. After the wait, step 3's check runs again, so a
-   call that a write's own response made needless is not sent.
+   call that a write's own response made needless is not sent. A run that a header or an event started
+   also waits, for at most 2 s, for the tab's own writes in flight, whose tags can be reported before
+   their results.
 5. **Call** `TmApi.read('client/sync', { held }, { signal, background })` with every held tag, less
    `permissions` for an `access` refresh. `background` is `trigger !== 'cold'`, so only a cold entry
    may renew the session. No `client/sync` stamps activity, a cold one included: the route carries
@@ -649,6 +651,18 @@ under the sync lock, one `patch` transaction writes the result and posts `store.
 - **One lock for every write.** Every write of `settings`, `me`, `tenant` or `sync` runs under the
   sync lock, so none interleaves with a sync.
 - **Out of order.** An out-of-order adoption may store an older bag; the next header repairs it.
+- **Overlapping writes of one tab.** Each moves the `preferences` tag, and neither the results nor the
+  events prove which one the server committed last.
+  - While a tab has a write of its own in flight, its pending sync tests only the last `preferences`
+    value the hub's events reported.
+  - A write that ends after one that started later asks for a sync, which no other sync answers.
+  - A tab sends a sync only once the results it has adopted are stored.
+- **Known gaps.** In three cases a tab keeps the older bag until the next header:
+  - two of its writes commit in the opposite order to their start, their events arrive swapped, and
+    their results arrive in the order they started;
+  - its write commits and then another device's, and both events arrive swapped before its own result;
+  - its result waits for the lock while another tab syncs, a third writer commits before that sync is
+    answered, and the result is then stored over the newer answer.
 - **Cost bound:** one sync per tenant per browser every 2 s, with one follow-up queued.
 
 **Example —** Farah has three tabs on tenant 17. An administrator changes her pins:

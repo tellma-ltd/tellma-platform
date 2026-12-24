@@ -1336,7 +1336,8 @@ declare class TmMultiSelect<T> {
   never clears a value that no option shows.
 - **The keyboard's ring** shows on the active option whether or not it is selected, here and in
   `tm-select`. Under forced colours, the ring on a selected row is drawn in the row's ink.
-- **Readonly.** A readonly select, single or multiple, never opens.
+- **Readonly.** A readonly select, single or multiple, never opens, and the text on its trigger can
+  be selected and copied.
 - **Trigger.** One line at a fixed height. It shows the selected labels joined with
   `Intl.ListFormat(locale, { type: 'unit', style: 'short' })` ("Service, Operation") and
   ellipsized, or the placeholder when empty. The accessible value is the full list.
@@ -1354,6 +1355,8 @@ declare class TmMultiSelect<T> {
 - **Definitions.** Groups are content definitions like `tm-option`, because aria's `ngOption`
   cannot be projected. Both selects read `contentChildren(TmOption, { descendants: true })` for
   the flat order, and take each heading from the group the option injects.
+
+**`tm-option`, in both selects:** an option without content shows its `label`.
 
 **Accessibility and RTL:**
 
@@ -2304,8 +2307,8 @@ interface TmGridEditorPopup {
   when the grid or the page scrolls. While the cell is out of the grid's view the pane hides, its
   state kept, and the next keystroke scrolls the cell back first (0004 §4).
 - **Read-only cells.** In a readonly grid or row, or on a readonly column's cell, F2 on a popup column
-  opens the pane with the editor's field `readonly`; Escape, Tab or a press outside closes it, and nothing commits.
-  Enter keeps its readonly meaning (§C.1).
+  opens the pane with the editor's field `readonly`; Escape, Tab, a press outside or a call to the
+  editor template's `commit` closes it, and nothing commits. Enter keeps its readonly meaning (§C.1).
 - **Errors.** While the pane is open, the cell's error popover (0004 §10) stays closed, because the
   editor shows its own diagnostics.
 - **Undo and clipboard.** A commit is one undo step. While the pane is open, paste and copy go to

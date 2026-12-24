@@ -1912,6 +1912,7 @@ public interface ITellmaLinks
 {
     string Tenant(int tenantId);                               // {PublicOrigin}/{tenantId}
     string Target(int tenantId, string? resource, long? id);   // the record's details page, else Tenant(tenantId)
+    string Page(int tenantId, string path);                    // {PublicOrigin}/{tenantId}/{path}
 }
 ```
 
@@ -1919,14 +1920,16 @@ public interface ITellmaLinks
   `IStackRegistry` (spec 0015 §2.2) whose operations include `Details`; `segment` is that stack's
   `ResourceSegment`. For a null resource or id, or any other resource, it answers
   `Tenant(tenantId)`.
+- **`Page`** answers a page of the app by its path in the tenant, with each segment escaped.
 - **Configuration:** `Tellma:PublicOrigin` only. The migrator composes it too, since `provision`
   sends the administrator's invitation (§6.1).
 - **Callers:** spec 0018 §3.3's invitation and welcome links use `Tenant`; spec 0022 §4's
-  notification email uses `Target`.
+  notification email uses `Target` and `Page`.
 
 **Example —** `Target(42, "acme.SalesInvoice", 17)` answers
 `https://acme.app.tellma.com/42/sales-invoices/17`; `Target(42, null, null)` answers
-`https://acme.app.tellma.com/42`.
+`https://acme.app.tellma.com/42`; `Page(42, "assignments")` answers
+`https://acme.app.tellma.com/42/assignments`.
 
 ## 6. Provisioning and the migrator
 

@@ -2197,7 +2197,8 @@ with `x-tellma-write-once`, derived with `x-tellma-derived`), lists `[RelatedSel
 navigation (`x-tellma-related-select`), and tags operations by resource segment. Its purpose is the
 coding agent building the SPA or tests, so schemas are the real types of §4.2. The schema writer reads
 them through its own copy of the JSON options, whose nesting limit is 128, because a schema nests deeper
-than any body the wire accepts at `MaxDepth = 16` (§3.1). The reference
+than any body the wire accepts at `MaxDepth = 16` (§3.1). A member served as bytes serialized
+beforehand (`PreSerializedJson<T>`) is described as the type its bytes hold. The reference
 distribution's test project snapshots the document as a review artifact that shows every wire change
 in the diff; a diff fails the build unless the snapshot is updated in the same change. The
 `contracts.json` snapshot of §3.10 sits beside it.
