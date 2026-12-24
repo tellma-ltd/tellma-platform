@@ -19,7 +19,7 @@ import {
   type Signal,
 } from '@angular/core';
 import type { TmJson, TmReportColumn, TmReportParameter } from '@tellma/core';
-import { ɵtmControlSize, type TmControlSize } from '@tellma/core-ui';
+import { TM_FORM_FIELD_DEFAULTS, ɵtmControlSize, type TmControlSize } from '@tellma/core-ui';
 
 import { ɵtmReportArgText } from './tm-report-args-url';
 import { ɵTmReportFormat } from './tm-report-format';
@@ -83,7 +83,12 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
          placeholder, which the block removes as it inserts the control, before the control's first update pass. -->
     <div class="tm-report-parameter-field__placeholder" [attr.data-size]="placeholderSize()" aria-hidden="true">
       @if (!labelInside()) {
-        <span class="tm-report-parameter-field__label">{{ label() }}</span>
+        <span class="tm-report-parameter-field__label">
+          <span>{{ label() }}</span>
+          @if (parameter().required) {
+            <span>{{ requiredMarker }}</span>
+          }
+        </span>
       }
       <span class="tm-report-parameter-field__box"></span>
     </div>
@@ -111,13 +116,14 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
       display: none;
     }
 
+    /* The form field's label row, so a long label wraps where the field's own will. */
     .tm-report-parameter-field__label {
-      overflow: hidden;
+      display: flex;
+      gap: var(--space-1);
       font-size: var(--field-label-font-size);
       font-weight: var(--weight-medium);
       /* The form field's label line, so the stand-in is as tall as the field in every language. */
       line-height: var(--field-label-line-height);
-      white-space: nowrap;
     }
 
     .tm-report-parameter-field__box {
@@ -126,19 +132,13 @@ export function ɵtmReportParameterColumn(parameter: TmReportParameter): TmRepor
 
     /* The form field's other steps: its label's gap and its box's height. */
     .tm-report-parameter-field__placeholder[data-size='sm'] {
-      gap: var(--field-label-gap-sm);
-    }
-
-    .tm-report-parameter-field__placeholder[data-size='sm'] .tm-report-parameter-field__box {
-      block-size: var(--field-height-sm);
+      --field-label-gap: var(--field-label-gap-sm);
+      --field-height: var(--field-height-sm);
     }
 
     .tm-report-parameter-field__placeholder[data-size='lg'] {
-      gap: var(--field-label-gap-lg);
-    }
-
-    .tm-report-parameter-field__placeholder[data-size='lg'] .tm-report-parameter-field__box {
-      block-size: var(--field-height-lg);
+      --field-label-gap: var(--field-label-gap-lg);
+      --field-height: var(--field-height-lg);
     }
   `,
 })
@@ -190,8 +190,11 @@ export class TmReportParameterField {
   /** The label: the active slot's, else the label key's text, else the key. Internal: the control shows it. */
   readonly ɵlabel: Signal<string> = computed(() => this.#format.parameterLabel(this.parameter()));
 
-  /** The label, as the placeholder shows it. */
+  /** The label, as the stand-in shows it. */
   protected readonly label: Signal<string> = this.ɵlabel;
+
+  /** The mark after a required parameter's label, whose width may be what wraps it. */
+  protected readonly requiredMarker: string = inject(TM_FORM_FIELD_DEFAULTS).requiredMarker;
 
   /** The size step the control's form field takes: `size`, else the workspace's default at this width. */
   protected readonly placeholderSize: Signal<TmControlSize> = ɵtmControlSize(this.size);
