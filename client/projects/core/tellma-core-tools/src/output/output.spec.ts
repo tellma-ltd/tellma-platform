@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fakeEmitData } from '../../fixtures/fake-emit.js';
 import type { TmEmittedCore, TmEmittedMetadata } from '../emit/emitted-metadata.js';
 import { tmBootConfig, tmBuildBootScript } from './boot.js';
-import { tmAddPreloads, tmReadInitialFiles, tmShellModulePreloads } from './preloads.js';
+import { tmAddPreloads, tmFirstPaintFonts, tmReadInitialFiles, tmShellModulePreloads } from './preloads.js';
 import { tmRefreshRootFiles, tmWriteRootFiles } from './root-files.js';
 import { tmMoveSourceMaps } from './source-maps.js';
 import { TmBuildGraph, tmCorePrimaryModules, tmEchartsModule, tmEntryPointChunk, tmEntryPointModule, tmEntryPointRoot } from './stats.js';
@@ -281,6 +281,16 @@ describe('the preloads', () => {
 
   it('read the scripts, module preloads and stylesheets of the built index.html', () => {
     expect(tmReadInitialFiles(BUILT)).toEqual({ scripts: ['main-C.js'], modulePreloads: ['chunk-B.js'], stylesheets: ['styles-A.css'] });
+  });
+
+  it("preload Latin's text faces only: no other script's, no extended subset and no monospaced face", () => {
+    const latin = 'media/noto-sans-latin-wght-normal-EBRFDBOD.woff2';
+    const others = [
+      'media/noto-sans-arabic-arabic-wght-normal-EZSVSFPT.woff2',
+      'media/noto-sans-latin-ext-wght-normal-CW6O4BDT.woff2',
+      'media/noto-sans-mono-latin-400-normal-VWJXAL7K.woff2',
+    ];
+    expect(tmFirstPaintFonts([latin, ...others])).toEqual([latin]);
   });
 
   it('go before the end of the head: fonts, fetches with crossorigin, modules, then prefetches', () => {

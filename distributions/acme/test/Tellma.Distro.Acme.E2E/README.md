@@ -169,8 +169,8 @@ pull-request tier as a job that does not gate the merge.
    `docker run` that printed no container id gets no reaper. It logs to
    `.artifacts/host/reaper.log`.
 2. **Client build.** `tellma-client build` of `Tellma.Distro.Acme.Client`, about five minutes cold.
-   `TELLMA_E2E_WEBROOT` names an app already built instead (CI passes the published `wwwroot`); a
-   relative path is taken from the folder the suite was started in.
+   `TELLMA_E2E_WEBROOT` names an app already built instead (CI passes the published `wwwroot`,
+   which the web host published with it then serves, see step 4); a relative path is taken from the folder the suite was started in.
 3. **Migrate.** The Migrator's `migrate`, which creates the catalog and the identity store and
    provisions the two seed tenants with their development data. Both `dotnet run`s (this one and
    the web host's) build with MSBuild's node reuse off (`MSBUILDDISABLENODEREUSE=1`): stopping the
@@ -200,7 +200,11 @@ pull-request tier as a job that does not gate the merge.
    command that drops them. It drops nothing itself, and no other database is this run's
    (`host/stale-databases.mjs`, tested by `run test`).
 4. **The web host.** `dotnet run --no-launch-profile` of `Tellma.Distro.Acme.Web` (so the SPA proxy
-   is off) with `--webroot` set to the built app and `Tellma__PublicOrigin` set to the host's own
+   is off) with `--webroot` set to the built app; or, when `TELLMA_E2E_WEBROOT` is the `wwwroot` of
+   a publish that holds the web host, that published host, run from its own folder as production
+   runs it (`host/web-host.mjs`, tested by `run test`). Only the published host sends the scripts
+   and styles precompressed, so the cold launch's figure is worth reading from it alone, and the
+   nightly gate checks there that each arrives compressed. `Tellma__PublicOrigin` is the host's own
    origin, which also moves the in-process identity authority. Email goes to the **development mail
    drop** (`Email:Provider` = `development-drop`), which writes one JSON file per message. The
    API's request rates per address and per user, and its per-user export and import slots, are

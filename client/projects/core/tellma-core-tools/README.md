@@ -21,7 +21,7 @@ package, built with `tsc -b` into `dist/`, and nothing in it ships to the browse
 | `tm/core-import-boundary` | Inside `@tellma/core`, a static import that leaves the entry-point graph or crosses entry points by a relative path (but for a spec's path to another entry point's `*.testing.util` rig); everywhere, an import below an entry point, and `@tellma/core/private` outside platform packages |
 | `tm/no-raw-http` | `fetch`, `XMLHttpRequest` and Angular's `HttpClient`: every request goes through `TmApi` |
 | `tm/no-web-storage` | `localStorage`, `sessionStorage`, `indexedDB` and `caches`: the platform's client store keeps data per user |
-| `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) or an entity's `lazy` part that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, a `dialog` may call the platform's `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy, and `icons` and `providers` are not entered |
+| `tm/lazy-layouts` | In `tmEntity`, `tmPage`, `tmFeature`, `tmWidget`, `tmOverride` and `tmCodedReport`, a layout member (`details`, `page`, `create`, `search`, `component`, `display`, `dialog`, `home`, `settingsEditor`, `panel`) or an entity's `lazy` part that is not an inline `() => import('…')` with a literal specifier, which may be cast (`(import('@tellma/core/x' as string) as Promise<M>)`, as the platform loads its own entry points); an entity's `details` may be an object whose `page` and `create` are checked instead, a `dialog` may call the platform's `tmShareDialog()` or `tmTransferDialog()`, whose loaders are lazy, the platform's stock declarations may load a part's strings beside it (`ɵtmWithStrings` around such a loader, or their own part loaders), and `icons` and `providers` are not entered |
 | `tm/literal-declaration-keys` | A declaration key that is not a string literal |
 | `tm/no-decimal-operators` | `+`, `+=`, `<`, `<=`, `>` and `>=` on a `TmDecimal` (type-aware) |
 | `tm/telemetry-names` | A literal name passed to `TmTelemetry`'s `event` or `timing` that is not `<scope>.<area>.<event>` in at most 64 characters, or a `tm.` name outside the platform's areas; a literal `source` in the context passed to `TmTelemetry.error` other than `api`, `render` or `global`; a literal page action id (in an object literal with `id`, `labelKey` and `invoke`, or passed to `TmPageActions.invoke`) that is not two to five lowercase parts. With type information the receivers are known by type, else by name |
@@ -202,8 +202,9 @@ first script) and `src/app.config.ts`, which exports `appConfig`.
 2. copies the brand files (`public/brand/<name>` over `@tellma/core`'s `brand/<name>`), writes
    `tm-boot.js` from `@tellma/core`'s template and the string packs' boot strings, and adds
    `name_localized` and `short_name_localized` to the output manifest;
-3. adds the preloads to the built `index.html`: the fonts of Latin and each offered language's
-   script, the Core chunk and the default language's string pack (`as="fetch"`), and the `/shell`
+3. adds the preloads to the built `index.html`: Latin's text font (a locale package's
+   stylesheet fetches its own script's, in a launch in its language), the Core chunk and the
+   default language's string pack (`as="fetch"`), and the `/shell`
    and `/attention` chunks with their static imports (`modulepreload`), but none of the chunks
    those entry points load with `import()`, except the tenantless pages' chunk of `/shell` and
    its own static imports, which it prefetches (`rel="prefetch"`, outside the initial

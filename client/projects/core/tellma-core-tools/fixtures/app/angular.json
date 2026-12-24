@@ -37,7 +37,7 @@
             ],
             "styles": [
               "../../../tellma-core-ui/fonts/fonts.css",
-              "../../../../locale/tellma-locale-ar/fonts/fonts.css",
+              "../../../../locale/tellma-locale-ar/styles.css",
               "src/styles.css"
             ],
             "serviceWorker": false,

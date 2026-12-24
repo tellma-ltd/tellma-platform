@@ -5,18 +5,21 @@
 
 import { TM_BOOT_SCRIPT_FILE } from '../build/index-html-rules.js';
 import { tmAttribute, tmElements, tmParseDocument } from '../common/html.js';
+import { tmIsFontForFragments } from '../fonts/index.js';
 import { tmEntryPointChunk, tmEntryPointRoot, type TmBuildGraph } from './stats.js';
 
 // The preloads (spec 0024 §2.6, step 3), which let the browser fetch during
-// the boot script and the first parse what the first render needs: the fonts
-// of Latin and the offered scripts, the Core chunk and the default language's
-// string pack (fetched by the metadata loaders, hence `as="fetch"` with
-// `crossorigin` to match their same-origin, CORS-mode request), and the
-// /shell and /attention chunks with their static imports. The tenantless
+// the boot script and the first parse what the first render needs: the text
+// font of Latin, the Core chunk and the default language's string pack
+// (fetched by the metadata loaders, hence `as="fetch"` with `crossorigin` to
+// match their same-origin, CORS-mode request), and the /shell and /attention
+// chunks with their static imports. The tenantless
 // pages, a lazy chunk of /shell, are prefetched instead: a launch to the
 // picker or the signed-out page fetches them beside /shell rather than after
 // it (spec 0027 §1, Decision 1), while a tenant's first frame never waits on
-// them.
+// them. Nothing more is prefetched: on a slow link even the lowest priority
+// takes its share from the main bundle, which every launch waits for, and a
+// prefetch of the home page and the session's flows measured slower.
 
 /** The files the built `index.html` loads before the app runs. */
 export interface TmInitialFiles {
@@ -66,6 +69,20 @@ export function tmReadInitialFiles(html: string): TmInitialFiles {
     }
   }
   return { scripts, modulePreloads, stylesheets };
+}
+
+/**
+ * The font files to preload: Latin's text faces, which every page shows. The
+ * faces of another script would cost every launch in Latin their whole
+ * transfer before its first paint, so the locale package's own stylesheet
+ * fetches them in a launch in its language. The monospaced faces show codes,
+ * which few first paints hold, and load with the first one.
+ *
+ * @param urls - The font files the built stylesheets reference.
+ * @returns The files, in the order given.
+ */
+export function tmFirstPaintFonts(urls: readonly string[]): string[] {
+  return urls.filter((url) => tmIsFontForFragments(url, ['latin']) && !/-mono-/i.test(url));
 }
 
 /** The preloads the build adds. */

@@ -22,8 +22,9 @@
  *                              unset, TELLMA_TEST_SQL is used when it is set
  *   TELLMA_TEST_SQL_IMAGE      the container's image
  *   TELLMA_E2E_CONFIGURATION   the .NET build configuration, Debug by default
- *   TELLMA_E2E_WEBROOT         an app already built (a published wwwroot, say),
- *                              served as it is with no client build
+ *   TELLMA_E2E_WEBROOT         an app already built, served with no client build;
+ *                              a published wwwroot is served by the web host
+ *                              published with it, as production serves it
  *   TELLMA_E2E_DATABASES       the deployment's name in its databases' names,
  *                              `e2e` by default (lower-case letters and digits)
  *   TELLMA_E2E_HOST_DIR        the host's own output (its log and blob root),
@@ -78,6 +79,7 @@ import {
   staleContainers,
 } from './containers.mjs';
 import { staleDatabases } from './stale-databases.mjs';
+import { webHostCommand } from './web-host.mjs';
 import { parseEnv } from 'node:util';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -286,21 +288,15 @@ try {
   rmSync(mailDrop, { recursive: true, force: true });
   mkdirSync(mailDrop, { recursive: true });
   log(`starting the web host on ${origin} (its log: ${join(artifacts, 'host.log')})`);
+  const command = webHostCommand(webroot, {
+    project: join(acmeSrc, 'Tellma.Distro.Acme.Web'),
+    configuration,
+    origin,
+    repoRoot,
+  });
   const web = start(
     'dotnet',
-    [
-      'run',
-      '--project',
-      join(acmeSrc, 'Tellma.Distro.Acme.Web'),
-      '-c',
-      configuration,
-      '--no-launch-profile',
-      '--',
-      '--urls',
-      origin,
-      '--webroot',
-      webroot,
-    ],
+    command.args,
     {
       ...settings,
       Email__Provider: 'development-drop',
@@ -330,6 +326,7 @@ try {
       ...CONNECTION_LOGGING,
     },
     join(artifacts, 'host.log'),
+    command.cwd,
   );
   web.on('exit', (code, signal) => {
     if (!stopping) {
@@ -696,11 +693,12 @@ function run(command, args, env, what = args.at(-1), explain = () => '') {
  * @param {string[]} args Its arguments.
  * @param {Record<string, string>} env Variables over the host's own.
  * @param {string} logFile The log file.
+ * @param {string} cwd The folder it runs in.
  */
-function start(command, args, env, logFile) {
+function start(command, args, env, logFile, cwd) {
   const output = createWriteStream(logFile);
   const child = spawn(command, args, {
-    cwd: repoRoot,
+    cwd,
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

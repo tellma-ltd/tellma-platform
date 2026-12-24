@@ -11,3 +11,16 @@
  * Noto Sans Arabic faces, fetched only when Arabic glyphs render.
  */
 @import './fonts/fonts.css';
+
+/*
+ * A launch in Arabic fetches the face while the app's scripts load, before any
+ * text needs it: an unseen letter in the app's element, which the app's first
+ * content removes. The document preloads Latin's face alone, so a launch in
+ * another language never waits behind this one's transfer.
+ */
+tm-app:empty:lang(ar)::before {
+  position: absolute;
+  visibility: hidden;
+  font-family: 'Noto Sans Arabic', sans-serif;
+  content: '\627';
+}

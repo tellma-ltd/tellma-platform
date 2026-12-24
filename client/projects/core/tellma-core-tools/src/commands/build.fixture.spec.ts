@@ -121,7 +121,7 @@ describe('tellma-client build on the fixture app', () => {
     expect(defined).toHaveLength(1);
   });
 
-  it('preloads the Latin and Arabic fonts, the Core chunk and the default string pack', () => {
+  it('preloads the Latin text font, the Core chunk and the default string pack', () => {
     const html = read('index.html');
     const assets = readdirSync(join(browser(), 'tm-metadata'));
     const core = assets.find((name) => name.startsWith('core-'))!;
@@ -130,8 +130,11 @@ describe('tellma-client build on the fixture app', () => {
     expect(html).toContain(`<link rel="preload" href="tm-metadata/${english}" as="fetch" crossorigin>`);
     expect(html).not.toContain('strings-ar-');
     expect(html).toMatch(/<link rel="preload" href="media\/noto-sans-latin-wght-normal-[A-Z0-9]{8}\.woff2" as="font" type="font\/woff2" crossorigin>/);
-    expect(html).toMatch(/<link rel="preload" href="media\/noto-sans-arabic-arabic-wght-normal-[A-Z0-9]{8}\.woff2"/);
     expect(html).not.toMatch(/href="media\/noto-sans-latin-ext-/);
+    // Arabic's face is the locale stylesheet's to fetch, in a launch in Arabic.
+    expect(html.match(/as="font"/g)).toHaveLength(1);
+    const styles = readdirSync(browser()).filter((file) => file.endsWith('.css')).map(read).join('');
+    expect(styles).toMatch(/tm-app:empty:lang\(ar\)::?before\{[^}]*font-family:"?Noto Sans Arabic/);
   });
 
   it('prefetches the tenantless pages beside the shell, outside the initial JavaScript', () => {

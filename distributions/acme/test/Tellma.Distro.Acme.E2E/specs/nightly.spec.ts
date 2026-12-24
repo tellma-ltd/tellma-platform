@@ -3,6 +3,9 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import {
@@ -29,6 +32,14 @@ const SLOW_4G = {
   downloadThroughput: (1.6 * 1024 * 1024 * 0.9) / 8,
   uploadThroughput: (750 * 1024 * 0.9) / 8,
 };
+
+/**
+ * Whether the published web host serves the app (host/web-host.mjs), as
+ * production does, with its files precompressed.
+ */
+const PUBLISHED = existsSync(
+  join(process.env['TELLMA_E2E_WEBROOT'] || '.', '..', 'Tellma.Distro.Acme.Web.dll'),
+);
 
 /** The cold launch's largest-contentful-paint budget, which only warns. */
 const COLD_LCP_MS = 4_000;
@@ -82,6 +93,14 @@ test.describe('nightly gates', () => {
         }).observe({ type: 'largest-contentful-paint', buffered: true });
       });
       const cold = await context.newPage();
+      // The figure stands for production only while the scripts and styles arrive compressed.
+      const uncompressed: string[] = [];
+      cold.on('response', (response) => {
+        const { pathname } = new URL(response.url());
+        if (/\.(?:js|css)$/.test(pathname) && !response.headers()['content-encoding']) {
+          uncompressed.push(pathname);
+        }
+      });
       const cdp = await context.newCDPSession(cold);
       await cdp.send('Network.enable');
       await cdp.send('Network.emulateNetworkConditions', SLOW_4G);
@@ -100,6 +119,9 @@ test.describe('nightly gates', () => {
       }));
 
       expect(lcp).not.toBeNull();
+      if (PUBLISHED) {
+        expect(uncompressed).toEqual([]);
+      }
       const measure = `The cold launch's largest paint took ${Math.round(lcp!)} ms after ${redirects} redirects.`;
       test.info().annotations.push({ type: 'lcp', description: measure });
       // GitHub workflow commands, so the run's summary shows the measure, and a

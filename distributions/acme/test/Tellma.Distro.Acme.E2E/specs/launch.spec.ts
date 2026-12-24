@@ -52,6 +52,44 @@ test.describe('launch', () => {
       expect((await tmBootFacts(page)).cold).toBe(true);
     });
 
+    test("a cold launch fetches its own language's font before the app runs, and no other's before the first paint", async ({
+      page,
+      text,
+      lang,
+    }) => {
+      const arabic = /\/noto-sans-arabic-/;
+      const fonts: string[] = [];
+      page.on('request', (request) => {
+        if (request.resourceType() === 'font') {
+          fonts.push(new URL(request.url()).pathname);
+        }
+      });
+      // The app cannot start before its main bundle arrives, so no text of its own asks for a font.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/main-\w+\.js$/, async (route) => {
+        await held;
+        await route.continue();
+      });
+
+      await page.goto('/signed-out', { waitUntil: 'commit' });
+      await expect.poll(() => fonts.some((font) => font.includes('/noto-sans-latin-'))).toBe(true);
+      if (lang === 'ar') {
+        await expect.poll(() => fonts.some((font) => arabic.test(font))).toBe(true);
+      }
+      release();
+
+      await expect(page.getByRole('heading', { level: 1, name: text.signedOut })).toBeVisible();
+      const early = await page.evaluate(() => {
+        const paint = performance.getEntriesByName('first-contentful-paint')[0]!.startTime;
+        return (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+          .filter((entry) => entry.startTime < paint && entry.name.endsWith('.woff2'))
+          .map((entry) => new URL(entry.name).pathname);
+      });
+      expect(early.filter((font) => /-mono-/.test(font))).toEqual([]);
+      expect(early.some((font) => arabic.test(font))).toBe(lang === 'ar');
+    });
+
     test('a cold launch of a user with two live tenants lands on the picker, and Connect enters one', async ({
       page,
       text,

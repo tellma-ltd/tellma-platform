@@ -16,9 +16,9 @@ import { tmListFiles, tmRelativePosix } from '../common/files.js';
 import { TmBuildFailure, tmHasErrors, type TmBuildProblem } from '../common/problems.js';
 import { tmRunEmit, type TmEmitOptions } from '../emit/emit.js';
 import { tmReadEmittedMetadata, type TmEmittedMetadata } from '../emit/emitted-metadata.js';
-import { tmBuiltFontUrls, tmFontFragments, tmIsFontForFragments } from '../fonts/index.js';
+import { tmBuiltFontUrls, tmFontFragments } from '../fonts/index.js';
 import { tmBootConfig, tmBuildBootScript } from '../output/boot.js';
-import { tmAddPreloads, tmReadInitialFiles, tmShellModulePreloads } from '../output/preloads.js';
+import { tmAddPreloads, tmFirstPaintFonts, tmReadInitialFiles, tmShellModulePreloads } from '../output/preloads.js';
 import { tmRefreshRootFiles, tmWriteRootFiles } from '../output/root-files.js';
 import { tmSettleChunks } from '../output/chunk-names.js';
 import { tmMoveSourceMaps } from '../output/source-maps.js';
@@ -37,7 +37,7 @@ import { tmWritePlatformAssets } from './platform-assets.js';
 //     with the brand files' ratios defined for the app's code. A source
 //     problem stops here, before the slow part.
 //  2. The brand files, tm-boot.js and the manifest's localized names.
-//  3. The preloads: fonts, the Core chunk and default string pack, and the
+//  3. The preloads: Latin's text font, the Core chunk and default string pack, and the
 //     /shell and /attention chunks.
 //  4. The service worker's scripts and configuration, through ngsw-config.
 //  5. The hidden source maps, moved out of the deployable output.
@@ -223,7 +223,7 @@ export async function tmBuild(context: TmCommandContext, options: TmEmitOptions)
   writeFileSync(
     indexFile,
     tmAddPreloads(readFileSync(indexFile, 'utf8'), {
-      fonts: tmBuiltFontUrls(browser).filter((url) => tmIsFontForFragments(url, fontFragments)),
+      fonts: tmFirstPaintFonts(tmBuiltFontUrls(browser)),
       fetches,
       modules,
       prefetches,
