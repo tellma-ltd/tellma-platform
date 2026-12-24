@@ -89,10 +89,12 @@ namespace Tellma.Core.Testing.Tests.Sql
                     sql.ConnectionString(name),
                     "SELECT STRING_AGG([physical_name], ' ') WITHIN GROUP (ORDER BY [physical_name]) FROM sys.database_files;"));
 
-            // --- The drop leaves neither file behind ---
+            // --- The drop leaves neither file behind, where the same count finds both before it ---
+            string count = $"SELECT COUNT(*) FROM sys.dm_os_enumerate_filesystem(N'{Folder}', N'{name}*');";
+            Assert.Equal(2, await SqlServerFixture.ScalarAsync<int>(sql.MasterConnectionString, count));
             SqlConnection.ClearAllPools();
             await SqlServerFixture.ExecuteAsync(sql.MasterConnectionString, SqlDatabaseDrop.DropStatement(name));
-            Assert.Equal(0, await SqlServerFixture.ScalarAsync<int>(sql.MasterConnectionString, $"SELECT COUNT(*) FROM sys.dm_os_enumerate_filesystem(N'{Folder}', N'{name}*');"));
+            Assert.Equal(0, await SqlServerFixture.ScalarAsync<int>(sql.MasterConnectionString, count));
         }
 
         /// <summary>

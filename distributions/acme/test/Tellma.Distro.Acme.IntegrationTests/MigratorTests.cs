@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Data.SqlClient;
+using System.Globalization;
 using Tellma.Core.Abstractions.Hosting;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Migrator;
@@ -33,7 +34,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         [Fact]
         public async Task Migrate_from_an_empty_server_creates_the_catalog_the_identity_store_and_both_seed_tenants()
         {
-            AcmeMigrator acme = new(sql, "acme_migrate");
+            AcmeMigrator acme = new(sql, "acme_migrate") { DatabaseFolder = null };
 
             MigratorResult result = await acme.MigrateAsync();
 
@@ -80,12 +81,49 @@ namespace Tellma.Distro.Acme.IntegrationTests
         [Fact]
         public async Task The_catalog_and_every_tenant_database_are_in_the_platform_collation()
         {
-            AcmeMigrator acme = new(sql, "acme_collation");
+            AcmeMigrator acme = new(sql, "acme_collation") { DatabaseFolder = null };
             _ = await acme.MigrateAsync();
 
             Assert.Equal(DatabaseCollations.Platform, await SqlServerFixture.ScalarAsync<string>(acme.CatalogConnectionString, CollationQuery));
             Assert.Equal(DatabaseCollations.Platform, await SqlServerFixture.ScalarAsync<string>(acme.TenantConnectionString(1), CollationQuery));
             Assert.Equal(DatabaseCollations.Platform, await SqlServerFixture.ScalarAsync<string>(acme.TenantConnectionString(2), CollationQuery));
+        }
+
+        /// <summary>
+        ///     On a server whose default folder is slow the harness makes a deployment's databases ahead
+        ///     of the run (<see cref="AcmeMigrator.DatabaseFolder" />). The migrator must leave those as
+        ///     it leaves the ones it creates itself, in every setting the server keeps of a database, or
+        ///     the suites would run on databases no deployment has.
+        /// </summary>
+        /// <returns>A task that completes when the test has run.</returns>
+        [Fact]
+        public async Task Databases_made_ahead_of_the_run_end_up_with_the_settings_of_the_migrator_s_own()
+        {
+            string folder = Environment.GetEnvironmentVariable(SqlDatabaseCreation.FolderVariable) is { } named && !string.IsNullOrWhiteSpace(named)
+                ? named
+                : (await SqlServerFixture.ScalarAsync<string>(sql.MasterConnectionString, "SELECT CONVERT(nvarchar(260), SERVERPROPERTY('InstanceDefaultDataPath'));"))!;
+            AcmeMigrator own = new(sql, "acme_own") { DatabaseFolder = null };
+            AcmeMigrator ahead = new(sql, "acme_ahead") { DatabaseFolder = folder };
+            foreach (AcmeMigrator acme in (AcmeMigrator[])[own, ahead])
+            {
+                _ = await acme.MigrateAsync();
+                MigratorResult provisioned = await acme.RunAsync("provision", "--name", "Acme Trading", "--category", "Live");
+                Assert.True(provisioned.ExitCode == MigratorExitCodes.Converged, provisioned.ToString());
+            }
+
+            // --- The catalog, a seed's database and one of the sequence's ---
+            foreach (Func<AcmeMigrator, string> database in (Func<AcmeMigrator, string>[])[
+                static acme => acme.CatalogConnectionString, static acme => acme.TenantConnectionString(2), static acme => acme.TenantConnectionString(1000)])
+            {
+                // Only the harness gives the data file this name, so the database was made ahead.
+                const string DataFile = "SELECT [name] FROM [sys].[database_files] WHERE [type] = 0;";
+                Assert.Equal("data", await SqlServerFixture.ScalarAsync<string>(database(ahead), DataFile));
+                Assert.NotEqual("data", await SqlServerFixture.ScalarAsync<string>(database(own), DataFile));
+
+                List<string> expected = await DatabaseSettingsAsync(database(own));
+                Assert.Contains("databases.is_read_committed_snapshot_on = True", expected);
+                Assert.Equal(expected, await DatabaseSettingsAsync(database(ahead)));
+            }
         }
 
         [Fact]
@@ -105,7 +143,7 @@ namespace Tellma.Distro.Acme.IntegrationTests
         [Fact]
         public async Task Provision_allocates_from_the_sequence_and_refuses_a_requested_id_in_the_sequence_s_band()
         {
-            AcmeMigrator acme = new(sql, "acme_provision");
+            AcmeMigrator acme = new(sql, "acme_provision") { DatabaseFolder = null };
             _ = await acme.MigrateAsync();
 
             // --- The first tenant drawn from the sequence, after the two seeds ---
@@ -203,6 +241,54 @@ namespace Tellma.Distro.Acme.IntegrationTests
             // The step ran on the tenant as it stands, which the run leaves read-only.
             Assert.Contains((1, TenantState.ReadOnly), ProbeStep.StatesOf(acme.CatalogName));
             Assert.Equal("ReadOnly", await acme.StateAsync(1));
+        }
+
+        /// <summary>
+        ///     Every setting the server keeps of a database, one per line: its options, its files'
+        ///     growth and limits, its query store, its scoped configuration, and its principals with
+        ///     their permissions. What names the one database, or changes by itself, is left out.
+        /// </summary>
+        /// <param name="connectionString">The database's connection string.</param>
+        /// <returns>The settings, in a stable order.</returns>
+        private static async Task<List<string>> DatabaseSettingsAsync(string connectionString)
+        {
+            (string Name, string Query, string[] Ignored)[] sources =
+            [
+                ("databases", "SELECT * FROM [sys].[databases] WHERE [database_id] = DB_ID();",
+                    ["name", "database_id", "create_date", "service_broker_guid", "physical_database_name", "log_reuse_wait", "log_reuse_wait_desc"]),
+                ("files", "SELECT [type_desc], [state_desc], [max_size], [growth], [is_percent_growth] FROM [sys].[database_files] ORDER BY [type];", []),
+                ("query store", "SELECT * FROM [sys].[database_query_store_options];", ["current_storage_size_mb"]),
+                ("configuration", "SELECT [name], [value], [value_for_secondary] FROM [sys].[database_scoped_configurations] ORDER BY [name];", []),
+                ("principals", """
+                    SELECT P.[name], P.[type_desc], P.[default_schema_name], S.[state_desc], S.[permission_name], S.[class_desc], ISNULL(SCHEMA_NAME(IIF(S.[class] = 3, S.[major_id], NULL)), '') AS [schema]
+                    FROM [sys].[database_principals] AS P LEFT JOIN [sys].[database_permissions] AS S ON S.[grantee_principal_id] = P.[principal_id]
+                    ORDER BY P.[name], S.[class], S.[permission_name], [schema], S.[major_id], S.[minor_id];
+                    """, []),
+            ];
+
+            await using SqlConnection connection = new(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            List<string> settings = [];
+            foreach ((string name, string query, string[] ignored) in sources)
+            {
+                await using SqlCommand command = connection.CreateCommand();
+                command.CommandText = query;
+                await using SqlDataReader reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+                while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+                {
+                    for (int column = 0; column < reader.FieldCount; column++)
+                    {
+                        if (!ignored.Contains(reader.GetName(column)))
+                        {
+                            object value = reader.GetValue(column);
+                            string text = value is byte[] bytes ? Convert.ToHexString(bytes) : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+                            settings.Add($"{name}.{reader.GetName(column)} = {text}");
+                        }
+                    }
+                }
+            }
+
+            return settings;
         }
 
         /// <summary>How many migrations the identity store's history records.</summary>

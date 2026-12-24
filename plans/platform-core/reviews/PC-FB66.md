@@ -20,12 +20,26 @@ LocalDB.
 - **The account itself is given every right to `D:\localdb`**, inherited. Without this the server was refused `master.mdf`.
 - **The fixtures' databases go to `D:\localdb\databases`.** The script sets `TELLMA_TEST_SQL_DATA`, and `SqlDatabaseCreation`
   then names both files there. Unset, its statement is what it was.
+- **The Acme suites' databases go there too** (fix 1). `AcmeMigrator` creates the databases a `migrate` or `provision` needs,
+  empty, before the run; a test of the creation itself opts out with `DatabaseFolder = null`. The browser suite's host does the
+  same with `sqlcmd` (`host/database-files.mjs`). No product code changed.
 - **The step fails when a file is not on D:.** With no D: drive everything stays on C: with a warning. No runner without a D:
   drive was seen, so that path has only been read.
 - A new last step, "Report on LocalDB", prints the files, the longest creations and the server's own reports of slow file
   operations. It cannot fail a job.
 
-**The runs.** Six dispatches: three allowed by the brief, two more and then one more by the coordinator.
+**By sighting**, where the databases that failed were and are:
+
+| Sighting | Its databases before fix 1 | Now |
+| --- | --- | --- |
+| #24, `BlobTests` (post-login timeout on the catalog) | C: | D: |
+| #62, `TenantStateTests` (same timeout) | C: | D: |
+| #62, `SampleDataTests` (503 on the first tenant request) | C: | D: |
+| #62, acme-e2e-windows shard 1 (post-login timeout while provisioning) | C: | D: |
+| #62, `TenantScopeTests` | D: | D: |
+| #62, `ClientSyncTests` | D: | D: |
+
+**The runs.** Seven dispatches: three allowed by the brief, then two, one and one by the coordinator.
 
 | Run | What it showed |
 | --- | --- |
@@ -69,8 +83,15 @@ took 20 to 72 seconds at that time in the log, which points at the server as a w
 
 **Tests.** `SqlDatabaseCreationTests.The_statement_names_the_files_in_a_given_folder` failed with the folder ignored (its two
 cases that name one). `SqlDatabaseCreationServerTests.The_folder_variable_places_a_new_databases_files`, on a container, failed
-with the variable not read. The script has no automated test: its SQL, its failure on a stray file and its refusal to run
-outside GitHub were run by hand, against a container with the LocalDB commands stubbed.
+with the variable not read. `MigratorTests.Databases_made_ahead_of_the_run_end_up_with_the_settings_of_the_migrator_s_own`
+compares a catalog, a seed's database and a provisioned one, each made both ways: every column of `sys.databases` but the
+name, ids, dates and log-reuse wait, the files' growth and limits, the query store, the scoped configuration, and the principals
+with their permissions. On a container they are equal. It failed with the harness setting another recovery model (`recovery_model`
+1 against 3). `host/database-files.test.mjs` pins the host's statements.
+
+The script has no automated test. These were run by hand, against a container with the LocalDB commands stubbed: its SQL; its
+failure on a stray file and on an instance that is not deleted; its refusal without GitHub, and with GitHub but not on a hosted
+runner; and `report` with no trace and with no server, where it still prints the slow-file reports.
 
 ### PC-F394: the invitation tests that raced the send's record
 
@@ -85,7 +106,8 @@ read `Pending`, or have its own `ExpectsDeliveryEvents` overwritten.
 `An_invitation_sent_by_a_transport_that_reports_nothing_says_so`. With the wait and the same delay, all six passed.
 
 **The neighbours.** `InvitationDispatchSweepTests` waits already. `DeliveryEventTests` writes its own rows.
-`InvitationGenderTests` reads only the mail. The outbox's integration tests run each job through `JobPollDriver.PollOnceAsync`
+`InvitationGenderTests` reads only the mail. `InvitationReturnUrlTests` reads only `ReturnUrl`, `InvitationExistingOnlyTests`
+expects no row, and Acme's `UserIdentityTests` polls until `Sent`. The outbox's integration tests run each job through `JobPollDriver.PollOnceAsync`
 and read the row after it returns. None has the race.
 
 ### PC-F395: the recovery reload's test that counted aborts
@@ -97,27 +119,35 @@ for twice counts twice.
 entry point, or the update check answers and another path reloads. In 40 recorded runs the page made the same five requests: the
 entry point four times and one of the four dropped on-demand chunks once.
 
-**The fix.** The helper returns the paths it dropped. The test asserts that the entry point was aborted, and at least one of
+**What changed.** The helper returns the paths it dropped. The test asserts that the entry point was aborted, and at least one of
 the dropped on-demand chunks. The checks of one reload, the landed page and the mark are unchanged.
 
 **Proof.** 40 of 40 in English and 40 of 40 in Arabic, with `--retries 0 --repeat-each 40`, on Windows. On a build whose
 recovery ignores a lost update service, this test failed and the file's other four passed.
 
-**The sighting itself is not explained.** It was on the build of 2026-12-20, which asked for the entry point once per document. The
-kept trace is of the passing retry, so which of the two files was missing is unknown. Today's build asks four times. Had either
-file been missing then, the new assertion would fail too, but it would name the file. I could not reproduce it: four
-recorded runs with the page's CPU slowed six times made the same five requests. At twenty times the test ran out of time.
+**#111 stays open: this does not fix the flake.** The new assertions need two different files, so any run that failed the old
+one (one abort) fails them too. They prove the test's premise; they do not make it hold.
+
+What is known of the sighting: one abort, one reload, the page landed. It was on the build of 2026-12-20, which asked for the
+entry point once per document; today's asks four times. The kept trace is of the passing retry, so which file was missing is
+unknown. I could not reproduce it: four recorded runs with the page's CPU slowed six times made the same five requests, and at
+twenty times the test ran out of time.
+
+*Not the HTTP cache.* A worker's fetch that the browser's HTTP cache answers would never reach the test's route. The cache does
+hold the files: all 263 chunks of the worker's cache answered `only-if-cached`. But with a route installed, the same fetch reached
+the route and failed in all three modes tried (`default`, `force-cache`, `only-if-cached`), and answered from the cache again once
+the route was gone. Playwright turns the cache off for each session it intercepts. For a worker that starts after the route I only
+read that in Playwright's source. So the helper does not empty that cache.
+
+*The next failure explains itself.* Whatever expectation fails, the test attaches `lost-chunks`: the aborted paths, the dropped
+ones, the number of navigations, and for each dropped file who asked for it (page or worker) and what answered.
 
 ## Deviations and open choices
 
-1. **Some databases stay on C:.** The brief asked for every database `CREATE DATABASE` makes. Those the migrator or EF Core
-   creates name no file and go to LocalDB's default folder, which cannot be changed: 226 of 433 in integration-windows, and all
-   of the browser suite's. Moving them needs product code or databases made ahead of the host. The coordinator accepted this.
-2. **Six dispatches instead of three**, each past the third with the coordinator's agreement.
-3. **A comment in `localdb.ps1` says more than was seen.** At `Set-Folders` it says that the rights to a new folder on D: "can
-   differ between runners". The six runners of the last run listed the same rights: full for Administrators and SYSTEM, read and
-   create for Users. Why one diagnostic job started without the grant is not known. I left the comment, so that the proof run
-   stands on the file as it is. Suggested text: "and a new folder on D: gives those rights to administrators only".
+1. **Some databases stay on C:.** The brief asked for every database `CREATE DATABASE` makes. Those that the migrator or EF Core
+   creates itself go to LocalDB's default folder, which cannot be changed. After fix 1 these are the databases of the tests that
+   pin that creation, and those of core suites that start from no database (counted in the table above).
+2. **Seven dispatches instead of three**, each past the third with the coordinator's agreement.
 
 **Spec sentences to change:** none.
 
@@ -151,6 +181,8 @@ The code checked is 2ec1863ff; only this file came after it. "Build succeeded" w
   it, by routes that included the final one.
 - **The registry value stays changed for the rest of the job.** Any later tool that asks Windows, not `LOCALAPPDATA`, for the
   local application data gets the folder on D:.
+- **The databases made ahead of the migrator.** Only the tests that opt out and the comparison run what the product does from no
+  database at all when the variable is set, as on the Windows runners. Unset, as in the pull-request tier, nothing changed.
 - **`TELLMA_TEST_SQL_DATA` in the server test** is set for the whole process while one database is made.
 - **The wait of PC-F394** gives up after about five seconds, as its older sibling does.
 
@@ -158,4 +190,114 @@ The code checked is 2ec1863ff; only this file came after it. "Build succeeded" w
 
 ### Findings
 
+Read by diff, sources and the logs of runs 51561179574, 51564160537 and 51569393120. Nothing was built or run here (D-424).
+0 blocking, 2 major, 6 minor.
+
+**R1-1 (major): most of the recorded LocalDB failures are in databases that this change leaves on C:.**
+`eng/localdb/README.md:28`, `distributions/acme/test/Tellma.Distro.Acme.TestSupport/AcmeMigrator.cs:178`.
+Deviation 1 counts the databases left on C: (226 of 433). It does not say that they are the ones that failed. By sighting:
+
+| Sighting | Its databases now |
+| --- | --- |
+| #24, `BlobTests` (post-login timeout on the catalog) | C: (made by the migrator) |
+| #62, `TenantStateTests` (same timeout) | C: |
+| #62, `SampleDataTests` (503 on the first tenant request) | C: |
+| #62, acme-e2e-windows shard 1 (post-login timeout while provisioning) | C: |
+| #62, `TenantScopeTests` | D: (`CreateEmptyCatalogAsync` uses the helper) |
+| #62, `ClientSyncTests` (the one D-610 names) | D: |
+
+*Failure scenario:* C: stalls while an Acme test opens its catalog or a tenant database, and the job goes red as in #24. Only
+`master` and tempdb moved for those tests. The last run shows the gap: on C: the median creation took 1,029 ms and the longest
+7,228 ms, against 326 and 2,993 on D:.
+*Fix:* the note says that moving them needs product code or databases made ahead of the host. The second needs test code only.
+The migrator takes an existing empty database as a fresh one: `MigrateCommand.cs:136-150` decides that by the schema, not by who
+made it, and `TenantMigration.cs:80-86` prepares both alike. So `AcmeMigrator` can create its catalog and its tenants' databases
+through `SqlDatabaseCreation` before `migrate` when `TELLMA_TEST_SQL_DATA` is set. A test that pins the creation itself must
+opt out, such as the collation ones. The e2e host can do the same for its fixed names. If that is too much for this window, state
+the table above in the notes, and keep #24 open as not addressed, not as waiting for proof.
+
+**R1-2 (major): PC-F395's new assertions are stricter than the old one, so the flake is not fixed.**
+`distributions/acme/test/Tellma.Distro.Acme.E2E/specs/recovery-reload.spec.ts:308-309`.
+The old check was `aborted.length > 1`. The new ones need the entry point's path and an on-demand chunk's path, which are two
+different files, so they imply at least two aborts. Every run that failed the old check fails the new ones.
+*Failure scenario:* the sighting of #111 (one abort, one reload, the page landed) comes back and the test is red again. The notes
+say this as a possibility ("would fail too"); it is certain. Asking for the entry point four times instead of once does not help
+when that file is the one never aborted.
+The assertions themselves are right. They prove the premise, and the test still fails when the product does not reload, since the
+picker never shows. What is wrong is calling the item fixed.
+*Fix:* keep the assertions and leave #111 open, with what is now known. Make the next failure explain itself: attach `dropped` and
+`aborted` to the test, since line 309 prints only an empty array. Record also whether the worker's fetch of the missing file
+reached the route or was answered elsewhere. One candidate is the browser's HTTP cache, since the helper empties only Cache
+Storage. I could not settle that by reading.
+
+**R1-3 (minor): `report` loses the slow-file section whenever the trace is missing.** `eng/localdb/localdb.ps1:202, 217`.
+`start` treats a trace that could not be set up as a warning (line 181). `report` then reads the trace first, and
+`fn_xe_file_target_read_file` raises an error when no file matches, so the script stops before it prints the server's reports of
+slow file operations. Those reports are what the step is for. The same happens when the instance no longer starts.
+*Failure scenario:* a runner with no D: drive, where nothing grants the account rights to `C:\localdb`. The trace may be refused,
+and the job that can stall is the one that reports nothing. (That refusal is from reading; no such runner was seen.)
+*Fix:* read the error logs first, which needs no server, and put the creations query in a `try` that prints a warning.
+
+**R1-4 (minor): four statements in the documentation are not true, or leave something out.**
+- `eng/localdb/README.md:31`: "A new folder on D: may give no others". The logs show that it gives Users read and create. What it
+  does not give is the right to change files that the administrators group owns, hence the refusal on `master.mdf`.
+- `eng/localdb/localdb.ps1:123-125`: the comment the notes already name, "can differ between runners". The suggested replacement
+  ("gives those rights to administrators only") is right for changing files. Say so in both places.
+- `.github/workflows/nightly-tier.yml:179`: "The step fails when a file is not there". With no D: drive it does not: it warns, and
+  the job is green with nothing moved. The script's own help (`start`: "fails when a file is not there") has the same gap.
+- `eng/localdb/README.md:39-41` lists what keeps its place, not what moves. Anything that asks Windows for the folder now gets D:,
+  the product included: the default blob folder (`FileSystemBlobStoreDefaults.cs:56`) and the identity engine's development
+  certificates (`DevelopmentCertificateSource.cs:57`). That is harmless here, but the next reader needs it.
+
+**R1-5 (minor): `Invoke-Tool` does not detect a failure of `sqllocaldb`, and `Test-Instance` is always true.**
+`eng/localdb/localdb.ps1:51-58, 94-96, 157-167`.
+`sqllocaldb` exits 0 when it fails. In run 51564160537 "Start of LocalDB instance ... failed" was printed as output, not thrown,
+and every `start` of run 51569393120 prints "Stop ... failed" and "Delete ... failed: The specified LocalDB instance does not
+exist". `sqllocaldb info` lists the automatic instance even when it was never made, so `Test-Instance` said it exists. As a result
+the `create` branch never runs, each good job opens with two false failures, and a real failure to delete goes on in silence. The
+check of the files' places still catches that last case, so no job passes with an instance on C: that way.
+*Fix:* decide from what the tool prints, or from whether the instance's folder exists. Drop the dead branch, and say in the comment
+that the exit code tells nothing for this tool.
+
+**R1-6 (minor): the guard admits a developer's machine that runs a self-hosted runner.** `eng/localdb/localdb.ps1:149`,
+`eng/localdb/README.md:19-20`. `GITHUB_ACTIONS` is `true` on self-hosted runners too, and in tools that run workflows locally.
+There `start` would delete the developer's instance, change the account's shell folder for good and restore neither.
+*Fix:* also require `$env:RUNNER_ENVIRONMENT -eq 'github-hosted'`.
+
+**R1-7 (minor): the check that a drop leaves no files can pass without looking.**
+`test/core/Tellma.Core.Testing.Tests/Sql/SqlDatabaseCreationServerTests.cs:95`. It expects 0 rows from
+`dm_os_enumerate_filesystem` and never shows that the same query finds the two files while the database exists. A pattern or path
+that the function does not match on Linux gives 0 as well.
+*Fix:* run the same count before the drop and expect 2.
+
+**R1-8 (minor): the notes' list of neighbours for PC-F394 is incomplete.** `plans/platform-core/reviews/PC-FB66.md`, "The
+neighbours". It leaves out `InvitationReturnUrlTests` and `InvitationExistingOnlyTests`, which read invitation rows, and
+`UserIdentityTests` of the Acme suite, which reads the delivery state. I read all three: the first reads only `ReturnUrl`, the
+second expects no row, and the third polls until `Sent`. None has the race, so only the note needs the addition.
+
+**Read and found sound.** The grant is limited to `D:\localdb` and the account's own SID. A second `start` in a job makes the
+instance again, and a full or refused D: fails the step. The script's last native command succeeds on every good path, so the exit
+code is right, and `continue-on-error` with a time limit keeps `report` from turning a job red. `CREATE DATABASE` is unchanged with
+the variable unset. Quotes and spaces in the path, characters no file name holds, and Linux paths are handled. A retry follows only
+1807, which leaves no file. PC-F394's wait reads the one `UPDATE` that writes `SentUtc` with the state and the delivery flag, so it
+proves what the tests need, and its bound is its sibling's. No time limit was raised and no assertion was dropped.
+
 ### Responses
+
+- **R1-1: fixed, the browser suite's host included.** `AcmeMigrator` creates the databases ahead when the variable is set. Three
+  tests opt out: the migration from an empty server, the collation one, and the provisioning one that asserts the new database's
+  collation. The comparison test is described above. The host's part came out small: one function and a tested module, away from
+  what PC-FB65 changes. The sighting table is in the notes, updated. `package.json`'s `test` line will conflict with PC-FB63's,
+  which adds a file to the same list: keep both.
+- **R1-2: done, and #111 stays open.** The assertions are unchanged. The test attaches what was lost, what was asked for, by whom,
+  and what answered; seen in the output of a run made to fail. The HTTP cache is not the cause: with a route installed it does
+  not answer. The notes give the experiment, and no longer call the item fixed.
+- **R1-3: fixed.** The error logs are read first, without the server. The rest is in a `try` that ends in a warning. `report` also
+  says when there is no trace, where it would have printed zero creations.
+- **R1-4: fixed, all four statements.** Deviation 3 is gone with the comment it was about.
+- **R1-5: fixed.** Whether there is an instance to delete is read from its `master.mdf`, in the account's own folder and on D:. A
+  file that is still there after the delete fails the step. The `create` branch is gone, since `start` makes a missing automatic
+  instance, as every job of the last run showed. The comment says that neither the exit code nor the list tells anything.
+- **R1-6: fixed.** The guard also requires `RUNNER_ENVIRONMENT` to be `github-hosted`.
+- **R1-7: fixed.** The same count finds two files before the drop.
+- **R1-8: fixed.** The three classes are in the notes.

@@ -176,8 +176,9 @@ jobs:
         with:
           global-json-file: global.json
       # The instance and the databases the test fixtures create go to D:, since file operations on a
-      # runner's C: drive at times stall for minutes. The step fails when a file is not there
-      # (eng/localdb/README.md, which also says which databases stay on C:).
+      # runner's C: drive at times stall for minutes. The step fails when a file is not there, but on
+      # a runner with no D: drive it only warns, and everything stays on C: (eng/localdb/README.md,
+      # which also says which databases stay on C: in any case).
       - name: Start LocalDB
         shell: pwsh
         run: ./eng/localdb/localdb.ps1 start

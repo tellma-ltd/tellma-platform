@@ -13,8 +13,9 @@
 
 .PARAMETER Action
     start   Installs LocalDB when the runner's image lacks it, makes the instance on D: and starts it,
-            and fails when a file is not there. It deletes an instance made earlier and changes a
-            setting of the account, so it refuses to run anywhere but on a GitHub runner.
+            and fails when a file is not there. On a machine with no D: drive it only warns, and every
+            file stays on C:. It deletes an instance made earlier and changes a setting of the account,
+            so it refuses to run anywhere but on a runner that GitHub hosts.
     warm    Starts the instance again, which stops itself after a few idle minutes, and waits until it
             answers a query.
     report  Prints where the files are, the longest database creations and the file operations the
@@ -43,7 +44,8 @@ $Root = $Moved ? 'D:\localdb' : "$env:SystemDrive\localdb"
 # The account's local application data as LocalDB sees it, the instance's own folder under it, and the
 # folder for the databases the test fixtures create.
 $LocalAppData = $Moved ? "$Root\AppData\Local" : $env:LOCALAPPDATA
-$InstanceFolder = "$LocalAppData\Microsoft\Microsoft SQL Server Local DB\Instances\$Instance"
+$InstancePath = "Microsoft\Microsoft SQL Server Local DB\Instances\$Instance"
+$InstanceFolder = "$LocalAppData\$InstancePath"
 $DatabaseFolder = "$Root\databases"
 
 # --- The tools ---
@@ -90,12 +92,22 @@ function Show-Permissions([string[]] $Paths) {
 
 # --- The instance ---
 
-# Whether the instance exists.
-function Test-Instance {
-    return [bool] (sqllocaldb info | Where-Object { $_.Trim() -eq $Instance })
+# Deletes the instance that the image came with or an earlier `start` made: an instance keeps the folder
+# it was made in, and the next start of a missing one makes it again. sqllocaldb exits 0 when it fails,
+# and it lists the automatic instance even when none was ever made, so only the instance's files tell.
+function Remove-Instance {
+    $folders = "$env:LOCALAPPDATA\$InstancePath", $InstanceFolder | Select-Object -Unique
+    if (-not ($folders | Where-Object { Test-Path -LiteralPath "$_\master.mdf" })) { return }
+    Invoke-Tool sqllocaldb @('stop', $Instance, '-k') | Write-Host
+    Invoke-Tool sqllocaldb @('delete', $Instance) | Write-Host
+    foreach ($folder in $folders) {
+        if (Test-Path -LiteralPath "$folder\master.mdf") { throw "LocalDB did not delete the instance in $folder." }
+    }
 }
 
-# Starts the instance and waits until it answers, since its first logins can fail while it warms up.
+# Starts the instance, which makes it where there is none, and waits until it answers, since its first
+# logins can fail while it warms up. A start that fails prints why, and whatever it exits with only the
+# query tells whether the server is there.
 # An instance that does not start or never answers leaves the end of its own log, and the permissions
 # of its files, in the step's.
 function Start-Instance {
@@ -120,9 +132,9 @@ function Start-Instance {
 # which Windows looks up in this value of the registry. LOCALAPPDATA and USERPROFILE stay as they are,
 # so the tools that read those find their caches.
 #
-# LocalDB runs the server without the rights that the account has only as an administrator, and what
-# those rights are to a new folder on D: can differ between runners. So the account itself is given
-# every right to the root, by its SID, before anything is made in it.
+# LocalDB runs the server without the rights that the account has only as an administrator, and a new
+# folder on D: gives the right to change its files to administrators only. So the account itself is
+# given every right to the root, by its SID, before anything is made in it.
 function Set-Folders {
     Show-Permissions 'D:\', $Root
     $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -146,24 +158,18 @@ function Get-StrayFile {
 
 switch ($Action) {
     'start' {
-        if ($env:GITHUB_ACTIONS -ne 'true') {
-            throw 'This action deletes the LocalDB instance and changes the account''s settings, so it runs only on a GitHub runner.'
+        # A self-hosted runner, a developer's machine perhaps, sets GITHUB_ACTIONS as well.
+        if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+            throw 'This action deletes the LocalDB instance and changes the account''s settings, so it runs only on a runner that GitHub hosts.'
         }
 
         Install-Tools
         New-Item -ItemType Directory -Force $Root | Out-Null
         if ($Moved) {
-            # An instance keeps the folder it was made in, so one the image came with is made again.
-            if (Test-Instance) {
-                Invoke-Tool sqllocaldb @('stop', $Instance, '-k') | Write-Host
-                Invoke-Tool sqllocaldb @('delete', $Instance) | Write-Host
-            }
+            Remove-Instance
             Set-Folders
         } else {
             Write-Host "::warning title=LocalDB not moved::This runner has no D: drive, so LocalDB's files stay on $env:SystemDrive, where file operations can stall."
-        }
-        if (-not (Test-Instance)) {
-            Invoke-Tool sqllocaldb @('create', $Instance) | Write-Host
         }
         Start-Instance
 
@@ -195,11 +201,25 @@ ALTER EVENT SESSION [database_creations] ON SERVER STATE = START;
     'warm' { Start-Instance }
 
     'report' {
-        Start-Instance
-        Get-StrayFile | Out-Null
+        # --- What the server itself reported of file operations over 15 seconds, naming the file. The
+        # step is there for these, so they come first: reading them needs no running server ---
+        $logs = @(Get-ChildItem "$InstanceFolder\error*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
+        if ($logs) {
+            $slow = @($logs | Get-Content | Where-Object { $_ -match 'I/O requests taking longer than' })
+            Write-Host "$($slow.Count) reports of file operations over 15 seconds$($slow ? ':' : '.')"
+            $slow | ForEach-Object { Write-Host "  $_" }
+        } else {
+            Write-Host "::warning title=No LocalDB error log::There is no error log in $InstanceFolder."
+        }
 
-        # --- The creations: how many, how many named their files, the median, then the ten longest ---
-        $creations = @(Invoke-Sql @"
+        # --- What only the server can tell. It may not start, or `start` may have set up no trace ---
+        try {
+            Start-Instance
+            Get-StrayFile | Out-Null
+
+            # --- The creations: how many, how many named their files, the median, then the ten longest ---
+            if (-not (Test-Path "$Root\creations*.xel")) { throw "There is no trace of the database creations in $Root." }
+            $creations = @(Invoke-Sql @"
 SELECT CONVERT(char(19), x.[timestamp_utc], 126), e.[data].value('(event/data[@name=''duration'']/value)[1]', 'bigint') / 1000,
     e.[data].value('(event/data[@name=''result'']/text)[1]', 'nvarchar(20)'), IIF(t.[batch] LIKE N'%FILENAME = N''$Root\%', 'named', 'default'), LEFT(REPLACE(REPLACE(t.[batch], CHAR(13), ' '), CHAR(10), ' '), 80)
 FROM [sys].[fn_xe_file_target_read_file](N'$Root\creations*.xel', NULL, NULL, NULL) AS x
@@ -207,15 +227,13 @@ CROSS APPLY (SELECT CAST(x.[event_data] AS xml)) AS e ([data])
 CROSS APPLY (SELECT e.[data].value('(event/data[@name=''batch_text'']/value)[1]', 'nvarchar(max)')) AS t ([batch])
 ORDER BY 2 DESC;
 "@)
-        foreach ($place in 'named', 'default') {
-            $those = @($creations | Where-Object { ($_ -split '\|')[3] -eq $place })
-            Write-Host "$($those.Count) database creations $($place -eq 'named' ? "in $DatabaseFolder" : 'in the server''s default folder')$($those ? ", half of them within $(($those[[Math]::Floor($those.Count / 2)] -split '\|')[1]) ms. The longest (end in UTC, ms, result, files, statement):" : '.')"
-            $those | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
+            foreach ($place in 'named', 'default') {
+                $those = @($creations | Where-Object { ($_ -split '\|')[3] -eq $place })
+                Write-Host "$($those.Count) database creations $($place -eq 'named' ? "in $DatabaseFolder" : 'in the server''s default folder')$($those ? ", half of them within $(($those[[Math]::Floor($those.Count / 2)] -split '\|')[1]) ms. The longest (end in UTC, ms, result, files, statement):" : '.')"
+                $those | Select-Object -First 10 | ForEach-Object { Write-Host "  $_" }
+            }
+        } catch {
+            Write-Host "::warning title=LocalDB report incomplete::$("$_" -replace '\s+', ' ')"
         }
-
-        # --- What the server itself reported of file operations over 15 seconds, naming the file ---
-        $slow = @(Get-ChildItem "$InstanceFolder\error*.log" | Sort-Object LastWriteTime | Get-Content | Where-Object { $_ -match 'I/O requests taking longer than' })
-        Write-Host "$($slow.Count) reports of file operations over 15 seconds$($slow ? ':' : '.')"
-        $slow | ForEach-Object { Write-Host "  $_" }
     }
 }

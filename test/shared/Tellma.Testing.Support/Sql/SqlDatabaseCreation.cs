@@ -45,6 +45,31 @@ namespace Tellma.Testing.Support.Sql
             return CreateAsync(masterConnectionString, database, collation, CreateDatabaseRetry.Default, WriteToTestOutput, cancellationToken);
         }
 
+        /// <summary>
+        ///     Creates a database in the platform collation with its files in a given folder, whatever
+        ///     <see cref="FolderVariable" /> says, retrying a <c>model</c> lock under
+        ///     <see cref="CreateDatabaseRetry.Default" />.
+        /// </summary>
+        /// <param name="masterConnectionString">A connection string to the server's <c>master</c> database.</param>
+        /// <param name="database">The new database's exact name; the caller drops it.</param>
+        /// <param name="folder">The files' folder on the server's machine, which exists.</param>
+        /// <param name="cancellationToken">Cancels the creation and the waits between runs.</param>
+        /// <returns>A task that completes when the database exists.</returns>
+        /// <exception cref="ArgumentException">The connection string, the name or the folder is blank.</exception>
+        public static Task CreateInFolderAsync(
+            string masterConnectionString, string database, string folder, CancellationToken cancellationToken = default)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(masterConnectionString);
+            ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+            return RunCreationAsync(
+                masterConnectionString,
+                database,
+                CreateStatement(database, DatabaseCollations.Platform, folder),
+                CreateDatabaseRetry.Default,
+                WriteToTestOutput,
+                cancellationToken);
+        }
+
         /// <summary>Creates a database under a given policy, logging each retry to a given sink.</summary>
         /// <param name="masterConnectionString">A connection string to the server's <c>master</c> database.</param>
         /// <param name="database">The new database's exact name; the caller drops it.</param>
@@ -67,11 +92,7 @@ namespace Tellma.Testing.Support.Sql
             ArgumentNullException.ThrowIfNull(log);
 
             string statement = CreateStatement(database, collation, Environment.GetEnvironmentVariable(FolderVariable));
-            return retry.RunAsync(
-                token => ExecuteAsync(masterConnectionString, [statement], token),
-                $"CREATE DATABASE {Quote(database)}",
-                log,
-                cancellationToken);
+            return RunCreationAsync(masterConnectionString, database, statement, retry, log, cancellationToken);
         }
 
         /// <summary>
@@ -128,6 +149,29 @@ namespace Tellma.Testing.Support.Sql
             return collation.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_')
                 ? $"CREATE DATABASE {Quote(database)}{Files(database, folder)} COLLATE {collation};"
                 : throw new ArgumentException("A collation name holds only ASCII letters, digits and underscores.", nameof(collation));
+        }
+
+        /// <summary>Runs a creation statement in the server's <c>master</c> under a given policy.</summary>
+        /// <param name="masterConnectionString">A connection string to the server's <c>master</c> database.</param>
+        /// <param name="database">The new database's exact name, for the log.</param>
+        /// <param name="statement">The creation statement.</param>
+        /// <param name="retry">When a failed creation runs again.</param>
+        /// <param name="log">Receives one line per retry and one on giving up.</param>
+        /// <param name="cancellationToken">Cancels the creation and the waits between runs.</param>
+        /// <returns>A task that completes when the database exists.</returns>
+        private static Task RunCreationAsync(
+            string masterConnectionString,
+            string database,
+            string statement,
+            CreateDatabaseRetry retry,
+            Action<string> log,
+            CancellationToken cancellationToken)
+        {
+            return retry.RunAsync(
+                token => ExecuteAsync(masterConnectionString, [statement], token),
+                $"CREATE DATABASE {Quote(database)}",
+                log,
+                cancellationToken);
         }
 
         /// <summary>The clause that names a new database's two files, or nothing without a folder.</summary>

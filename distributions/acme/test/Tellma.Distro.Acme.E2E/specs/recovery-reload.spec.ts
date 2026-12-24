@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import type { Page, Route } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
@@ -262,7 +262,7 @@ test.describe('the recovery reload', () => {
   test("reloads once when the update service's entry point is lost with a page's chunks, while a probe past the worker reaches the server", async ({
     page,
     cast,
-  }) => {
+  }, testInfo) => {
     await signInAs(page, cast.admin);
     await warmUp(page, '/tenants');
     await warmUp(page, '/1');
@@ -297,17 +297,45 @@ test.describe('the recovery reload', () => {
         failing = navigations < 2;
       }
     });
-    await page.goto(STUDIO, { waitUntil: 'commit' });
+    // --- How each lost file was asked for: by the page or by the worker, and what answered ---
+    const lost = new Set([...dropped.onDemand, ...dropped.updates]);
+    const answers: string[] = [];
+    const record = (request: Request, answer: string) => {
+      const path = new URL(request.url()).pathname;
+      if (lost.has(path)) {
+        answers.push(
+          `${navigations} ${request.serviceWorker() ? 'worker' : 'page'} ${path}: ${answer}`,
+        );
+      }
+    };
+    page.context().on('response', (response) => {
+      record(
+        response.request(),
+        `${response.status()}${response.fromServiceWorker() ? ' from the worker' : ''}`,
+      );
+    });
+    page.context().on('requestfailed', (request) => {
+      record(request, request.failure()?.errorText ?? 'failed');
+    });
+    try {
+      await page.goto(STUDIO, { waitUntil: 'commit' });
 
-    // --- One reload, which lands on the studio, its picker drawn ---
-    await expect(picker.first()).toBeVisible();
-    expect(navigations).toBe(2);
-    // This reload depends on two losses, named rather than counted, since the page may ask for a lost file
-    // more than once: the update service's entry point, and a chunk of the page. Which on-demand chunks
-    // the page asks for is its own affair.
-    expect(aborted).toContain(dropped.updates[0]);
-    expect(aborted.filter((path) => dropped.onDemand.includes(path))).not.toHaveLength(0);
-    await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+      // --- One reload, which lands on the studio, its picker drawn ---
+      await expect(picker.first()).toBeVisible();
+      expect(navigations).toBe(2);
+      // This reload depends on two losses, named rather than counted, since the page may ask for a lost file
+      // more than once: the update service's entry point, and a chunk of the page. Which on-demand chunks
+      // the page asks for is its own affair.
+      expect(aborted).toContain(dropped.updates[0]);
+      expect(aborted.filter((path) => dropped.onDemand.includes(path))).not.toHaveLength(0);
+      await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+    } finally {
+      // Whichever expectation failed, the report then tells which files were lost and which were asked for.
+      await testInfo.attach('lost-chunks', {
+        body: JSON.stringify({ aborted, dropped, navigations, answers }, null, 1),
+        contentType: 'text/plain',
+      });
+    }
   });
 
   test('reloads once when the code of one panel is lost on a page that loaded, whose place would stay empty', async ({
