@@ -107,3 +107,16 @@ branch holds neither yet.
 Not edited: 0024 §12 names no override of a time budget, so it does not say that one is without effect on CI. For the browser
 suites it would be untrue: `TM_PERF_MULTIPLIER` replaces the CI multiplier wherever it is set, CI included
 (`distributions/acme/test/Tellma.Distro.Acme.E2E/support/acme.ts`). No workflow sets it.
+
+## The last part: PC-FB65
+
+Checked against PC-FB65's final code, `34d282ad3`, which this branch does not hold yet.
+
+| # | Spec and section | What it says | Checked in |
+|---|---|---|---|
+| 62 | 0025 §9.4, the table | The hidden flush does not follow a `pagehide` that sent every key | `client/projects/core/tellma-core/src/state/prefs/tm-preferences.ts` (the constructor's listeners) |
+| 63 | 0025 §9.4, On `pagehide` | What the hidden flush after it does, and what a page that lives on does. A key over the cap is left out of the call, not dropped: it stays dirty | the same file (`#pagehide`, `#due`, `#fire`) |
+| 64 | 0025's test table, Preferences | The new cases | `tm-preferences.spec.ts` beside it |
+
+Not edited: no spec lists the browser suite's own tenants (9 to 15) or their testers. 0011 §5.7 and 0018 §6.3 name tenants 1 and
+2, which are all that the seed provisions, and the list of principals in 0018 §6.3 says that the seed owns the full one.
