@@ -796,14 +796,15 @@ public interface ITenantRegistry                            // singleton; snapsh
   effect immediately on the instance that
   received it and within one interval fleet-wide; a catalog outage never becomes a permanently
   ignored suspension.
-- **The one exception: renewing a held lease.** Beyond `MaxStaleness`, spec 0020's worker may still use a
-  tenant's last-known entry to renew a job lease it already holds, so a longer catalog outage does not let
-  a running job start twice elsewhere. The exception lasts `Tellma:Catalog:LeaseRenewalGrace` past the end
+- **The one exception: a held job lease.** Beyond `MaxStaleness`, spec 0020's worker may still use a
+  tenant's last-known entry for a job lease it already holds: to renew it, and to record that its job
+  ended. So a longer catalog outage neither lets a running job start twice elsewhere nor repeats what an
+  ended one committed. The exception lasts `Tellma:Catalog:LeaseRenewalGrace` past the end
   of `MaxStaleness` (default `00:15:00`, at most an hour, zero for never). It holds only while the entry is
-  `Active` or `ReadOnly` and its location is the one the lease was claimed in, and it sends the renewal
-  statement alone. A tenant whose state or location this instance wrote is withheld from it until a reload
+  `Active` or `ReadOnly` and its location is the one the lease was claimed in, and it sends one of those two
+  statements alone (spec 0020 §5.2). A tenant whose state or location this instance wrote is withheld from it until a reload
   that began after the write is published, whatever the snapshot's age. Every request, scope, claim, poll,
-  completion and other connection keeps the `503 catalog-unavailable` refusal. Both bounds are measured on
+  other write of a completion and other connection keeps the `503 catalog-unavailable` refusal. Both bounds are measured on
   the monotonic clock, from the snapshot's last confirmation.
 - **Id buffers follow the location.** The process's buffers of reserved ids (spec 0012 §7) are keyed by
   tenant, server and database, so a relocation or a cut-over never hands out ids reserved in another

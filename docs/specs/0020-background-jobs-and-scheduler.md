@@ -204,7 +204,7 @@ this spec and the delivery enqueue of spec 0021 §3.3 (§4.1), never through `ID
 | `ProgressPercent` | `tinyint` | yes | `CK_Jobs_Progress (ProgressPercent <= 100)` | |
 | `ProgressKey` | `nvarchar(64)` | yes | | the last progress message's resource key (§3.3) |
 | `ProgressArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
-| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations`, `Jobs.InterruptionsExhausted`, `Jobs.CommittedResultLost`, `Jobs.PartialFailure` (§3.4, §3.8), a handler's code or a validation code |
+| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations`, `Jobs.InterruptionsExhausted`, `Jobs.CommittedResultLost`, `Jobs.PartialFailure`, `Jobs.CommitUnknown` (§3.4, §3.8), a handler's code or a validation code |
 | `ErrorArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
 | `ErrorTraceId` | `varchar(32)` | yes | | the W3C trace id of the activity that recorded the error (§3.4) |
 | `PendingConfirmationsJson` | `nvarchar(max)` | yes | `CK_Jobs_PendingConfirmations ((Status = 'PendingConfirmation' AND PendingConfirmationsJson IS NOT NULL) OR (Status <> 'PendingConfirmation' AND PendingConfirmationsJson IS NULL))` | the warnings awaiting confirmation (§3.8) |
@@ -499,15 +499,20 @@ Evaluated by the worker per item after `Execute` returns or throws, in this orde
 1. When any item's `CancellationReason` is `LeaseLost`, the completion is not executed (the fence
    would reject it) and every outcome is discarded, marked ones included.
 2. A marked item keeps its explicit outcome.
-3. When `Execute` threw `CommittedResultLostException` or `PartialFailureException` (spec 0015
-   §14.1), an action it ran is known to have committed, but its result was lost, or it did only part
-   of its work. Every unmarked item is `Failed` and is never retried automatically. This wins over a
-   requested cancel and over a host stop, because the action did commit.
+3. When `Execute` threw `CommittedResultLostException`, `PartialFailureException` or a
+   `DependencyUnavailableException` whose `IsCommitUnknown` is true (spec 0015 §14.1), an action it ran
+   committed, but its result was lost, or it did only part of its work; or a write it ran may have
+   committed. Every unmarked item is `Failed` and is never retried automatically. This wins over a
+   requested cancel and over a host stop, because a new run could repeat what committed.
    - A lost result records `Jobs.CommittedResultLost`.
    - A partial failure records the exception's own code, or `Jobs.PartialFailure` for the platform's
      own `partial-failure`. Its arguments are `{ count, failed, results }`: how many rows failed or
      were not attempted, their ids, and the results of the others. What does not fit the column is
      left out: first `failed`, else `results`, else both.
+   - An unknown commit records `Jobs.CommitUnknown`, whose text asks the reader to check the records
+     before running the job again. A background import (spec 0019) is not failed by one: its checkpoint
+     commits with each chunk, and only a chunk that inserts nothing can end this way, so it retries and
+     goes on from its checkpoint.
 4. An unmarked item whose reason is `CancelRequested` is `Cancelled` (`Jobs.Cancelled`), however
    `Execute` ended.
 5. Every other unmarked item follows how `Execute` ended:
@@ -828,8 +833,18 @@ WHERE [j].[Status] = 'Running';
   final one included, still uses the tenant's last-known entry, within the further bounded period of
   spec 0011 §3.4, so a longer catalog outage does not let a running job start twice elsewhere. It
   runs on the database the lease was claimed in and under its existing token. A known suspension or
-  relocation, or the end of the period, stops the renewals and the lease lapses. No claim, poll or
-  completion uses this exception, and a renewal made this way raises no `job.changed`.
+  relocation, or the end of the period, stops the renewals and the lease lapses. No claim or poll uses
+  this exception, and a renewal made this way raises no `job.changed`.
+- **A job that ends on a stale registry.** A completion refused with `catalog-unavailable` is answered
+  the same way: within that period, on the lease's own database and under its token, the worker sends the
+  completion statement alone. It sends no notification, no `job.changed` and nothing the handler
+  composed. It records only outcomes that end a job:
+  - Nothing of the handler is lost with the completion: the item's `Succeeded`, `Failed` or `Cancelled`.
+  - The handler appended statements or enlisted writes, which are lost: an item whose action committed
+    or may have (§3.4 rule 3) keeps its failure, and a requested cancel is recorded. Any other item runs
+    again, unless an action that changes data committed during the invocation. Then an item that succeeded
+    is `Failed` with `Jobs.CommittedResultLost`, and one that failed keeps its error.
+  - An item to run again records nothing, and its lease lapses.
 - A row whose `CancelRequestedAt` is not null cancels that item's token with reason
   `CancelRequested`.
 - Progress rows that were carried are cleared from the buffer; `job.changed { jobId }` is published
@@ -959,7 +974,7 @@ Failure handling:
   executing a fresh completion batch that carries only the completion statement with every item
   `Interrupted` (§3.4); the handler's statements and enlisted groups are discarded and the work
   re-runs under the new permissions, with no attempt spent. Three kinds of item are the exception:
-  one whose action committed, with its result lost or in part, stays `Failed` with its code (§3.4
+  one whose action committed or may have, stays `Failed` with its code (§3.4
   rule 3); one whose cancel was requested is `Cancelled`; and one the handler had neither marked nor
   touched when the host stopped or its token was cancelled is `Released`. A `50401`
   re-check (`TenantNotFoundException`: the run-as user was deactivated during the run) takes the
@@ -973,8 +988,10 @@ Failure handling:
   statement and the worker's notifications (§10), every item mapped by §3.4's rules for an exception
   from `Execute`: a `ValidationException` fails every item at once with its first error's code and
   arguments; anything else is `Retry` with `Jobs.Internal`, under the backoff of §5.5. An item whose
-  action committed keeps its failure here too (§3.4 rule 3). Should that batch fail too, the lease is
-  left to lapse.
+  action committed, or may have, keeps its failure here too (§3.4 rule 3). Should that batch fail too, the
+  lease is left to lapse.
+- A completion refused because the registry is stale beyond its bound takes the path of §5.2, the fresh
+  batch of either case above included.
 
 ## 6. The worker
 
@@ -2155,7 +2172,8 @@ completion interrupting every item with the handler's statements discarded (§5.
 `Interrupted` un-counting, `Interrupted` keeping the checkpoint and incrementing `Interruptions`, a
 crash still counting, and `retry` and `resume` resetting both counts; renewals continuing on a stale
 registry entry within its bound, on the claimed database alone, and ending at a known suspension or
-relocation (§5.2); a resumed item reading the checkpoint its claim returned; the completions without
+relocation, and a job that ends then recorded as ended, or run again when its own writes were lost and no
+action committed (§5.2); an unknown commit failing the job at once (§3.4); a resumed item reading the checkpoint its claim returned; the completions without
 a handler of §5.4 (`Jobs.AttemptsExhausted` for a row past its last attempt, `Jobs.Cancelled` for a
 re-claimed row with `CancelRequestedAt` set, `Jobs.EntityMissing`, `Jobs.UserInactive`); the gap
 hold with per-requester counts, the heartbeat throttle and the stamp last; the retired-key cancel (a
