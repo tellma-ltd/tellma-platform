@@ -250,40 +250,42 @@ ARCHITECTURE.md already says that translations load with their features; nothing
 
 ## Sizes
 
-KB, gzip. No limit was raised. `initialJs` does not warn.
+KB, gzip. No limit was raised. `initialJs` does not warn. "Before" is `platform-core` before this batch; "After" is this
+branch with PC-FB60, PC-FB61 and PC-FB62 merged, so it holds their changes too. `@tellma/core/reports` is exactly at its
+20.5.
 
 | Acme Release | Before | After | Limit |
 |---|---:|---:|---:|
-| `initialJs` | 243.90 | 243.88 | 244 warns, 260 fails |
-| `searchRoute` | 121.81 | 121.74 | 122 |
-| `detailsRoute` | 86.18 | 86.12 | 94.5 |
-| `corePrimaryFirstFrame` | 56.48 | 56.47 | 56.5 |
+| `initialJs` | 243.90 | 243.76 | 244 warns, 260 fails |
+| `searchRoute` | 121.81 | 121.77 | 122 |
+| `detailsRoute` | 86.18 | 86.17 | 94.5 |
+| `corePrimaryFirstFrame` | 56.48 | 56.34 | 56.5 |
 | `bootScript` | 3.45 | 3.45 | 3.55 |
 
 | Package entry points and chunks that moved | Before | After | Limit |
 |---|---:|---:|---:|
-| `@tellma/core` | 57.83 | 57.90 | 58 |
-| `@tellma/core (cap, gzip 9)` | 57.73 | 57.79 | 58 |
+| `@tellma/core` | 57.83 | 57.91 | 58 |
+| `@tellma/core (cap, gzip 9)` | 57.73 | 57.80 | 58 |
 | `@tellma/core (tm-zone-check chunk)` | 2.49 | 2.48 | 2.5 |
 | `@tellma/core (tm-zone-doc chunk)` | 0.61 | 0.60 | 1 |
 | `@tellma/core (tm-json-text-rules chunk)` | 0.29 | 0.34 | 0.5 |
-| `@tellma/core (tm-core-entity-parts chunk)` | 2.10 | 2.08 | 2.5 |
-| `@tellma/core (tm-feature-tables chunk)` | new | 0.84 | 1 |
-| `@tellma/core/admin` | 32.16 | 32.19 | 32.5 |
-| `@tellma/core/admin (tm-role-members chunk)` | 3.74 | 3.75 | 4 |
+| `@tellma/core (tm-core-entity-parts chunk)` | 2.10 | 2.07 | 2.5 |
+| `@tellma/core (tm-feature-tables chunk)` | new | 0.99 | 1 |
+| `@tellma/core/admin` | 32.16 | 32.21 | 32.5 |
+| `@tellma/core/admin (tm-role-members chunk)` | 3.74 | 3.74 | 4 |
 | `@tellma/core/admin (tm-user-preferences-dialog chunk)` | 3.37 | 3.39 | 3.5 |
-| `@tellma/core/admin (tm-export-details chunk)` | 2.18 | 2.19 | 3 |
-| `@tellma/core/attention` | 6.10 | 6.12 | 6.5 |
-| `@tellma/core/dashboards (tm-dashboard-page chunk)` | 7.29 | 7.31 | 15 |
-| `@tellma/core/dashboards (tm-report-widget chunk)` | 2.90 | 2.92 | 3.1 |
-| `@tellma/core/dashboards (tm-dashboard-editor chunk)` | 12.15 | 12.16 | 12.2 |
+| `@tellma/core/admin (tm-export-details chunk)` | 2.18 | 2.18 | 3 |
+| `@tellma/core/attention` | 6.10 | 6.16 | 6.5 |
+| `@tellma/core/dashboards (tm-dashboard-page chunk)` | 7.29 | 7.14 | 15 |
+| `@tellma/core/dashboards (tm-report-widget chunk)` | 2.90 | 2.74 | 3.1 |
+| `@tellma/core/dashboards (tm-dashboard-editor chunk)` | 12.15 | 12.17 | 12.2 |
 | `@tellma/core/entity-editing` | 13.41 | 13.43 | 13.5 |
 | `@tellma/core/report-studio (tm-studio-definition chunk)` | 11.11 | 11.14 | 11.15 |
 | `@tellma/core/search` | 32.03 | 32.05 | 32.5 |
-| `@tellma/core/search (tm-search-export-run chunk)` | 1.36 | 1.37 | 1.5 |
+| `@tellma/core/search (tm-search-export-run chunk)` | 1.36 | 1.36 | 1.5 |
 | `@tellma/locale-ar` | 0.53 | 0.54 | 0.55 |
 | `@tellma/locale-ar/admin-strings` | 5.49 | 5.43 | 5.5 |
-| `@tellma/locale-ar/dashboards-strings` | 0.99 | 0.98 | 1 |
+| `@tellma/locale-ar/dashboards-strings` | 0.99 | 0.97 | 1 |
 | `@tellma/locale-ar/shell-strings` | 2.52 | 2.65 | 3 |
 | `@tellma/locale-ar/studio-strings` | 3.01 | 3.00 | 3.05 |
 
@@ -292,38 +294,44 @@ that show before their feature loads.
 
 ## Checks
 
-On this branch's last code, merged with `platform-core` 197b0c5b6, one step after another:
+After review 1, on this branch's last code, with `platform-core` 197b0c5b6 and `pc/PC-FB60` 7752efff9 merged:
 
 | Check | Result |
 |---|---|
 | `pnpm run lint`, `typecheck`, `typecheck:emitted`, `build`, `size:check`, `api:check` | exit 0 each |
-| `pnpm run lint:test`, which holds `core-tools`' tests and the fixture's real build | 633 passed, before the last fix (the texts already on the device); its feature guard and `output.spec.ts` again after it |
-| Unit tests, once in full: `core` 5,480, Acme client 42 | passed |
-| Unit tests, `locale-ar` 14 | passed, before the last fix, which touches no file of it |
-| Acme Release publish with its budgets | 0 errors, 0 warnings |
+| `pnpm run lint:test`, which holds `core-tools`' tests, the feature guard and the fixture's real build | 646 passed |
+| Unit tests, once in full: `core` 5,569, `locale-ar` 14, Acme client 55 | passed |
+| Acme Release publish with its budgets | exit 0, no budget warning |
 | The browser suite's own `test`, `typecheck`, `lint` | exit 0 |
-| Browser, EN and AR, `TELLMA_E2E_SQL=container`, the published host, two workers | 204 of 207 passed |
+| Browser, EN and AR, the published host, two workers: the launch, language, offline, recovery and customer page specs | 119 of 122 passed; see below |
+| Browser, EN and AR: `warm-launch`, `details-*`, `layout-shift`, `support-dialog` | 124 passed |
+| Browser, Firefox and WebKit: the `@cross-engine` tests of `launch` and `warm-launch` | 4 passed |
 
-The browser specs: `launch`, `warm-launch`, `recovery-reload`, `session`, `language-errors`, `entity-language-switch`,
-`tenant-languages`, `store-boot`, `service-worker`, `prefs-apply`, `rtl-boot`, `chunk-retry`, `cold-deep-link`,
-`layout-shift`, `launcher`, `pins`, `support-dialog` and the `feedback` specs of the shell, routes, search, details,
-reports, dashboards and administration. The offline launch is in `warm-launch.spec.ts`.
+The browser specs of the first of those runs: `launch`, `warm-launch`, `language-errors`, `entity-language-switch`,
+`tenant-languages`, `service-worker`, `cold-deep-link`, `chunk-retry` and `recovery-reload`. The offline launch is in
+`warm-launch.spec.ts`.
 
-**What failed.**
+**What failed, in the first of those runs.**
 
-- Three warm launches went over one second in that run: Language & region in English (1,055 ms), the reports page
-  (1,201) and a dashboard (1,034) in Arabic. All three passed alone, with one worker.
-- `nightly.spec.ts`, alone: the cold launch passed with its compression check, and the app is installable. The warm gate
-  with the CPU 4 times slower failed: 2,497 ms against 500. This machine under load cannot meet that bound, and the build
-  before my changes takes as long (the pairings above). CI's nightly decides it.
-- `language-errors.spec.ts`, "language-switch: no request, and under 100 ms", failed twice in Arabic in earlier runs, on
-  a `client/sync` in the measured window, and passed in the last full run. The test races the hub's catch-up sync after
-  a relaunch, which lands 1.3 to 2.3 s after the navigation; the measured window is about 0.3 s, inside that. The old
-  build does the same: it failed 1 of 10, with the sync in the window in 3 of 10. I left the test as it is, since it is
-  not this batch's; it should wait for that sync before it measures.
+- Two warm launches took over one second: a search page in English (1,130 ms) and My settings in Arabic (1,064 ms). Both
+  passed in the second run, and in a third of `warm-launch.spec.ts` alone with one worker (40 passed). They are times,
+  on a machine that other work shares.
+- `chunk-retry.spec.ts`, "says why Cancel can't ask over an edit…", in Arabic: the details page's title was not up within
+  5 s of a direct link, before the test's own part began. It then passed 10 times out of 10, so I could not find
+  the cause. If CI shows it again, look at it as a fault.
 
-**Not run.** The .NET tests (no .NET code changed). Firefox and WebKit. The other browser specs, among them the axe and
-keyboard ones, which the full gate runs. Linux.
+**Known from before review 1, and not repeated on this code.**
+
+- `nightly.spec.ts`: the cold launch passed with its compression check, and the app is installable. The warm gate with the
+  CPU 4 times slower failed, 2,497 ms against 500. This machine cannot meet that bound, and the build before my
+  changes takes as long. CI's nightly decides it.
+- `language-errors.spec.ts`, "language-switch: no request, and under 100 ms", failed twice in Arabic in earlier runs, on a
+  `client/sync` in the measured window, and passed in the last two. The build before my changes failed 1 of 10 the same
+  way. The test should wait for the hub's sync before it measures. I left it, since it is not this batch's.
+
+**Not run.** The .NET tests (no .NET code changed). The nightly's launch on this last code. The feedback specs of the
+shell and of the other features, which passed before review 1. The axe and keyboard specs outside the details page, which the
+full gate runs. Linux.
 
 ## What to examine hardest
 
@@ -511,7 +519,7 @@ prints the way to each missing one. Seen to fail for: the filters' and the panel
 **R1-6. Fixed.** The host logs the published host's folder and its assembly's build time, or that it builds the project. The nightly
 fails when it is given an app with no published host beside it.
 
-**R1-7. Fixed.** The test polls for the paint's entry, and is tagged `@cross-engine`.
+**R1-7. Fixed.** The test polls for the paint's entry, is tagged `@cross-engine`, and passes in Firefox and WebKit.
 
 **R1-8. Fixed.** "What the changes gave" claims English alone. The comments to post are below.
 
