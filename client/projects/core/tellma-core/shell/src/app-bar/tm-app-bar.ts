@@ -319,6 +319,8 @@ const MARKER_SUFFIXES: Readonly<Record<TmShellMarker, string>> = {
 
     button {
       position: relative;
+      /* Keeps the press layer's order inside the button, under the focused skip link. */
+      isolation: isolate;
       flex: none;
       padding: 0;
       border: 0;

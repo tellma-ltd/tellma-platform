@@ -321,10 +321,17 @@ export async function openSessionMenu(page: Page, lang: AcmeLanguage): Promise<L
     await expect(menu).toBeVisible();
   } catch (error) {
     if (error instanceof Error) {
-      error.message += `\n\n${await sessionPressReport(page).catch(() => 'The page did not answer.')}`;
+      // A page that stands still never answers, and the failure must not wait for it.
+      const silence = 'The page did not answer.';
+      const report = await Promise.race([
+        sessionPressReport(page).catch(() => silence),
+        new Promise<string>((resolve) => setTimeout(resolve, 3_000, silence)),
+      ]);
+      error.message += `\n\n${report}`;
     }
     throw error;
   }
+  await page.evaluate(() => (window as AcmePressWindow).__acmeSessionPress?.stop());
   return menu;
 }
 

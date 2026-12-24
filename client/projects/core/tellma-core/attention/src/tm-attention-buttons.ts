@@ -128,12 +128,18 @@ const SHORTCUTS: Readonly<Record<TmPanel, { readonly id: string; readonly keys: 
 
     /* Paint hover on the same full-height surface that receives pointer events.
        Isolation keeps this layer behind the icon and counter without escaping the button. */
-    button::before {
+    button::before,
+    button::after {
       position: absolute;
       z-index: -1;
       inset: var(--tm-app-bar-hit-inset, 0) 0;
       border-radius: inherit;
       content: '';
+    }
+
+    /* Lies over the contents and takes every press: a browser makes no click of one whose target leaves the page before the release, as the job ring may. */
+    button::after {
+      z-index: 1;
     }
 
     button:is(:hover, [aria-expanded='true'])::before {

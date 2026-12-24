@@ -227,6 +227,22 @@ describe("the bell's and the tray's panels", () => {
       expect(button('bell').getAttribute('aria-expanded')).toBe('false');
     });
 
+    it('open their panel for a press during which the job ring leaves', async () => {
+      // The design tokens, which give the ring its stroke.
+      onTestFinished(tmUseTokens());
+      const rig = await setUp();
+      await rig.put('inbox', inbox([job(1, 'Running', 0)]));
+      await tmSettle();
+      const ring = button('bell').querySelector('tm-progress-ring')!;
+
+      // On the ring's stroke, at its top; its middle is the icon's.
+      const lift = await tmPressAt(ring, 'mouse', 0.03);
+      await rig.put('inbox', inbox());
+      await tmSettleUntil(() => !ring.isConnected, 'the ring leaves');
+      await lift();
+      await tmSettleUntil(() => rig.attention.open() === 'bell', 'the panel opens');
+    });
+
     it("keep a feature's own icons through the arrivals, the buttons and both panels, which add only names the app lacks", async () => {
       const own = { inbox: [['path', { d: 'M1 1h22' }]], 'check-check': [['path', { d: 'M2 2h20' }]] } satisfies Record<string, TmIconSource>;
       const rig = await setUp({}, {}, [provideTellmaIcons(own)]);

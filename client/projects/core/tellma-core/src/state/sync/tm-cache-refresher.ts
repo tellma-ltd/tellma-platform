@@ -129,9 +129,10 @@ interface TmRun {
   readonly omit: Set<string>;
   /**
    * Each call's test that a sync is no longer needed; the run ends at the
-   * check when all pass. An adopted write drops the calls it answers.
+   * check when all pass. A hub event's test stands under its tag's name, so
+   * the tag's next event replaces it; any other call's stands under itself.
    */
-  needless: (() => boolean)[];
+  readonly needless: Map<unknown, () => boolean>;
   /** Settles once the run has synced, or ended without a sync. */
   done: Promise<void>;
 }
@@ -198,11 +199,12 @@ export class TmCacheRefresher {
   readonly #pending = new Map<number, TmRun>();
   /** Each tenant's own writes in flight, each settling once its result is adopted or it failed. */
   readonly #writes = new Map<number, Set<Promise<void>>>();
-  /**
-   * What will still report a tag this tab adopted from its own write: the
-   * trigger and the tag, a GUID, so no tenant or kind of tag is named.
-   */
-  readonly #own = new Set<string>();
+  /** How many results this tab has adopted, in any tenant. */
+  #adopted = 0;
+  /** How many own writes have started, in any tenant. */
+  #started = 0;
+  /** The latest-started own write that has ended, by its place among the started. */
+  #ended = 0;
   /** Each tenant's signal, aborted when the tab leaves the tenant or the page. */
   readonly #aborts = new Map<number, AbortController>();
   /** The jitter timers of hub events. */
@@ -274,7 +276,7 @@ export class TmCacheRefresher {
         const boundary = this.#boundary;
         if (partition === null || Number.isNaN(at)) {
           this.#boundary = null;
-        } else if (boundary === null || boundary.t !== partition.tenantId || boundary.until !== at) {
+        } else if (boundary?.t !== partition.tenantId || boundary.until !== at) {
           // A new boundary, with a 0-2 s jitter, so a browser's tabs and the
           // tenant's browsers do not sync in the same instant.
           this.#boundary = { t: partition.tenantId, until: at, due: at + Math.random() * 2_000, delay: BACKOFF_MS };
@@ -308,12 +310,9 @@ export class TmCacheRefresher {
     if (partition === null) {
       return;
     }
-    // An own write's header or event says nothing new (spec 0025 §5.3), even
-    // when it comes after a later write's result moved the held tag on. Each
-    // is passed over once: the tag in a later header is the current one.
-    const news = Object.entries(tags).filter(([, value]) => !this.#own.delete(trigger + value));
+    const reported = Object.entries(tags);
     // A list's new tag only replaces the tag the list is current under (spec 0025 §4.4).
-    const lists = news.filter(([name]) => name.startsWith(LIST));
+    const lists = reported.filter(([name]) => name.startsWith(LIST));
     if (lists.length > 0) {
       this.#locked(partition, () =>
         this.#store.ɵwrite(partition, {
@@ -328,9 +327,21 @@ export class TmCacheRefresher {
         }),
       );
     }
-    const wanted = this.#wanted(partition, news);
+    const wanted = this.#wanted(partition, reported);
     if (wanted.length > 0) {
-      void this.#join(partition, trigger, () => this.#wanted(partition, wanted).length === 0);
+      // Two overlapping writes each move a tag, and the server publishes each
+      // one's event right after its commit, so the last event's value is taken
+      // as the one to hold. A header is read whenever its response lands, and a
+      // settings event after a jitter of its own, so each of their values must
+      // be held.
+      const [name] = wanted[0]!;
+      void this.#join(
+        partition,
+        trigger,
+        () => this.#wanted(partition, wanted).length === 0,
+        undefined,
+        trigger === 'event' && name !== 'settings' ? name : undefined,
+      );
     }
   }
 
@@ -386,7 +397,7 @@ export class TmCacheRefresher {
       return Promise.resolve();
     }
     const access = docs.includes('access');
-    const lists = docs.filter((name) => name.startsWith(LIST)).map((name) => name.slice(LIST.length));
+    const lists = docs.filter((name) => name.startsWith(LIST));
     // What makes the call needless, tested inside the lock. A cold call
     // tests the documents themselves, since a sync another tab sent may hold
     // tags this tab's build cannot read (spec 0025 §2.4); a list's call
@@ -397,7 +408,7 @@ export class TmCacheRefresher {
         ? () => LAUNCH.every((name) => this.#read(partition, name) !== undefined)
         : () =>
             this.#sentSince(partition, requested) ||
-            (lists.length > 0 && lists.every((name) => this.#syncDoc(partition)?.entityTags[name] !== undefined));
+            (lists.length > 0 && lists.every((name) => this.#syncDoc(partition)?.entityTags[name.slice(LIST.length)] !== undefined));
     return this.#join(
       partition,
       trigger,
@@ -420,7 +431,6 @@ export class TmCacheRefresher {
       return;
     }
     const { settings, me, preferences, locale } = docs;
-    const tag = (locale ?? preferences)?.preferencesTag;
     const updates: Record<string, TmDocUpdate> = {};
     if (settings) {
       updates['settings'] = () => this.#doc(settings.data, settings.tag);
@@ -428,29 +438,28 @@ export class TmCacheRefresher {
     if (me || preferences || locale) {
       // The whole envelope, or the members a preferences or locale write changed.
       updates['me'] = (current) => {
-        let next = me ?? (current?.data as TmMeResult | undefined);
-        if (next === undefined) {
-          return undefined;
-        }
-        if (preferences) {
-          next = { ...next, preferences: preferences.preferences };
-        }
-        if (locale) {
-          const user = {
-            ...next.user,
-            preferredLanguage: locale.preferredLanguage,
-            preferredCalendar: locale.preferredCalendar,
-            preferredTimeZone: locale.preferredTimeZone,
-            preferredRegion: locale.preferredRegion,
-            preferredDigits: locale.preferredDigits,
-            modifiedAt: locale.modifiedAt,
-          };
-          next = { ...next, user };
-        }
-        if (tag !== undefined) {
-          next = { ...next, preferencesTag: tag, tags: { ...next.tags, preferences: tag } };
-        }
-        return this.#doc(next);
+        const held = me ?? (current?.data as TmMeResult | undefined);
+        const tag = (locale ?? preferences)?.preferencesTag;
+        return (
+          held &&
+          this.#doc<TmMeResult>({
+            ...held,
+            ...(preferences && { preferences: preferences.preferences }),
+            ...(locale && {
+              // Each by name: a preference the result leaves out was cleared.
+              user: {
+                ...held.user,
+                preferredLanguage: locale.preferredLanguage,
+                preferredCalendar: locale.preferredCalendar,
+                preferredTimeZone: locale.preferredTimeZone,
+                preferredRegion: locale.preferredRegion,
+                preferredDigits: locale.preferredDigits,
+                modifiedAt: locale.modifiedAt,
+              },
+            }),
+            ...(tag !== undefined && { preferencesTag: tag, tags: { ...held.tags, preferences: tag } }),
+          })
+        );
       };
     }
     let release: () => void;
@@ -460,19 +469,7 @@ export class TmCacheRefresher {
       this.#failed(error, partition.tenantId);
       return;
     }
-    // --- Two writes of the tab may overlap ---
-    // A call this result answers is dropped from the pending run now: once
-    // the next write's result moves the held tag on, its test never passes.
-    const run = this.#pending.get(tenantId);
-    if (run) {
-      run.needless = run.needless.filter((needless) => !needless());
-    }
-    for (const own of [settings?.tag, tag ?? me?.preferencesTag]) {
-      if (own !== undefined) {
-        this.#own.add('header' + own).add('event' + own);
-      }
-    }
-    // An out-of-order adoption may store an older bag; the next header repairs it.
+    this.#adopted++;
     this.#locked(partition, () => this.#store.ɵwrite(partition, updates).finally(release));
   }
 
@@ -483,6 +480,10 @@ export class TmCacheRefresher {
    * starts waits for the write, up to 2 s and as well as for the throttle,
    * before it goes: the adopted result usually makes it needless. Only this
    * tab's writes are known, so another tab's write still syncs here.
+   *
+   * A write that ends after a later one may have adopted the older result,
+   * so its end asks for a sync: which of the two the server committed last,
+   * neither the results nor the hub's events prove.
    * Internal: the writers that adopt their results call it as they send.
    *
    * @param tenantId - The tenant.
@@ -495,8 +496,14 @@ export class TmCacheRefresher {
     const writes = this.#writes.get(tenantId) ?? new Set<Promise<void>>();
     this.#writes.set(tenantId, writes);
     writes.add(settled);
+    const started = ++this.#started;
     return () => {
       writes.delete(settled);
+      if (started < this.#ended) {
+        void this.refresh(tenantId, ['me'], 'event');
+      } else {
+        this.#ended = started;
+      }
       end();
     };
   }
@@ -532,11 +539,8 @@ export class TmCacheRefresher {
    * @returns The signal.
    */
   ɵsignal(tenantId: number): AbortSignal {
-    let controller = this.#aborts.get(tenantId);
-    if (controller === undefined) {
-      controller = new AbortController();
-      this.#aborts.set(tenantId, controller);
-    }
+    const controller = this.#aborts.get(tenantId) ?? new AbortController();
+    this.#aborts.set(tenantId, controller);
     return controller.signal;
   }
 
@@ -568,21 +572,15 @@ export class TmCacheRefresher {
   /** The wire tags the tab holds for a tenant, by name. */
   #held(partition: TmTenantPartition): Record<string, string> {
     // Spec 0025 §4.2: the settings tag, the envelope's two, the lists' composite and each list's.
-    const held: Record<string, string> = {};
-    const hold = (name: string, tag: string | null | undefined): void => {
-      if (tag) {
-        held[name] = tag;
-      }
-    };
-    hold('settings', this.#read(partition, 'settings')?.tag);
     const me = this.#read<TmMeResult>(partition, 'me')?.data;
-    hold('preferences', me?.preferencesTag);
-    hold('permissions', me?.access.tag);
-    hold('entities', this.#syncDoc(partition)?.entities);
-    for (const name of this.#store.ɵnames(partition, LIST)) {
-      hold(name, this.#read(partition, name)?.tag);
-    }
-    return held;
+    const tags = [
+      ['settings', this.#read(partition, 'settings')?.tag],
+      ['preferences', me?.preferencesTag],
+      ['permissions', me?.access.tag],
+      ['entities', this.#syncDoc(partition)?.entities],
+      ...this.#store.ɵnames(partition, LIST).map((name) => [name, this.#read(partition, name)?.tag]),
+    ] as const;
+    return Object.fromEntries(tags.filter(([, tag]) => tag)) as Record<string, string>;
   }
 
   /** The reported client tags that differ from the held ones. */
@@ -643,17 +641,17 @@ export class TmCacheRefresher {
    * Joins the tenant's pending run, or starts one: the run is `cold` when
    * any call is, and otherwise keeps its first call's trigger.
    */
-  #join(partition: TmTenantPartition, trigger: TmSyncTrigger, needless: () => boolean, omit?: string): Promise<void> {
+  #join(partition: TmTenantPartition, trigger: TmSyncTrigger, needless: () => boolean, omit?: string, name?: string): Promise<void> {
     const tenantId = partition.tenantId;
     let run = this.#pending.get(tenantId);
     if (run === undefined) {
-      run = { trigger, omit: new Set(), needless: [], done: Promise.resolve() };
+      run = { trigger, omit: new Set(), needless: new Map(), done: Promise.resolve() };
       this.#pending.set(tenantId, run);
       run.done = this.#run(partition, run);
     } else if (trigger === 'cold') {
       run.trigger = 'cold';
     }
-    run.needless.push(needless);
+    run.needless.set(name ?? needless, needless);
     if (omit !== undefined) {
       run.omit.add(omit);
     }
@@ -677,57 +675,68 @@ export class TmCacheRefresher {
       if (signal.aborted) {
         throw new TmApiError({ kind: 'cancelled' });
       }
-      const over = run.needless.every((needless) => needless());
+      const over = [...run.needless.values()].every((needless) => needless());
       if (over) {
         close();
       }
       return over;
     };
+    // How many results had been adopted when the turn queued on the lock.
+    let adopted: number;
+    // One turn under the lock; answers whether the run needs another.
+    const turn = async (): Promise<boolean> => {
+      // --- Step 3: another tab may have synced while this one queued ---
+      // The re-read covers every document a needless test reads. A tab
+      // that left the tenant while queuing, or during the re-read, ends
+      // here, so the throttle never waits for an aborted run.
+      await this.#store.ɵreread(partition, ['settings', 'me', 'tenant', 'sync']);
+      if (ended()) {
+        return false;
+      }
+      // --- Step 4: at most one sync every 2 s; calls arriving meanwhile join this run ---
+      // A stamp ahead of the clock waits 2 s at most, so a clock set back
+      // never holds the lock for longer. A run a hub event or a response
+      // header started also waits for this tab's own writes in flight, up
+      // to 2 s from here, since the tag a write moves can be reported
+      // before the write's result.
+      const throttle = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
+      const reported = run.trigger === 'event' || run.trigger === 'header';
+      const writes = reported ? this.#writes.get(tenantId) : undefined;
+      if (throttle > 0 || writes?.size) {
+        const timers: ReturnType<typeof setTimeout>[] = [];
+        const pause = (delay: number): Promise<void> => new Promise((resolve) => timers.push(setTimeout(resolve, delay)));
+        let leave!: () => void;
+        const left = new Promise<void>((resolve) => (leave = resolve));
+        signal.addEventListener('abort', leave);
+        // Both halves of the wait, unless the tab leaves the tenant first:
+        // the throttle's remainder, and the writes in flight now or 2 s,
+        // whichever comes first. None of these promises rejects.
+        await Promise.race([
+          left,
+          Promise.all([throttle > 0 && pause(throttle), writes && Promise.race([pause(THROTTLE_MS), Promise.all(writes)])]),
+        ]);
+        timers.forEach((timer) => clearTimeout(timer));
+        signal.removeEventListener('abort', leave);
+        // A write's result adopted during the wait, such as the one whose
+        // event or header started the run, may have made every call needless.
+        if (ended()) {
+          return false;
+        }
+      }
+      // A result adopted since the turn queued is stored first: its write is
+      // queued behind, and after the sync would lay it over a newer answer.
+      if (adopted !== this.#adopted) {
+        return true;
+      }
+      close();
+      await this.#sync(partition, run, signal);
+      return false;
+    };
     try {
       // --- Step 2: queue on the lock, never `ifAvailable` ---
-      await this.#locks.run(this.#lock(partition), async () => {
-        // --- Step 3: another tab may have synced while this one queued ---
-        // The re-read covers every document a needless test reads. A tab
-        // that left the tenant while queuing, or during the re-read, ends
-        // here, so the throttle never waits for an aborted run.
-        await this.#store.ɵreread(partition, ['settings', 'me', 'tenant', 'sync']);
-        if (ended()) {
-          return;
-        }
-        // --- Step 4: at most one sync every 2 s; calls arriving meanwhile join this run ---
-        // A stamp ahead of the clock waits 2 s at most, so a clock set back
-        // never holds the lock for longer. A run a hub event or a response
-        // header started also waits for this tab's own writes in flight, up
-        // to 2 s from here, since the tag a write moves can be reported
-        // before the write's result: the run goes once both the throttle
-        // has ended and the writes have settled or run out of time.
-        const throttle = Math.min(THROTTLE_MS, this.#syncAt(partition) + THROTTLE_MS - this.#now());
-        const reported = run.trigger === 'event' || run.trigger === 'header';
-        const writes = reported ? this.#writes.get(tenantId) : undefined;
-        if (throttle > 0 || writes?.size) {
-          const timers: ReturnType<typeof setTimeout>[] = [];
-          const pause = (delay: number): Promise<void> => new Promise((resolve) => timers.push(setTimeout(resolve, delay)));
-          let leave!: () => void;
-          const left = new Promise<void>((resolve) => (leave = resolve));
-          signal.addEventListener('abort', leave);
-          // Both halves of the wait, unless the tab leaves the tenant first:
-          // the throttle's remainder, and the writes in flight now or 2 s,
-          // whichever comes first. None of these promises rejects.
-          await Promise.race([
-            left,
-            Promise.all([throttle > 0 && pause(throttle), writes && Promise.race([pause(THROTTLE_MS), Promise.all(writes)])]),
-          ]);
-          timers.forEach((timer) => clearTimeout(timer));
-          signal.removeEventListener('abort', leave);
-          // A write's result adopted during the wait, such as the one whose
-          // event or header started the run, may have made every call needless.
-          if (ended()) {
-            return;
-          }
-        }
-        close();
-        await this.#sync(partition, run, signal);
-      });
+      do {
+        adopted = this.#adopted;
+      } while (await this.#locks.run(this.#lock(partition), turn));
     } catch (error) {
       close();
       // --- Step 7: the refusals that end the tenant's use are presented ---

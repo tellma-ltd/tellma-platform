@@ -368,6 +368,9 @@ describe('TmCacheRefresher', () => {
       };
       const SAVE = { preferences: { 'nav.pinned': '[]', 'nav.recent': '[3]' }, preferencesTag: 'P3' };
 
+      /** Answers after a while, as a server does: a write's header is observed before it. */
+      const slowly = (body: unknown) => (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 50, body));
+
       /** Lands a write as the HTTP layer does: its result adopted, its end noted, and its header observed one task later. */
       const land = (rig: TmRig, docs: TmAdoptedDocs, tag: string, end: () => void): void => {
         rig.refresher.adopt(17, docs);
@@ -392,9 +395,9 @@ describe('TmCacheRefresher', () => {
         expect(rig.doc<TmMeResult>('me')?.data).toMatchObject({ preferencesTag: 'P3', user: { preferredLanguage: 'en' }, preferences: SAVE.preferences });
       });
 
-      it("sync nothing when an event is observed only after both results", async () => {
+      it('sync once at most when the events are observed only after both results', async () => {
         const rig = await setUp();
-        rig.api.respond('client/sync', answer());
+        rig.api.respond('client/sync', answer({ tags: { preferences: 'P3' } }));
         const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
         land(rig, { locale: PICK }, 'P2', picked);
         await vi.advanceTimersByTimeAsync(100);
@@ -403,48 +406,127 @@ describe('TmCacheRefresher', () => {
         rig.refresher.observe(17, { preferences: 'P2' }, 'event');
         await flush();
         rig.refresher.observe(17, { preferences: 'P3' }, 'event');
-        await flush();
+        await vi.advanceTimersByTimeAsync(5_000);
 
-        expect(rig.syncs()).toEqual([]);
-      });
-
-      it("sync nothing when both results land before the first one's header is observed", async () => {
-        const rig = await setUp();
-        rig.api.respond('client/sync', answer());
-        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
-        land(rig, { locale: PICK }, 'P2', picked);
-        land(rig, { preferences: SAVE }, 'P3', saved);
-        await flush();
-
-        expect(rig.syncs()).toEqual([]);
+        // Nothing says yet that the first event is not a newer write's.
+        expect(rig.syncs()).toHaveLength(1);
         expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
       });
 
-      // The older result is the last one adopted, so the tab ends on an older
-      // tag, and the next header, which carries the current one, repairs it.
-      for (const events of [true, false]) {
-        it(`sync once, at the next header, when the results land in the other order (${events ? 'both events observed first' : 'no event observed'})`, async () => {
+      it("sync once at most when both results land before the first one's header is observed", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer({ tags: { preferences: 'P3' } }));
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        land(rig, { locale: PICK }, 'P2', picked);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      // The older result is the last one adopted, so the tab holds an older
+      // bag than the server until a sync repairs it.
+      const REPAIR = slowly(answer({ tags: { preferences: 'P3' }, me: me({ preferencesTag: 'P3', bag: SAVE.preferences }) }));
+
+      for (const events of [['P2', 'P3'], ['P3', 'P2'], []]) {
+        it(`repair the older bag with one sync when the results land in the other order (events observed first: ${events.join(', ') || 'none'})`, async () => {
           const rig = await setUp();
-          rig.api.respond('client/sync', answer({ tags: { preferences: 'P3' }, me: me({ preferencesTag: 'P3', bag: SAVE.preferences }) }));
+          rig.api.respond('client/sync', REPAIR);
           const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
-          if (events) {
-            rig.refresher.observe(17, { preferences: 'P2' }, 'event');
-            rig.refresher.observe(17, { preferences: 'P3' }, 'event');
-            await vi.advanceTimersByTimeAsync(300);
+          for (const preferences of events) {
+            rig.refresher.observe(17, { preferences }, 'event');
           }
+          await vi.advanceTimersByTimeAsync(300);
           land(rig, { preferences: SAVE }, 'P3', saved);
           await vi.advanceTimersByTimeAsync(100);
           land(rig, { locale: PICK }, 'P2', picked);
-          await flush();
-          expect(rig.syncs()).toEqual([]);
           expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+          await vi.advanceTimersByTimeAsync(5_000);
 
-          rig.refresher.observe(17, { preferences: 'P3' }, 'header');
-          await flush();
           expect(rig.syncs()).toHaveLength(1);
-          expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+          expect(rig.doc<TmMeResult>('me')?.data).toMatchObject({ preferencesTag: 'P3', preferences: SAVE.preferences });
         });
       }
+
+      it("repair the older bag when the later write's event is observed after both results, in the other order", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', REPAIR);
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        // Another tab's sync is still at work, so nothing repairs the bag before the event.
+        const other = gate();
+        void rig.locks.run(LOCK, () => other.promise);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        land(rig, { locale: PICK }, 'P2', picked);
+        rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+        await flush();
+        expect(rig.syncs()).toEqual([]);
+        other.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      it('repair the older bag when the server commits them in the other order and the results land in the order they started', async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', slowly(answer({ tags: { preferences: 'P2' }, me: me({ preferencesTag: 'P2' }) })));
+        const [picked, saved] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        // The save overtook the pick at the server, so the pick's bag is the newer one.
+        rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+        rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+        await vi.advanceTimersByTimeAsync(300);
+        land(rig, { locale: PICK }, 'P2', picked);
+        land(rig, { preferences: SAVE }, 'P3', saved);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+      });
+
+      it("repair the older bag another tab's late result stored over this leader's own newer one", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', REPAIR);
+        land(rig, { preferences: SAVE }, 'P3', rig.refresher.ɵwriting(17));
+        await flush();
+        const other = rig.another();
+        const end = other.ɵwriting(17);
+        other.adopt(17, { locale: PICK });
+        end();
+        await flush();
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
+        rig.refresher.observe(17, { preferences: 'P3' }, 'event');
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      it('fetch the envelope from the header of a write whose result found none to change', async () => {
+        const rig = await setUp({ cold: true });
+        rig.api.respond('client/sync', REPAIR);
+        land(rig, { preferences: SAVE }, 'P3', rig.refresher.ɵwriting(17));
+        expect(rig.doc('me')).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      it("hold both of a settings tag's events, whose jitters may swap them", async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', answer({ tags: { settings: 'S3' }, settings: SETTINGS }));
+        const [first, second] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        rig.refresher.observe(17, { settings: 'S3' }, 'event');
+        rig.refresher.observe(17, { settings: 'S2' }, 'event');
+        rig.refresher.adopt(17, { settings: { data: SETTINGS, tag: 'S2' } });
+        first();
+        second();
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc('settings')?.tag).toBe('S3');
+      });
 
       it("sync for another tab's write that lands between them", async () => {
         const rig = await setUp();
@@ -459,6 +541,29 @@ describe('TmCacheRefresher', () => {
         expect(rig.syncs()).toHaveLength(1);
       });
     });
+
+    for (const wait of ['the throttle', 'an own write in flight']) {
+      it(`frees the lock at once, with no timer and no sync, when the tab leaves the tenant during the wait for ${wait}`, async () => {
+        const throttled = wait === 'the throttle';
+        const rig = await setUp(throttled ? { at: NOW - 500 } : {});
+        rig.api.respond('client/sync', answer());
+        if (!throttled) {
+          rig.refresher.ɵwriting(17);
+        }
+        const timers = vi.getTimerCount();
+        rig.refresher.observe(17, { preferences: 'P2' }, 'event');
+        await flush();
+        expect(rig.locks.held()).toEqual([LOCK]);
+        expect(vi.getTimerCount()).toBe(timers + 1);
+
+        await TestBed.inject(Router).navigateByUrl('/18/centers');
+        await flush();
+        expect(rig.locks.held()).toEqual([]);
+        expect(vi.getTimerCount()).toBe(timers);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(rig.syncs()).toEqual([]);
+      });
+    }
 
     it("syncs at once for a leader's refresh while an own write is in flight", async () => {
       const rig = await setUp();
