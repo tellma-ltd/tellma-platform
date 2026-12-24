@@ -394,6 +394,14 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-612 — One more item for the window: #153 (2026-12-24)
+
+- The last group landed at 06:51 on the 24th as 2eedbaad (CI 51604192307). PC-FB68 (PC-F397) takes #153, the only open issue that needs
+  neither an answer of the owner's nor a future event. It shares one CI round with PC-FB67, under D-609's cut-offs: reviews answered by
+  16:00, the final nightly by 19:00.
+- Of the other open issues, #58 and #20 are large, #156 waits for a week of figures, and the rest wait for a sighting, a release, an
+  environment or the owner.
+
 ## D-611 — The Firefox freeze (#27) is worked on beside the last group (2026-12-24)
 
 - PC-FB67 (PC-F396) looks for the cause of #27, whose fourth sighting turned another nightly red. A slot is free and the owner's window

@@ -500,7 +500,7 @@ From the joint landing of those batches (D-605):
 From PC-FB68 (a language that does not load, #153):
 
 - [x] 0024 §4.4, §7.2 step 1, §7.3, §13: what follows a picked language or calendar whose files do not load, and one nobody picked: the reload into the pick, the message with Try again, when a pick ends, the silence.
-- [x] 0025 §11: session storage also holds `tm.switch`, only while the document reloads for the pick.
+- [x] 0025 §11: session storage also holds `tm.switch`, only while the document reloads for the pick: the pick, with every other change of the locale that has not applied yet.
 - [x] 0032 §8.3: a choice whose files do not load is taken back in the fields.
 
 ## Swept from decisions before 2026-12-17 (D-551)
