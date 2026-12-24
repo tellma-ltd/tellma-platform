@@ -24,8 +24,8 @@ namespace Tellma.Core.Tenancy
     ///     <para>
     ///         One use outlasts that bound, and no member here offers it: for
     ///         <c>Tellma:Catalog:LeaseRenewalGrace</c> longer, the job worker may renew the lease of a
-    ///         job it is already running from the tenant's last-known entry, so a longer outage never
-    ///         starts a running job twice.
+    ///         job it is already running from the tenant's last-known entry, and record there that the job
+    ///         ended, so a longer outage neither starts a running job twice nor repeats one that ended.
     ///     </para>
     ///     <para>
     ///         A row whose server is outside <c>Tellma:Sql:AllowedServers</c>, whose location breaks the

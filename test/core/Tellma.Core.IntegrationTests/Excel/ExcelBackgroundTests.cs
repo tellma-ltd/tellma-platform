@@ -348,8 +348,10 @@ namespace Tellma.Core.IntegrationTests.Excel
             Assert.Equal((5L, true), (rows.Value, (bool)rows.Tags[ExcelTelemetryNames.BackgroundTag]!));
         }
 
-        [Fact]
-        public async Task A_node_named_by_negative_id_in_an_earlier_chunk_binds_through_the_checkpoint_after_a_crash_without_saving_a_row_twice()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_node_named_by_negative_id_in_an_earlier_chunk_binds_through_the_checkpoint_after_a_crash_or_an_unknown_commit_without_saving_a_row_twice(bool commitUnknown)
         {
             fixture.Options.ImportChunkRows = 1;
             (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
@@ -363,7 +365,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             // --- The second chunk's first save crashes the attempt ---
             int crashes = 0;
             fixture.NodeHook.Validating = nodes => nodes.Any(static node => node.Code == "NB") && Interlocked.Increment(ref crashes) == 1
-                ? throw new InvalidOperationException("The host crashed.")
+                ? throw (commitUnknown ? DependencyUnavailableException.CommitUnknown("database", new TimeoutException()) : new InvalidOperationException("The host crashed."))
                 : Task.CompletedTask;
             JobAccepted accepted = await StartImportAsync(workbook, request, Nodes);
             _ = Assert.Single(await fixture.PollAsync());

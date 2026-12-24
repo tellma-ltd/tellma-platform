@@ -6,23 +6,26 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.Jobs
 {
     // Spec 0020 §5.2, over the exception of spec 0011 §3.4: while the registry's snapshot is stale
-    // beyond its bound no scope opens and no connection is given out, so the renewal alone reaches the
-    // tenant's database here, on a connection of its own to the last-known entry, in no tenant scope.
-    // It sends the renewal statement and nothing else, under the tokens the leases already hold; what
-    // it cannot be handed (a claim, a poll, a completion) it cannot send.
+    // beyond its bound no scope opens and no connection is given out, so two statements alone reach the
+    // tenant's database here, on a connection of their own to the last-known entry, in no tenant scope:
+    // the renewal, and the completion that records that a job ended, both under the tokens the leases
+    // already hold. What it cannot be handed (a claim, a poll, a handler's write, a notice) it cannot send.
     /// <summary>
-    ///     Renews job leases this instance already holds while the tenant registry's snapshot is too
-    ///     stale to open a scope, for as long as the registry still answers for lease renewals.
+    ///     Renews job leases this instance already holds, and records on them that a job ended, while the
+    ///     tenant registry's snapshot is too stale to open a scope, for as long as the registry still
+    ///     answers for lease renewals.
     /// </summary>
     /// <param name="tenants">The registry's last-known entries.</param>
-    /// <param name="executor">Runs the renewal's batch.</param>
-    /// <param name="scopes">Creates the service scope the batch's contributors are resolved in; no tenant is bound to it.</param>
+    /// <param name="executor">Runs the batches.</param>
+    /// <param name="scopes">Creates the service scope a batch's contributors are resolved in; no tenant is bound to it.</param>
     internal sealed class StaleLeaseRenewal(ILeaseRenewalTenants tenants, DataExecutor executor, IServiceScopeFactory scopes)
     {
         /// <summary>
@@ -67,15 +70,48 @@ namespace Tellma.Core.Jobs
         /// <returns>The rows whose lease the renewal extended.</returns>
         public async Task<IReadOnlyList<RenewedJob>> SendAsync(TenantInfo tenant, JobRenewalRows renewal, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(tenant);
             ArgumentNullException.ThrowIfNull(renewal);
+            return await RunAsync(tenant, batch => renewal.SendAsync(batch, cancellationToken)).ConfigureAwait(false);
+        }
+
+        // The completion statement is fenced by the lease's token as the renewal is, and its whole
+        // batch rolls back when a row is no longer leased under it.
+        /// <summary>Records on jobs of a held lease that they ended, on a connection of its own, and nothing else.</summary>
+        /// <param name="lease">The lease the jobs are held under.</param>
+        /// <param name="outcomes">The outcomes, one row per job, each of which ends its job.</param>
+        /// <returns>True once recorded; false when the registry no longer answers for the lease, so nothing was sent.</returns>
+        /// <exception cref="ArgumentException">An outcome would queue its job again.</exception>
+        public async Task<bool> CompleteAsync(JobLease lease, IReadOnlyList<JobOutcomeList> outcomes)
+        {
+            ArgumentNullException.ThrowIfNull(lease);
+            ArgumentNullException.ThrowIfNull(outcomes);
+            return outcomes.Any(static outcome => outcome.Status is not (JobStatus.Succeeded or JobStatus.Failed or JobStatus.Cancelled))
+                ? throw new ArgumentException("Only an outcome that ends its job is recorded while the tenant registry is stale.", nameof(outcomes))
+                : Renewable(lease.TenantId, [lease]) is (TenantInfo tenant, _)
+                && await RunAsync(
+                    tenant,
+                    async batch =>
+                    {
+                        _ = JobStatements.Complete(batch, lease.Token, outcomes);
+                        _ = await batch.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+                        return true;
+                    }).ConfigureAwait(false);
+        }
+
+        /// <summary>Runs one batch against the tenant's database, on a connection of its own.</summary>
+        /// <typeparam name="TResult">What the batch answers.</typeparam>
+        /// <param name="tenant">The last-known entry.</param>
+        /// <param name="send">Composes and sends the batch.</param>
+        /// <returns>What the batch answered.</returns>
+        private async Task<TResult> RunAsync<TResult>(TenantInfo tenant, Func<DataBatch, Task<TResult>> send)
+        {
+            ArgumentNullException.ThrowIfNull(tenant);
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
             SqlConnection connection = new(tenant.ConnectionString);
 
             // The handle owns the connection from here on, and opens it for its first round trip.
             await using TenantDatabaseHandle database = new(executor, scope.ServiceProvider, tenant.Id, connection, tenant.Location);
-            var batch = (DataBatch)database.CreateBatch(BatchPurpose.Maintenance);
-            return await renewal.SendAsync(batch, cancellationToken).ConfigureAwait(false);
+            return await send((DataBatch)database.CreateBatch(BatchPurpose.Maintenance)).ConfigureAwait(false);
         }
     }
 }

@@ -1960,6 +1960,9 @@
   <data name="Jobs_PartialFailure" xml:space="preserve">
     <value>An action that ran with this job finished for some records but not for {count, plural, one {# record} other {# records}}. What finished was saved. Check the records before you run it again.</value>
   </data>
+  <data name="Jobs_CommitUnknown" xml:space="preserve">
+    <value>The connection was lost while this job was saving, so its change may or may not have been saved. Check the records before you run it again.</value>
+  </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>The job was cancelled.</value>
   </data>

@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
@@ -231,6 +232,13 @@ namespace Tellma.Core.Excel
                 // a chunk ran which then asked for confirmation or threw: the chunk rolled back, so the
                 // stop records the last committed checkpoint instead of retrying or waiting.
                 await StopAsync(item, session, entity.Name, counted ? chunks : null).ConfigureAwait(false);
+            }
+            catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
+            {
+                // Spec 0020 §3.4 fails a job whose write may have committed. An import goes on instead: only
+                // a chunk that inserts nothing can end this way, and saving its rows once more stores
+                // the same values, so the attempt ends as one the database interrupted and is retried.
+                throw new DependencyUnavailableException(unknown.Dependency, retryAfter: null, unknown);
             }
             catch (Exception failure) when (Refusal(failure) is ImportException refused)
             {

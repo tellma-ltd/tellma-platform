@@ -193,7 +193,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
         }
 
         [Fact]
-        public async Task While_the_catalog_is_unavailable_a_running_jobs_lease_is_still_renewed_and_nothing_else_reaches_the_tenant()
+        public async Task While_the_catalog_is_unavailable_a_running_jobs_lease_is_still_renewed_and_no_scope_opens_for_the_tenant()
         {
             int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
             ITenantScopeFactory scopes = fixture.Tenant.Services.GetRequiredService<ITenantScopeFactory>();
@@ -207,7 +207,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                 await fixture.SetJobAsync(id, "[LeaseExpiresAt] = DATEADD(second, 2, SYSUTCDATETIME())");
                 fixture.Tenant.CatalogUnavailable = true;
 
-                // --- No scope opens, so nothing is polled, claimed or completed for the tenant ---
+                // --- No scope opens, so nothing is polled or claimed for the tenant ---
                 TenantUnavailableException refused = await Assert.ThrowsAsync<TenantUnavailableException>(() => scopes.CreateScopeAsync(JobScopes.System(FixtureTenantId), cancellationToken: Token));
                 Assert.Equal(TenantProblemCodes.CatalogUnavailable, refused.Code);
                 Assert.Equal(refused.Code, (await Assert.ThrowsAsync<TenantUnavailableException>(() => PollAsync(JobRunKeys.Probe))).Code);
@@ -243,6 +243,120 @@ namespace Tellma.Core.IntegrationTests.Jobs
             // --- The run kept its lease throughout, so it completes once ---
             Assert.Equal((id, PolledJobEnd.Completed, JobStatus.Succeeded), (polled.JobId, polled.End, polled.Status));
             Assert.Equal(1, (await fixture.JobAsync(id)).Attempts);
+        }
+
+        [Theory]
+        [InlineData(false, false, JobStatus.Succeeded, null)]
+        [InlineData(true, true, JobStatus.Failed, JobErrorCodes.CommittedResultLost)]
+        [InlineData(false, true, null, null)]
+        public async Task A_job_that_ends_while_the_catalog_is_unavailable_records_that_it_ended_unless_running_it_again_is_safe_and_needed(
+            bool acts, bool composes, JobStatus? status, string? error)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, runAs: WellKnownIds.SystemUserId);
+            await fixture.InsertShipmentAsync(FirstShipment, await fixture.InsertJobAsync(JobRunKeys.Inbox, dueSecondsAgo: -3600), "stored");
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                if (acts)
+                {
+                    _ = await context.Services.GetRequiredService<EntityService<Shipment, long>>()
+                        .ExecuteActionAsync(RunShipmentService.Forward, [FirstShipment], null, new ActionOptions(), Token);
+                }
+
+                if (composes)
+                {
+                    Note(batch.Batch, id, "probed");
+                }
+
+                // --- The outage outlasts the staleness bound before the handler returns ---
+                fixture.Tenant.CatalogUnavailable = true;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+
+            // --- Only that the job ended was written: no statement of the handler, no notice, no event ---
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, status is null ? PolledJobEnd.Lapsed : PolledJobEnd.Completed, status, error), polled);
+            JobRow row = await fixture.JobAsync(id);
+            Assert.Equal(((status ?? JobStatus.Running).ToString(), error, status is null), (row.Status, row.ErrorCode, row.LeaseToken is not null));
+            Assert.Empty(await fixture.RunLogAsync());
+            Assert.Empty(fixture.Notices.Raised);
+            Assert.Empty(fixture.Events.Published);
+            Assert.Equal(status is null ? 0 : 1, fixture.Log.GetSnapshot().Count(static record => record.Id.Name == "JobsCompletedOnStaleCatalog"));
+
+            // --- Once the lease would have lapsed, a job that ended does not run again, so its action ran once ---
+            await fixture.SetJobAsync(id, "[LeaseExpiresAt] = CASE WHEN [LeaseToken] IS NULL THEN NULL ELSE DATEADD(second, -1, SYSUTCDATETIME()) END");
+            fixture.Script.Probe = null;
+            Assert.Equal(status is null ? 1 : 0, (await PollAsync(JobRunKeys.Probe)).Count);
+            Assert.Equal(acts ? 1 : 0, fixture.Script.Dispatched.Count);
+            Assert.Equal([acts ? "stored+forwarded" : "stored"], await PayloadsAsync());
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_partial_failure_is_recorded_while_the_catalog_is_unavailable_but_never_over_a_lost_lease(bool held)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, runAs: WellKnownIds.SystemUserId);
+            var other = Guid.NewGuid();
+            fixture.Script.Probe = async (_, _) =>
+            {
+                if (!held)
+                {
+                    // Another instance took the row over, under a token of its own.
+                    await fixture.SetJobAsync(id, $"[LeaseToken] = '{other}'");
+                }
+
+                fixture.Tenant.CatalogUnavailable = true;
+                throw new PartialFailureException(RunShipmentService.PartialCode, Array.Empty<int>(), ["7001"]);
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+
+            JobRow row = await fixture.JobAsync(id);
+            if (held)
+            {
+                Assert.Equal((PolledJobEnd.Completed, JobStatus.Failed, RunShipmentService.PartialCode), (polled.End, polled.Status, polled.ErrorCode));
+                Assert.Equal((nameof(JobStatus.Failed), RunShipmentService.PartialCode, null), (row.Status, row.ErrorCode, row.LeaseToken));
+            }
+            else
+            {
+                Assert.Equal(PolledJobEnd.LostLease, polled.End);
+                Assert.Equal((nameof(JobStatus.Running), null, other), (row.Status, row.ErrorCode, row.LeaseToken));
+            }
+        }
+
+        [Fact]
+        public async Task A_job_that_ends_while_its_tenant_is_withheld_records_nothing()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            fixture.Script.Probe = (_, _) =>
+            {
+                fixture.Tenant.Withheld = true;
+                fixture.Tenant.CatalogUnavailable = true;
+                return Task.CompletedTask;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+            fixture.Tenant.Withheld = false;
+
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, PolledJobEnd.Lapsed, null, null), polled);
+            Assert.Equal(nameof(JobStatus.Running), (await fixture.JobAsync(id)).Status);
+        }
+
+        [Fact]
+        public async Task A_job_whose_write_may_have_committed_fails_at_once_and_is_not_retried()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            fixture.Script.Probe = static (_, _) => throw DependencyUnavailableException.CommitUnknown("database", new TimeoutException());
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, PolledJobEnd.Completed, JobStatus.Failed, JobErrorCodes.CommitUnknown), polled);
+            Assert.Equal(1, (await fixture.JobAsync(id)).Attempts);
+            Assert.Equal(JobNotices.FailedType, Assert.Single(fixture.Notices.Raised).Type);
+            Assert.Empty(await PollAsync(JobRunKeys.Probe));
         }
 
         [Theory]

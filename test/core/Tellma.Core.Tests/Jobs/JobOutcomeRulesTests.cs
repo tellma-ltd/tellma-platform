@@ -129,6 +129,90 @@ namespace Tellma.Core.Tests.Jobs
         [InlineData(false, false)]
         [InlineData(true, false)]
         [InlineData(true, true)]
+        public void A_write_that_may_have_committed_fails_the_job_with_its_own_code_rather_than_run_again(bool cancelled, bool hostStopping)
+        {
+            var unknown = JobEnding.Of(DependencyUnavailableException.CommitUnknown("database", new TimeoutException()), cancelled, hostStopping);
+
+            // --- Every unmarked item fails, a cancelled one too, on its first attempt; the marks stand ---
+            IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(
+                [Item(observed: true), Item(), Item(reason: JobCancellationReason.CancelRequested), Item(mark: JobItemMark.Succeeded)],
+                unknown,
+                Policy,
+                TraceId,
+                new Random(1));
+            Assert.NotNull(outcomes);
+            Assert.Equal([Unknown, Unknown, Unknown, JobOutcome.Succeeded(State)], outcomes);
+
+            // --- It outlives a completion that failed to record it, whether it escaped or was marked ---
+            JobItemMark marked = new(JobItemMarkKind.Failed, null, new JobError(JobErrorCodes.CommitUnknown), null);
+            Assert.Equal(Unknown, JobOutcomeRules.AfterGuardFailure(Item(), unknown, TraceId));
+            Assert.Equal(Unknown, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, TraceId));
+            Assert.Equal(Unknown, JobOutcomeRules.AfterFailedCompletion(Item(), JobEnding.OfRefused(unknown, new TimeoutException()), Policy, TraceId, new Random(1)));
+        }
+
+        [Fact]
+        public void A_database_that_is_unavailable_with_nothing_committed_is_still_retried()
+        {
+            var unavailable = JobEnding.Of(new DependencyUnavailableException("database", null, new TimeoutException()), cancelled: false, hostStopping: false);
+
+            Assert.Equal((JobOutcomeKind.Retry, JobErrorCodes.Internal), (Decide(Item(), unavailable).Kind, Decide(Item(), unavailable).ErrorCode));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void While_the_registry_is_stale_an_outcome_that_ends_a_job_with_nothing_lost_is_recorded_and_any_other_is_not(bool actionCommitted)
+        {
+            JobOutcome[] ending =
+            [
+                JobOutcome.Succeeded(State),
+                JobOutcome.Failed(new JobOutcomeError("Acme.Closed", null, TraceId), State),
+                JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State),
+            ];
+            JobOutcome[] again =
+            [
+                JobOutcome.Retry(60, null, State),
+                JobOutcome.Interrupted(0, State, TraceId),
+                JobOutcome.Released(),
+                JobOutcome.PendingConfirmation("[]", State),
+            ];
+
+            Assert.All(ending, outcome => Assert.Same(outcome, JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, outcome, workLost: false, actionCommitted, TraceId)));
+            Assert.All(again, outcome => Assert.Null(JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, outcome, workLost: false, actionCommitted, TraceId)));
+        }
+
+        [Fact]
+        public void While_the_registry_is_stale_a_job_whose_own_writes_are_lost_runs_again_unless_an_action_committed()
+        {
+            var succeeded = JobOutcome.Succeeded(State);
+            var failed = JobOutcome.Failed(new JobOutcomeError("Acme.Closed", null, TraceId), State);
+            var cancelled = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
+            var retry = JobOutcome.Retry(60, null, State);
+
+            // --- No action committed: the marks rest on writes that are gone, and only a stop is recorded ---
+            Assert.Null(Lose(succeeded, actionCommitted: false));
+            Assert.Null(Lose(failed, actionCommitted: false));
+            Assert.Equal(cancelled, Lose(cancelled, actionCommitted: false));
+
+            // --- An action committed: a new run would repeat it, unless the handler itself asked for one ---
+            Assert.Equal(Lost, Lose(succeeded, actionCommitted: true));
+            Assert.Equal(failed, Lose(failed, actionCommitted: true));
+            Assert.Null(Lose(retry, actionCommitted: true));
+
+            // --- An ending that already says so keeps its code, whatever the item was marked ---
+            var unknown = JobEnding.Of(DependencyUnavailableException.CommitUnknown("database", null), cancelled: false, hostStopping: false);
+            Assert.Equal(Unknown, JobOutcomeRules.WhileStale(Item(), unknown, Unknown, workLost: true, actionCommitted: false, TraceId));
+
+            static JobOutcome? Lose(JobOutcome decided, bool actionCommitted)
+            {
+                return JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, decided, workLost: true, actionCommitted, TraceId);
+            }
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
         public void An_action_that_committed_in_part_fails_the_job_with_its_code_and_results_rather_than_run_again(bool cancelled, bool hostStopping)
         {
             var partial = JobEnding.Of(HalfSent(), cancelled, hostStopping);
@@ -531,6 +615,9 @@ namespace Tellma.Core.Tests.Jobs
 
             Assert.Equal(new JobRetryPolicy(3, 10, 90), JobRetryPolicy.Of(options));
         }
+
+        /// <summary>The outcome of an item whose write may have committed.</summary>
+        private static JobOutcome Unknown => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommitUnknown, null, TraceId), State);
 
         /// <summary>The outcome of an item whose action committed and lost its result.</summary>
         private static JobOutcome Lost => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, TraceId), State);

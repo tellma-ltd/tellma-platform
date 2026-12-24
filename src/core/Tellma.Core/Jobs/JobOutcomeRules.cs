@@ -91,7 +91,7 @@ namespace Tellma.Core.Jobs
             // --- Rules 2 to 4, then the last allowed attempt; a cancel does not hide that an action committed ---
             JobOutcome outcome = item.Mark is JobItemMark mark
                 ? Marked(item, mark, policy, traceId, random)
-                : item.Reason == JobCancellationReason.CancelRequested && !ending.HasCommitted
+                : item.Reason == JobCancellationReason.CancelRequested && !ending.MayHaveCommitted
                     ? JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson)
                     : Unmarked(item, ending, policy, traceId, random);
             return Exhausted(outcome, item, policy, traceId);
@@ -101,9 +101,10 @@ namespace Tellma.Core.Jobs
         ///     The outcome of one item of a completion whose handler statements failed: the writes were
         ///     discarded, so the item's mark no longer stands; a requested cancel still stops it, and
         ///     every other item follows the failure as an exception from the invocation. An item whose
-        ///     action committed, in part or with its result lost, fails with that instead, and does not
-        ///     run again once a completion has recorded it. When the completion that carries it is refused
-        ///     as well, its lease lapses and the next claim runs the item, and the action, once more.
+        ///     action committed, in part or with its result lost, or may have, fails with that instead,
+        ///     and does not run again once a completion has recorded it. When every completion that
+        ///     carries it is refused, its lease lapses and the next claim runs the item, and the action,
+        ///     once more.
         /// </summary>
         /// <param name="item">The item.</param>
         /// <param name="failure">How the completion failed: a validation or an unexpected failure.</param>
@@ -130,8 +131,8 @@ namespace Tellma.Core.Jobs
         /// <summary>
         ///     The outcome of one item of a completion whose guard failed: an interruption, so the work
         ///     runs again at once under the fresh permissions with no attempt spent. An item whose action
-        ///     committed, in part or with its result lost, fails with that instead, since running again
-        ///     would repeat it; a requested cancel still stops the item; and an item the handler never
+        ///     committed, in part or with its result lost, or may have, fails with that instead, since
+        ///     running again would repeat it; a requested cancel still stops the item; and an item the handler never
         ///     touched before its invocation was cancelled is released, since no run of it was interrupted.
         /// </summary>
         /// <param name="item">The item.</param>
@@ -158,19 +159,58 @@ namespace Tellma.Core.Jobs
             return untouched ? JobOutcome.Released() : JobOutcome.Interrupted(item.Interruptions, item.StateJson, traceId);
         }
 
+        // Spec 0020 §5.2: while the tenant registry is stale beyond its bound, a completion may record
+        // on a held lease that a job ended, and nothing else. What the handler composed onto the
+        // completion batch is a business write, so it is lost, and a mark that rests on it no longer
+        // stands: such an item runs again, unless an action already committed in the invocation, which
+        // a new run would repeat. Then it fails with the code of a result that was lost, whose text
+        // sends the reader to the records. An item to run again has nothing to record: its lease lapses.
+        /// <summary>
+        ///     The outcome a completion may still record on one item while the tenant registry is too
+        ///     stale to carry any other write: only one that ends the job.
+        /// </summary>
+        /// <param name="item">The item.</param>
+        /// <param name="ending">How the invocation ended.</param>
+        /// <param name="decided">The outcome decided for the item before its completion was refused.</param>
+        /// <param name="workLost">Whether the refused completion carried writes of the handler.</param>
+        /// <param name="actionCommitted">Whether an action committed while the handler ran.</param>
+        /// <param name="traceId">The trace id of the invocation's activity.</param>
+        /// <returns>The outcome; null when the item is left to run again.</returns>
+        public static JobOutcome? WhileStale(JobItemFacts item, JobEnding ending, JobOutcome decided, bool workLost, bool actionCommitted, string? traceId)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            ArgumentNullException.ThrowIfNull(ending);
+            ArgumentNullException.ThrowIfNull(decided);
+
+            // --- Nothing is lost with the completion: the outcome stands when it ends the job ---
+            if (!workLost)
+            {
+                return decided.EndsJob ? decided : null;
+            }
+
+            // --- The handler's writes are lost: a commit known before, a stop, then a commit that a new run would repeat ---
+            return Committed(item, ending, traceId)
+                ?? (decided.Kind == JobOutcomeKind.Cancelled || (actionCommitted && decided.Kind == JobOutcomeKind.Failed)
+                    ? decided
+                    : actionCommitted && decided.Kind == JobOutcomeKind.Succeeded
+                        ? JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, traceId), item.StateJson)
+                        : null);
+        }
+
         // The completion's failure discards what the handler composed onto the batch, never what an
-        // action it ran committed on its own: the item its handler marked with a lost result or a
-        // partial failure keeps that, and so does every other item of an invocation that ended with one.
-        /// <summary>The outcome of an item whose action committed, in part or with its result lost, however the completion then failed.</summary>
+        // action it ran committed on its own: the item its handler marked with a lost result, a partial
+        // failure or an unknown commit keeps that, and so does every other item of an invocation that
+        // ended with one.
+        /// <summary>The outcome of an item whose action committed, in part or with its result lost, or may have, however the completion then failed.</summary>
         /// <param name="item">The item.</param>
         /// <param name="ending">How the invocation ended.</param>
         /// <param name="traceId">The trace id of the invocation's activity.</param>
         /// <returns>The failure; null for any other item.</returns>
         private static JobOutcome? Committed(JobItemFacts item, JobEnding ending, string? traceId)
         {
-            return item.Mark is { HasCommitted: true, Error: JobError error } mark
+            return item.Mark is { MayHaveCommitted: true, Error: JobError error } mark
                 ? JobOutcome.Failed(new JobOutcomeError(error.Code, mark.ErrorArgumentsJson, traceId), item.StateJson)
-                : ending.HasCommitted ? JobOutcome.Failed(Traced(ending.Error!, traceId), item.StateJson) : null;
+                : ending.MayHaveCommitted ? JobOutcome.Failed(Traced(ending.Error!, traceId), item.StateJson) : null;
         }
 
         /// <summary>The outcome a handler's explicit mark records.</summary>

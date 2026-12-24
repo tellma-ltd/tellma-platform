@@ -1099,6 +1099,26 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <summary>The action's name.</summary>
         public const string Dispatch = "dispatch";
 
+        /// <summary>The name of the action that finishes.</summary>
+        public const string Forward = "forward";
+
+        /// <summary>Notes the forwarding in every shipment's payload.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>A task that completes when the change is composed.</returns>
+        [EntityAction(Forward)]
+        public async Task ForwardAsync(ActionContext<Shipment, long> context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            await context.Loader.LoadAsync();
+            script.Dispatched.Enqueue([.. context.Entities.Select(static shipment => shipment.Id)]);
+            foreach (Shipment shipment in context.Entities)
+            {
+                shipment.Payload += "+forwarded";
+            }
+
+            context.Save(context.Entities);
+        }
+
         /// <summary>The code of the action's partial failure.</summary>
         public const string PartialCode = "Test.HalfDispatched";
 

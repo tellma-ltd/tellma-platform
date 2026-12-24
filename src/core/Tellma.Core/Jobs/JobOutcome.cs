@@ -73,6 +73,9 @@ namespace Tellma.Core.Jobs
             _ => throw new InvalidOperationException($"The outcome kind {Kind} is not defined."),
         };
 
+        /// <summary>Whether the outcome ends the job, so nothing runs it again unless a user asks.</summary>
+        public bool EndsJob => Kind is JobOutcomeKind.Succeeded or JobOutcomeKind.Failed or JobOutcomeKind.Cancelled;
+
         /// <summary>Whether the outcome queues the job again at once: an interruption, or a retry with no delay.</summary>
         public bool RunsAgainNow => Kind == JobOutcomeKind.Interrupted || (Kind == JobOutcomeKind.Retry && RetryAfterSeconds == 0);
 
