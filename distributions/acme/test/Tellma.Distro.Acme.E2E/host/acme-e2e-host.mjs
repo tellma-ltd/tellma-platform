@@ -39,8 +39,9 @@
  *                              in place of the distribution's first language
  *   TELLMA_E2E_CONTROL_PLANE   a file the host writes the Migrator's settings
  *                              to, so the suite's own helpers can change a
- *                              tenant's state as an operator would; unset, no
- *                              such file is written
+ *                              tenant's state as an operator would, and hold a
+ *                              table's lock through the tool the host then
+ *                              builds; unset, no such file is written
  *
  * On a server that outlives the run (LocalDB or a named one) the databases
  * are kept between runs, named Tellma.<deployment>.<DB_SUFFIX from .dev-ports.local>.acme.*,
@@ -251,12 +252,17 @@ try {
   // Only a run whose configuration names the file gets one; the web host offers no such route.
   const controlPlane = process.env['TELLMA_E2E_CONTROL_PLANE'];
   if (controlPlane) {
+    // The helpers' other tool, built here once: parallel workers run it without a build.
+    const tableLock = join(packageDir, '..', 'Tellma.Distro.Acme.TableLock');
+    log('building the table lock tool');
+    await run('dotnet', ['build', tableLock, '-c', configuration], settings, 'build');
     mkdirSync(dirname(controlPlane), { recursive: true });
     writeFileSync(
       controlPlane,
       JSON.stringify(
         {
           project: join(acmeSrc, 'Tellma.Distro.Acme.Migrator'),
+          tableLock,
           configuration,
           cwd: repoRoot,
           env: settings,

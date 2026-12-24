@@ -99,6 +99,10 @@ export const ACME_PRINCIPALS = {
   imports: 'imports@localhost',
   /** The administrator of the Arabic imports tests' tenant (13) alone, whom only the Arabic flows that import more customers than one chunk holds sign in as; its account reads Arabic. */
   importsAr: 'imports-ar@localhost',
+  /** The administrator of the jobs tests' tenant (14) alone, whom only the flows that stop running jobs and read their notices sign in as, so its inbox is theirs. */
+  jobs: 'jobs@localhost',
+  /** The administrator of the Arabic jobs tests' tenant (15) alone, whom only the Arabic flows that stop running jobs and read their notices sign in as; its account reads Arabic. */
+  jobsAr: 'jobs-ar@localhost',
 } as const;
 
 /** The seeded tenants. */
@@ -107,7 +111,7 @@ export const ACME_TENANTS = { live: 1, sandbox: 2 } as const;
 /**
  * The principals whose accounts read Arabic, the Arabic project's user,
  * other user, editor, administrator, session tester, steward, auditor, expiring auditor,
- * assignment flows' approvers, languages tester, imports tester, elsewhere tester and pin keeper: the run's global setup sets their
+ * assignment flows' approvers, languages tester, imports tester, jobs tester, elsewhere tester and pin keeper: the run's global setup sets their
  * language, since the development seed creates every account in English.
  * The English project's casts never sign them in; the flows that choose
  * their own language (the responsive checks, the right-to-left boot) sign in
@@ -127,6 +131,7 @@ export const ACME_ARABIC_READERS = [
   ACME_PRINCIPALS.farahAr,
   ACME_PRINCIPALS.languagesAr,
   ACME_PRINCIPALS.importsAr,
+  ACME_PRINCIPALS.jobsAr,
   ACME_PRINCIPALS.elsewhereAr,
   // The pin keeper stays last, after every reader a cast names by position, so
   // a reader added for another cast takes the next position without moving it.
@@ -398,10 +403,11 @@ const QUIET_CONTEXTS = new WeakSet<BrowserContext>();
  * Gives every page the context loads from now on listeners that run before
  * the app's own for the two events of a page that goes, `pagehide` and then
  * `visibilitychange`, and stop them once {@link leaveHeldWrites} leaves the
- * page. The app sends what it has queued at each: at the first a send meant
- * to outlive the page, at the second an ordinary write. No route of the
- * context sees either, since the page is already going, yet both can reach
- * the server. A flow that holds writes calls this before it loads the app.
+ * page. The app sends what it has queued as the page goes: at the first a
+ * send meant to outlive the page, or, where a page hides without one, an
+ * ordinary write at the second. No route of the context sees either, since
+ * the page is already going, yet both can reach the server. A flow that
+ * holds writes calls this before it loads the app.
  *
  * @param context - The context.
  */

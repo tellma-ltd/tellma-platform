@@ -55,6 +55,20 @@ namespace Tellma.Distro.Acme.Development
         /// </summary>
         public const int ImportsArabicTenantId = 13;
 
+        /// <summary>
+        ///     The tenant that holds <see cref="JobsTester" /> and no other individual: the browser
+        ///     suite's host provisions it, with the jobs tester as its first administrator, for the
+        ///     flows that hold a background job by locking a table of the tenant's database, which no
+        ///     other flow's saves may wait on, and that act on every notice of the tester's inbox.
+        /// </summary>
+        public const int JobsTenantId = 14;
+
+        /// <summary>
+        ///     The Arabic end-to-end flows' counterpart of <see cref="JobsTenantId" />, which holds
+        ///     <see cref="JobsTesterArabic" /> and no other individual.
+        /// </summary>
+        public const int JobsArabicTenantId = 15;
+
         /// <summary>The name of the service account every development tenant holds, a member of the <c>Sales</c> role without credentials.</summary>
         public const string ServiceAccountName = "Acme Integration";
 
@@ -244,6 +258,22 @@ namespace Tellma.Distro.Acme.Development
             "imports-ar@localhost", "00000000-0000-0000-0000-000000000031", "Arabic Imports Tester", "مختبر الاستيراد بالعربية");
 
         /// <summary>
+        ///     An administrator of <see cref="JobsTenantId" /> and of no other tenant, whom only the
+        ///     end-to-end flows that stop running jobs and read their notices sign in as, so no other
+        ///     flow's notices reach its inbox.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal JobsTester = new(
+            "jobs@localhost", "00000000-0000-0000-0000-000000000034", "Jobs Tester", "مختبر المهام");
+
+        /// <summary>
+        ///     An administrator of <see cref="JobsArabicTenantId" /> and of no other tenant, whom only
+        ///     the Arabic end-to-end flows that stop running jobs and read their notices sign in as;
+        ///     the end-to-end setup sets its account to read Arabic.
+        /// </summary>
+        public static readonly AcmeDevelopmentPrincipal JobsTesterArabic = new(
+            "jobs-ar@localhost", "00000000-0000-0000-0000-000000000035", "Arabic Jobs Tester", "مختبر المهام بالعربية");
+
+        /// <summary>
         ///     A member of the <c>InvoiceApprovers</c> role in every development tenant whom only the
         ///     English end-to-end flows of the assignments sign in as: the user who hands an invoice on,
         ///     so the toasts and badges those flows read move for their own hand-offs alone.
@@ -278,7 +308,7 @@ namespace Tellma.Distro.Acme.Development
             SalesMember, CenterReader, SandboxOnly, CustomerEditor, PinsEnglish, PinsArabic, AdministratorArabic, TabsTester, SessionEnglish, SessionArabic,
             StewardEnglish, StewardArabic, AuditorEnglish, AuditorArabic, AssignerEnglish, AssigneeEnglish, AssignerArabic, AssigneeArabic,
             ExpiringEnglish, ExpiringArabic, AccessTester, StateTester, LanguagesTester, LanguagesTesterArabic, ImportsTester, ImportsTesterArabic,
-            ElsewhereEnglish, ElsewhereArabic,
+            ElsewhereEnglish, ElsewhereArabic, JobsTester, JobsTesterArabic,
         ];
     }
 

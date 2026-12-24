@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Not an xunit project: a console application that the browser suite's helper runs as a
+         process of its own, so the lock lives exactly as long as the flow holds it. -->
+    <OutputType>Exe</OutputType>
+    <TellmaTestAsset>true</TellmaTestAsset>
+    <Description>Holds an exclusive lock on one table of a tenant's database for the Acme browser suite, so a flow can act on a background job while its next write waits. Not a suite itself.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+</Project>
