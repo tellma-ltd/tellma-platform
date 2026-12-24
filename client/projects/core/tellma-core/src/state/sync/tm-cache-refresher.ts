@@ -129,8 +129,9 @@ interface TmRun {
   readonly omit: Set<string>;
   /**
    * Each call's test that a sync is no longer needed; the run ends at the
-   * check when all pass. A hub event's test stands under its tag's name, so
-   * the tag's next event replaces it; any other call's stands under itself.
+   * check when all pass. A hub event's test of the preferences tag stands
+   * under that name while the tab has a write in flight, so the next such
+   * event replaces it; any other call's stands under itself.
    */
   readonly needless: Map<unknown, () => boolean>;
   /** Settles once the run has synced, or ended without a sync. */
@@ -329,18 +330,17 @@ export class TmCacheRefresher {
     }
     const wanted = this.#wanted(partition, reported);
     if (wanted.length > 0) {
-      // Two overlapping writes each move a tag, and the server publishes each
-      // one's event right after its commit, so the last event's value is taken
-      // as the one to hold. A header is read whenever its response lands, and a
-      // settings event after a jitter of its own, so each of their values must
-      // be held.
-      const [name] = wanted[0]!;
+      // Two overlapping writes of the tab each move the preferences tag, and
+      // the server publishes each one's event right after its commit, so while
+      // one is in flight the last event's value is taken as the one to hold.
+      // Nothing else explains a value that is no longer held, and events can
+      // swap on their way, so every other reported value must be held.
       void this.#join(
         partition,
         trigger,
         () => this.#wanted(partition, wanted).length === 0,
         undefined,
-        trigger === 'event' && name !== 'settings' ? name : undefined,
+        trigger === 'event' && tags['preferences'] && this.#writes.get(tenantId)?.size ? 'preferences' : undefined,
       );
     }
   }
@@ -483,7 +483,8 @@ export class TmCacheRefresher {
    *
    * A write that ends after a later one may have adopted the older result,
    * so its end asks for a sync: which of the two the server committed last,
-   * neither the results nor the hub's events prove.
+   * neither the results nor the hub's events prove. No other sync answers
+   * that call, since the older result may be stored after its answer.
    * Internal: the writers that adopt their results call it as they send.
    *
    * @param tenantId - The tenant.
@@ -500,7 +501,7 @@ export class TmCacheRefresher {
     return () => {
       writes.delete(settled);
       if (started < this.#ended) {
-        void this.refresh(tenantId, ['me'], 'event');
+        void this.#refresh(tenantId, ['me'], 'event', Infinity);
       } else {
         this.#ended = started;
       }

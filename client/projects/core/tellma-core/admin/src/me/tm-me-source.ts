@@ -184,17 +184,21 @@ export function tmMeSource(): TmDetailsSource<TmUserProfileView> {
         modifiedAt: (base ?? model).modifiedAt,
         concurrency,
       };
+      // A sync the save's own hub event starts waits for its result.
+      const end = tenantId === undefined ? () => undefined : refresher.ɵwriting(tenantId);
       let result: TmMeResult;
       try {
         result = await api.write<TmMeResult>(ROUTE, body, { ...(tenantId !== undefined && { tenantId }), confirmations });
+        // Spec 0025 §5.3: the whole `me` document, so the shell's name and image follow at once.
+        if (tenantId !== undefined) {
+          refresher.adopt(tenantId, { me: result });
+        }
       } catch (error) {
         const kind = error instanceof TmApiError ? error.kind : null;
         telemetry.event('tm.admin.profile.saved', { outcome: kind === 'validation' ? 'invalid' : kind === 'conflict' ? 'conflict' : 'error' });
         throw error;
-      }
-      // Spec 0025 §5.3: the whole `me` document, so the shell's name and image follow at once.
-      if (tenantId !== undefined) {
-        refresher.adopt(tenantId, { me: result });
+      } finally {
+        end();
       }
       telemetry.event('tm.admin.profile.saved', { outcome: 'ok' });
       return { entity: result.user };

@@ -359,6 +359,26 @@ describe('TmCacheRefresher', () => {
     // Two writes of one tab overlap: a language pick, then the recent pages'
     // save. The server commits them in that order, P2 then P3, and reports
     // each tag in the write's own header and in a hub event.
+    for (const tag of ['permissions', 'preferences']) {
+      it(`syncs again for a newer ${tag} value whose event an older one's follows, with no own write in flight`, async () => {
+        const rig = await setUp();
+        const first = gate();
+        rig.api.respond('client/sync', () => first.promise);
+        void rig.refresher.refresh(17, ['tenant'], 'leader');
+        await flush();
+        const envelope = (value: string): unknown => answer({ tags: { [tag]: value }, me: me(tag === 'permissions' ? { permissions: value } : { preferencesTag: value }) });
+        // The sync in flight read the older value; the events come swapped.
+        rig.refresher.observe(17, { [tag]: 'V3' }, 'event');
+        rig.refresher.observe(17, { [tag]: 'V2' }, 'event');
+        rig.api.respond('client/sync', envelope('V3'));
+        first.resolve(envelope('V2'));
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(2);
+        expect(rig.doc<TmMeResult>('me')?.data.tags[tag]).toBe('V3');
+      });
+    }
+
     describe('two overlapping own writes', () => {
       const PICK = {
         preferredLanguage: 'en',
@@ -372,7 +392,7 @@ describe('TmCacheRefresher', () => {
       const slowly = (body: unknown) => (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 50, body));
 
       /** Lands a write as the HTTP layer does: its result adopted, its end noted, and its header observed one task later. */
-      const land = (rig: TmRig, docs: TmAdoptedDocs, tag: string, end: () => void): void => {
+      const land = (rig: Pick<TmRig, 'refresher'>, docs: TmAdoptedDocs, tag: string, end: () => void): void => {
         rig.refresher.adopt(17, docs);
         end();
         setTimeout(() => rig.refresher.observe(17, { preferences: tag }, 'header'), 0);
@@ -497,6 +517,39 @@ describe('TmCacheRefresher', () => {
         expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P2');
         rig.refresher.observe(17, { preferences: 'P3' }, 'event');
         await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(rig.syncs()).toHaveLength(1);
+        expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
+      });
+
+      it("repair the older bag stored over the answer of another tab's sync, sent after the older result landed", async () => {
+        const rig = await setUp({ at: NOW - 500 });
+        rig.api.respond('client/sync', REPAIR);
+        // The leader holds the lock through the throttle, so both results wait behind its sync.
+        void rig.refresher.refresh(17, ['tenant'], 'leader');
+        await flush();
+        const other = { refresher: rig.another() };
+        const [picked, saved] = [other.refresher.ɵwriting(17), other.refresher.ɵwriting(17)];
+        land(other, { preferences: SAVE }, 'P3', saved);
+        await vi.advanceTimersByTimeAsync(100);
+        land(other, { locale: PICK }, 'P2', picked);
+        await flush();
+        expect(rig.syncs()).toEqual([]);
+        await vi.advanceTimersByTimeAsync(8_000);
+
+        expect(rig.syncs()).toHaveLength(2);
+        expect(rig.doc<TmMeResult>('me')?.data).toMatchObject({ preferencesTag: 'P3', preferences: SAVE.preferences });
+      });
+
+      it('sync once for several writes that each end after a later-started one', async () => {
+        const rig = await setUp();
+        rig.api.respond('client/sync', REPAIR);
+        const [first, second, third] = [rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17), rig.refresher.ɵwriting(17)];
+        land(rig, { preferences: SAVE }, 'P3', third);
+        land(rig, { locale: PICK }, 'P2', second);
+        // One that failed adopts nothing, and still ends late.
+        first();
+        await vi.advanceTimersByTimeAsync(8_000);
 
         expect(rig.syncs()).toHaveLength(1);
         expect(rig.doc<TmMeResult>('me')?.data.preferencesTag).toBe('P3');
@@ -1340,6 +1393,39 @@ describe('TmCacheRefresher', () => {
       expect(second.store.doc<TmMeResult>(T17, 'me')()?.data.preferencesTag).toBe('P2');
       first.injector.destroy();
       second.injector.destroy();
+    });
+
+    it("syncs again in the leader when another tab's writes commit in the other order and their events come swapped", async () => {
+      const { first, second: leader, sync, syncs, settled } = await twoTabs();
+      const stored = <T>(data: T, tag: string | null = null): TmStoredDoc<T> => ({ tag, savedAt: Date.now() - 60_000, data });
+      await first.store.ɵwrite(T17, {
+        settings: () => stored(SETTINGS, 'S1'),
+        me: () => stored(me()),
+        tenant: () => stored(TENANT),
+        sync: () => stored<TmSyncDoc>({ at: Date.now() - 60_000, entities: 'E1', entityTags: {} }),
+      });
+      await leader.store.readAll(T17);
+
+      // The leader's sync holds the lock, so the other tab's results wait behind it to be stored.
+      void leader.refresher.refresh(17, ['tenant'], 'leader');
+      await vi.waitFor(() => expect(syncs()).toHaveLength(1));
+      const ends = [first.refresher.ɵwriting(17), first.refresher.ɵwriting(17)];
+      ['P3', 'P2'].forEach((preferencesTag, write) => {
+        first.refresher.adopt(17, { preferences: { preferences: { 'nav.recent': preferencesTag }, preferencesTag } });
+        ends[write]!();
+      });
+      // The server committed P2 first. Neither value is in the leader's own mirror yet.
+      leader.refresher.observe(17, { preferences: 'P3' }, 'event');
+      leader.refresher.observe(17, { preferences: 'P2' }, 'event');
+      TestBed.inject(TmFakeApi).respond('client/sync', answer({ tags: { preferences: 'P3' }, me: me({ preferencesTag: 'P3' }) }));
+      sync.resolve(answer());
+
+      // The second sync waits out the throttle, in real time here.
+      await vi.waitFor(() => expect(syncs()).toHaveLength(2), { timeout: 8_000 });
+      await settled();
+      expect(leader.store.doc<TmMeResult>(T17, 'me')()?.data.preferencesTag).toBe('P3');
+      first.injector.destroy();
+      leader.injector.destroy();
     });
 
     it("ends the second cold tab's run at the check once the first stored every launch document", async () => {

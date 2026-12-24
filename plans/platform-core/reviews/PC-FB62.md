@@ -2,7 +2,8 @@
 
 ## Implementer notes
 
-PC-FB62 is a fix batch of four items: **PC-F380** (#124), **PC-F381** (#53), **PC-F382** (#113) and **PC-F383** (#114).
+PC-FB62 is a fix batch of five items: **PC-F380** (#124), **PC-F381** (#53), **PC-F382** (#113), **PC-F383** (#114) and
+**PC-F386**, found while Review 1 was answered.
 Base 3558c68f6. No item was dropped. No `docs/` file changed. ARCHITECTURE.md already lists `BigIdStampList`, so it needed
 no edit.
 
@@ -45,11 +46,11 @@ held tag on before the check, so the first write's tag is never the held one aga
 **What the tab now does** (rewritten after Review 1; the first version marked the tab's own tags and passed their late reports
 over, which could leave the tab on an older bag):
 
-- **A hub event replaces the pending one of the same tag.** The server publishes a write's event right after its commit, so
-  the run is needless once the *last* reported value is held. This ends the sync for two writes whose results land in order.
-  Settings events are the exception: each waits a random jitter of its own, so all their values must be held.
+- **While the tab has a write in flight, a `preferences` event replaces the pending one.** The server publishes a write's event
+  right after its commit, so the run is needless once the *last* reported value is held. This ends the sync for two writes
+  whose results land in order. With no write in flight, and for every other tag, each reported value must be held.
 - **A write that ends after a later-started one asks for one sync.** The older result may be the last one adopted, and nothing
-  in the results says which the server committed last.
+  in the results says which the server committed last. No other tab's sync answers that call.
 - **A sync goes only after the results already adopted are stored.** An adoption shows at once but stores under the tenant's
   lock. With a sync already holding that lock, the store came after it and laid the older bag over the sync's answer.
 
@@ -93,16 +94,54 @@ press was kept and the menu came late. Why it was late is still unexplained: the
 page may have stood still. The next failure's error will say which element took the press, whether the chunk was in, and when
 the panel joined the page, or that the page did not answer."
 
+### PC-F386: a held preference write that reached the server
+
+**What was wrong.** The tests' helper, not the app's routes. `leaveHeldWrites` quiets a page's `pagehide` before it leaves. Chromium
+then fires `visibilitychange` on the same page, now hidden, and the app saves its queued preferences there with an ordinary
+request. The page is already going, so Playwright never shows that request to the context's route. The browser cancels it, and the
+server then either gives it up or commits it first. When it commits, the shared reader's list view is stored, and every later run on
+that server fails.
+
+**The evidence.** With `fetch` recorded in the page, the route recorded in the test and the host's log beside them:
+
+| Departure | What the page sent | The route saw | The host logged |
+|---|---|---|---|
+| quieted, as the helper did | one plain `preferences/set`, after `pagehide`, while hidden | nothing | the request, answered 499 |
+| not quieted | the same body twice: a keepalive send at `pagehide`, then the plain one while hidden | nothing | both |
+
+So it was no second page, no dropped route and no keepalive send.
+
+**The fix.** `quietDepartures` stops both events, in the window's capture phase, ahead of every listener of the app. Every flow that
+holds writes goes through it, by `holdUserWrites` or `holdPreferenceWrites`.
+
+**The guard.** The test deletes the reader's stored view before it opens the centers, so what an earlier flow left cannot fail it.
+That would hide a leak from this test, so the leak has tests of its own.
+
+**Tests.** `page-watch.spec.ts`, "has … leave a page that sends none of a choice just made", once for each of the two hooks.
+Both fail with the old helper, in both languages. The centers test then ran ten times in each language on one server, with the
+guard taken out: 20 passed, and the host logged no preference write at all.
+
+**A finding in the app, not fixed.** The second row of the table is what a user's own page does: as it closes, `TmPreferences` sends
+its queued write-behind keys twice, first from `#pagehide` and then from the hidden flush, which does not know they were just sent.
+The values are the same, so nothing is lost or wrong. It costs the server a second write, often cancelled. The change belongs in
+`tm-preferences.ts`, which is in the first frame.
+
 ## Deviations and open choices
 
-1. **Two overlapping own writes (PC-F382).** Spec 0025 does not say what they do. Sentences for §5.3, after "Out of order": "Of
-   several hub events of one tag, settings aside, a pending sync tests only the last one's value. A write of the tab that ends
-   after one that started later asks for one sync. A sync is sent only once the results the tab has adopted are stored."
-   **One gap is left.** If two own writes commit in the opposite order to their start, *and* their events are published in the
-   opposite order to their commits, *and* their results land in the order they started, the tab keeps the older bag until the
-   next header. Tried on both versions with the events before the results: the code before this batch did sync, but ended on
-   the older bag too, since the queued store undid the sync. No tag or result carries the commit order, so closing the gap
-   means a sync for every overlap, which is the defect of issue 113, or an order sent by the server.
+1. **Two overlapping own writes (PC-F382).** Spec 0025 does not say what they do. Sentences for §5.3, after "Out of order":
+   "While a tab has a write of its own in flight, its pending sync tests only the last `preferences` value the hub's events
+   reported. A write of the tab that ends after one that started later asks for a sync, which no other sync answers. A tab sends a
+   sync only once the results that tab has adopted are stored."
+   **Three gaps are left.** In each the tab keeps the older bag until the next header, and the code before this batch did no
+   better:
+   - Two own writes commit in the opposite order to their start, their events are swapped against their commits, and their results
+     land in the order they started.
+   - An own write commits, then another device's. Their events are swapped and both arrive before the own write's result. One
+     swap is enough here.
+   - A tab's result waits for the lock while another tab syncs, a third writer commits before that sync is answered, and the
+     result is stored over the newer answer. The window is the other tab's throttle, up to 2 s, and its request.
+   The first two need a commit order from the server, or a sync for every overlap, which is the defect of issue 113. The third
+   could be closed in `adopt`, but its bytes do not fit the first frame with room to spare.
 2. **A failed overlays' chunk (PC-F383).** A press that waits for a chunk whose load then fails is still dropped, and the
    next press tries again. This is the older behaviour, which its own test pins.
 3. **The bell and the tray (PC-F383).** Fixed in this batch after Review 1 (R1-7).
@@ -113,19 +152,20 @@ In KB gzip, on local builds. No limit was raised.
 
 | Chunk | Before | After | Limit |
 |---|---|---|---|
-| `@tellma/core` | 57.82 | 57.84 | 58 |
+| `@tellma/core` | 57.82 | 57.83 | 58 |
 | `@tellma/core/shell` | 19.81 | 19.82 | 20.5 |
 | `@tellma/core/attention` | 6.10 | 6.11 | 6.5 |
+| `@tellma/core/admin` | not noted | 32.19 | 32.5 |
 | `@tellma/core/details` | 30.49 | 30.49 | 30.5 |
 | `@tellma/core/search` | 32.03 | 32.03 | 32.5 |
-| Acme `corePrimaryFirstFrame` | 56.4 (as given) | 56.44 | 56.5 |
-| Acme `initialJs` | 243.9 (as given) | 243.85 | warns at 244 |
+| Acme `corePrimaryFirstFrame` | 56.4 (as given) | 56.43 | 56.5 |
+| Acme `initialJs` | 243.9 (as given) | 243.87 | warns at 244 |
 | Acme `searchRoute` | 121.8 (as given) | 121.76 | 122 |
 
 ## Checks
 
 Every run used the machine's two-worker limits. The .NET rows are from the first round; no .NET code changed after Review 1. The
-client rows are from the final code.
+client rows are from the final code, but for `lint:test` and the Acme client's unit tests and lint, which ran before Review 2.
 
 | Check | Result |
 |---|---|
@@ -136,17 +176,12 @@ client rows are from the final code.
 | Acme `TenantMigrationTests` | 3 passed |
 | Client build, `size:check`, `api:check`, `typecheck`, `typecheck:emitted`, `lint` | passed |
 | `lint:test` | 624 passed |
-| `core` unit tests, in full | 5,442 passed |
+| `core` unit tests, in full | 5,447 passed, 2 failed beside the browser runs, both on timing (`provide-tellma.spec.ts`, `tm-zone-check.spec.ts`); the two files then passed alone (70) |
 | Acme client: Release build with budgets, unit tests, lint | passed (42 tests) |
 | Showcase `menu.spec.ts`, WebKit and Chromium | passed (first round) |
-| Acme browser specs that open the session menu or touch preferences, and both multi-tab specs, `en` and `ar`, SQL Server container | 269 passed, 1 failed: `entity-access.spec.ts`, see below |
-
-**The failure is not this batch's.** "settles the centers tree promptly…" opens the centers as a tree, then chooses the list. It
-holds its preference writes, but now and then one reaches the server. The list is then stored for that user, and every later
-run on the same server fails. Repeated on the final code and on a build with the refresher and the preferences service from
-before this batch, it did the same on both: two passes, then every run failed. Probably the write goes as the page is hidden,
-which the test's quiet departure does not stop (it stops only `pagehide`). It was not fixed here, and it can fail in CI, where
-both languages share a server.
+| Acme browser specs that open the session menu or touch preferences, and both multi-tab specs, `en` and `ar`, SQL Server container | 269 passed, 1 failed (PC-F386); before Review 2 and PC-F386 |
+| Acme browser specs that hold writes, and both multi-tab specs, `en` and `ar`, on the final code | 285 passed, 7 skipped |
+| The centers test of `entity-access.spec.ts`, 10 times in each language on one server, without its guard | 20 passed |
 
 **Not run:** the other integration classes, the other Acme browser specs, the nightly and performance tiers, Firefox, and the
 smoke suite.
@@ -155,7 +190,7 @@ smoke suite.
 
 - `TmCacheRefresher`'s rewritten wait: a tab that leaves the tenant during it must still cancel, and no timer or listener may
   outlive it.
-- `TmCacheRefresher`: the three rules under PC-F382, and the gap named in Deviation 1.
+- `TmCacheRefresher`: the three rules under PC-F382, and the gaps named in Deviation 1.
 - `button::before` now lies above a button's contents. Nothing inside an app bar button takes a pointer of its own today; a
   tooltip or a link put there later would not receive one.
 - The three regenerated migrations against their snapshots.
@@ -276,7 +311,7 @@ three reversed tests all end on the older bag or sync twice. A sync now goes aft
 The two reversed tests are turned round, and a third has no events. Added: P3's event after both results; the commits in the
 other order; another tab's late result reaching a leader through the store; adoption with no `me` document held; two settings
 events in either order. Ten of these tests fail on the reviewed code, and each of the start-order and store-first rules has
-tests that fail without it. Deviation 1 and its sentences are rewritten. It also names the one gap that is left.
+tests that fail without it. Deviation 1 and its sentences are rewritten (and again after Review 2).
 
 **R1-2. Valid, fixed.** The sentence is deleted.
 
@@ -296,3 +331,184 @@ the menu shows.
 **R1-7. Valid for the job ring, not for the counter; fixed.** The counter takes no pointer (`pointer-events: none`), so it cannot
 lose a press. The ring is removed when its job ends, and can. The bell and the tray now have a second layer, `button::after`,
 over their contents. The test therefore takes away the ring, not the counter, during a press, and fails without the layer.
+
+## Review 2
+
+Scope: `tm-cache-refresher.ts`, `tm-preferences.ts`, their callers and specs, 3558c68f6 against 89fc90745. Read, not run: every
+trace below comes from the code. Counts: 0 blocking, 2 major, 2 minor.
+
+In one tab the three rules hold, and no interleaving I found ends worse than at 3558c68f6. With a leader in another tab, rule 1
+loses a repair the old code made (R2-1), and rule 2's sync can be cancelled by a sync whose answer is then overwritten (R2-2).
+
+Notation: F is the tab that writes, L the leader in another tab (only L gets hub events). Tags: P0 held at the start; A and B are
+the two later `preferences` tags, B the server's final one. `[x][y]` is the order on the tenant's sync lock.
+
+### Findings
+
+#### Major
+
+**R2-1. Rule 1 drops a repair the old code made, in a tab that has no write of its own in flight.**
+`client/projects/core/tellma-core/src/state/sync/tm-cache-refresher.ts:337-344` (`name` at 343), 654.
+An event replaces the pending test of the same tag even when the replaced value is the newer one and nothing in this tab
+explains the older one. The implementer's own response to R1-1 says the events' order is "not guaranteed" to be the commits'.
+
+*Interleaving 1, no own write at all.* The held `permissions` tag is T0. An administrator's two edits move it to T1, then T2.
+1. L has a sync X in flight (header, poll, reconnect). The server read T1 for it. X's run is closed, so nothing joins it.
+2. The events arrive swapped. T2 is wanted, so run R starts and queues behind X. T1 is also wanted (the mirror still says T0),
+   and replaces T2's test.
+3. X stores the envelope at T1. R re-reads, finds T1 held, and ends without a sync.
+
+Every tab keeps the grants of T1. The old run tested T1 *and* T2, failed, and synced within 2 s. `preferences` does the same when
+another device or an administrator makes the two changes.
+
+*Interleaving 2, Deviation 1's own case with the leader in another tab.* F starts W1, then W2. W2 commits first (A), then W1 (B).
+1. A sync X is in flight or waits out the throttle in some tab, so it holds the lock.
+2. F gets B, then A, in the order they started, so rule 2 asks for nothing. The lock's queue is `[X][store B][store A]`.
+3. L gets the events B, then A. Its mirror still says P0, so both are wanted. R queues last, and A's test replaces B's.
+4. X ends, B and A are stored, R finds A held and ends.
+
+The bag of A lacks W1's key, so the user's curated choice reverts in F and in every tab until a later response carries a header; an
+idle page sends none. The old R tested both, failed on B, synced with A held and stored B. F's stores were already done, so
+nothing undid that sync. So Deviation 1's "ended on the older bag too" is true only when the writer is also the leader.
+
+*Fix (small):* replace a test only where rule 1 is needed: for the tag own writes move, while this tab has one in flight.
+```ts
+trigger === 'event' && name === 'preferences' && this.#writes.get(tenantId)?.size ? name : undefined,
+```
+`permissions` is never moved by a write this tab counts, and `settings` stays excluded. Issue 113's case (both events while the
+tab's own writes are in flight) still costs no sync. A leader in another tab again syncs once for F's pair, as it did before the
+batch. What remains is L having a write of its own in flight at that moment. By reading, the existing tests still pass.
+*Test:* `refresh(17, ['tenant'], 'leader')` with a gated answer at `A2`; observe `A3`, then `A2`, as events; open the gate; expect a
+second sync and `A3` held. It fails on 89fc90745.
+
+**R2-2. Rule 2's sync is skipped when another tab's sync goes out before the older result is stored, and the older bag stays.**
+`tm-cache-refresher.ts:502-503`, with 409-410 and 606-609.
+The write's end calls `refresh`, which any sync sent after the call makes needless. But the older result is stored later, when the
+lock frees, so it can land on top of that sync's answer. The run then takes the overwritten answer as proof.
+
+*Interleaving, F writes and L leads.* W1 (A) and W2 (B) commit in that order, and the results land swapped.
+1. t=40 ms: L gets event A and syncs at once, since it knows nothing of F's writes. The answer (A) is stored.
+2. t=65: L gets event B. Its run takes the lock and waits out the 2 s throttle inside it.
+3. t=90: F gets B; its store queues behind L. t=300: F gets A, shows it, and queues its store. W1 ended after a later-started
+   write, so F asks for a sync with `requested = 300`. Queue: `[L waiting][store B][store A][F's run]`.
+4. t=2041: L sends its sync, stamped 2041, and stores B. Then F's two stores run: B, then A.
+5. F's run re-reads: A held, `sync.at` 2041 > 300, so it is needless and ends.
+
+Every tab stays on A until a later header; the key W2 saved shows its old value. The code before the batch ended the same way, so
+this is not a regression, but it is R1-1's fault left in place in the ordinary two-tab arrangement. Whenever L's first sync was
+answered before W2 committed, L waits out its throttle for up to 2 s, and any older result landing in that time is caught by this. The
+specs miss it because no other tab syncs between the two.
+
+*Fix (a few bytes):* no sync sent before the run can prove anything here, so let none end it:
+```ts
+void this.#refresh(tenantId, ['me'], 'event', Infinity);
+```
+`#sentSince(partition, Infinity)` is always false. The run sends exactly one sync, after `store A`, and does not loop.
+*Test:* `setUp({ at: NOW - 500 })`; the rig's refresher calls `refresh(17, ['tenant'], 'leader')` and waits; `rig.another()` starts two
+writes and lands P3, then P2; expect P3 held at the end. On 89fc90745 it ends on P2.
+
+#### Minor
+
+**R2-3. The profile save adopts a whole envelope but is not counted as an own write, so rule 2 does not see it.**
+`client/projects/core/tellma-core/admin/src/me/tm-me-source.ts:186-198`. It is the only adopting writer that never calls `ɵwriting`
+(the preferences, locale, zone and settings writers do), although the method's comment says such writers call it.
+*Interleaving:* a profile save S starts, then a write-behind flush W. S commits (A), W commits (B). Both events arrive. W's result
+lands: B is held and the event's run ends. S's slower answer then lands and lays its whole envelope, with the bag of A, over B. No
+write is seen to end late, so nothing repairs it before the next header, and W's key shows its old value. The old code ended the same
+way. Also, a profile save's own event that beats its answer costs a sync each time, since the run has no write to wait for.
+*Fix:* `const end = tenantId === undefined ? () => undefined : refresher.ɵwriting(tenantId);` before the call, and `end()` in a
+`finally`, as `tm-settings-save.ts:194-221` does. It is in the admin chunk, not the first frame. Whether that chunk has room needs a
+build.
+
+**R2-4. Deviation 1 says "one gap is left"; there are more, and its proposed spec sentences are too strong.**
+`plans/platform-core/reviews/PC-FB62.md`, "Deviations and open choices", 1. Besides R2-1 and R2-2:
+- *One swap is enough when the other write is not this tab's.* Own W1 commits (A), then another device's write (B). The events arrive
+  B, A, before W1's result. A is adopted, the last test passes, the run ends on A. The old code synced, then stored A over the
+  answer, so it was no better, but this needs neither of the other two conditions the text joins with "and".
+- *Rule 3 covers only this tab's results.* L waits in the throttle, holding the lock. F's result A queues behind it. Another device
+  commits B. L syncs and stores B, then F's store lays A over it. This also predates the batch. The window is up to 2 s.
+
+*Fix:* reword the gap to cover both, and write "the results **that tab** has adopted" in the third sentence. The first sentence must
+follow R2-1's fix ("while the tab has a write of its own in flight"). If the second gap should be closed, `adopt`'s store can re-read
+`sync` under the lock and skip its write when `#sentSince(partition, <time of adoption>)`, then release and re-read `me` and
+`settings`. That is right only together with rule 3, and it probably does not fit the first frame's remaining 0.06 KB.
+
+### Interleavings checked that hold
+
+One tab, two own writes, W1 started first ("e" events, "r" results):
+
+| Commits | Order seen | Now | At 3558c68f6 |
+|---|---|---|---|
+| 1, 2 | e1 e2 r1 r2 | no sync, right | a sync |
+| 1, 2 | e1 r1 e2 r2 | no sync, right | a sync |
+| 1, 2 | e1 r1 r2 e2 | one sync, right (e2 is held already, so it replaces nothing) | a sync |
+| 1, 2 | r1 r2 e1 e2 | one sync, right | one sync |
+| 1, 2 | e1 e2 r2 r1, or e2 e1 r2 r1, or no events | one sync, repaired by rule 2 | older bag |
+| 1, 2 | r2 r1 e2 | one sync, repaired | repaired |
+| 2, 1 | e2 e1 r1 r2 | one sync, repaired by rules 1 and 3 | older bag |
+| 2, 1 | e1 e2 r1 r2 | older bag: the known gap | older bag |
+
+- **Three writes.** Ends 3-1-2, 2-1-3 and 2-3-1: every late end finds a higher number, the calls join one pending run, one sync.
+- **Headers.** After the own result: held, nothing. Two results before the first header: one sync. A header is never replaced by an
+  event or by another header.
+- **Failed or cancelled writes.** `end()` runs in a `finally` in each of the four writers. A failed older write that ends last costs
+  one sync that may not be needed. No case leaves the run waiting.
+- **A write that never ends.** Each event or header run waits 2 s, then syncs. It cannot loop, since nothing is adopted.
+- **Two tenants.** `#ended` is at least the highest number ended in the tenant, so a late end is never missed. The cost is a sync that
+  was not needed when the later write was another tenant's. An adoption in tenant B gives tenant A's run one more turn, no more.
+- **Leaving the tenant, `pagehide`, sign-out.** `ended()` throws on both sides of the wait and on every further turn, so the lock frees
+  and the run is not joinable. A write that ends late in a tenant already left starts one background sync there, as an observed
+  header already could. With no user, or after the app's end, `#partitionOf` returns null and nothing starts.
+- **The repeated turn.** Each adoption queues its store before the run queues again, so a run needs a new adoption for each extra
+  turn, and it stays joinable meanwhile. While own writes follow each other with no gap, a pending event run does not sync until the
+  first pause; the old one synced after 2 to 4 s. Nothing in the app writes like that by itself (write-behind flushes are 10 s apart,
+  locale writes queue), so it lasts only as long as the user keeps clicking. A `cold` run waits for no write, and ends early once
+  another tab stored the launch documents.
+- **Adoption during a sync in flight.** An older answer: the adopted result stays shown and is stored after it. Nothing is lost.
+- **A sync per write.** Not found for the tab that writes, in the usual order.
+
+### The simplifications
+
+Each compared with what it replaced; no reachable change of behaviour.
+
+- `#text`: the overlay holds only strings and `null`, and `null` is still told from absent. An inherited name such as `constructor`
+  would now read as a function, but no such key passes the first-segment check, and the bag was read that way before.
+- `#received`: an inherited or missing member never equals a string or `null`. `#settle` with no keys does nothing.
+- `#tenant`, `#bag` and `utf8(text ?? '')`: the same.
+- `#held`: the same names, empty and null tags still left out. `#wanted`: the same, since no caller passes an undefined value.
+- `adopt`: the same members. The five locale preferences are still set by name, so one the result leaves out is cleared, and an
+  absent tag leaves the held one. Still nothing is shown or stored with no envelope held.
+- `ɵsignal`, `ɵcacheChanged`, the boundary's test and the empty sets now kept in `#writes`: the same.
+
+### The tests
+
+- **Rule 1:** "sync nothing when both events are observed before both results…" fails without it, and "hold both of a settings tag's
+  events…" fails without its exception.
+- **Rule 2:** the repair tests with the events P3, P2 and with none fail without it.
+- **Rule 3:** the repair test with the events P2, P3 and the one with the commits in the other order fail without it (the older store
+  lands on the answer).
+- **Not covered:** a leader with no write of its own (R2-1), another tab's sync between a late result and its store (R2-2), a failed
+  older write, two tenants. The first two need tests with their fixes.
+- **Slow machines:** the new tests run on fake timers with in-memory locks and storage, so load does not move them. The two older
+  IndexedDB tests use real timers and `vi.waitFor`'s default limit of 1 s; this batch did not change them.
+
+### Not settled by reading
+
+- How often events swap in production. The server sends each from its own request after its commit, with nothing ordering them.
+- The bytes of the fixes to R2-1 and R2-2. Both are in the first frame, which has 0.06 KB left.
+
+### Responses
+
+**R2-1. Valid, fixed as suggested.** An event replaces the pending one only for `preferences`, and only while this tab has a write in
+flight. The first interleaving has a test for each of `permissions` and `preferences`. The second has one with two tabs, each with
+its own store over the one database. All three fail on
+the reviewed code.
+
+**R2-2. Valid, fixed as suggested.** The late end asks with `Infinity`. The two-tab test ends on P2 on the reviewed code. Another
+test ends three writes in reverse, the last one failed, and sees one sync.
+
+**R2-3. Valid, fixed.** The profile save is counted, and ended in a `finally`. Two tests cover a save that lands late and one that is
+refused late; both fail on the reviewed code. The other callers of `adopt` (preferences, locale, zone, settings) already did it.
+
+**R2-4. Valid, reworded.** Deviation 1 names all three gaps, and its sentences follow the code. The third gap is not closed: see
+there.
