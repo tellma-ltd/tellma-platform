@@ -38,6 +38,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/tenant-languages.ts # the languages tests' tenants, one per project, whose content languages their flows alone change
 ├── support/tenant-imports.ts # the imports tests' tenants, one per project, which alone hold their flows' ten thousand customers
 ├── support/tenant-jobs.ts   # the jobs tests' tenants, one per project, whose tables and inboxes their flows alone hold
+├── support/new-tab.ts        # follows a tab a click opens, which Playwright may never announce
 ├── support/control-plane.ts # the Migrator's settings and the table lock tool, as the host writes them for the helpers
 ├── support/table-lock.ts    # holds a table of a tenant's database, so the job that writes it next stands still
 ├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are, and reads a downloaded one's parts, cells and number formats
@@ -377,6 +378,13 @@ the development host on `ACME_WEB` or with another worktree.
   minute and two and a half.
 - Wait on observable state (a heading, the boot result, the store, a held request), never on the
   clock. `warmUp` waits for the service worker's shell cache and the stored launch documents.
+- A flow whose click opens the app or the identity server in a new tab follows the tab with
+  `openedBy` (`support/new-tab.ts`), never with `waitForEvent('page')`. Playwright announces a tab
+  once Chromium reports its first navigation. For a document with `Cross-Origin-Opener-Policy:
+  same-origin`, which both send, Chromium leaves that report out when the document commits just as
+  Playwright attaches: the tab runs as it should, and the event never comes. On four cores that was
+  1 to 3 tabs in 200, from the service worker and from the network alike. `openedBy` reads the tab
+  through the browser's own DevTools session, so such a flow is Chromium's alone.
 - The service worker on the host's `localhost` scope prefetches the whole app before it answers
   any request (seconds on Windows), where a production scope prefetches at idle, so a worker that
   registers on a test's first page holds the test's next lazy chunk behind that prefetch. The

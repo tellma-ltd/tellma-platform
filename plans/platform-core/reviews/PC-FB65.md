@@ -321,3 +321,52 @@ workers on one host started by hand. The final run, on a fresh container and the
 
 **Not run:** the rest of the browser suite, the nightly and performance flows, Firefox and WebKit, the .NET suites, LocalDB, and
 Linux.
+
+## Fix 2: the new tab Playwright never announced (CI 51589876042)
+
+**What was red.** "a bell row opened in a new tab is marked read", `chromium-ar` on Linux, attempt 1. `waitForEvent('page')` waited
+the test's whole 180 s.
+
+**The tab ran.** Its own telemetry is in the page watch, sent 30 s after the click: a warm launch of `/:t/notifications/:id/open` in
+772 ms, then `/:t/exports/:id` with `inbox/read`, `exports/get` and the page's load all `ok`. So the product did its part, and only
+the event was missing. It is not the Chromium fault of issue 44, in which scripts the worker answers fail to load: here every
+request succeeded.
+
+**The cause.** Playwright (1.61.1, `FrameSession._initialize`) announces a tab once every call of its setup is answered and the tab's
+first navigation is known: the document its frame tree shows, or a `Page.frameNavigated` event after that. It waits for that event
+with no limit. Both the app and the identity server send `Cross-Origin-Opener-Policy: same-origin`, for which Chromium gives the
+new tab's document a new process. When that document commits just as Playwright attaches, Chromium sends everything but
+`Page.frameNavigated`: the frame tree still shows the empty page, then come the new document's execution contexts, its load and its
+paints. So the event stays away for good.
+
+**Seen in 40 lines without the app** (a page, a link, Ctrl+click), on Windows with the browser held to four cores or fewer, with every
+DevTools message recorded. In each lost tab every call was answered, and `Page.frameNavigated` alone was missing.
+
+| The new tab's document | Opened | Never announced |
+|---|---|---|
+| from the service worker, with the header | 191 | 3 |
+| from the network, with the header | 195 | 2 |
+| from the service worker, without the header | 418 | 0 |
+| from a Playwright route on another site, without the header | 350 | 0 |
+
+With all 20 cores to use it was lost four times in under 500 tabs while a host was starting beside it, and not once in 2,656 on a
+quiet machine. So blocking the worker would not have been a fix.
+
+**On the real app**, on four cores: each project opened 94 tabs from the bell's row, one after another. All 188 were read. One in English was not
+announced 0.3 s after it showed the export, but only later, as it was closed at the latest.
+
+**The fix.** `openedBy` (`support/new-tab.ts`) does the click, takes the one tab the browser then has more in the page's context, and
+reads its address and its elements through the browser's own DevTools session. In the small case above it read 891 tabs of 891, five
+of which Playwright never announced. The bell's flow proves what it did: the row opens in a new tab that lands on the export and
+shows its download, and the first tab stays and shows the row read.
+
+**The other flows that wait for `page`.** "Account opens the identity server's page in a new tab" (`my-settings.spec.ts`) has the same
+cause and takes the same fix. The rest do not: the email frame's link opens a routed page without the header
+(`outgoing-emails.spec.ts`), the client suite's menu stories are served without it (`menu-rich.spec.ts`), and `launchRealTabs` opens
+blank pages.
+
+**Checks.** On four cores, two workers, `--retries 0`: the bell's flow passed 40 of 40 in English and 40 of 40 in Arabic, and so did
+the account flow. Each project ran in one worker of its own, since two copies of the bell's flow would share a tenant.
+`attention-jobs` and `my-settings` whole, both languages, two workers: 28 of 28. The browser package's typecheck and lint pass.
+
+**Not run:** Linux, which CI covers; the rest of the browser suite. No product code changed.
