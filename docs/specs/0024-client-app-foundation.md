@@ -1246,14 +1246,18 @@ member set to `null` goes in `reset`.
     once and carries the pick (0025 §11). The new document makes the pick over the stored preference
     and saves it: before its first frame, or once the tenant's settings are in. If the pick fails again
     there, the message below shows, and nothing reloads by itself.
-  - **The message.** Where no reload is allowed, a sticky toast says "Couldn't load {language}" and
-    why, such as "You're offline. Check your connection, then try again." Its Try again loads the files in
-    place. If a module stays lost and a reload would lose nothing, it then reloads the document into
-    the pick.
+  - **The message.** Where no reload is allowed, a sticky toast names the language or the calendar,
+    as in "Couldn't load Arabic", and says why, such as "You're offline. Check your connection, then
+    try again." Its Try again loads the files in place. If a module stays lost and a reload would lose
+    nothing, it then reloads the document into the pick.
   - **When a pick ends.** Another pick of a language or a calendar replaces it, and so does a switch in
     another tab. Leaving the tenant ends it. From then on its failure reloads nothing and says nothing.
-    A change of the time zone, region or digits leaves it standing. The next document drops a pick of
-    another user or tenant, and one no longer offered. An update's Reload does not carry it.
+    The next document drops a pick of another user or tenant, and one no longer offered. An update's
+    Reload does not carry it.
+  - **The time zone, region and digits.** A change of one leaves the pick standing. One that has not
+    applied when the document reloads is carried beside the pick, so it is neither lost nor made
+    twice. If the code that saves it does not load, the same rules apply, and the toast names
+    "Language & region".
   - **Nobody picked it here:** a stored language, the tenant's, or another tab's switch. Nothing is
     said, and telemetry records the loss. Each navigation asks for the files again and may ask for the
     recovery reload. It does not once the user has pressed or typed since it asked for the files, over
