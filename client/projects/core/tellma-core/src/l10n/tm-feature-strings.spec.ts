@@ -566,7 +566,7 @@ describe('the strings that load by feature', () => {
     l10n.ɵregisterStrings('searchFilters', {});
     await tmSettle();
     l10n.ɵregisterStrings('searchTiles', {});
-    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining("tmWithStrings(() => import('…'), 'search')")]);
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining("tmWithStrings(load, 'search')")]);
     warn.mockRestore();
   });
 

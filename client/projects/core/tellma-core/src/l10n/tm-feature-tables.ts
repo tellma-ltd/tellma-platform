@@ -6,7 +6,6 @@
 import type { TranslocoService } from '@jsverse/transloco';
 
 import type { TmFeatureStrings, TmLanguageDefinition, TmStringsFeature, TmStringTable } from '../app/tm-app-config';
-import { tmLoadOnce } from '../app/tm-load-once';
 import { tmImportAgain } from '../app/tm-reimport';
 
 // The string tables a language loads by feature (spec 0024 §7.3). This chunk
@@ -25,31 +24,19 @@ import { tmImportAgain } from '../app/tm-reimport';
 /** Angular's development-mode flag, which a production build defines as false. */
 declare const ngDevMode: unknown;
 
-/** The scopes under `tm` that each feature's strings live in. A scope none of them lists is shared. */
-export const TM_FEATURE_SCOPES: Readonly<Record<TmStringsFeature, readonly string[]>> = {
-  admin: ['admin', 'digits'],
-  attention: ['attentionPanels', 'attentionRows', 'attentionPages', 'attentionCells', 'attentionJob'],
-  dashboardEditor: ['dashboardEditor'],
-  dashboards: ['home', 'dashboard', 'dashboardPage'],
-  details: ['details', 'detailsSave', 'detailsDialogs', 'detailsActions', 'detailsDraft', 'detailsRestore'],
-  queryex: ['queryex', 'pathPicker'],
-  reports: ['report', 'reportOutput', 'reportPage', 'reportList', 'sharing'],
-  search: [
-    'search',
-    'searchPicker',
-    'searchColumns',
-    'searchFilters',
-    'searchTiles',
-    'searchBulk',
-    'searchTree',
-    'searchTransfer',
-    'searchDrill',
-    'searchImport',
-    'searchImportCheck',
-    'importResult',
-  ],
-  studio: ['studio'],
-  support: ['supportHost', 'support', 'supportRequest'],
+/** Which scopes under `tm` hold each feature's strings, by how they begin; the first that takes a scope has it. A scope none takes is shared. */
+export const TM_FEATURE_SCOPES: Readonly<Record<TmStringsFeature, RegExp>> = {
+  admin: /^(admin|digits)/,
+  // `tm.attention` itself holds the bell's, which every page shows.
+  attention: /^attention./,
+  dashboardEditor: /^dashboardEditor/,
+  dashboards: /^(home|dashboard)/,
+  details: /^details/,
+  queryex: /^(queryex|pathPicker)/,
+  reports: /^(report|sharing)/,
+  search: /^(search|importResult)/,
+  studio: /^studio/,
+  support: /^support/,
 };
 
 /**
@@ -64,8 +51,10 @@ export const TM_FEATURE_NEEDS: Readonly<Partial<Record<TmStringsFeature, readonl
   studio: ['reports', 'details', 'queryex'],
 };
 
-/** The feature of each scope. */
-const FEATURES = new Map(Object.entries(TM_FEATURE_SCOPES).flatMap(([feature, scopes]) => scopes.map((scope) => [scope, feature as TmStringsFeature])));
+/** The feature that a scope's strings are of, or `undefined` for a shared scope. */
+function featureOf(scope: string): string | undefined {
+  return Object.entries(TM_FEATURE_SCOPES).find(([, scopes]) => scopes.test(scope))?.[0];
+}
 
 /** The name of a part of a language's strings. */
 type TmPartName = keyof TmFeatureStrings;
@@ -83,21 +72,15 @@ interface TmPart {
   readonly name: TmPartName;
   /** The part's loader. */
   readonly load: TmPartLoad;
-}
-
-/** What the tables tell the localization service. */
-export interface TmFeatureTablesEvents {
-  /** Texts may read otherwise from now on: a part has loaded, or cannot. */
-  readonly changed: () => void;
-  /** A part cannot load, and its texts fall back to English. */
-  readonly lost: (error: unknown) => void;
+  /** The loader of the language's own `strings()`, which win over the part. */
+  readonly own: TmLanguageDefinition['strings'];
 }
 
 /** The parts of some strings in use, those of the features their views are built from included. */
-function partsOf(uses: Iterable<string>): Set<TmPartName> {
+function partsOf(uses: Iterable<string>): TmPartName[] {
   // A scope counts as its feature. One that no feature has is shared, and names no part.
-  const names = [...uses].map((use) => FEATURES.get(use.split(/[:.]/, 2)[1]!) ?? (use as TmStringsFeature));
-  return new Set(names.flatMap((name) => [name, ...(TM_FEATURE_NEEDS[name] ?? [])]));
+  const names = [...uses].map((use) => (use.startsWith('scope:') ? featureOf(use.split(/[:.]/)[1]!) : use) as TmStringsFeature);
+  return names.flatMap((name) => [name, ...(TM_FEATURE_NEEDS[name] ?? [])]);
 }
 
 /** The parts of the languages' strings that load by feature. */
@@ -111,9 +94,6 @@ export class TmFeatureTables {
   /** The features' parts whose last load failed, by key. */
   readonly #lost = new Set<string>();
 
-  /** Each language's table of its `strings()`, loaded once. */
-  readonly #strings = new Map<string, () => Promise<TmStringTable | undefined>>();
-
   /**
    * Creates the tables, with none loaded.
    *
@@ -121,14 +101,16 @@ export class TmFeatureTables {
    * @param uses - The strings in use, read again on every call: a feature's name, or a scope the loaded code registered,
    *   as `scope:admin.access`.
    * @param transloco - Holds the languages' strings, which a loaded table joins.
-   * @param events - What the tables tell their owner.
+   * @param changed - Hears that texts may read otherwise from now on: a part has loaded, or cannot.
+   * @param report - Hears why a part cannot load, whose texts fall back to English.
    * @param dev - Whether the app runs in development mode, so a feature whose load did not name it warns.
    */
   constructor(
     private readonly languages: readonly TmLanguageDefinition[],
     private readonly uses: ReadonlySet<string>,
     private readonly transloco: TranslocoService,
-    private readonly events: TmFeatureTablesEvents,
+    private readonly changed: () => void,
+    private readonly report: (error: unknown) => void,
     private readonly dev: boolean,
   ) {}
 
@@ -139,7 +121,7 @@ export class TmFeatureTables {
    * @returns Whether {@link TmFeatureTables.prepare} has something to load.
    */
   lacks(code: string): boolean {
-    return this.#untried(code, ['shared', ...this.uses]).length > 0;
+    return !!this.#untried(code).length;
   }
 
   /**
@@ -152,12 +134,12 @@ export class TmFeatureTables {
    */
   async prepare(code: string): Promise<void> {
     await Promise.all(
-      this.#untried(code, ['shared', ...this.uses]).map((part) =>
+      this.#untried(code).map((part) =>
         this.#load(part).catch((error: unknown) => {
           if (part.name === 'shared') {
             throw error;
           }
-          this.events.lost(error);
+          this.report(error);
         }),
       ),
     );
@@ -173,7 +155,7 @@ export class TmFeatureTables {
    */
   load(code: string, features: readonly TmStringsFeature[]): Promise<unknown> | null {
     const missing = this.#missing(code, features);
-    return missing.length > 0 ? Promise.all(missing.map((part) => this.#load(part))) : null;
+    return missing.length ? Promise.all(missing.map((part) => this.#load(part))) : null;
   }
 
   /**
@@ -186,14 +168,10 @@ export class TmFeatureTables {
    */
   register(code: string, use: string): void {
     const parts = this.#untried(code, [use]).filter(({ key }) => !this.#loading.has(key));
-    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.dev && parts.length > 0) {
-      const name = [...partsOf([use])][0];
-      console.warn(
-        `The "${code}" strings of the feature "${name}" start to load only now that its code runs, so its texts show "…" until ` +
-          `they are in. Name the feature where its code loads: tmWithStrings(() => import('…'), '${name}').`,
-      );
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && this.dev && parts.length) {
+      console.warn(`Wrap the load of what shows this feature: tmWithStrings(load, '${partsOf([use])[0]}').`);
     }
-    parts.forEach((part) => void this.#load(part).catch(this.events.lost));
+    parts.forEach((part) => void this.#load(part).catch(this.report));
   }
 
   /**
@@ -218,75 +196,68 @@ export class TmFeatureTables {
    */
   loading(code: string, key: string): boolean {
     const held = (this.transloco.getTranslation(code) as Readonly<Record<string, unknown>>)[key];
-    const part = `${code}:${FEATURES.get(key.split('.', 2)[1]!)}`;
-    return !held && this.#loading.has(part) && !this.#lost.has(part);
+    if (held) {
+      return false;
+    }
+    const part = `${code}:${featureOf(key.split('.')[1]!)}`;
+    return this.#loading.has(part) && !this.#lost.has(part);
   }
 
   /** The parts of some strings in use that a language and English have loaders for and have not loaded. */
   #missing(code: string, uses: Iterable<string>): TmPart[] {
-    const names = [...partsOf(uses)];
-    return [...new Set([code, 'en'])].flatMap((language) => {
-      const parts = this.languages.find((definition) => definition.code === language)?.featureStrings;
-      return names.flatMap((name) => {
-        const key = `${language}:${name}`;
-        const load = parts?.[name];
-        return load && !this.#loaded.has(key) ? [{ key, language, name, load }] : [];
-      });
-    });
+    const names = new Set(partsOf(uses));
+    return this.languages
+      .filter((language) => [code, 'en'].includes(language.code))
+      .flatMap(({ code: language, featureStrings, strings: own }) =>
+        [...names].flatMap((name) => {
+          const key = `${language}:${name}`;
+          const load = featureStrings?.[name];
+          return load && !this.#loaded.has(key) ? [{ key, language, name, load, own }] : [];
+        }),
+      );
   }
 
-  /** The missing parts whose load has not failed. */
-  #untried(code: string, uses: Iterable<string>): TmPart[] {
+  /** The missing parts whose load has not failed: of everything in use, unless told of what. */
+  #untried(code: string, uses: Iterable<string> = ['shared', ...this.uses]): TmPart[] {
     return this.#missing(code, uses).filter(({ key }) => !this.#lost.has(key));
   }
 
   /** Loads a part, once at a time. */
-  #load({ key, language, name, load }: TmPart): Promise<void> {
-    let loading = this.#loading.get(key);
-    if (loading === undefined) {
-      // A lost chunk is asked for again under another address, as the platform's own entry points are. The module found
-      // there is the part when it exports a tree with one of the feature's scopes.
-      const again = async (error: unknown): Promise<Partial<TmStringTable>> => {
-        if (name !== 'shared') {
-          const tm = Object.assign({}, ...Object.values((await tmImportAgain(load)) ?? {})) as TmStringTable['tm'];
-          if (TM_FEATURE_SCOPES[name].some((scope) => scope in tm)) {
-            return { tm };
-          }
-        }
-        throw error;
-      };
-      loading = Promise.all([load().catch(again), this.#own(language)])
-        .then(([table, own]) => {
-          // Merged without re-publishing the language: the localization service resolves its texts again itself. The
-          // language's own `strings()` go over the part, so a distribution's wording wins whichever loaded first.
-          for (const strings of [table, own ?? {}]) {
-            this.transloco.setTranslation(strings, language, { merge: true, emitChange: false });
-          }
-          this.#loaded.add(key);
-          this.#lost.delete(key);
-        })
-        .catch((error: unknown) => {
-          if (name !== 'shared') {
-            this.#lost.add(key);
-          }
-          throw error;
-        })
-        .finally(() => {
-          this.#loading.delete(key);
-          this.events.changed();
-        });
-      this.#loading.set(key, loading);
-    }
+  #load(part: TmPart): Promise<void> {
+    const loading = this.#loading.get(part.key) ?? this.#fetch(part);
+    this.#loading.set(part.key, loading);
     return loading;
   }
 
-  /** A language's `strings()`, which a part never overrides. Whoever loads the language hears of their failure, not the part. */
-  #own(language: string): Promise<TmStringTable | undefined> {
-    let own = this.#strings.get(language);
-    if (own === undefined) {
-      own = tmLoadOnce(async () => this.languages.find((definition) => definition.code === language)?.strings?.());
-      this.#strings.set(language, own);
+  /** Loads a part and joins it to its language. */
+  async #fetch({ key, language, name, load, own }: TmPart): Promise<void> {
+    try {
+      const [table, strings] = await Promise.all([
+        // A lost chunk is asked for again under another address, as the platform's own entry points are. The module
+        // found there is the part when it exports a tree with one of the feature's scopes.
+        load().catch(async (error: unknown) => {
+          const tm = Object.assign({}, ...Object.values((await tmImportAgain(load)) ?? {})) as TmStringTable['tm'];
+          if (Object.keys(tm).some((scope) => featureOf(scope) === name)) {
+            return { tm };
+          }
+          throw error;
+        }),
+        // The browser answers a second import() from memory. Whoever loads the language hears of a failure, not the part.
+        own?.().catch(() => undefined),
+      ]);
+      // Merged without re-publishing the language: the localization service resolves its texts again itself. The
+      // language's own `strings()` go over the part, so a distribution's wording wins whichever loaded first.
+      [table, strings ?? {}].forEach((tree) => this.transloco.setTranslation(tree, language, { emitChange: false }));
+      this.#loaded.add(key);
+      this.#lost.delete(key);
+    } catch (error) {
+      if (name !== 'shared') {
+        this.#lost.add(key);
+      }
+      throw error;
+    } finally {
+      this.#loading.delete(key);
+      this.changed();
     }
-    return own().catch(() => undefined);
   }
 }

@@ -172,6 +172,9 @@ export class TmLocalization {
   /** Bumped by every language switch and string load, so messages resolve again. */
   readonly #version = signal(0);
 
+  /** Has every message resolve again. */
+  readonly #bump = (): void => this.#version.update((version) => version + 1);
+
   /** The strings in use: the features whose code was asked for, by name, and the scopes entry points registered, as `scope:admin.access`. */
   readonly #uses = new Set<string>();
 
@@ -341,11 +344,10 @@ export class TmLocalization {
     const destroyRef = inject(DestroyRef);
 
     // --- Messages resolve again on a language switch and on every string load ---
-    const bump = (): void => this.#version.update((version) => version + 1);
-    const languageChanges = this.#transloco.langChanges$.subscribe(bump);
+    const languageChanges = this.#transloco.langChanges$.subscribe(this.#bump);
     const loads = this.#transloco.events$.subscribe((event) => {
       if (event.type === 'translationLoadSuccess') {
-        bump();
+        this.#bump();
       }
     });
 
@@ -550,7 +552,7 @@ export class TmLocalization {
       // version bump re-resolves every message instead.
       const held = this.#transloco.getTranslation('en');
       this.#transloco.setTranslation({ tm: { [scope]: strings }, ...held }, 'en', { merge: false, emitChange: false });
-      this.#version.update((version) => version + 1);
+      this.#bump();
     }
   }
 
@@ -694,12 +696,14 @@ export class TmLocalization {
         firstValueFrom(this.#transloco.load(code)),
         definitions.some((definition) => definition?.featureStrings) &&
           import('./tm-feature-tables').then(({ TmFeatureTables }) => {
-            const events = {
-              changed: () => this.#version.update((version) => version + 1),
-              lost: (error: unknown) => this.#report(error, 'strings'),
-            };
-            const dev = typeof ngDevMode !== 'undefined' && !!ngDevMode && this.#injector.get(TM_DEV_MODE)();
-            this.#tables ??= new TmFeatureTables(this.#config.languages, this.#uses, this.#transloco, events, dev);
+            this.#tables ??= new TmFeatureTables(
+              this.#config.languages,
+              this.#uses,
+              this.#transloco,
+              this.#bump,
+              (error) => this.#report(error, 'strings'),
+              typeof ngDevMode !== 'undefined' && !!ngDevMode && this.#injector.get(TM_DEV_MODE)(),
+            );
             return this.#tables.prepare(code);
           }),
       ]);

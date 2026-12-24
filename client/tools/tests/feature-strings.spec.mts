@@ -31,10 +31,14 @@ const NAMELESS: Readonly<Record<string, string>> = {
   'src/support/tm-support.ts#TM_SUPPORT_LOAD': "the support tools' own load, which names the feature, always precedes the dialog's",
 };
 
+/** The feature that has a scope, or `undefined` for a shared one. */
+function featureOf(scope: string): string | undefined {
+  return Object.entries(TM_FEATURE_SCOPES).find(([, scopes]) => scopes.test(scope))?.[0];
+}
+
 /** The features of some scopes, each with the way its strings are reached. */
 function featuresOf(scopes: ReadonlyMap<string, string>): Map<string, string> {
-  const feature = (scope: string): string | undefined => Object.entries(TM_FEATURE_SCOPES).find(([, own]) => own.includes(scope))?.[0];
-  return new Map([...scopes].flatMap(([scope, way]) => (feature(scope) ? [[feature(scope)!, way] as const] : [])));
+  return new Map([...scopes].flatMap(([scope, way]) => (featureOf(scope) ? [[featureOf(scope)!, way] as const] : [])));
 }
 
 /** The features whose strings are in once a load is: those it names, those they need, and those of every load its code comes by. */
@@ -69,13 +73,11 @@ describe('the strings that load by feature', () => {
       ...(await table('shell-strings', 'strings-shell-ar')),
       ...(await table('pins-strings', 'strings-pins-ar')),
     ];
-    const scopes = Object.values(TM_FEATURE_SCOPES).flat();
-    expect(scopes.filter((scope, index) => scopes.indexOf(scope) !== index)).toEqual([]);
     expect(registered.size).toBeGreaterThan(50);
-    expect([...registered].filter((scope) => !scopes.includes(scope) && !shared.includes(scope))).toEqual([]);
+    expect([...registered].filter((scope) => featureOf(scope) === undefined && !shared.includes(scope))).toEqual([]);
   });
 
-  it("each of Arabic's feature tables holds exactly its feature's scopes", async () => {
+  it("each of Arabic's feature tables holds exactly the scopes that the core registers of its feature", async () => {
     // The entry point each feature loads, as the definition names it.
     const definition = readFileSync(join(arabic, 'tm-arabic.ts'), 'utf8');
     const entries = [...definition.matchAll(/^ {6}(\w+): \(\) => import\('@tellma\/locale-ar\/([a-z-]+)'\)/gm)];
@@ -84,7 +86,7 @@ describe('the strings that load by feature', () => {
       const file = `strings-${entry!.replace(/-strings$/, '')}-ar.ts`;
       const tables = Object.values((await import(join(arabic, entry!, file))) as Record<string, object>);
       expect(tables.flatMap((tree) => Object.keys(tree)).sort(), feature).toEqual(
-        [...TM_FEATURE_SCOPES[feature as keyof typeof TM_FEATURE_SCOPES]].sort(),
+        [...registered].filter((scope) => featureOf(scope) === feature).sort(),
       );
     }
   });
