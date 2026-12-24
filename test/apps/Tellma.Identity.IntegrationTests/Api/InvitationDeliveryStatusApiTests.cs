@@ -162,7 +162,38 @@ namespace Tellma.Identity.IntegrationTests.Api
             await factory.Emails.WaitForBodyAsync(email);
 
             using var parsed = JsonDocument.Parse(body);
-            return parsed.RootElement.GetProperty("results")[0].GetProperty("sub").GetString()!;
+            string subject = parsed.RootElement.GetProperty("results")[0].GetProperty("sub").GetString()!;
+
+            // The captured message says the send happened, not that its outcome has reached the row:
+            // the dispatcher writes that afterwards. A test that reads the state before then finds it
+            // pending, and one that changes the row has the flag for delivery events overwritten.
+            await WaitForSendRecordedAsync(factory, subject);
+            return subject;
+        }
+
+        /// <summary>Waits until the send of a user's invitation has reached its row.</summary>
+        /// <param name="factory">The host.</param>
+        /// <param name="subject">The invited user.</param>
+        /// <returns>A task that completes once the row says when it was sent.</returns>
+        private static async Task WaitForSendRecordedAsync(StandaloneFactory factory, string subject)
+        {
+            for (int attempt = 0; attempt < 100; attempt++)
+            {
+                using (IServiceScope scope = factory.Services.CreateScope())
+                {
+                    TellmaIdentityDbContext store = scope.ServiceProvider.GetRequiredService<TellmaIdentityDbContext>();
+                    if (await store.Set<SingleUseCode>().AnyAsync(
+                        c => c.UserId == subject && c.Purpose == SingleUseCodePurpose.Invitation && c.SentUtc != null,
+                        TestContext.Current.CancellationToken))
+                    {
+                        return;
+                    }
+                }
+
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Fail($"The send of {subject}'s invitation was never recorded.");
         }
 
         /// <summary>Reads delivery status for a set of subjects as one distribution.</summary>
