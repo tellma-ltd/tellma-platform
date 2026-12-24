@@ -37,6 +37,9 @@
 #     @visual tests compare the report renderers' screenshots with the committed baselines, on
 #     Chromium; a dispatch with `visual-baselines` set first writes every baseline afresh on this
 #     Linux runner and uploads them as the `visual-baselines` artifact, to be committed.
+#   - The probes of the windowed components on a CPU slowed four times (@perf @throttled), which
+#     report and judge no time: after the battery above, alone and on one worker, since anything
+#     running beside them would show in their figures.
 #   - The Acme browser suite: its @nightly and @perf gates on Linux, and every flow on Windows
 #     against LocalDB, quarantined tests excluded, in four legs: the long multi-tab flows (the
 #     hidden-leader soak, multi-tab and multi-tab-polling files) in one, and every other flow in
@@ -50,6 +53,14 @@
 #     Linux. Neither job decides the run's verdict: a known flake must not hide a new failure in the
 #     jobs above.
 # An empty tier is a green run: every test step deliberately passes when nothing matches.
+#
+# Performance figures, one way in every job that measures them (dotnet, acme-e2e, client-e2e): each
+# probe writes a JSON file to the folder TELLMA_FIGURES_DIR names, and
+# client/scripts/performance-figures-summary.mjs then puts a table in the job's summary, writes
+# figures.json for the job's `nightly-figures-*` artifact, with every sample and the runner's
+# configuration, and warns of a figure over a line that only warns. It fails when no probe wrote a
+# file: figures that went missing must not pass for a good night. Quarantining every probe of a job
+# therefore takes its figures' steps out too.
 name: Nightly tier
 
 on:
@@ -97,6 +108,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      # For the script that summarises the performance figures.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - run: dotnet restore Tellma.slnx
       # Under a time limit, with its diagnostics uploaded when it fails, as in ci.yml's build-test.
       - name: Build
@@ -118,8 +133,24 @@ jobs:
         run: bash eng/playwright-browsers/install-browsers.sh chromium -- pwsh test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright.ps1
       # A filter that matches no test is not an error for `dotnet test`: each assembly reports
       # "No test matches the given testcase filter" and the step still exits 0.
+      # This job is the reports' performance gate: a Release build on Linux over the SQL Server
+      # container. CI is set here, so no budget override has any effect.
       - name: Nightly-tier dotnet tests
+        id: tests
+        env:
+          TELLMA_FIGURES_DIR: ${{ runner.temp }}/figures
         run: dotnet test Tellma.slnx -c Release --no-build --filter "Category=Nightly&Category!=Quarantine&Live!=true"
+      # Also after a failed test, whose figures say how far over its budget it was.
+      - name: Summarise the report performance figures
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
+      - name: Upload the report performance figures
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-figures-reports
+          path: ${{ runner.temp }}/figures/figures.json
+          if-no-files-found: ignore
       - name: Upload Playwright traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -369,7 +400,8 @@ jobs:
           if-no-files-found: ignore
 
   # The Acme browser suite's nightly gates on Linux (spec 0024 §12): installability, the cold
-  # launch on Slow 4G and the warm chrome under CPU throttling, all through Chromium's DevTools
+  # launch on Slow 4G and the warm chrome under CPU throttling, with the figures of a stored
+  # dashboard's warm launch beside them, all through Chromium's DevTools
   # protocol, on the e2e host over a SQL Server container and the published app; then the
   # cross-engine flows in Firefox and WebKit (spec 0029 §17: a field dropped into an expression and
   # its undo, which each engine implements natively; spec 0025 §14: the hung-leader rule over each
@@ -403,7 +435,18 @@ jobs:
         env:
           TELLMA_E2E_WEBROOT: ${{ runner.temp }}/acme-web/wwwroot
           TELLMA_E2E_CONFIGURATION: Release
+          TELLMA_FIGURES_DIR: ${{ runner.temp }}/figures
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
+      - name: Summarise the launch figures
+        if: ${{ !cancelled() && steps.gates.outcome != 'skipped' }}
+        run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
+      - name: Upload the launch figures
+        if: ${{ !cancelled() && steps.gates.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-figures-launch
+          path: ${{ runner.temp }}/figures/figures.json
+          if-no-files-found: ignore
       # Uploaded before the cross-engine run, whose host rewrites the host's log in the same folder.
       - name: Upload the Playwright report on failure
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
@@ -637,7 +680,8 @@ jobs:
           # The report's folder is hidden, which the action skips unless told otherwise.
           include-hidden-files: true
 
-  # The Playwright nightly tier on the showcase, every browser engine, quarantined tests excluded.
+  # The Playwright nightly tier on the showcase, every browser engine, quarantined tests excluded,
+  # then the rendering probes on a slowed CPU.
   client-e2e:
     if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 120
@@ -669,6 +713,7 @@ jobs:
       # Built in a step of its own, as in the PR tier, so a build failure shows as a failed build
       # step; the e2e script then finds the bundle current and serves it without rebuilding.
       - run: pnpm run build:showcase
+        id: showcase
       # No --project: on CI the script runs all four projects in one invocation. Without
       # --pass-with-no-tests Playwright fails a run that selects nothing.
       # The report renderers' pixel baselines (spec 0034 §14), on a dispatch that asks for them:
@@ -685,7 +730,28 @@ jobs:
           path: client/e2e/specs/*-snapshots
           if-no-files-found: error
       - name: Nightly-tier e2e (all engines)
-        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine" --pass-with-no-tests
+        run: node scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine|@throttled" --pass-with-no-tests
+      # The grids, the tiles and the pivot on a CPU slowed four times (spec 0004 §16), over the same
+      # production build. They report and judge no time; a probe that measured nothing fails. They
+      # run after the battery even when it failed, so one night reports both, and into folders of
+      # their own, which the upload below takes with the battery's.
+      - name: Rendering probes on a slowed CPU
+        id: probes
+        if: ${{ !cancelled() && steps.showcase.outcome == 'success' }}
+        env:
+          TELLMA_FIGURES_DIR: ${{ runner.temp }}/figures
+          PLAYWRIGHT_HTML_OUTPUT_DIR: .artifacts/e2e/throttled/report
+        run: node scripts/e2e.mjs --project chromium --workers 1 --grep "@throttled" --grep-invert "@quarantine" --pass-with-no-tests --output .artifacts/e2e/throttled/results
+      - name: Summarise the rendering figures
+        if: ${{ !cancelled() && steps.probes.outcome != 'skipped' }}
+        run: node scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
+      - name: Upload the rendering figures
+        if: ${{ !cancelled() && steps.probes.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-figures-rendering
+          path: ${{ runner.temp }}/figures/figures.json
+          if-no-files-found: ignore
       - name: Upload the Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

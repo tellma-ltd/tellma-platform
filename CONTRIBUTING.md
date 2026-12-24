@@ -38,6 +38,7 @@ created.
 | .NET (xUnit) | `[Trait("Category", "Quarantine")]` | A flaky test taken out of the PR tier. Runs in the nightly tier in a job of its own, so the flake stays visible. Add it beside the test's own categories, never instead of them. No effect on a `Live=true` suite. See [Flaky tests](#flaky-tests). |
 | Playwright | `@nightly` | Runs in the nightly tier only, on Chromium. |
 | Playwright | `@perf` | A timing or performance budget. Runs in the nightly tier only, on Chromium. |
+| Playwright | `@throttled` | A rendering probe on a CPU slowed four times. Always beside `@perf`, which keeps it out of the PR tier. It reports its figures and judges no time, and the nightly tier runs it after the other tests, alone on one worker, so that nothing else shows in them. |
 | Playwright | `@quarantine` | A flaky test taken out of the PR tier. Runs in the nightly tier in every project that selects it (on Chromium, and on Firefox and WebKit too when it is also `@cross-engine`), so the flake stays visible. See [Flaky tests](#flaky-tests). |
 | Playwright | `@cross-engine` | Runs on Chromium in the PR tier, and on Chromium, Firefox and WebKit in the nightly tier. Combine it with `@nightly` or `@perf` to run a nightly-only test on every engine. |
 | Playwright | `@visual` | A pixel comparison with a committed baseline (the showcase's report renderers). Runs in the nightly tier only, on Chromium. Its baselines are written on CI's Linux runner by a nightly-tier dispatch with `visual-baselines` set, never locally; a comparison whose baseline is not committed yet is skipped. |
@@ -47,7 +48,7 @@ as text in the title path, so a tagged `describe` tags every test inside it. The
 usually open the title (`test('@cross-engine pastes …')`) and `@quarantine` usually closes it
 (`test('pastes … @quarantine')`). Playwright's `tag` option would work too, but no test uses it.
 Since the filters match text, no other tag or title word may begin with `@nightly`, `@perf`,
-`@quarantine` or `@visual`.
+`@quarantine`, `@throttled` or `@visual`.
 
 Suites marked `[Trait("Live", "true")]` talk to real third-party services and belong to neither
 tier: they need credentials and run in `.github/workflows/nightly.yml`.
@@ -356,11 +357,16 @@ From the repository root, with all three browsers installed
 (`pnpm --dir client exec playwright install chromium firefox webkit`):
 
 ```bash
-node client/scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine" --pass-with-no-tests
+node client/scripts/e2e.mjs --grep "@nightly|@cross-engine|@perf|@visual" --grep-invert "@quarantine|@throttled" --pass-with-no-tests
+node client/scripts/e2e.mjs --project chromium --workers 1 --grep "@throttled" --grep-invert "@quarantine" --pass-with-no-tests
 ```
 
+The second command runs the rendering probes on a slowed CPU: the flat grid, the expanded tree grid,
+the tiles and the pivot. Their figures are those of a production build, so set `CI` when you compare
+them with a night's.
+
 The Acme browser suite's nightly gates (installability, the cold launch on Slow 4G and the warm
-chrome under CPU throttling), from the repository root with Chromium installed:
+chrome under CPU throttling, and the figures of a stored dashboard's warm launch), from the repository root with Chromium installed:
 
 ```bash
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "@nightly|@perf" --grep-invert "@quarantine" --pass-with-no-tests
@@ -386,6 +392,20 @@ commands:
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep "(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)" --grep-invert "@quarantine"
 node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/e2e.mjs --project chromium --project chromium-ar --grep-invert "@quarantine|(?:^| )(?:hidden-leader-soak|multi-tab|multi-tab-polling)\.spec\.ts(?: |$)" --shard=1/3
 ```
+
+The performance probes hand over their figures one way: the rendering probes, the stored dashboard's
+warm launch and the reports' performance tests (`ReportPerformanceTests`) each write a JSON file to
+the folder `TELLMA_FIGURES_DIR` names. A script then prints the table the job's summary shows and
+writes `figures.json`, with every sample and the machine they were taken on, to the same folder:
+
+```bash
+node client/scripts/performance-figures-summary.mjs <folder>
+```
+
+To compare two nights, compare their jobs' summaries, or their `nightly-figures-reports`,
+`nightly-figures-launch` and `nightly-figures-rendering` artifacts. A new probe writes its file
+through `client/e2e/support/performance-figures.ts` or, in .NET, `PerformanceFigures` in
+`Tellma.Testing.Support`, and fails when it measured nothing.
 
 The quarantined tests, ten runs each:
 
