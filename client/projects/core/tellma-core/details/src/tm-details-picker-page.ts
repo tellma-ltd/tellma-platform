@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, EnvironmentInjector, inject, signal, untracked } from '@angular/core';
 import { TmButton } from '@tellma/core-ui/button';
 import type { TmEntityPick, TmEntityPickerPageData } from '@tellma/core-ui/entity-picker';
 import { TM_MODAL_DATA, TmModalFooter, TmModalRef } from '@tellma/core-ui/modal';
@@ -24,6 +24,7 @@ import { TmDetailsController, type TmDetailsPickerSetup } from './tm-details-con
 import { TmDetailsDialogs } from './tm-details-dialogs';
 import { TmDetailsFrame } from './tm-details-frame';
 import { tmDetailsHatchOf, tmDetailsLayoutOf } from './tm-details-host';
+import { tmPresentError } from './tm-details-present';
 import { tmEntitySource } from './tm-details-source';
 
 // The entity picker's Create and Edit page (spec 0031 §15, spec 0029
@@ -106,6 +107,7 @@ export class TmDetailsPickerPage {
   readonly #actions = inject(TmPageActions);
   readonly #dialogs = inject(TmDetailsDialogs);
   readonly #l10n = inject(TmLocalization);
+  readonly #environment = inject(EnvironmentInjector);
 
   /** The host's state. */
   protected readonly controller: TmDetailsController<TmJsonObject> = inject(TmDetailsController);
@@ -163,7 +165,7 @@ export class TmDetailsPickerPage {
     // --- Escape, the close button and the backdrop ask first while there are changes ---
     const dirty = (): boolean => untracked(controller.record)?.dirty() === true;
     ref.unsaved = dirty;
-    ref.ɵsetCanDismiss(() => (dirty() ? this.#dialogs.leave().then((choice) => choice === 'discard') : true));
+    ref.ɵsetCanDismiss(() => (dirty() ? this.#discards() : true));
 
     // --- The modal's title reads as the page's crumb and title: "Customers › New", or the display name once known ---
     const plural = entities.label(context.entity, true);
@@ -204,12 +206,27 @@ export class TmDetailsPickerPage {
   }
 
   /**
+   * Asks whether to discard the changes.
+   *
+   * @returns Whether to; `false` too when the question could not load, which is said.
+   */
+  #discards(): Promise<boolean> {
+    return this.#dialogs.leave().then(
+      (choice) => choice === 'discard',
+      (error: unknown) => {
+        void tmPresentError(this.#environment, error, { kind: 'action' });
+        return false;
+      },
+    );
+  }
+
+  /**
    * Leaves the page with no pick, once the user agrees to discard any changes.
    *
    * @returns `false` when the user stayed.
    */
   async #leave(): Promise<boolean> {
-    if (untracked(this.controller.record)?.dirty() === true && (await this.#dialogs.leave()) !== 'discard') {
+    if (untracked(this.controller.record)?.dirty() === true && !(await this.#discards())) {
       return false;
     }
     this.#ref.close();

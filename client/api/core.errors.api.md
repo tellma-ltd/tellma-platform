@@ -6,7 +6,6 @@
 
 import * as _angular_core from '@angular/core';
 import { InjectionToken } from '@angular/core';
-import { Injector } from '@angular/core';
 import { Signal } from '@angular/core';
 import { UrlTree } from '@angular/router';
 import { ViewContainerRef } from '@angular/core';

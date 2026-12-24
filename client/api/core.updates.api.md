@@ -6,6 +6,7 @@
 
 import * as i0 from '@angular/core';
 import { InjectionToken } from '@angular/core';
+import { Injector } from '@angular/core';
 import { Signal } from '@angular/core';
 import { SwUpdate } from '@angular/service-worker';
 

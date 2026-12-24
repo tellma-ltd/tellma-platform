@@ -6,6 +6,7 @@
 
 import { ActivatedRouteSnapshot } from '@angular/router';
 import * as _angular_core from '@angular/core';
+import * as _angular_router from '@angular/router';
 import { ApplicationConfig } from '@angular/core';
 import { ApplicationRef } from '@angular/core';
 import { CanActivateFn } from '@angular/router';
@@ -91,7 +92,6 @@ export class TmDashboardTile {
     protected readonly failed: Signal<ɵTmDashboardChunkFailure | null>;
     protected readonly forbiddenMessage: Signal<string>;
     protected readonly forbiddenTitle: Signal<string>;
-    protected href(url: string): string;
     protected readonly menu: Signal<readonly TmMenuEntry[]>;
     protected readonly menuShown: Signal<boolean>;
     readonly mode: _angular_core.InputSignal<"edit" | "view">;
@@ -115,10 +115,10 @@ export class TmDashboardTile {
         readonly totals: string | null;
     } | null>;
     readonly view: Signal<TmTileView>;
-    protected viewAll(event: MouseEvent, url: string): void;
+    protected viewAll(): void;
     protected readonly viewAllLabel: Signal<string>;
     protected readonly viewAllText: Signal<string>;
-    protected readonly viewAllUrl: Signal<string | null>;
+    protected readonly viewAllUrl: Signal<_angular_router.UrlTree | null>;
     static ɵcmp: _angular_core.ɵɵComponentDeclaration<TmDashboardTile, "tm-dashboard-tile", never, { "tile": { "alias": "tile"; "required": true; "isSignal": true; }; "placement": { "alias": "placement"; "required": true; "isSignal": true; }; "parameters": { "alias": "parameters"; "required": false; "isSignal": true; }; "presenting": { "alias": "presenting"; "required": false; "isSignal": true; }; "mode": { "alias": "mode"; "required": false; "isSignal": true; }; "tick": { "alias": "tick"; "required": false; "isSignal": true; }; }, {}, never, never, true, never>;
     static ɵfac: _angular_core.ɵɵFactoryDeclaration<TmDashboardTile, never>;
 }
