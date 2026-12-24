@@ -2420,7 +2420,8 @@ warns at 244 KB on `initialJs` and raises `searchRoute` to 122 KB, `detailsRoute
   | spec 0027 | 4.90 | spec 0035 | 0.25 |
 - **Deferred chunks.** Every chunk loaded by `import()` or `@defer` has a hard ceiling on its own
   code in its package's `lazyChunkBudgetsInKb`, such as 0.5 KB for the back-navigation chunk of
-  `@tellma/core/details`. `size:check` fails for a chunk loaded by `import()` that has none, and for a
+  `@tellma/core/details`, and 1 KB for the chunk of `@tellma/core` that loads the features' string
+  tables (§7.3). `size:check` fails for a chunk loaded by `import()` that has none, and for a
   ceiling on a chunk its entry point loads at once, whose code the entry point's own figure would then
   miss. The app build reports each one's full static closure beyond the initial set with no level,
   because shared code can move between chunks.
@@ -2467,7 +2468,9 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
   that on the CI runners, the gate holds at an interim 500 ms (1,000 ms on CI, with its
   multiplier).
 - **Landing pages.** The tenant home and a stored dashboard are measured warm, with 4× CPU
-  throttling (spec 0035 §17).
+  throttling (spec 0035 §17). The dashboard is launched with every server request held, so its figures
+  are the device's part of the launch. The times at which its title row and its body's skeleton show are
+  recorded apart, and are reported without a limit.
 
 ## 13. Testing
 

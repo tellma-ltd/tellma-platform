@@ -83,11 +83,27 @@ Checked against PC-FB63's final code, `f9edda17a`, which this branch does not ho
 
 Not edited:
 
-- **0024 §12:** it waits for the later parts. It already says that the cold launch measures the published host with its
-  precompressed files. It names no chunk's own ceiling, so the tables' 1 KB has no place in it.
+- **0024 §12, Cold launch:** it already says that the published host is measured, with its precompressed files.
 - **0002 §7, 0010 Part A and §B.3, 0013, 0023, 0025 and 0029:** what they say of the string packs, the loader seam and the
   switch holds. 0002's preloading step is the one a page showing every script runs.
 
 For the owner: 0027 §1 says a tenant launch never downloads the tenantless pages' chunk. The build adds a `prefetch` link for
-it to the document (`preloads.ts`, `tmShellModulePreloads`), so every cold launch does. PC-FB63 leaves the choice to the owner,
-so the sentence stands until then.
+it to the document (`preloads.ts`, `tmShellModulePreloads`), so every cold launch does. The owner decides it with issue 58, so
+the sentence stands until then.
+
+## The third part: PC-FB64
+
+Rows 57, 59, 60 and 61 were checked against PC-FB64's final code, `1fc6506ca`, and row 58 against PC-FB63's, `f9edda17a`. This
+branch holds neither yet.
+
+| # | Spec and section | What it says | Checked in |
+|---|---|---|---|
+| 57 | 0004 §16 | What each rendering probe times, and that one which measured nothing fails | `client/e2e/specs/throttled-rendering.spec.ts`, `client/e2e/support/scroll-probe.ts`, `client/e2e/support/paint-probe.ts` |
+| 58 | 0024 §12, Deferred chunks | 1 KB for the chunk that loads the features' tables | `client/projects/core/tellma-core/package.json` (`tm-feature-tables`) |
+| 59 | 0024 §12, Landing pages | The dashboard's two figures, with the server held and no limit | `distributions/acme/test/Tellma.Distro.Acme.E2E/specs/nightly.spec.ts`, `support/dashboards.ts` there |
+| 60 | 0033 §15, Time | The cold run's line of 2.4 s, and what a cold run covers | `test/core/Tellma.Core.IntegrationTests/Reports/ReportPerformanceTests.cs` |
+| 61 | 0033 §15, the override | It has no effect on CI, and the results name it | `test/shared/Tellma.Testing.Support/Performance/TimeBudget.cs`, `.github/workflows/nightly-tier.yml` |
+
+Not edited: 0024 §12 names no override of a time budget, so it does not say that one is without effect on CI. For the browser
+suites it would be untrue: `TM_PERF_MULTIPLIER` replaces the CI multiplier wherever it is set, CI included
+(`distributions/acme/test/Tellma.Distro.Acme.E2E/support/acme.ts`). No workflow sets it.

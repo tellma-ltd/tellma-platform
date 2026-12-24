@@ -2198,11 +2198,14 @@ run on PR except the performance suite, which runs nightly.
   Release build on Linux with the SQL Server container. The runner's configuration and the SQL
   Server image version are recorded with the results.
   - **Time.** A pivot runs over 1M lines, with a 6-level tree and two column dimensions. Each of
-    three warm runs finishes under 2 s. One cold run is timed and reported on its own, with an alert
-    on a material regression.
+    three warm runs finishes under 2 s. One cold run is timed and reported on its own: over 2.4 s it
+    raises a warning, and it never fails the gate. It is the first report its process runs, so it covers
+    compiling the reports' code, reading their metadata and the first plans. It does not measure reading
+    the rows from disk, since the server may still hold them in memory from writing them.
   - **Memory.** A pivot at the caps keeps the managed heap under 512 MB: 250,000 leaf rows, a 6-deep
     tree × 3 column dimensions, and cells × partials at `MaxPivotCellPartials`.
-  - A timing override is a development diagnostic only and has no effect in this gate.
+  - A timing override is a diagnostic for a developer's machine. On CI it has no effect: the 2 s stay in
+    force, and the results name the override that was refused.
 
 ## 16. Definition of done
 
