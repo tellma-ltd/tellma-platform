@@ -180,6 +180,29 @@ export function tmPageGone(closed: boolean, url: string): string | null {
 }
 
 /**
+ * The report's line for a document that did not answer the watch's script.
+ * The watch asks the page twice at once: in the page's own script world,
+ * where a test evaluates its scripts, and for its title, which Playwright
+ * reads in a world it keeps apart. A page that stands still answers neither.
+ * One that gives its title runs, so what is lost is Playwright's hold on the
+ * page's own world, not the app.
+ *
+ * @param facts - Why the page's own world gave no answer.
+ * @param title - The title Playwright's own world gave, or why it gave none.
+ * @returns The line.
+ */
+export function tmSilentDocument(
+  facts: string,
+  title: { readonly title: string } | string,
+): string {
+  const apart =
+    typeof title === 'string'
+      ? `gave no title either: ${title}`
+      : `gave the title ${JSON.stringify(title.title)}, so the page runs`;
+  return `document: ${facts}; Playwright's own script world ${apart}`;
+}
+
+/**
  * What had become of the document that sent a failed request when the
  * request failed, as far as the watch had seen the page's main frame.
  */

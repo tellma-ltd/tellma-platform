@@ -112,7 +112,14 @@ export default defineConfig({
     // each runs a file's flows in order in one worker and waits longer for an element to settle.
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'], locale: 'en-US', launchOptions: {} },
+      use: {
+        ...devices['Desktop Firefox'],
+        locale: 'en-US',
+        // Each site in a process of its own, as in the Firefox users run. Playwright turns that
+        // off, and can then lose its channel to a page as a document with the app's opener policy
+        // loads: no script evaluated in the page is answered again. The suite's README tells how.
+        launchOptions: { firefoxUserPrefs: { 'fission.webContentIsolationStrategy': 1 } },
+      },
       grep: /@cross-engine/,
       fullyParallel: false,
       expect: { timeout: 15_000 },

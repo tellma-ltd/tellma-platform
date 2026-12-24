@@ -14,6 +14,7 @@ import {
   tmOneLine,
   tmPageGone,
   tmPageReport,
+  tmSilentDocument,
   tmTelemetryItems,
   tmWorkerState,
 } from './tm-page-report';
@@ -36,6 +37,18 @@ describe('the page watch report', () => {
     );
     expect(tmPageGone(false, 'https://localhost:5001/1')).toBeNull();
     expect(tmPageGone(false, 'http://localhost:5000/')).toBeNull();
+  });
+
+  // --- A document that does not answer ---
+  it("tells a page that runs, though no script in its own world is answered, from one that stands still", () => {
+    expect(tmSilentDocument('no answer in 5 s', { title: 'Home "1"' })).toBe(
+      'document: no answer in 5 s; ' +
+        `Playwright's own script world gave the title "Home \\"1\\"", so the page runs`,
+    );
+    expect(tmSilentDocument('no answer in 5 s', 'no answer in 5 s')).toBe(
+      'document: no answer in 5 s; ' +
+        "Playwright's own script world gave no title either: no answer in 5 s",
+    );
   });
 
   // --- A failed request as Chromium's DevTools protocol saw it ---

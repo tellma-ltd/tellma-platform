@@ -13,7 +13,8 @@ import { closeHeld, holdPreferenceWrites } from '../support/shell';
 
 // The page watch, whose report the suite's fixture prints for a failed test:
 // on a page stuck on its boot script the report still comes back within its
-// bounds and names the document's state and the held request, and on a warm
+// bounds and names the document's state and the held request; on a page that
+// runs while no script in its own world is answered it says so, and on a warm
 // app it lists none of the requests the service worker answered as
 // unanswered. The report a hook reads before it leaves and closes the page
 // holds the live app's document, store and worker, and is the one the
@@ -90,6 +91,25 @@ test.describe('the page watch', () => {
       watch.stop();
       await Promise.all(held.map((route) => route.abort().catch(() => undefined)));
       await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+    }
+  });
+
+  test('says that a page runs when no script in its own world is answered', async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await page.goto('/1');
+    await expect(page.locator('tm-app-bar .tm-app-bar__tenant')).toBeVisible();
+    const watch = tmWatchPage(page);
+    // Playwright's hold on the page's own world, lost: what it is asked there is never answered.
+    page.evaluate = () => new Promise<never>(() => undefined);
+    try {
+      expect(await watch.report()).toMatch(
+        /^ {2}document: no answer in 5 s; Playwright's own script world gave the title ".+", so the page runs$/m,
+      );
+    } finally {
+      watch.stop();
     }
   });
 

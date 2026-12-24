@@ -18,6 +18,7 @@ Tellma.Distro.Acme.E2E/
 ├── scripts/e2e.mjs          # picks the host's port and runs Playwright
 ├── scripts/smoke.mjs        # checks the machine, installs Chromium if missing, and runs the smoke
 ├── scripts/dev-server.mjs   # picks the development server's port and runs its check
+├── scripts/firefox-load.mjs # loads and reloads the app in a Firefox whose protocol log firefox-process.spec.ts reads
 ├── scripts/host-port.mjs    # the host's port: the worktree's pinned one, or one the OS assigns
 ├── host/acme-e2e-host.mjs   # SQL Server, migrate, provision, client build, the web host
 ├── host/containers.mjs      # which SQL Server containers a starting run may remove, and its tests
@@ -420,6 +421,26 @@ the development host on `ACME_WEB` or with another worktree.
   `blockServiceWorkerOffChromium()` in its `describe`: Playwright neither reports nor routes the
   requests a worker carries in Firefox and WebKit, so the flow's routes and request records would
   miss them.
+- The `firefox` project turns Firefox's site isolation on
+  (`fission.webContentIsolationStrategy: 1`), as the Firefox users run has it. Playwright turns it
+  off, since it cannot follow a frame of another site into a process of its own. The app has no such
+  frame, and without the setting Playwright can lose a page as it loads. For a document with
+  `Cross-Origin-Opener-Policy: same-origin`, which the app sends, Firefox replaces the page's
+  browsing context, and Playwright opens a new channel to it:
+  - At a first load without the setting, the new context stays in the blank page's process.
+    Playwright takes the two channels for one, though each numbers its messages from 1. When the
+    old channel's last acknowledgement is lost in the change, Playwright drops the new channel's
+    message of the same number as a repeat, and that is the one that names the page's script world.
+  - At a reload without the setting, the page moves through other processes, and Playwright can end
+    up on the channel of one that is discarded.
+
+  The page itself runs on, but nothing a test evaluates in it is answered again; asking again or
+  waiting longer does not help, and only another load does. With the setting the app has a process
+  of its own, and a reload keeps its channel. `firefox-process.spec.ts` checks both in what the
+  browser reports, so it fails when the setting is lost or a Playwright update ignores it. When a
+  page does not answer, the page watch also asks for its title, which Playwright reads in a script
+  world of its own: a title means the page runs and only the channel to its scripts is lost; no
+  title either means the page stands still, or the whole channel is gone.
 - Playwright's WebKit now and then loses its network process in the middle of a flow: on Windows in
   3 of 43 local runs of `warm-launch.spec.ts`'s coded report flow, and once so far on the Linux
   runners, where CI runs WebKit. Every load in flight then fails with

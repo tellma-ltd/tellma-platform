@@ -23,6 +23,7 @@ import {
   tmDevtoolsStep,
   tmPageGone,
   tmPageReport,
+  tmSilentDocument,
   tmTelemetryItems,
 } from './tm-page-report';
 
@@ -286,6 +287,9 @@ export function tmWatchPage(page: Page): TmPageWatch {
       }
 
       // --- The document: the boot's decision, the worker in control, what rendered ---
+      // The title comes from a script world Playwright keeps apart from the page's, asked at the same
+      // time: it tells a page that stands still from one whose own world Playwright has lost.
+      const titled = within(async () => ({ title: await page.title() }));
       const facts = await within(() =>
         page.evaluate((): TmDocumentFacts => {
           const boot = (window as { __tmBoot?: { state?: string; cold?: boolean } }).__tmBoot;
@@ -307,7 +311,7 @@ export function tmWatchPage(page: Page): TmPageWatch {
         }),
       );
       if (typeof facts === 'string') {
-        state.push(`document: ${facts}`);
+        state.push(tmSilentDocument(facts, await titled));
       } else {
         state.push(
           `document: ${facts.ready}; boot ${facts.boot ?? 'not run'}${facts.cold === null ? '' : facts.cold ? ' (cold)' : ' (warm)'}; app root children ${facts.rendered ?? 'none'}`,
