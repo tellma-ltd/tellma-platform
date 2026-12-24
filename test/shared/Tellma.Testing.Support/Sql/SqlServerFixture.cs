@@ -49,6 +49,12 @@ namespace Tellma.Testing.Support.Sql
         /// </summary>
         public bool OwnsContainer => _container is not null;
 
+        /// <summary>
+        ///     The name of the image the container runs; null when <see cref="ServerVariable" /> named
+        ///     an existing server.
+        /// </summary>
+        public string? Image { get; private set; }
+
         /// <summary>The server the connection strings name, as a catalog row would hold it.</summary>
         public string Server => new SqlConnectionStringBuilder(MasterConnectionString).DataSource;
 
@@ -81,6 +87,7 @@ namespace Tellma.Testing.Support.Sql
                     exception);
             }
 
+            Image = image;
             _masterConnectionString = _container.GetConnectionString();
         }
 

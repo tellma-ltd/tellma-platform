@@ -59,8 +59,8 @@
 # client/scripts/performance-figures-summary.mjs then puts a table in the job's summary, writes
 # figures.json for the job's `nightly-figures-*` artifact, with every sample and the runner's
 # configuration, and warns of a figure over a line that only warns. It fails when no probe wrote a
-# file: figures that went missing must not pass for a good night. Quarantining every probe of a job
-# therefore takes its figures' steps out too.
+# file: figures that went missing must not pass for a good night. So a change that quarantines every
+# probe of a job also removes that job's two figures steps.
 name: Nightly tier
 
 on:

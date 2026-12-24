@@ -6,41 +6,60 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.IntegrationTests.Infrastructure;
+using Tellma.Testing.Support.Performance;
 
 namespace Tellma.Core.IntegrationTests.Reports
 {
     // Spec 0033 §15 "Performance": a pivot over a million lines with a six-level tree and two column
     // dimensions runs under two seconds, and a pivot at the caps keeps the managed heap under 512 MB.
-    // "Runs" is read as every warm run: the plan cache (§8.10) makes a warm run the steady state, so
-    // the cold first run is reported but not held to the budget.
+    // Each of the three warm runs is held to it. The cold first run is timed and reported on its own,
+    // with an alert on a regression: the nightly job's summary raises a GitHub warning over its line.
     /// <summary>
     ///     The reports' performance over a generated million lines, run nightly and alone on the
     ///     server: the time a pivot over a six-level tree and two column dimensions takes, and the
     ///     managed heap a pivot at the leaf-row, cell and cell-partial caps holds.
     /// </summary>
     /// <remarks>
-    ///     The time budget is two seconds unless the environment variable
-    ///     <c>TELLMA_REPORT_PIVOT_BUDGET_MS</c> names another, in milliseconds, for a server slower or
-    ///     faster than the one the budget was set on. Every one of several warm runs is held to it;
-    ///     the cold first run, which compiles and fills the caches, is reported but not held.
+    ///     <para>
+    ///         The time budget is two seconds, and every one of several warm runs is held to it. On a
+    ///         developer's machine the environment variable <c>TELLMA_REPORT_PIVOT_BUDGET_MS</c> may
+    ///         name another, in milliseconds, for diagnostics; on CI it has no effect. The cold first
+    ///         run, which compiles and fills the caches, is reported on its own and never fails.
+    ///     </para>
+    ///     <para>
+    ///         Each test writes its figures through <see cref="PerformanceFigures" />, before it judges
+    ///         them, so a night that fails still shows what it measured.
+    ///     </para>
     /// </remarks>
     /// <param name="fixture">The tenant databases with their generated load.</param>
+    /// <param name="sql">The SQL Server, whose image and version the figures state.</param>
     [Trait("Category", "Integration")]
     [Trait("Category", "Nightly")]
     [Collection(SerialSuites.Name)]
-    public sealed class ReportPerformanceTests(ReportLoadDatabase fixture) : IClassFixture<ReportLoadDatabase>
+    public sealed class ReportPerformanceTests(ReportLoadDatabase fixture, SqlServerFixture sql) : IClassFixture<ReportLoadDatabase>
     {
-        /// <summary>The environment variable that overrides the time budget, in milliseconds.</summary>
+        /// <summary>The environment variable that overrides the time budget off CI, in milliseconds.</summary>
         private const string BudgetVariable = "TELLMA_REPORT_PIVOT_BUDGET_MS";
 
-        /// <summary>The time budget when the environment names none.</summary>
-        private static readonly TimeSpan DefaultBudget = TimeSpan.FromSeconds(2);
+        /// <summary>The time budget of the gate.</summary>
+        private static readonly TimeSpan GateBudget = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        ///     The line a cold run is watched against, which warns and never fails: twice the slowest
+        ///     cold run measured on a development machine, 3.8 seconds.
+        /// </summary>
+        private static readonly TimeSpan ColdRunLine = TimeSpan.FromSeconds(7.6);
 
         /// <summary>The managed heap a pivot at the caps must stay under.</summary>
         private const long HeapBudget = 512L * 1024 * 1024;
+
+        /// <summary>The bytes of a megabyte, which the heap's figures are stated in.</summary>
+        private const double Megabyte = 1024 * 1024;
 
         /// <summary>The timed runs after the cold first run, each of which is held to the budget.</summary>
         private const int TimedRuns = 3;
@@ -97,7 +116,21 @@ namespace Tellma.Core.IntegrationTests.Reports
                 warm.Add(Stopwatch.GetElapsedTime(started));
             }
 
-            TimeSpan budget = Budget();
+            // --- The figures, the cold run apart from the warm ones ---
+            (TimeSpan budget, string? refused) = TimeBudget.Resolve(GateBudget, BudgetVariable);
+            Dictionary<string, string> conditions = await ConditionsAsync();
+            if (refused is not null)
+            {
+                conditions["override refused on CI"] = refused;
+            }
+
+            _ = PerformanceFigures.Write(
+                "Report pivot over a million lines",
+                conditions,
+                [
+                    new PerformanceFigure("Cold run", "ms", [cold.TotalMilliseconds], new FigureLimit(ColdRunLine.TotalMilliseconds, FigureRule.Warning)),
+                    new PerformanceFigure("Warm runs", "ms", [.. warm.Select(static elapsed => elapsed.TotalMilliseconds)], new FigureLimit(budget.TotalMilliseconds, FigureRule.Enforced)),
+                ]);
             string timings = string.Create(
                 CultureInfo.InvariantCulture,
                 $"cold {cold.TotalMilliseconds:0} ms, warm {string.Join(", ", warm.Select(static elapsed => elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture)))} ms, budget {budget.TotalMilliseconds:0} ms");
@@ -149,6 +182,10 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(cube.RowMembers.Count * cube.ColumnMembers.Count, cube.Cells.Count);
             Assert.InRange(cube.Cells.Count, 1, caps.MaxPivotCells);
             Assert.InRange((long)cube.Cells.Count * CapPartials, caps.MaxPivotCellPartials * 95L / 100, caps.MaxPivotCellPartials);
+            _ = PerformanceFigures.Write(
+                "Report pivot at the caps",
+                await ConditionsAsync(),
+                [new PerformanceFigure("Managed heap peak", "MB", [peak / Megabyte], new FigureLimit(HeapBudget / Megabyte, FigureRule.Enforced))]);
             TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Pivot at the caps: {cube.Cells.Count} cells, managed heap peak {peak / (1024 * 1024)} MB, budget {HeapBudget / (1024 * 1024)} MB."));
             Assert.True(peak < HeapBudget, string.Create(CultureInfo.InvariantCulture, $"The managed heap peaked at {peak / (1024 * 1024)} MB, over the budget of {HeapBudget / (1024 * 1024)} MB."));
         }
@@ -162,14 +199,25 @@ namespace Tellma.Core.IntegrationTests.Reports
             return new ReportRunRequest(null, new ReportInline(ReportLoadDatabase.Links, ReportKind.Pivot, parsed.RootElement.Clone(), null, null), null);
         }
 
-        /// <summary>The time budget: the environment's, or the default.</summary>
-        /// <returns>The budget.</returns>
-        private static TimeSpan Budget()
+        /// <summary>
+        ///     The conditions a figure was measured under that the job's summary cannot see for itself:
+        ///     the server's version and image, the runtime and the build.
+        /// </summary>
+        /// <returns>The conditions, by name.</returns>
+        private async Task<Dictionary<string, string>> ConditionsAsync()
         {
-            string? stated = Environment.GetEnvironmentVariable(BudgetVariable);
-            return int.TryParse(stated, NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds) && milliseconds > 0
-                ? TimeSpan.FromMilliseconds(milliseconds)
-                : DefaultBudget;
+            // The image's tag floats, so the server's own version says which image it was.
+            string? version = await SqlServerFixture.ScalarAsync<string>(
+                sql.MasterConnectionString,
+                "SELECT CONCAT(CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), N' ' + CAST(SERVERPROPERTY('ProductUpdateLevel') AS nvarchar(128)), N', ', CAST(SERVERPROPERTY('Edition') AS nvarchar(128)))");
+            Assert.False(string.IsNullOrWhiteSpace(version));
+            return new Dictionary<string, string>
+            {
+                ["SQL Server"] = version,
+                ["image"] = sql.Image ?? "none, an existing server",
+                ["runtime"] = RuntimeInformation.FrameworkDescription,
+                ["build"] = typeof(ReportPerformanceTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "unknown",
+            };
         }
 
         /// <summary>A pivot's numeric value as the wire writes it: a decimal as a string, any other number as a number.</summary>

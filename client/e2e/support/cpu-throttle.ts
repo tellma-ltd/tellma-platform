@@ -21,8 +21,11 @@ export const MID_TIER_SLOWDOWN = 4;
  */
 const SHOWN_SHARE = 0.5;
 
-/** How often the slowdown is measured before it is taken as missing: other work on the machine may spoil a measure. */
-const ATTEMPTS = 3;
+/** How many times the work is timed at each speed, in turns, before the slowdown is judged. */
+const ROUNDS = 3;
+
+/** How many more turns a slowdown that seems missing is given: other work on the machine may have spoiled the first ones. */
+const EXTRA_ROUNDS = 6;
 
 /** A page whose CPU is slowed. */
 export interface SlowedCpu {
@@ -38,7 +41,7 @@ export interface SlowedCpu {
  * disturbed by the rest of the machine.
  *
  * @param page - The page.
- * @param rounds - The work's size, or null to size it first, to about 10 ms.
+ * @param rounds - The work's size, or null to size it first, to about 5 ms: short enough that some timing goes undisturbed.
  * @returns The work's size and its shortest time, in milliseconds.
  */
 function timeWork(page: Page, rounds: number | null): Promise<{ rounds: number; ms: number }> {
@@ -56,11 +59,11 @@ function timeWork(page: Page, rounds: number | null): Promise<{ rounds: number; 
       new Promise((resolve) => setTimeout(() => resolve(work(rounds))));
     let rounds = stated ?? 100_000;
     // Doubling also has the loop compiled before it is timed.
-    while (stated === null && (await inTask(rounds)) < 10) {
+    while (stated === null && (await inTask(rounds)) < 5) {
       rounds *= 2;
     }
     let ms = Infinity;
-    for (let sample = 0; sample < 5; sample++) {
+    for (let sample = 0; sample < 8; sample++) {
       ms = Math.min(ms, await inTask(rounds));
     }
     return { rounds, ms };
@@ -83,14 +86,21 @@ export async function slowCpu(
   expected: number = rate,
 ): Promise<SlowedCpu> {
   const cdp = await page.context().newCDPSession(page);
+  // The shortest time at each speed, over turns taken one after the other, so that a busy spell of
+  // the machine cannot fall on one speed alone and pass for a slowdown, or hide one.
+  let rounds: number | null = null;
+  let quick = Infinity;
+  let slowed = Infinity;
   let measured = 0;
-  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+  for (let round = 1; round <= ROUNDS + EXTRA_ROUNDS; round++) {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    const quick = await timeWork(page, null);
+    const unslowed = await timeWork(page, rounds);
+    rounds = unslowed.rounds;
+    quick = Math.min(quick, unslowed.ms);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-    const slowed = await timeWork(page, quick.rounds);
-    measured = slowed.ms / quick.ms;
-    if (measured >= expected * SHOWN_SHARE) {
+    slowed = Math.min(slowed, (await timeWork(page, rounds)).ms);
+    measured = slowed / quick;
+    if (round >= ROUNDS && measured >= expected * SHOWN_SHARE) {
       return {
         measured,
         restore: async () => {
