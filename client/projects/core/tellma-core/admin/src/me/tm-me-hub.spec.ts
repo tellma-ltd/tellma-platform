@@ -769,6 +769,30 @@ describe('the My settings hub', () => {
       expect(await region.isPlaceholderShown()).toBe(true);
     });
 
+    it('takes back a choice whose files did not load, so that the field says what is in force and the same choice can be made again', async () => {
+      // A calendar whose module is lost, as the browser reports it.
+      let loads = 0;
+      const load = (): Promise<never> => {
+        loads++;
+        return Promise.reject(new TypeError('Failed to fetch dynamically imported module: https://acme.example/chunk-ABC.js'));
+      };
+      await start({ calendars: ['gc', 'uq'], calendarDefinitions: [{ code: 'uq', load }] });
+      await open('/17/me/region', 'Language & region');
+      await tmSettleUntil(() => document.querySelector('tm-me-region tm-calendar-field tm-select') !== null, 'the fields render');
+      const calendar = await fieldSelect('tm-calendar-field');
+      expect(await calendar.isPlaceholderShown()).toBe(true);
+
+      for (const attempt of [1, 2]) {
+        await calendar.selectOption((await options(calendar)).at(-1)!);
+        await tmSettleUntil(() => document.querySelector('.tm-toast') !== null, 'the message shows');
+        await tmSettle();
+        expect([loads, await calendar.isPlaceholderShown()]).toEqual([attempt, true]);
+        document.querySelector<HTMLButtonElement>('.tm-toast__close')!.click();
+        await tmSettleUntil(() => document.querySelector('.tm-toast') === null, 'the message goes');
+      }
+      expect(calls('users/me/locale')).toEqual([]);
+    });
+
     it("says a refused write couldn't be saved, marks its field with the server's message, and saves on Try again", async () => {
       await start();
       await open('/17/me/region', 'Language & region');

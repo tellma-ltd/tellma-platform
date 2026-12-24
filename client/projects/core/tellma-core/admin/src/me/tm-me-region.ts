@@ -209,8 +209,15 @@ export class TmMeRegion {
     return write === undefined || tenantId === null ? this.#stored() : write.overlay(tenantId, this.#stored());
   });
 
-  /** The values shown: the preferences in effect, and a change at once, before its write is queued. */
-  readonly #shown = linkedSignal<ɵTmLocaleStored>(() => this.#effective());
+  /**
+   * The values shown: the preferences in effect, and a change at once, before
+   * its write is queued. A change whose files did not load is taken back, so
+   * the field says what is in force and the same value can be picked again.
+   */
+  readonly #shown = linkedSignal<ɵTmLocaleStored>(() => {
+    this.#l10n.ɵfailures();
+    return this.#effective();
+  });
 
   /** The routed tenant's refused write, which marks its fields, or `null`. */
   readonly #failure = computed<ɵTmLocaleFailure | null>(() => {

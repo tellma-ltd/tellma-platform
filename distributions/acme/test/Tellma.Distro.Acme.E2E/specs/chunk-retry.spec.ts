@@ -9,8 +9,10 @@ import { signInAs } from '@tellma/core-testing/e2e';
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { attentionButton, attentionPanel } from '../support/attention';
 import { DETAILS, enterEdit, field, firstRow, landed } from '../support/details';
-import { openReadingClient } from '../support/entity';
+import { holdUserWrites, openReadingClient, releaseUserWrites } from '../support/entity';
+import { chooseLanguage } from '../support/reports';
 import { settleRead } from '../support/search';
+import { restoreLanguage, storedLanguage } from '../support/shell';
 
 // A page chunk that fails to load (spec 0024 §4.4, §11): with no newer
 // version, the page shows the offline view, and its Try again loads the
@@ -29,7 +31,10 @@ import { settleRead } from '../support/search';
 // the page until it opens, says it in a toast with Try again; the report
 // studio's Definition panel says it in the panel's own place. Cancel's
 // question over an edit says it in a toast too, and asks once its code can
-// be had, in the same document, so the edit is never stuck.
+// be had, in the same document, so the edit is never stuck. A language
+// picked over an edit whose files do not load leaves the app whole in its
+// language, and a toast names the language, with a Try again that switches
+// to it once the edit is done.
 
 /** The window with the mark the test sets before Try again. */
 interface AcmeRetryWindow {
@@ -84,6 +89,33 @@ const BELL_PANEL = 'selectors:[["tm-bell-panel"]]';
 /** The English text of Cancel's question over an edit, which marks the chunk that holds the editor's questions. */
 const EDIT_QUESTIONS = 'Your changes to this record will be lost.';
 
+/**
+ * Writes a text as the build writes it in a chunk, where every letter past ASCII is an escape.
+ *
+ * @param text - The text.
+ * @returns The text as a chunk holds it.
+ */
+const emitted = (text: string): string =>
+  text.replace(
+    /[^ -~]/g,
+    (letter) => `\\u${letter.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+  );
+
+/**
+ * A text that only one file the switch to a language needs holds, by that language: Arabic's own strings, and for
+ * English, whose strings every page has, the code that saves the choice.
+ */
+const SWITCH_FILE: Readonly<Record<AcmeLanguage, string>> = {
+  en: 'timeZone:"TimeZone",region:"Region"',
+  ar: emitted('تعذّر علينا التأكد من ذلك'),
+};
+
+/** What the app says of a language that did not load, by that language, in the other one. */
+const SWITCH_FAILED: Readonly<Record<AcmeLanguage, string>> = {
+  en: 'تعذّر تحميل الإنجليزية',
+  ar: "Couldn't load Arabic",
+};
+
 /** The compiled definition of the studio's Definition panel, which marks the chunk that holds it. */
 const DEFINITION_PANEL = 'selectors:[["tm-studio-definition"]]';
 
@@ -112,7 +144,10 @@ test.describe('a chunk that fails to load', () => {
   // route: the failure needs it blocked.
   test.use({ serviceWorkers: 'block' });
   test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    // A flow that held the user's writes has closed its page already.
+    if (!page.isClosed()) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
   });
 
   test('shows the offline view, whose Try again loads the page', async ({ page, text, cast }) => {
@@ -273,6 +308,63 @@ test.describe('a chunk that fails to load', () => {
     await question.getByRole('button', { name: text.discard, exact: true }).click();
     await expect(page.locator(DETAILS.edit)).toBeVisible();
     expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+  });
+
+  test('names the language that did not load over an edit, keeps the edit, and switches on Try again once the edit is done', async ({
+    page,
+    cast,
+    lang,
+    text,
+  }) => {
+    const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+    await signInAs(page, cast.admin);
+    const language = await storedLanguage(page.context());
+    await holdUserWrites(page.context());
+    try {
+      const client = await openReadingClient(page, '/1');
+      const [retail] = await firstRow(page, client, 'centers', 'Id', "Code = 'BU-RTL'");
+      const failed = await failChunksWith(page, SWITCH_FILE[other]);
+      await page.goto(`/1/centers/${String(retail)}`);
+      // Every chunk passes through this process, so a busy machine takes longer than the usual wait.
+      await expect(page.locator(DETAILS.title)).toBeVisible({ timeout: 20_000 });
+      await landed(page);
+      await enterEdit(page);
+      const code = field(page, 'Code').locator('input');
+      await code.fill('UNSAVED');
+      await page.evaluate(() => ((window as AcmeRetryWindow).__acmeBeforeRetry = true));
+
+      // --- The pick: no reload over the edit; a toast names the language, and the app stays in its own ---
+      const toast = page.locator('.tm-toast');
+      await chooseLanguage(page, lang, other);
+      await expect(toast).toHaveCount(1);
+      await expect(toast).toContainText(SWITCH_FAILED[other]);
+      await expect(toast).toContainText(BLOCKED[lang]);
+      expect(failed.length).toBeGreaterThan(0);
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+
+      // --- Try again over the edit: the toast comes back, and the edit stays ---
+      const retry = toast.locator('.tm-toast__action');
+      await retry.click();
+      await expect(toast).toContainText(SWITCH_FAILED[other]);
+      await expect(code).toHaveValue('UNSAVED');
+      expect(await page.evaluate(() => (window as AcmeRetryWindow).__acmeBeforeRetry)).toBe(true);
+
+      // --- The edit is done and the file can be had: Try again lands in the language, by whichever way the browser has ---
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await page.locator(DETAILS.cancel).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: text.discard, exact: true })
+        .click();
+      await expect(page.locator(DETAILS.edit)).toBeVisible();
+      await retry.click();
+      await expect(page.locator('html')).toHaveAttribute('lang', other, { timeout: 20_000 });
+      await expect(page.locator(DETAILS.edit)).toBeVisible({ timeout: 20_000 });
+      await expect(toast).toHaveCount(0);
+    } finally {
+      await releaseUserWrites(page);
+      await restoreLanguage(page.context(), language);
+    }
   });
 
   test('says in a toast why the bell does not open, whose Try again stays while offline and then loads the page', async ({

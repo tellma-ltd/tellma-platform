@@ -833,7 +833,7 @@ its Close.
 A panel, menu or dialog that a press opens, and that has no place on the page to show a view in,
 follows the same rule through `ɵtmPressFailure`: the bell's and the tray's panels and their verbs,
 the session menu, the marker's and a slot's popover, the pins' overlays, the launcher and its Menu
-sheet, and the support tools. The document loads again once when that loses nothing, and the user
+sheet, the support tools, and a pick of a language or a calendar (see "A language that does not load"). The document loads again once when that loses nothing, and the user
 presses again. Otherwise a sticky toast says why: offline, client-outdated, or a reload that could
 lose unsaved work. Its action, Reload or Try again, does what the views' does; after an update the
 toast is the update service's, which downloads the new version first, as the error dialog does. A preload that fails
@@ -2137,10 +2137,41 @@ feature to name, when the app runs in a language that loads by feature.
 A language switch loads the shared tables and those of every feature used since the app started,
 which covers the open dialogs and overlays, and only then switches everything in one pass. A feature's
 table never fails it; only the shared tables can, and the chunk below when it cannot be had under
-another address either. Then every text stays in the active language. The platform cannot tell which of the used features are on screen, so it
+another address either. Then every text stays in the active language, as the next section says. The platform cannot tell which of the used features are on screen, so it
 waits for each to load or fail, and shows one it cannot load in English, with telemetry; the next
 switch to the language asks for it again, after a switch that failed too. The scopes of each feature are in `src/l10n/tm-feature-tables.ts`,
 a chunk that loads only for a language with `featureStrings`.
+
+### A language that does not load
+
+The app stays whole in its previous language, at a launch the device's last one. What follows depends on who asked:
+
+- **The user picked it here.** The document loads again once, as for any press, when that may
+  recover the files and loses nothing. In the turn of that reload the pick goes to the tab's session storage
+  (`tm.switch`), and nothing else ever writes it there. The next document takes it out as it starts, makes it
+  before its first frame, or once the tenant's settings are in, over the user's stored language, and saves it. A failure there never loads the
+  document again by itself, and a pick no longer offered, or made by another user or in another tenant, is dropped.
+  Where no reload may come, a sticky toast names the language and says why: offline, or a reload that could lose
+  unsaved work. Its Try again loads the files in place first, which is enough for a string pack and in a browser that
+  fetches a lost module again. When the module stays lost and nothing would be lost, it loads the document again.
+- **The pick is no longer wanted**, since the user picked another language or calendar, another tab switched, or the user left
+  the tenant: its failure ends in silence, with no reload and no toast, and a toast that stands goes. A time zone, region or digits
+  picked after it leave it standing. Such a change is saved by itself or, if the document reloads before it has applied, crosses
+  the reload beside the pick, so it is made once.
+- **Nobody pressed for it here**: the user's stored language, the tenant's, or another tab's switch. No
+  message shows, and telemetry records the loss (`tm.l10n.strings`). Each navigation asks for the files
+  again, and may load the document again once under the same rule: never after a press or a key since the files were
+  asked for, over a pick of the user's own, or in a document that such a reload has just started. The
+  tab's next document asks anew in any case.
+
+The message is a chunk of its own, `src/l10n/tm-switch-failure.ts`, with its Arabic in the tables
+every page has. When that chunk is lost too, the press gets the toast of any other press, from the
+first bundle, whose Try again loads the document in the language it is in; so does the update's toast, after which
+the user picks again. A calendar the user picks follows the same rules, and the toast names it. So does a time zone, region or digits
+whose saving code is lost, under the name of the settings' section.
+
+`TmLocalization` keeps the user's latest pick until it applies (`ɵpick`) and counts those that failed (`ɵfailures`). A
+field that shows a choice before it applies reads the count, and goes back to what is in force as it moves.
 
 ## Dashboards and the home page
 

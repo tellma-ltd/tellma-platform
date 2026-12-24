@@ -6,7 +6,7 @@
 import type { Page, Request, Route } from '@playwright/test';
 import { signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { ACME_TEXT, type AcmeLanguage, expect, test } from '../support/acme';
 import { attentionButton, attentionPanel } from '../support/attention';
 import {
   DASHBOARD,
@@ -15,6 +15,9 @@ import {
   tilesSettled,
 } from '../support/dashboards';
 import { openTenant } from '../support/details';
+import { holdUserWrites, releaseUserWrites } from '../support/entity';
+import { chooseLanguage } from '../support/reports';
+import { restoreLanguage, storedLanguage } from '../support/shell';
 
 // The recovery reload (spec 0024 §4.4): a script the service worker fails
 // to answer while the browser is online, with no newer version to blame,
@@ -34,7 +37,9 @@ import { openTenant } from '../support/details';
 // panel, which the app loads ahead of any press: that load's failure stays
 // quiet, and the press that then finds no panel reloads the document once. A
 // fifth loses the one chunk every report tile of a dashboard shares: the
-// tiles fail together, and the document reloads once for all of them.
+// tiles fail together, and the document reloads once for all of them. A
+// sixth loses every file a switch of the language needs, the code of its own
+// message among them: the document reloads once, in the language picked.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -257,6 +262,61 @@ test.describe('the recovery reload', () => {
     expect(await page.evaluate(() => (window as AcmeRecoveryWindow).__acmeBeforeRecovery)).toBe(
       true,
     );
+  });
+
+  test('reloads once when the files of the language the user picks are lost behind the worker, and lands in that language', async ({
+    page,
+    text,
+    lang,
+    cast,
+  }) => {
+    const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+    await signInAs(page, cast.user);
+    const language = await storedLanguage(page.context());
+    await holdUserWrites(page.context());
+    try {
+      await warmUp(page, '/1/customers');
+      await page.goto('/1/customers');
+      await expect(page.getByRole('heading', { level: 1, name: text.customers })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+      expect(await recoveryMark(page)).toBeNull();
+
+      // --- The worker's fetch of each dropped chunk fails until a new document starts ---
+      let documents = 0;
+      const aborted: string[] = [];
+      await page.context().route(
+        (url) => CHUNK.test(url.pathname),
+        (route: Route) => {
+          if (documents > 0) {
+            return route.fallback();
+          }
+          aborted.push(route.request().url());
+          return route.abort('aborted');
+        },
+      );
+      page.on('request', (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+          documents++;
+        }
+      });
+      expect(await dropUnloadedChunks(page)).toBeGreaterThan(0);
+      await chooseLanguage(page, lang, other);
+
+      // --- One reload, on the same page in the language picked, and no message ---
+      await expect(page.locator('html')).toHaveAttribute('lang', other, { timeout: 20_000 });
+      await expect(
+        page.getByRole('heading', { level: 1, name: ACME_TEXT[other].customers }),
+      ).toBeVisible({ timeout: 20_000 });
+      expect(aborted.length).toBeGreaterThan(0);
+      expect(documents).toBe(1);
+      await expect(page).toHaveURL('/1/customers');
+      await expect(page.locator('.tm-toast')).toHaveCount(0);
+      await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
+    } finally {
+      await releaseUserWrites(page);
+      await restoreLanguage(page.context(), language);
+    }
   });
 
   test("reloads once when the update service's entry point is lost with a page's chunks, while a probe past the worker reaches the server", async ({

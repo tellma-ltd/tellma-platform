@@ -15,6 +15,10 @@ import { tmParseJsonObject } from '../state/tm-storage-json';
 // a proxy's URL limit, a log or a `Referer`. The drill-through list's fixed
 // filter rides the same fragment as its own payload. Parsing is lenient: an
 // invalid entry is dropped and reported, and the rest of the query stands.
+// Only a development build reports: a production one drops the sentences.
+
+/** Angular's development-mode flag, which a production build defines as false. */
+declare const ngDevMode: unknown;
 
 /** A search page's query state, as its URL carries it. */
 export interface TmSearchQuery {
@@ -201,8 +205,8 @@ export function tmPrintSearchQuery(query: TmSearchQuery, defaults: TmSearchDefau
   if (query.tab && query.tab !== defaults.tab) {
     add('tab', query.tab);
   }
-  const q = query.q === undefined ? '' : tmStripBidiControls(query.q);
-  if (q !== '') {
+  const q = tmStripBidiControls(query.q ?? '');
+  if (q) {
     add('q', q);
   }
   for (const path of Object.keys(query.columnFilters ?? {}).sort(ordinal)) {
@@ -217,7 +221,7 @@ export function tmPrintSearchQuery(query: TmSearchQuery, defaults: TmSearchDefau
   if (query.order) {
     add('order', query.order);
   }
-  if (query.cols && query.cols.length > 0 && !sameList(query.cols, defaults.cols)) {
+  if (query.cols?.length && !sameList(query.cols, defaults.cols)) {
     add('cols', query.cols.join(','));
   }
   if (query.page !== undefined && query.page !== 1) {
@@ -320,7 +324,7 @@ export function tmIsPathKey(key: string): boolean {
 function parseCols(value: string, report: TmQueryProblemSink): readonly string[] | undefined {
   const cols = value.split(',').filter((key) => {
     const valid = PATH.test(key);
-    if (!valid) {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode && !valid) {
       report(`The column '${key}' in 'cols' is not a path and was dropped.`);
     }
     return valid;
@@ -341,7 +345,8 @@ function positive(value: string): number | undefined {
 
 /**
  * Parses a search page's URL into its query state. Parsing is lenient: an
- * invalid parameter is dropped and reported, and the rest stands. A filter
+ * invalid parameter is dropped, and reported in a development build, and the
+ * rest stands. A filter
  * whose Queryex is invalid is kept, since the server reports it; only a
  * malformed `#d=` payload is dropped. Parameters the codec does not own are
  * ignored. `q` comes back without bidi control characters.
@@ -349,7 +354,7 @@ function positive(value: string): number | undefined {
  * @param params - The URL's query parameters.
  * @param hash - The raw `location.hash`, with its `#`, never the router's
  * decoded fragment.
- * @param report - Receives a sentence for each dropped entry.
+ * @param report - Receives a sentence for each dropped entry, in a development build alone.
  * @returns The query state.
  *
  * @example
@@ -366,7 +371,9 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
   const seen = new Set<string>();
   for (const [name, value] of params) {
     if (seen.has(name)) {
-      report(`The parameter '${name}' appears more than once; only the first counts.`);
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+        report(`The parameter '${name}' appears more than once; only the first counts.`);
+      }
       continue;
     }
     seen.add(name);
@@ -376,7 +383,9 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
     const valid = group === custom ? key !== '' && value !== '' : PATH.test(key) && tmIsColumnFilter(value);
     const field = group === null ? parseField(name, value, report) : valid ? value : undefined;
     if (field === undefined) {
-      report(`The parameter '${name}=${value}' is invalid and was dropped.`);
+      if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+        report(`The parameter '${name}=${value}' is invalid and was dropped.`);
+      }
     } else if (field !== null) {
       Object.assign(group ?? query, { [group === null ? name : key]: field });
     }
@@ -391,8 +400,10 @@ export function tmParseSearchQuery(params: URLSearchParams, hash: string, report
   // --- The fragment: the advanced filter ---
   const payload = payloadOf(hash);
   if (payload === null || (payload !== undefined && typeof payload['filter'] !== 'string')) {
-    report("The '#d=' payload is malformed and was dropped.");
-  } else if (payload !== undefined && payload['filter'] !== '') {
+    if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+      report("The '#d=' payload is malformed and was dropped.");
+    }
+  } else if (payload?.['filter']) {
     query.filter = payload['filter'] as string;
   }
   return reorder(query);

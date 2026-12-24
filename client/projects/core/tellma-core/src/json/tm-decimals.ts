@@ -85,7 +85,7 @@ function toScaled(text: string): Scaled {
 function operand(value: TmDecimal, operation: string): Scaled {
   const text = typeof value === 'string' ? canonical(value) : null;
   if (text === null) {
-    throw new TypeError(`TmDecimals.${operation} received ${JSON.stringify(value)}, which is not a decimal.`);
+    throw new TypeError(`TmDecimals.${operation}: ${JSON.stringify(value)} is not a decimal.`);
   }
   return toScaled(text);
 }
@@ -206,7 +206,7 @@ export const TmDecimals = /* @__PURE__ */ Object.freeze({
     // Every finite number has a canonical text, a zero's without a sign; `NaN` and the infinities have none.
     const text = typeof value === 'number' ? canonical(value.toPrecision(NUMBER_DIGITS)) : null;
     if (text === null) {
-      throw new RangeError(`TmDecimals.fromNumber received ${String(value)}, which is not a finite number.`);
+      throw new RangeError(`TmDecimals.fromNumber: ${value} is not a finite number.`);
     }
     // toPrecision pads to 15 digits; the trailing zeros are not part of the value.
     return (text.includes('.') ? text.replace(/\.?0+$/, '') : text) as TmDecimal;

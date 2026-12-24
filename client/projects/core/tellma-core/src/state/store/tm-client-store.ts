@@ -1231,7 +1231,7 @@ export class TmClientStore {
   #patchBoot(delta: Partial<Omit<TmBootRecord, 'v'>>): void {
     const record: TmBootRecord = { ...this.#readBoot(), ...delta, v: 1 };
     if (tmParseBootRecord(JSON.stringify(record)) === null) {
-      throw new Error(`The boot record patch ${JSON.stringify(delta)} makes an invalid boot record.`);
+      throw new Error(`${JSON.stringify(delta)} makes an invalid boot record.`);
     }
     if (this.#memoryBoot !== null || !tmWriteItem(this.#host.localStorage, TM_BOOT_RECORD_KEY, record)) {
       if (this.#memoryBoot === null) {
