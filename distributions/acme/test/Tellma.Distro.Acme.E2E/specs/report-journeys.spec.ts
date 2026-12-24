@@ -514,8 +514,10 @@ test.describe('report journeys', () => {
     await firstRow.locator('[role="gridcell"]').last().click();
     await expect(page).toHaveURL(/\/1\/list\/sales-invoice-lines#d=/);
     const line = page.locator('main tm-search-host [role="row"]:has([role="gridcell"]) a').first();
+    // The page takes `child` off its URL once the line shows, so the wait starts before the click.
+    const opened = page.waitForURL(/\/1\/sales-invoices\/\d+\?child=/);
     await line.click();
-    await expect(page).toHaveURL(/\/1\/sales-invoices\/\d+\?child=/);
+    await opened;
 
     // --- Back returns to the list, then to the studio of the saved report ---
     await page.goBack();
