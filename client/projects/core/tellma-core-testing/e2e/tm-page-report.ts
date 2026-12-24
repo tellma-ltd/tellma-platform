@@ -186,9 +186,10 @@ export function tmPageGone(closed: boolean, url: string): string | null {
  * The report's line for a document that did not answer the watch's script.
  * The watch asks the page twice at once: in the page's own script world,
  * where a test evaluates its scripts, and for its visible text, which
- * Playwright reads in a world it keeps apart. A page that stands still
- * answers neither. One whose text is read runs, so what is lost is
- * Playwright's hold on the page's own world, not the app.
+ * Playwright reads in a world it keeps apart. One whose text is read runs, so
+ * what is lost is Playwright's hold on the page's own world, not the app. One
+ * that answers neither stands still, or Playwright has lost the whole page:
+ * the report cannot tell which.
  *
  * @param facts - Why the page's own world gave no answer.
  * @param read - The text Playwright read in its own world, or why it read none.

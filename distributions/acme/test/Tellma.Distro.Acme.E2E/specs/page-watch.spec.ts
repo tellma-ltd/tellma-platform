@@ -109,6 +109,8 @@ test.describe('the page watch', () => {
         /^ {2}document: no answer in 5 s; Playwright's own script world read the page's text, so the page runs: \S.*$/m,
       );
     } finally {
+      // The method again, for the report the suite reads of this page when the test fails.
+      delete (page as { evaluate?: unknown }).evaluate;
       watch.stop();
     }
   });

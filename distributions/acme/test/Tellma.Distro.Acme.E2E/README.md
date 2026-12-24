@@ -440,15 +440,20 @@ the development host on `ACME_WEB` or with another worktree.
     old channel's last acknowledgement is lost in the change, Playwright drops the new channel's
     message of the same number as a repeat, and that is the one that names the page's script world
     (reported to Playwright as [issue 42731](https://github.com/microsoft/playwright/issues/42731)).
-  - At a reload without the setting, the page moves through other processes, and Playwright can end
-    up on the channel of one that is discarded.
+    The app runs on: its title and text are still read, and only the scripts a test evaluates in
+    the page are never answered.
+  - At a reload without the setting, the page changes process, and now and then Playwright reads
+    neither its scripts nor its text again. Which step loses the page was not traced. A small page
+    with the same header, reloaded in the same way on Windows, had loaded and ran on each of the 20
+    times this happened, by the requests its timer went on sending. The app itself was not
+    watched in this way, so a silent reload alone does not prove that the app runs.
 
-  The page itself runs on, but nothing a test evaluates in it is answered again; asking again or
-  waiting longer does not help, and only another load does. On GitHub's Linux runners, three pages
-  at a time, that was 2 first loads and 13 reloads in 100; with the setting it was none of 2,400
-  first loads and none of 1,800 reloads. The app then has a process of its own, and a reload keeps
-  its channel. `firefox-process.spec.ts` checks both in what the browser reports, so it fails when
-  the setting is lost or a Playwright update ignores it.
+  Asking again does not help. Another load often does, though not always: of 11 further reloads of
+  the small page, 3 fell silent too. On GitHub's Linux runners, three pages of the app at a time,
+  2 first loads and 13 reloads in 100 fell silent; with the setting it was none of 2,400 first loads
+  and none of 1,800 reloads. The app then has a process of its own, and a reload keeps its channel.
+  `firefox-process.spec.ts` checks both in what the browser reports, so it fails when the setting is
+  lost or a Playwright update ignores it.
 
   The setting asks one thing of a flow Firefox runs: leave the app with `leaveApp(page)`, never with
   `page.goto('about:blank')`, which Playwright then reports every time as interrupted by another

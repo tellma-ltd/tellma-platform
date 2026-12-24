@@ -81,8 +81,9 @@ interface TmProfileCookie {
  * principal. An app the page still runs as another user finds the new
  * session at its next check and restarts at the root, which can cut short a
  * navigation the flow starts meanwhile: a flow that switches users leaves
- * the app first, for an empty page such as `data:,`, unless that restart is
- * what it tests.
+ * the app first, unless that restart is what it tests. It leaves for `data:,`
+ * and not for `about:blank`, which Playwright's Firefox reports as
+ * interrupted when each site has a process of its own.
  *
  * Only the first sign-in of a principal on a host asks for an email code; it
  * reads the code from the host's mail drop. Later ones complete from the
