@@ -40,21 +40,21 @@ export type ɵTmSearchTreePartName = 'toggle' | 'notice' | 'legend';
     @switch (part()) {
       @case ('toggle') {
         <!-- The Tree/List toggle, whose choice the view preference keeps. -->
-        <tm-segmented data-tm-list labels="xl" [ariaLabel]="text.treeOrList()" [value]="tree.listChoice()" (valueChange)="choose($event)">
-          <tm-segment value="tree" icon="list-tree" [label]="text.tree()" />
-          <tm-segment value="list" icon="list" [label]="text.list()" />
+        <tm-segmented data-tm-list labels="xl" [ariaLabel]="text('treeOrList')" [value]="tree.listChoice()" (valueChange)="choose($event)">
+          <tm-segment value="tree" icon="list-tree" [label]="text('tree')" />
+          <tm-segment value="list" icon="list" [label]="text('list')" />
         </tm-segmented>
       }
       @case ('notice') {
         <!-- A tree too large to load at once shows as a list this visit, and says so. -->
         @if (tree.notice()) {
-          <p class="tm-search-tree-part__note" data-tm-tree-notice role="status">{{ text.treeTooLarge() }}</p>
+          <p class="tm-search-tree-part__note" data-tm-tree-notice role="status">{{ text('treeTooLarge') }}</p>
         }
       }
       @case ('legend') {
         <!-- What a tree's grey rows are: a search tree's ancestors of matches, a browse tree's inactive rows. -->
         @if (tree.legend(); as form) {
-          <p class="tm-search-tree-part__note" data-tm-tree-legend>{{ form === 'search' ? text.contextLegend() : text.inactiveLegend() }}</p>
+          <p class="tm-search-tree-part__note" data-tm-tree-legend>{{ form === 'search' ? text('contextLegend') : text('inactiveLegend') }}</p>
         }
       }
     }
@@ -82,18 +82,10 @@ export class ɵTmSearchTreePart {
   /** The page's tree. */
   readonly model: InputSignal<ɵTmSearchTreeModel> = input.required<ɵTmSearchTreeModel>();
 
-  /** The parts' strings. */
-  protected readonly text = (() => {
-    const l10n = inject(TmLocalization);
-    return {
-      treeOrList: l10n.ɵtext('tm.searchTree.treeOrList'),
-      tree: l10n.ɵtext('tm.searchTree.tree'),
-      list: l10n.ɵtext('tm.searchTree.list'),
-      treeTooLarge: l10n.ɵtext('tm.searchTree.treeTooLarge'),
-      contextLegend: l10n.ɵtext('tm.searchTree.contextLegend'),
-      inactiveLegend: l10n.ɵtext('tm.searchTree.inactiveLegend'),
-    };
-  })();
+  readonly #l10n = inject(TmLocalization);
+
+  /** The parts' strings, by key under `tm.searchTree`. */
+  protected readonly text: (key: string) => string = (key) => this.#l10n.ɵtext(`tm.searchTree.${key}`)();
 
   /** Registers the toggle's icons where the app has not registered the names. */
   constructor() {

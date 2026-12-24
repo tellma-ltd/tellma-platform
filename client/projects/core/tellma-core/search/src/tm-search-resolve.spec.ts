@@ -34,7 +34,7 @@ import {
 const SYSTEM: TmEntityRigOptions = { access: { isSystem: true } };
 
 /** A user who reads customers but not currencies. */
-const READER: TmEntityRigOptions = { access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } };
+const READER: TmEntityRigOptions = { access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } };
 
 /**
  * A snapshot of a page's query state.

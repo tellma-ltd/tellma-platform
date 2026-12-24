@@ -103,7 +103,7 @@ which nothing imports at run time.
 |---|---|---|
 | primary | this spec's API; `tmEntity` (0029), `tmCodedReport`, `tmInlineReport`, `tmShareDialog`, `tmTransferDialog` (0034), `tmWidget` (0035), `TmTileDeclaration`, `TmCustomFilterDeclaration`, type-only `TmSearchSnapshot` (0030); the primary services of 0025–0029 | eager |
 | `/shell`, `/attention` | shells and app bar (0027); bell, tray, toast policy (0028; 6.5 KB, its two panels a further 10.5 KB loaded by `import()`) | eager, modulepreloaded |
-| `/attention-rows` | what the panels, the toasts and the home page share: `TmAttentionText`, `tmIcuArguments`, `TmAssignmentList`, `tmJobOwner`, `tmFollowJob` (0028 §1; 7.5 KB) | lazy, shared |
+| `/attention-rows` | what the panels, the toasts and the home page share: `TmAttentionText`, `tmIcuArguments`, `TmAssignmentList`, and the internal `ɵtmJobOwner` and `ɵtmFollowJob` (0028 §1; 7.5 KB) | lazy, shared |
 | `/updates` | `TmUpdates`, the worker's registration and the Trusted Types policy (§5.4, §5.5) | lazy, after first render or on the first update check |
 | `/errors` | `TmErrorPresenter`, `tm-error-state` and the step-up dialog (§11, §8.7) | lazy, with the first error |
 | `/config-check` | `tmCheckAppConfig` (§3.6) and `tmCheckEntityDeclaration` (0029) | lazy, in development; the build |
@@ -298,6 +298,8 @@ interface TmAppDeclarations {                    // merged, hide-applied (§2.3)
     and the admin actions, registers the other names it draws from its own chunk, before it renders.
   - A lazy registration adds only names the registry does not hold, so it never replaces a feature's
     or a distribution's icon. One name means one glyph across the platform.
+  - A distribution that draws a name outside the first frame's set registers it in its feature's
+    `icons`.
   - An unknown name's development error (spec 0023 §3.1) is the check.
 - **Configuration problems:** every rule of §2.2–§2.4 and §3.5 has a code in Appendix A, checked
   by §3.6.
@@ -863,9 +865,12 @@ interface TmRouteData {
   nothing (below). Otherwise the view stays and says why. While offline the view reads "Check your
   connection, then try again.", and a press announces "You're offline".
 - **Would a reload lose work?** One app-level check answers it, for the recovery reload and for
-  every Try again that reloads. It covers the writes in flight, the routed page's form and every
-  open dialog. A dialog that does not report its state counts as unknown, and unknown blocks the
-  reload. That a page keeps a draft does not by itself make a reload safe.
+  every Try again that reloads, a failed navigation's included. It covers the writes in flight, the
+  routed page and every open dialog. That a page keeps a draft does not by itself make a reload safe.
+  - A page says it holds input with `dirty: true` in its context's `state`, or with a `form` that
+    is `dirty` (spec 0026 §9.1).
+  - A dialog says so with `unsaved`, on the modal's configuration or its reference (spec 0010 §D.2).
+    One that says nothing counts as unknown, and unknown blocks the reload.
 - **Title and focus.** `TmTitleStrategy` sets `document.title` to `<page title> · {displayName}`.
   On a path change, never a query-only change, focus moves to the page's `[tmPageTitle]` heading
   (`tabindex="-1"`) once it renders, else to `main`. A move between the categories of a settings
@@ -884,6 +889,9 @@ covers `tm-boot.js`, the main bundle, the startup's chunks (§4.3), a route's ch
 inside a page. This is a temporary workaround, removed once browsers with the bug are rare and the
 telemetry shows the reload firing for a negligible share of sessions.
 
+- **`@defer` blocks.** One without an `@error` block whose code did not load asks for the reload too,
+  through the app's error handler, with `kind` `lazy`: its place in the page would otherwise stay
+  empty.
 - **Scope.** Only on a page a service worker controls, while the browser is online. For a route's
   or a page's chunk, the update check runs first, and only two of its answers may reload:
   - `none`: the worker reached the server and found no newer version;
@@ -1393,8 +1401,8 @@ The check, where `seen` is this tenant's entry:
    1. Take the Web Lock `tm:<slug>:<sub>:zone-prompt` with `ifAvailable`. Without it, stop:
       another tab asks.
    2. Wait until the tab has been visible for two seconds without input (`TmInputIdle.whenIdle()`,
-      spec 0028 §9.3). A return to the tab starts a fresh two-second wait, even when the idle clock
-      already reads idle.
+      spec 0028 §9.3). The page's load and every return to the tab start a fresh two-second wait, even
+      when the idle clock already reads idle.
    3. Re-run steps 2–6, check that no modal is open, then open the dialog. When one is open, wait
       for it to close and repeat from the wait above.
    4. Record when the user answers or dismisses. A tab closed before that records nothing, so the
@@ -1595,7 +1603,9 @@ Sign-out waits for running saves first, then asks only about what is still at ri
    show in the click's frame, since no trigger stays on screen. It posts `drafts.query`. The
    acting tab, and every tab that answers, first sends its changed preference keys (0025 §9.4) and
    its queued locale write (§7.2), which count as running saves. Every tab answers within 300 ms
-   with `{ dirty: TmDrafts.dirtyCount(), busy: TmApi.writesInFlight() > 0 }` (0025 §6.2).
+   with `{ dirty, busy: TmApi.writesInFlight() > 0 }` (0025 §6.2). `dirty` is `TmDrafts.dirtyCount()`,
+   or 1 when the tab has no draft but its page or an open dialog says it holds unsaved work
+   (`dirty: true` in its context's `state`, spec 0026 §9.3), such as a file still uploading.
 2. **Wait.** While any tab is busy, the label reads "Waiting for a save to finish…", and the tab
    re-asks every second, for at most the 60 s write watchdog (§10.3). The saving tab is not
    blocked, so it shows its save's outcome. The wait has no Cancel, and Escape does nothing.
@@ -1626,7 +1636,9 @@ Sign-out waits for running saves first, then asks only about what is still at ri
   calls.
 - **Failure.** On no answer or a non-200, `state` returns to `active`, a toast says "Couldn't sign
   out. Check your connection and try again." (0028 §8.1), and `signOut()` rejects. Other tabs
-  re-check the cookie and lift their overlay after 15 s without `session.signed-out`.
+  re-check the cookie and lift their overlay after 15 s without `session.signed-out`. A `401` means
+  the session had already ended, so it counts as signed out, unless a newer session's cookie comes
+  within §8.6's wait: a sign-in in another tab then replaced the session, and the sign-out failed.
 - **Clean-up.** Spec 0025 §2.6's session clean-up, then `TmDrafts.clearAll(sub)`.
 - **Its own echo.** The acting tab ignores the messages that echo its own sign-out, and a leader tab
   already in `signing-out` ignores the hub's `session.ended` (§8.5).
@@ -1643,14 +1655,29 @@ The hub's `session.ended { session-terminated }` reaches the leader tab (0025 §
 `session.signed-out`. Every tab then runs §8.4's clean-up (the store sweeps once), deletes the
 stale profile cookie (`tellma.profile=; Max-Age=0; Path=/; Secure`) and replaces to `/signed-out`.
 
+The event and the message name the session that ended, and each tab goes by that name. A tab whose
+cookie names a newer session, on arrival or after the clean-up, leaves that cookie alone and follows
+the newer session: it reloads when the user is the same, and takes the changed-user path (§8.7) when
+not. A session that a sign-in in this browser replaced (`session-replaced`) signs no tab out; the
+leader connects again under the new one (0025 §8.5).
+
 ### 8.6 Expiry path
 
 1. **Trigger:** `401 unauthenticated`, or `check()` returns `missing` mid-session.
-2. **The tab** runs spec 0025 §2.6's session clean-up for the expiry path, deletes a stale profile
-   cookie, sets `state` to `expired` and posts `session.expired`. The expiry path keeps the drafts
-   and the boot record's `sub` and `lastTenantId`; only sign-out clears those two (§8.4, §8.5). So
-   when a tab closes at the session-ended dialog, a later launch at `/` still returns to the last
-   tenant (§4.2 step 3c).
+2. **The tab** sets `state` to `expired`, shows step 3's dialog, runs spec 0025 §2.6's session
+   clean-up for the expiry path, deletes a stale profile cookie and posts `session.expired`. The
+   expiry path keeps the drafts and the boot record's `sub` and `lastTenantId`; only sign-out clears
+   those two (§8.4, §8.5). So when a tab closes at the session-ended dialog, a later launch at `/`
+   still returns to the last tenant (§4.2 step 3c). Spec 0025 §2.6 states the one exception, a sweep
+   that did not finish.
+   - **The wait.** The server ends the session a sign-in replaces before its answer brings the new
+     cookie. So after a `401` under a cookie that is still there, everything behind the dialog waits
+     for a newer session's cookie, 5 s at most. Sign in ends the wait. A page closed during the wait
+     deletes the ended session's cookie, so the next launch cleans up; a page that enters the
+     back-forward cache deletes nothing.
+   - **A newer session.** When the cookie names another session after the wait or after the clean-up,
+     or names one where there was none, the tab keeps that cookie, posts nothing and follows the
+     session, as §8.5 does.
 3. **Every tab of that `sub`** keeps its drafts and shows the session-ended dialog (`alertdialog`,
    focus on the button): "Your session ended" / "Sign in to continue. Your work is kept." with a
    Sign in button. Escape does nothing, there is no close button, and Back or Forward leaves the
@@ -2189,7 +2216,12 @@ interface TmErrorView {
   readonly permission: string | null;                      // the raw pair a forbidden view shows for support
   readonly actions: Signal<readonly ('retry' | 'reload' | 'reload-anyway' | 'sign-in' | 'continue' | 'switch-tenant' | 'close')[]>;
 }
-interface TmErrorContext { readonly kind: 'read' | 'save' | 'action'; readonly entity?: string; readonly tenantId?: number } // default: the routed tenant
+interface TmErrorContext {
+  readonly kind: 'read' | 'save' | 'action'; readonly entity?: string;
+  readonly create?: boolean;                               // a save that creates: an unknown outcome points to the entity's list
+  readonly rereads?: boolean;                              // the page reads again by itself once the server is in reach
+  readonly tenantId?: number;                              // default: the routed tenant
+}
 declare class TmErrorPresenter {
   describe(error: TmApiError, context: TmErrorContext): TmErrorView;
   present(error: TmApiError, context: TmErrorContext & { retry?: () => void }): Promise<void>;
@@ -2199,7 +2231,7 @@ declare class TmErrorPresenter {
 
 | Kind (code or reason) | Title | Message | Actions |
 |---|---|---|---|
-| `offline` (`network`), where the page reads again by itself once the server is in reach | "You're offline" | "Check your connection. We'll keep trying." | retry |
+| `offline` (`network`), where the page reads again by itself once the server is in reach (`rereads`) | "You're offline" | "Check your connection. We'll keep trying." | retry |
 | `offline` everywhere else, a module that failed to load (§4.4) included | "You're offline" | "Check your connection, then try again." | retry |
 | `offline` (`not-sent`) | "You're offline" | "Your changes are kept. Save again when you're back online." | close |
 | `offline` (`outcome-unknown`) on a save | "We couldn't confirm this" | "We couldn't confirm whether your changes were saved. Check the record before trying to save again."; a create says to check the entity's list (0031 §8.6) | close |
@@ -2232,6 +2264,9 @@ declare class TmErrorPresenter {
   - Roles, filters and other users never appear. `access/check` (spec 0014 §10) answers those.
 - **Retry never reloads** for an ordinary request: it runs the request again in place. Only a module
   that failed to load needs a new document (§4.4).
+- **When a reload is refused** because it could lose work (§4.4), the reason is "This needs a reload,
+  which could lose unsaved work. Save your changes and close any open dialogs, then try again." A
+  page shows it as a sticky toast, and the picker's modal in place, beside Close.
 - **`outcome-unknown` and `commit-unknown` never offer a retry**, since the first try may have gone
   through. Nor does `committed-result-lost`: the action did go through, and only its result is
   missing. On a save, `unavailable` and `server` offer one only when the server proves that nothing

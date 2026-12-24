@@ -29,18 +29,18 @@ function library(capsInKb?: unknown, name = '@tellma/core'): Parameters<typeof r
 }
 
 describe('the caps on whole entry points', () => {
-  it("cap the @tellma/core primary at 50 KB, measured at gzip level 9", () => {
-    expect(ENTRY_POINT_CAPS['@tellma/core']).toEqual({ '.': 50 });
+  it("cap the @tellma/core primary at 58 KB, measured at gzip level 9", () => {
+    expect(ENTRY_POINT_CAPS['@tellma/core']).toEqual({ '.': 58 });
     expect(CAP_GZIP_LEVEL).toBe(9);
-    expect(readEntryPointCaps(library())).toEqual({ caps: [{ id: '.', kb: 50, platformKb: 50 }], problems: [] });
+    expect(readEntryPointCaps(library())).toEqual({ caps: [{ id: '.', kb: 58, platformKb: 58 }], problems: [] });
     // A library the platform caps nothing of has no caps.
     expect(readEntryPointCaps(library(undefined, '@tellma/core-ui'))).toEqual({ caps: [], problems: [] });
   });
 
   it('fail a weight over the cap, and pass one at or under it', () => {
     const [cap] = readEntryPointCaps(library()).caps;
-    expect(capFailure('@tellma/core', cap!, 50 * 1024 + 1)).toBe('@tellma/core: 50.00 KB at gzip level 9 is over its cap of 50 KB.');
-    expect(capFailure('@tellma/core', cap!, 50 * 1024)).toBeNull();
+    expect(capFailure('@tellma/core', cap!, 58 * 1024 + 1)).toBe('@tellma/core: 58.00 KB at gzip level 9 is over its cap of 58 KB.');
+    expect(capFailure('@tellma/core', cap!, 58 * 1024)).toBeNull();
     expect(capFailure('@tellma/core', cap!, 44.9 * 1024)).toBeNull();
   });
 
@@ -71,23 +71,23 @@ describe('the caps on whole entry points', () => {
   });
 
   it('take a raise with its note, and refuse one without', () => {
-    const noted = readEntryPointCaps(library({ '.': { error: 52, note: 'The launcher grew the shell share.' } }));
-    expect(noted).toEqual({ caps: [{ id: '.', kb: 52, platformKb: 50 }], problems: [] });
-    expect(capFailure('@tellma/core', noted.caps[0]!, 51 * 1024)).toBeNull();
+    const noted = readEntryPointCaps(library({ '.': { error: 60, note: 'The launcher grew the shell share.' } }));
+    expect(noted).toEqual({ caps: [{ id: '.', kb: 60, platformKb: 58 }], problems: [] });
+    expect(capFailure('@tellma/core', noted.caps[0]!, 59 * 1024)).toBeNull();
 
     for (const note of [undefined, '', '   ']) {
-      const bare = readEntryPointCaps(library({ '.': { error: 52, ...(note === undefined ? {} : { note }) } }));
-      expect(bare.problems, String(note)).toEqual(['@tellma/core: the cap on \'.\' is raised from 50 to 52 KB without a "note" saying why.']);
+      const bare = readEntryPointCaps(library({ '.': { error: 60, ...(note === undefined ? {} : { note }) } }));
+      expect(bare.problems, String(note)).toEqual(['@tellma/core: the cap on \'.\' is raised from 58 to 60 KB without a "note" saying why.']);
     }
   });
 
   it('take a lower cap without a note', () => {
-    expect(readEntryPointCaps(library({ '.': { error: 48 } }))).toEqual({ caps: [{ id: '.', kb: 48, platformKb: 50 }], problems: [] });
+    expect(readEntryPointCaps(library({ '.': { error: 48 } }))).toEqual({ caps: [{ id: '.', kb: 48, platformKb: 58 }], problems: [] });
   });
 
   it('refuse a malformed setting, or a cap the platform does not set', () => {
     expect(readEntryPointCaps(library([])).problems).toEqual(['@tellma/core: "tellma".capsInKb must be an object of caps by entry point.']);
-    expect(readEntryPointCaps(library({ '.': { error: '52', note: 'x' } })).problems).toEqual([
+    expect(readEntryPointCaps(library({ '.': { error: '60', note: 'x' } })).problems).toEqual([
       '@tellma/core: "tellma".capsInKb[\'.\'].error must be a positive number of KB.',
     ]);
     expect(readEntryPointCaps(library({ './shell': { error: 2, note: 'x' } })).problems).toEqual([

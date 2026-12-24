@@ -48,6 +48,9 @@
     <None Include="../../../client/projects/core/tellma-core/src/launch/launch-landing-vectors.json" Link="Tenancy\launch-landing-vectors.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The display-name golden the client's renderer reads too: one rule, one file. -->
     <None Include="../../../client/projects/core/tellma-core/src/entity/display-name-golden.json" Link="Data\Queries\display-name-golden.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The paths a child entity's query may read by how the caller holds its Read, which the
+         client's own rule is held to too: one rule, one file. -->
+    <None Include="../../../client/projects/core/tellma-core/src/entity/owner-path-cases.json" Link="Crud\Query\owner-path-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../../client/projects/core/tellma-core/entity-editing/src/paste-leaf-golden.json" Link="Data\Queries\paste-leaf-golden.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The Umm al-Qura vectors the client's calendar is checked against: generated from this
          calendar, so the two implementations date every listed day alike. -->

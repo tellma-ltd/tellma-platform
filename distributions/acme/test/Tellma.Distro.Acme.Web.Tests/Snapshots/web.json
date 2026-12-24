@@ -4365,6 +4365,129 @@
         }
       }
     },
+    "/{tenantId}/api/web/roles/confirm-filters": {
+      "post": {
+        "tags": [
+          "roles"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityActionRequestOfConfirmFiltersArguments"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitiesResultOfRole"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-tellma-securable": {
+          "resource": "core.Role",
+          "action": "Save"
+        }
+      }
+    },
     "/{tenantId}/api/web/roles/export": {
       "post": {
         "tags": [
@@ -27432,7 +27555,7 @@
               },
               {
                 "description": "The tenant's settings as the client sees them, written from the bytes the settings cache\nserialized when it loaded them; null when the held `settings` tag is current.",
-                "$ref": "#/components/schemas/PreSerializedJsonOfTenantSettingsForClient"
+                "$ref": "#/components/schemas/TenantSettingsForClient"
               }
             ]
           },
@@ -27459,6 +27582,23 @@
       },
       "ConcurrencyMode": {
         "description": "Whether a save compares each updated row's stamp with the one the client read. Defined once,\nhere, for every layer that saves."
+      },
+      "ConfirmFiltersArguments": {
+        "required": [
+          "filters"
+        ],
+        "type": "object",
+        "properties": {
+          "filters": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewedFilter"
+            },
+            "description": "The reviewed filters, at least one, each on a permission of a target role."
+          }
+        },
+        "description": "The arguments of the roles' `confirm-filters` action: the stored filters a person\nreviewed, to be affirmed under the current version of the query language with their text\nunchanged."
       },
       "ConfirmJobArguments": {
         "required": [
@@ -27505,7 +27645,8 @@
       "CreditExposureArguments": {
         "required": [
           "asOf",
-          "customer"
+          "customer",
+          "minimumUtilizationPercent"
         ],
         "type": "object",
         "properties": {
@@ -27522,6 +27663,14 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "minimumUtilizationPercent": {
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "decimal"
           }
         }
       },
@@ -28242,6 +28391,44 @@
               {
                 "description": "The action's arguments; never null.",
                 "$ref": "#/components/schemas/AssignInvoiceArguments"
+              }
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "description": "The target rows' ids; numbers or strings on the wire, narrowed to the stack's key type. Never null."
+          },
+          "returnEntities": {
+            "type": "boolean",
+            "description": "Whether the answer carries the target rows read back in details shape; true by default."
+          },
+          "include": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The details extras to include with the rows read back, by name; null or empty for none."
+          }
+        },
+        "description": "The body of an entity action that answers its target rows read back and takes arguments."
+      },
+      "EntityActionRequestOfConfirmFiltersArguments": {
+        "required": [
+          "arguments"
+        ],
+        "type": "object",
+        "properties": {
+          "arguments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The action's arguments; never null.",
+                "$ref": "#/components/schemas/ConfirmFiltersArguments"
               }
             ]
           },
@@ -30266,9 +30453,6 @@
         },
         "description": "The caller's own preference bag after a write, with the caller's preferences tag as it\ntravels in the version-tags header, so the calling tab adopts both at once."
       },
-      "PreSerializedJsonOfTenantSettingsForClient": {
-        "description": "A value of T already serialized as UTF-8 JSON under the platform's\nrules, which a result member writes as those bytes, unchanged: serving a document the\nplatform serialized once and caches never serializes it again."
-      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -31926,6 +32110,45 @@
       "ReportTone": {
         "description": "The tone of a chart's threshold line."
       },
+      "ReviewedFilter": {
+        "required": [
+          "permissionId",
+          "isPublic",
+          "modifiedAt",
+          "resource",
+          "action",
+          "filter"
+        ],
+        "type": "object",
+        "properties": {
+          "permissionId": {
+            "type": "integer",
+            "description": "The permission that holds the filter.",
+            "format": "int32"
+          },
+          "isPublic": {
+            "type": "boolean",
+            "description": "Whether the permission's role is public, as reviewed."
+          },
+          "modifiedAt": {
+            "description": "When its role was last modified, as reviewed; the confirmation is refused when the role changed since.",
+            "format": "date-time"
+          },
+          "resource": {
+            "type": "string",
+            "description": "The permission's resource, as reviewed."
+          },
+          "action": {
+            "type": "string",
+            "description": "The permission's action, as reviewed."
+          },
+          "filter": {
+            "type": "string",
+            "description": "The text reviewed; the confirmation is refused when the stored text differs."
+          }
+        },
+        "description": "One stored filter as the person who confirms it read it, with everything that decides what\nthe confirmation grants: the permission's resource and action, and whether its role is public.\nThe confirmation is refused when any of it differs from what is stored."
+      },
       "Role": {
         "type": "object",
         "properties": {
@@ -32838,7 +33061,8 @@
         "required": [
           "resource",
           "action",
-          "hasFilter"
+          "hasFilter",
+          "hasDirectGrant"
         ],
         "type": "object",
         "properties": {
@@ -32853,9 +33077,13 @@
           "hasFilter": {
             "type": "boolean",
             "description": "Whether the caller's grant is narrowed by a row-level filter rather than unrestricted."
+          },
+          "hasDirectGrant": {
+            "type": "boolean",
+            "description": "Whether one of the caller's grants names the resource itself or every resource. False when\nthe caller holds a child entity's securable only through its owner, whose columns a query\nover the child may then read as the owner's own query would."
           }
         },
-        "description": "One securable the caller holds, as the `me` envelope's access summary lists it: the\npair, and whether a row-level filter narrows it."
+        "description": "One securable the caller holds, as the `me` envelope's access summary lists it: the\npair, whether a row-level filter narrows it, and whether the caller holds it by a grant of\ntheir own."
       },
       "SetCreditLimitArguments": {
         "required": [

@@ -89,13 +89,9 @@ async function options(mounted: { readonly fixture: ComponentFixture<TmReportPar
 }
 
 describe('TmReportParameterField', () => {
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    // The page is shared with the files after this one: the real keyboard lets go of its keys,
-    // and no element keeps the focus a typed flow left on it.
-    await userEvent.cleanup();
-    (document.activeElement as HTMLElement | null)?.blur();
-  });
+  // The page is shared with the files after this one: the real keyboard lets go of its keys. The
+  // unit runner takes away the focus a typed flow left.
+  afterEach(() => userEvent.cleanup());
 
   it('renders the control each type and display chooses', async () => {
     const cases: readonly [TmReportParameter, string][] = [

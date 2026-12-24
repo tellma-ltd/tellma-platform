@@ -70,21 +70,24 @@ export interface TmSearchStateCreate {
   readonly label: string;
 }
 
+/** What an empty state's way out clears: the filters, the search text, or the tree, which leaves the rows as a list. */
+export type TmSearchStateClear = 'filters' | 'search' | 'tree';
+
 /** A state of the results region, in place of rows. */
 export type TmSearchRegionState =
   | {
-      /** No rows, and nothing narrows the query: the entity has none yet. */
-      readonly kind: 'no-data';
-      /** The Create link, when the user may create one. */
-      readonly create: TmSearchStateCreate | null;
-      /** The key of the message under the heading: the declaration's own, or the generic one. */
-      readonly messageKey: string;
-    }
-  | {
-      /** No rows the query matches. */
-      readonly kind: 'no-matches';
-      /** What the way out clears: the filters when any applies, else the search text; `null` for neither. */
-      readonly clear: 'filters' | 'search' | null;
+      /** No rows: none exist yet, none match, or none of a tree's roots are the user's to see. */
+      readonly kind: 'no-rows';
+      /** The icon. */
+      readonly icon: 'inbox' | 'search-x';
+      /** The key of the heading. */
+      readonly heading: string;
+      /** The key of the message under it, which an entity's declaration may name. */
+      readonly message: string;
+      /** The Create link, when nothing narrows the query and the user may create one. */
+      readonly create?: TmSearchStateCreate | null;
+      /** What the way out clears; `null` or left out for no way out. */
+      readonly clear?: TmSearchStateClear | null;
     }
   | {
       /** The advanced filter is not valid, or a leaf or a named filter from code is not. */
@@ -126,48 +129,41 @@ export type TmSearchRegionState =
         <ng-container #errorSlot />
         @if (errorViewsMissing()) {
           <p class="tm-search-state__failed">
-            {{ text.failed() }}
-            <button tmButton size="sm" type="button" (click)="retryMissing()">{{ text.retry() }}</button>
+            {{ message('tm.search.failed') }}
+            <button tmButton size="sm" type="button" (click)="retryMissing()">{{ message('tm.errors.retry') }}</button>
           </p>
         }
       }
-      <!-- No rows yet, with the way to add the first one. -->
-      @case ('no-data') {
-        <tm-empty-state size="panel" icon="inbox" [heading]="text.noData()">
-          {{ message(shown.messageKey) }}
+      <!-- No rows: none yet, with the way to add the first one; none that match, with what to clear; or a tree with no
+           root the user may see, whose list shows the rows under the hidden ones. -->
+      @case ('no-rows') {
+        <tm-empty-state size="panel" [icon]="shown.icon" [heading]="message(shown.heading)">
+          {{ message(shown.message) }}
           @if (shown.create; as create) {
             <a tmButton tmEmptyStateActions variant="primary" [routerLink]="create.href">{{ create.label }}</a>
           }
-        </tm-empty-state>
-      }
-      <!-- Nothing matches: clear the filters, else the search. -->
-      @case ('no-matches') {
-        <tm-empty-state size="panel" icon="search-x" [heading]="text.noMatches()">
-          {{ text.noMatchesMessage() }}
-          @if (shown.clear === 'filters') {
-            <button tmButton tmEmptyStateActions type="button" (click)="clear.emit('filters')">{{ text.clearFilters() }}</button>
-          } @else if (shown.clear === 'search') {
-            <button tmButton tmEmptyStateActions type="button" (click)="clear.emit('search')">{{ text.clearSearch() }}</button>
+          @if (shown.clear; as what) {
+            <button tmButton tmEmptyStateActions type="button" (click)="clear.emit(what)">{{ message(clears[what]) }}</button>
           }
         </tm-empty-state>
       }
       <!-- A drill-through link whose filter is missing or bad. -->
       @case ('invalid-link') {
-        <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="text.invalidLink()" />
+        <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="message('tm.search.invalidLink')" />
       }
       <!-- A column or filter that fails for some rows, and why, with Columns over a grid and Edit filter. -->
       @case ('calculation') {
-        <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="text.calculation()">
+        <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="message('tm.search.calculation')">
           @if (shown.reason === 'divide-by-zero') {
-            {{ text.divideByZero() }}
+            {{ message('tm.search.divideByZero') }}
           } @else if (shown.reason === 'overflow') {
-            {{ text.overflow() }}
+            {{ message('tm.search.overflow') }}
           }
           @if (choosesColumns()) {
-            <button tmButton tmEmptyStateActions type="button" data-tm-state-columns (click)="chooseColumns.emit()">{{ text.columns() }}</button>
+            <button tmButton tmEmptyStateActions type="button" data-tm-state-columns (click)="chooseColumns.emit()">{{ message('tm.search.columns') }}</button>
           }
           @if (editable()) {
-            <button tmButton tmEmptyStateActions type="button" (click)="edit.emit()">{{ text.editFilter() }}</button>
+            <button tmButton tmEmptyStateActions type="button" (click)="edit.emit()">{{ message('tm.search.editFilter') }}</button>
           }
         </tm-empty-state>
       }
@@ -175,7 +171,7 @@ export type TmSearchRegionState =
            user's own expression offers Edit filter, a filter from code does not. -->
       @default {
         @if (shown.kind === 'invalid-filter' || shown.kind === 'invalid-code') {
-          <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="text.invalidFilter()">
+          <tm-empty-state size="panel" icon="circle-alert" tone="error" [heading]="message('tm.search.invalidFilter')">
             @if (shown.message) {
               <span class="tm-search-state__message">{{ shown.message }}</span>
             }
@@ -183,7 +179,7 @@ export type TmSearchRegionState =
               <code class="tm-search-state__token" dir="ltr">{{ shown.token }}</code>
             }
             @if (shown.kind === 'invalid-filter' && editable()) {
-              <button tmButton tmEmptyStateActions type="button" (click)="edit.emit()">{{ text.editFilter() }}</button>
+              <button tmButton tmEmptyStateActions type="button" (click)="edit.emit()">{{ message('tm.search.editFilter') }}</button>
             }
           </tm-empty-state>
         }
@@ -234,8 +230,8 @@ export class TmSearchState {
   /** The page's keys, whose live region says the error view once it loads; `null`, it is silent. */
   readonly speaker: InputSignal<TmSearchKeys | null> = input<TmSearchKeys | null>(null);
 
-  /** Emits when the user asks to clear the filters or the search text. */
-  readonly clear: OutputEmitterRef<'filters' | 'search'> = output<'filters' | 'search'>();
+  /** Emits when the user asks to clear the filters or the search text, or to leave the tree for the list. */
+  readonly clear: OutputEmitterRef<TmSearchStateClear> = output<TmSearchStateClear>();
 
   /** Emits when the user asks the error view to try again. */
   readonly retry: OutputEmitterRef<void> = output<void>();
@@ -252,30 +248,19 @@ export class TmSearchState {
   /** Emits when the user asks to choose the columns. */
   readonly chooseColumns: OutputEmitterRef<void> = output<void>();
 
-  /** The states' strings, in the active language. */
-  protected readonly text = {
-    noData: this.#l10n.ɵtext('tm.search.noData'),
-    noMatches: this.#l10n.ɵtext('tm.search.noMatches'),
-    noMatchesMessage: this.#l10n.ɵtext('tm.search.noMatchesMessage'),
-    clearFilters: this.#l10n.ɵtext('tm.search.clearFilters'),
-    clearSearch: this.#l10n.ɵtext('tm.search.clearSearch'),
-    invalidFilter: this.#l10n.ɵtext('tm.search.invalidFilter'),
-    invalidLink: this.#l10n.ɵtext('tm.search.invalidLink'),
-    calculation: this.#l10n.ɵtext('tm.search.calculation'),
-    divideByZero: this.#l10n.ɵtext('tm.search.divideByZero'),
-    overflow: this.#l10n.ɵtext('tm.search.overflow'),
-    failed: this.#l10n.ɵtext('tm.search.failed'),
-    retry: this.#l10n.ɵtext('tm.errors.retry'),
-    editFilter: this.#l10n.ɵtext('tm.search.editFilter'),
-    columns: this.#l10n.ɵtext('tm.search.columns'),
+  /** The label's key of each way out; the tree's strings ship with the tree. */
+  protected readonly clears: Readonly<Record<TmSearchStateClear, string>> = {
+    filters: 'tm.search.clearFilters',
+    search: 'tm.search.clearSearch',
+    tree: 'tm.searchTree.switchToList',
   };
 
   /** Whether the error views failed to load. */
   protected readonly errorViewsMissing = this.#errorViewsMissing.asReadonly();
 
   /**
-   * A message by its key, in the active language: the no-data state's, which
-   * an entity's declaration may name.
+   * A message by its key, in the active language: a state's own, or one an
+   * entity's declaration names.
    *
    * @param key - The message's key.
    * @returns The message.
@@ -360,10 +345,8 @@ export function tmSearchStateMessage(l10n: TmLocalization, shown: TmSearchRegion
   switch (shown.kind) {
     case 'error':
       return null;
-    case 'no-data':
-      return join(text('noData'), l10n.ɵtext(shown.messageKey)());
-    case 'no-matches':
-      return join(text('noMatches'), text('noMatchesMessage'));
+    case 'no-rows':
+      return join(l10n.ɵtext(shown.heading)(), l10n.ɵtext(shown.message)());
     case 'invalid-link':
       return text('invalidLink');
     case 'calculation':
@@ -374,12 +357,13 @@ export function tmSearchStateMessage(l10n: TmLocalization, shown: TmSearchRegion
 }
 
 /**
- * A state's heading and its detail as one message, the heading ended as a sentence.
+ * A state's heading and its detail as one message, the heading ended as a
+ * sentence when it is not one already.
  *
  * @param heading - The heading.
  * @param detail - The detail; `null` for none.
  * @returns The message.
  */
 function join(heading: string, detail: string | null): string {
-  return detail === null || detail === '' ? heading : `${heading}. ${detail}`;
+  return detail === null || detail === '' ? heading : `${heading}${heading.endsWith('.') ? '' : '.'} ${detail}`;
 }

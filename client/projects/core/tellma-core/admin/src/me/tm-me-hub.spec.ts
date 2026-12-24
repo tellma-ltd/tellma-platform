@@ -5,7 +5,7 @@
 
 /// <reference types="@tellma/core-tools/lucide-icons" />
 
-import type { HarnessLoader } from '@angular/cdk/testing';
+import { type HarnessLoader, manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
@@ -22,6 +22,7 @@ import {
   tmPinnedBarVisibleKey,
   TmPreferences,
   type TmUserProfileView,
+  ɵTM_STATE_PARTS,
 } from '@tellma/core';
 import { ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmDrafts } from '@tellma/core/drafts';
@@ -451,6 +452,46 @@ describe('the My settings hub', () => {
         const card = document.querySelector('tm-me-profile-layout tm-details-card')!.getBoundingClientRect();
         expect({ width, line: Math.abs(line.top - top - padding) <= 1, gap: Math.round(card.top - line.bottom) }).toEqual({ width, line: true, gap: 10 });
       }
+    });
+
+    it('asks before Cancel discards a signature that still uploads, and still offers Crop once the upload lands', async () => {
+      await start();
+      await open('/17/me/profile', 'Profile');
+      await landed();
+      let finish!: (blob: TmJsonObject) => void;
+      rig.api.respond('blobs/user-signature', () => new Promise<TmJsonObject>((resolve) => (finish = resolve)));
+      await (await profile()).click('edit');
+      await tmSettleUntil(() => document.querySelector('tm-signature-field input[type="file"]') !== null, 'the signature editor loads');
+      const signature = document.querySelector<HTMLElement>('tm-signature-field')!;
+
+      await manualChangeDetection(async () => {
+        // --- A picture picked and framed, its upload held ---
+        const canvas = new OffscreenCanvas(300, 100);
+        canvas.getContext('2d')!.fillRect(0, 0, 300, 100);
+        const files = new DataTransfer();
+        files.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'signature.png', { type: 'image/png' }));
+        const input = signature.querySelector<HTMLInputElement>('input[type="file"]')!;
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+        await tmSettleUntil(() => signature.querySelector('.tm-image__done') !== null && calls('blobs/user-signature').length === 1, 'the upload starts');
+        signature.querySelector<HTMLElement>('.tm-image__done')!.click();
+        await tmSettle();
+
+        // --- Cancel asks, and Keep editing keeps the picture ---
+        await (await profile()).click('cancel');
+        expect(await answerLeave('Keep editing')).toBe('Discard changes?');
+        expect(record().mode()).toBe('edit');
+
+        // --- So does a sign-out: the tab answers that it holds unsaved work, though no draft holds the picture ---
+        expect(TestBed.inject(TmDrafts).dirtyCount()).toBe(0);
+        expect(TestBed.inject(ɵTM_STATE_PARTS).draftsService?.dirtyCount()).toBe(1);
+
+        // --- The upload lands: the picture can still be framed again ---
+        finish({ id: 61, kind: 'user-signature', contentType: 'image/png', size: '512' });
+        await tmSettleUntil(() => record().model().signatureId === 61, 'the upload lands');
+        await tmSettle();
+      });
+      expect(signature.querySelector('[data-tm-image-action="adjust"]')).not.toBeNull();
     });
 
     it('saves the eight members with the base stamp, and adopts the result as the me document', async () => {

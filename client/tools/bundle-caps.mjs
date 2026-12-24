@@ -14,7 +14,7 @@
  * The platform holds each cap's level here. A library raises one in its
  * package.json, and only with a note saying why:
  *
- *   "tellma": { "capsInKb": { ".": { "error": 52, "note": "…" } } }
+ *   "tellma": { "capsInKb": { ".": { "error": 60, "note": "…" } } }
  *
  * A lower level needs no note.
  *
@@ -33,10 +33,15 @@ export const CAP_GZIP_LEVEL = 9;
  * point id.
  */
 export const ENTRY_POINT_CAPS = Object.freeze({
-  // Spec 0024 §12: the @tellma/core primary's own weight, the sum of its
-  // shares (0024's services, the icon data and 0025–0029, 0032, 0034 and
-  // 0035's), is capped at 50 KB.
-  '@tellma/core': Object.freeze({ '.': 50 }),
+  // Spec 0024 §12: the @tellma/core primary's own weight, capped at 58 KB by
+  // the product owner on 2026-12-21. Only the total is enforced; raising it
+  // takes a separate decision of the owner's. The specs' shares are planning
+  // estimates, read from source maps and marginal compressed contributions,
+  // and weight may move between them within the cap: 28.00 for 0024's
+  // foundation, 0.80 for the platform icons, 11.90 for 0025, 5.25 for 0026,
+  // 4.90 for 0027, 1.35 for 0028, 4.40 for 0029, 0.40 for 0032, 0.25 for 0034
+  // and 0.25 for 0035. They sum to 57.50, which leaves 0.50 unassigned.
+  '@tellma/core': Object.freeze({ '.': 58 }),
 });
 
 /**
@@ -106,7 +111,7 @@ export function readEntryPointCaps(library) {
 /**
  * The least a capped entry point can weigh, in KB at gzip level 9. A cap is
  * set only on an entry point with real weight (the @tellma/core primary's
- * whole entry is about 45 KB), and an entry point with exports and their code
+ * whole entry is about 58 KB), and an entry point with exports and their code
  * cannot compress under 1 KB, so a lighter one is an empty or truncated build
  * that would pass any cap.
  */

@@ -30,6 +30,7 @@ import Bell from 'lucide/dist/esm/icons/bell.mjs';
 import Inbox from 'lucide/dist/esm/icons/inbox.mjs';
 
 import { TmAttention, type TmPanel } from './tm-attention';
+import { tmRegisterInboxIcon } from './tm-inbox-icon';
 
 // The bell's and the tray's buttons (spec 0028 §6.1, §7.1): one component
 // under both elements, which reads its panel from its element's name, so the
@@ -189,7 +190,7 @@ export class TmAttentionButton {
     const destroyRef = inject(DestroyRef);
     destroyRef.onDestroy(() => (this.#ended = true));
     // The panels' empty state and the arrival toasts draw the inbox by name, from the glyph the tray's button holds.
-    inject(TmIconRegistry).register({ inbox: Inbox });
+    tmRegisterInboxIcon(inject(TmIconRegistry));
     // The shortcut toggles the panel from anywhere, a field included, but
     // not over a modal (spec 0027 Appendix A).
     const shortcuts = inject(TmShortcuts);

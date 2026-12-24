@@ -42,6 +42,7 @@ async function pngBlob(width: number, height: number): Promise<Blob> {
       [defer]="false"
       [mode]="mode()"
       [editSrc]="editSrc()"
+      [editedSrc]="editedSrc()"
       [maxFileBytes]="maxFileBytes()"
       (imageChange)="edits.push($event)"
     />
@@ -53,6 +54,7 @@ class Host {
   readonly etag = signal<string | null>('v1');
   readonly mode = signal<'view' | 'edit'>('view');
   readonly editSrc = signal<string | undefined>(undefined);
+  readonly editedSrc = signal<string | null>(null);
   readonly maxFileBytes = signal(20 * 1024 * 1024);
   readonly edits: (TmImageEdit | null)[] = [];
 }
@@ -427,6 +429,39 @@ describe('tm-image', () => {
     query<HTMLButtonElement>(fixture, '.tm-image__edit-bar button')!.click();
     await until(fixture, () => query(fixture, '.tm-image__crop-view') !== null);
     expect(query<HTMLImageElement>(fixture, '.tm-image__crop-view img')!.style.transform).toBe(shown);
+  });
+
+  it("keeps the pick and its Crop when the host's upload changes the source after Done, and drops both for any other source", async () => {
+    setupFetcher();
+    const fixture = TestBed.createComponent(Host);
+    const host = fixture.componentInstance;
+    host.mode.set('edit');
+    await fixture.whenStable();
+    await until(fixture, () => query(fixture, '[data-tm-image-action="replace"]') !== null);
+    await pickFile(fixture, await pngBlob(200, 100));
+    const surface = query<HTMLElement>(fixture, '.tm-image__crop')!;
+    surface.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await fixture.whenStable();
+    const framed = query<HTMLImageElement>(fixture, '.tm-image__crop-img')!.style.transform;
+    query<HTMLButtonElement>(fixture, '.tm-image__edit-bar button')!.click();
+    await until(fixture, () => query(fixture, '.tm-image__crop-view') !== null);
+    const shown = query<HTMLImageElement>(fixture, '.tm-image__crop-view img')!.style.transform;
+
+    // The upload lands: the source is now the edit's own.
+    host.editedSrc.set('/img/agent-7-uploaded');
+    host.src.set('/img/agent-7-uploaded');
+    await fixture.whenStable();
+    expect(query<HTMLImageElement>(fixture, '.tm-image__crop-view img')?.style.transform).toBe(shown);
+    query<HTMLButtonElement>(fixture, '[data-tm-image-action="adjust"]')!.click();
+    await until(fixture, () => query(fixture, '.tm-image__crop-img') !== null);
+    expect(query<HTMLImageElement>(fixture, '.tm-image__crop-img')!.style.transform).toBe(framed);
+    query<HTMLButtonElement>(fixture, '.tm-image__edit-bar button')!.click();
+    await until(fixture, () => query(fixture, '.tm-image__crop-view') !== null);
+
+    // Another record's image is not the one picked here.
+    host.src.set('/img/agent-8');
+    await until(fixture, () => query(fixture, '.tm-image__crop-view') === null);
+    expect(query(fixture, '[data-tm-image-action="adjust"]')).toBeNull();
   });
 
   it('crops alike in a box its page draws narrower: the image follows the pointer, and the fit keeps its ratio', async () => {

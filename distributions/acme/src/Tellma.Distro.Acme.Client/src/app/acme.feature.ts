@@ -16,7 +16,8 @@ import { creditExposureReport } from './reports/credit-exposure.report';
  * their details page, which also asks a corporate customer for a credit
  * limit; the sales invoices' search page, with its All and Open tabs, and
  * their details page, with Close on its toolbar; the credit-review page
- * under the GL module's Financials section; the GL module's centers with
+ * under the GL module's Financials section, for whoever may read the credit
+ * exposure report it lists; the GL module's centers with
  * Acme's manager among their columns and in their layout; the Invoicing
  * settings tab's own body, with the next invoice number; and the launcher's
  * bucket of matching sales invoices; and the credit exposure report, a
@@ -56,6 +57,8 @@ export const acmeFeature = tmFeature({
       titleKey: 'Acme_CreditReview',
       synonymsKey: 'Acme_CreditReview_Synonyms',
       section: 'financials',
+      // --- The queue is the credit exposure report's rows, so the page needs the report's own grant ---
+      securable: ['acme.CreditExposureReport', 'Read'],
     }),
   ],
   // --- The GL module's centers, patched: its own layout, which loads with the page, and Acme's manager among the columns ---

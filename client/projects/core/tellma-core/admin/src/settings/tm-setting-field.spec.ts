@@ -105,7 +105,7 @@ describe('the settings fields', () => {
    */
   async function start(save = true): Promise<void> {
     await tmEntityRig({
-      access: { securables: ['Read', ...(save ? ['Save'] : [])].map((action) => ({ resource: 'core.Settings.sales', action, hasFilter: false })) },
+      access: { securables: ['Read', ...(save ? ['Save'] : [])].map((action) => ({ resource: 'core.Settings.sales', action, hasFilter: false, hasDirectGrant: true })) },
       metadata: { settingKeys: [...tmTestMetadata().settingKeys, CODES, ROUTING] },
     });
   }
@@ -217,9 +217,9 @@ describe('the settings fields', () => {
     await tmEntityRig({
       access: {
         securables: [
-          { resource: 'core.Settings.sales', action: 'Read', hasFilter: false },
-          { resource: 'core.Settings.invoicing', action: 'Read', hasFilter: false },
-          { resource: 'core.Settings.invoicing', action: 'Save', hasFilter: false },
+          { resource: 'core.Settings.sales', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'core.Settings.invoicing', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'core.Settings.invoicing', action: 'Save', hasFilter: false, hasDirectGrant: true },
         ],
       },
     });

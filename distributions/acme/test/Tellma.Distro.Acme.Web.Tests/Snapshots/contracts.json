@@ -9,8 +9,8 @@
     "POST /{tenantId}/api/web/users/deactivate": "X1LjMRY3a0U2",
     "POST /{tenantId}/api/web/users/issue-credentials": "XNBArSvfta01",
     "POST /{tenantId}/api/web/users/invite": "PgGi61D6gu1m",
-    "POST /{tenantId}/api/web/users/me": "24-jV_DmUcEI",
-    "POST /{tenantId}/api/web/users/me/save": "zzKLs8bSLwOs",
+    "POST /{tenantId}/api/web/users/me": "j4C5nxkhJoOj",
+    "POST /{tenantId}/api/web/users/me/save": "VYI1S4llCcDa",
     "POST /{tenantId}/api/web/users/me/locale": "L02Kb4ZV7bKr",
     "POST /{tenantId}/api/web/users/me/test-notification": "W90ZPAfE3NWE",
     "POST /{tenantId}/api/web/users/notification-preferences/get": "-rX0DQqaFail",
@@ -35,6 +35,7 @@
     "POST /{tenantId}/api/web/roles/delete": "lisU15N3Oj5S",
     "POST /{tenantId}/api/web/roles/activate": "uI23RyP7qqYP",
     "POST /{tenantId}/api/web/roles/deactivate": "uI23RyP7qqYP",
+    "POST /{tenantId}/api/web/roles/confirm-filters": "k0b_CasWFchI",
     "POST /{tenantId}/api/web/roles/export": "Fy5vEZu1-Mqy",
     "POST /{tenantId}/api/web/roles/export/start": "kc_m_3azZi7D",
     "POST /{tenantId}/api/web/roles/export-for-import": "EaMkiCeHi04-",
@@ -203,7 +204,7 @@
     "POST /{tenantId}/api/web/settings/details": "oLcgDHgXg5IT",
     "POST /{tenantId}/api/web/settings/refresh-caches": "lYZxNIK2Qbw7",
     "POST /{tenantId}/api/web/settings/save": "pfZViNzmBLqe",
-    "POST /{tenantId}/api/web/client/sync": "QWvsiYdMI5Xx",
+    "POST /{tenantId}/api/web/client/sync": "g-GUiJDCCBto",
     "POST /{tenantId}/api/web/queryex/discover": "Q9rAN9qhOkVv",
     "POST /{tenantId}/api/web/inbox/summary": "o9p0wbvTAosb",
     "POST /{tenantId}/api/web/inbox/seen": "pXR_mrC6LMxV",
@@ -213,7 +214,7 @@
     "POST /{tenantId}/api/web/inbox/clear-read": "pXR_mrC6LMxV",
     "POST /{tenantId}/api/web/notification-preferences/get": "aHSARUxbj3Rb",
     "POST /{tenantId}/api/web/notification-preferences/save": "5Ftm5m9VtQxS",
-    "POST /{tenantId}/api/web/acme-reports/credit-exposure": "V-hyuT12lm-I"
+    "POST /{tenantId}/api/web/acme-reports/credit-exposure": "V2dB3z1-s1Dc"
   },
   "long": [
     "POST /{tenantId}/api/web/users/export",

@@ -223,6 +223,29 @@ describe('TmUploads', () => {
     expect(uploads.failed().size).toBe(0);
   });
 
+  it('holds a pick while it uploads and while its failure waits for a retry, and none once it is stored, cancelled or refused', async () => {
+    const { uploads } = host();
+    expect(uploads.ɵheld()).toBe(false);
+    const stored = deferred();
+    const done = uploads.start('imageId', stored.run);
+    expect(uploads.ɵheld()).toBe(true);
+    stored.resolve(blob(88));
+    await done;
+    expect(uploads.ɵheld()).toBe(false);
+
+    const failed = deferred();
+    const run = uploads.start('imageId', failed.run);
+    failed.reject(new Error('Failed'));
+    await expect(run).rejects.toThrow();
+    expect(uploads.ɵheld()).toBe(true);
+    uploads.dismiss('imageId');
+    expect(uploads.ɵheld()).toBe(false);
+
+    void uploads.start('imageId', deferred().run).catch(() => undefined);
+    uploads.cancel('imageId');
+    expect(uploads.ɵheld()).toBe(false);
+  });
+
   it('times each upload by how it ended: stored, refused as sent, or failed; an abort and a cancel record nothing', async () => {
     TestBed.configureTestingModule({ providers: [TmFakeTelemetry, { provide: TmTelemetry, useExisting: TmFakeTelemetry }] });
     const telemetry = TestBed.inject(TmFakeTelemetry);

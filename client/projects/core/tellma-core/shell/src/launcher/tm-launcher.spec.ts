@@ -17,6 +17,7 @@ import {
   type TmLauncherProvider,
   type TmLauncherSearchContext,
   type TmLanguageDefinition,
+  TmLocalization,
   type TmMeResult,
   tmEnglish,
   tmEntity,
@@ -59,8 +60,10 @@ import { TmNavTermsReader } from './tm-nav-terms';
 // and its retry, and the open that waits answering §9.2's closing events.
 // Then §5.3's focus rules from md and at sm in both directions, the pinned
 // band's commands and where they leave focus, the active row that answers
-// arriving later do not move, §9.8's preloading, and the index that builds
-// on the first open and neither on keystrokes nor while closed.
+// arriving later do not move, §9.8's preloading, and the page index: built
+// once the browser is idle, or by the open that comes first, again by the
+// open after a change of what it holds, and neither on keystrokes nor while
+// closed.
 
 /** A permission, as the access document grants it. */
 type TmGrant = readonly [resource: string, action: string];
@@ -154,7 +157,7 @@ const RECENT = [
 
 /** An access document that grants the permissions. */
 function access(grants: readonly TmGrant[]): TmMeResult['access'] {
-  return { ...TM_T17_DOCS.me.access, securables: grants.map(([resource, action]) => ({ resource, action, hasFilter: false })) };
+  return { ...TM_T17_DOCS.me.access, securables: grants.map(([resource, action]) => ({ resource, action, hasFilter: false, hasDirectGrant: true })) };
 }
 
 /** Arabic, which falls back to English for every string it lacks. */
@@ -301,6 +304,23 @@ function pageButton(): HTMLButtonElement {
   return button;
 }
 
+/**
+ * Holds the browser's idle time, which a test then grants. Call it before
+ * the app starts; the test's end gives the idle time back.
+ *
+ * @returns Grants the idle time to every callback that waits for it.
+ */
+function holdIdle(): () => void {
+  const waiting: IdleRequestCallback[] = [];
+  const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation((callback) => waiting.push(callback));
+  onTestFinished(() => idle.mockRestore());
+  return () => {
+    for (const callback of waiting.splice(0)) {
+      callback({ didTimeout: false, timeRemaining: () => 50 });
+    }
+  };
+}
+
 /** Waits past the close's own timeout, after which focus has settled. */
 async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -382,6 +402,16 @@ describe('the launcher', () => {
     return Promise.all(
       (await harness.getGroups()).map(async (group) => `${await group.getLabel()}: ${(await group.getOptionLabels()).join(', ')}`),
     );
+  }
+
+  /**
+   * Brings a new access document in Arabic, as a sync does.
+   *
+   * @param grants - The permissions it grants.
+   * @param preferences - The stored preferences it changes.
+   */
+  async function putMe(grants: readonly TmGrant[], preferences: Readonly<Record<string, string>> = {}): Promise<void> {
+    await rig.store.put(TM_T17, 'me', { tag: null, savedAt: Date.now(), data: docs(grants, preferences, true).me });
   }
 
   /** The events of a name the app reported, by their properties. */
@@ -968,12 +998,60 @@ describe('the launcher', () => {
       ]);
     });
 
-    it('builds the page index as it opens, and neither on keystrokes nor while closed', async () => {
+    it('builds the page index at idle, before any open, and the first open and its keystrokes find it built', async () => {
+      const idle = holdIdle();
+      await start();
+      const read = vi.spyOn(TestBed.inject(TmNavTermsReader), 'read');
+      idle();
+      const built = read.mock.calls.length;
+      expect(built).toBeGreaterThan(0);
+      const harness = await shell.openLauncher('menu');
+      await harness.type('cent');
+      expect(await (await harness.getGroup('Pages'))!.getOptionLabels()).toContain('Centers');
+      expect(read).toHaveBeenCalledTimes(built);
+      read.mockRestore();
+    });
+
+    it.each([
+      ['the registry', () => putMe(GRANTS.slice(1))],
+      ['the pins', () => putMe(GRANTS, { 'nav.pinned': JSON.stringify({ ...PINS, items: PINS.items.slice(1) }) })],
+      ['the recent pages', () => putMe(GRANTS, { 'nav.recent': JSON.stringify(RECENT.slice(1)) })],
+      ['the language', () => Promise.resolve(TestBed.inject(TmLocalization).setLanguage('en'))],
+    ])('builds the index prepared at idle again on the next open, and not before, after a change of %s', async (_, change) => {
+      const idle = holdIdle();
+      await start({ arabic: true });
+      const read = vi.spyOn(TestBed.inject(TmNavTermsReader), 'read');
+      idle();
+      expect(read).toHaveBeenCalled();
+      read.mockClear();
+      await change();
+      await tmSettle();
+      expect(read).not.toHaveBeenCalled();
+      await shell.openLauncher('menu');
+      expect(read).toHaveBeenCalled();
+      read.mockRestore();
+    });
+
+    it('builds no page index for an app that ended before the browser was idle', async () => {
+      const idle = holdIdle();
+      await start();
+      const read = vi.spyOn(TestBed.inject(TmNavTermsReader), 'read');
+      TestBed.resetTestingModule();
+      idle();
+      expect(read).not.toHaveBeenCalled();
+      read.mockRestore();
+    });
+
+    it('builds the page index as it opens when the open comes before the browser is idle, and neither on keystrokes nor while closed', async () => {
+      const idle = holdIdle();
       await start();
       const read = vi.spyOn(TestBed.inject(TmNavTermsReader), 'read');
       let harness = await shell.openLauncher('menu');
       expect(read).toHaveBeenCalled();
       read.mockClear();
+      // The idle time that comes after finds it built.
+      idle();
+      expect(read).not.toHaveBeenCalled();
       for (const text of ['c', 'ce', 'cen', 'cent', 'cente']) {
         await harness.type(text);
       }

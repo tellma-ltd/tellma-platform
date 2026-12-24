@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Text.Json.Serialization;
+using Tellma.Core.Abstractions.Api;
 
 namespace Tellma.Core.Abstractions.Client
 {
@@ -20,6 +21,14 @@ namespace Tellma.Core.Abstractions.Client
         /// <summary>A result of its own.</summary>
         [JsonStringEnumMemberName("own")]
         Own,
+
+        /// <summary>
+        ///     The background job it started: the action's result type is <see cref="JobAccepted" />.
+        ///     A client follows a job only for an action of this kind, whatever another action's
+        ///     result looks like.
+        /// </summary>
+        [JsonStringEnumMemberName("job")]
+        Job,
 
         /// <summary>Nothing: an API action returning a bare task.</summary>
         [JsonStringEnumMemberName("none")]

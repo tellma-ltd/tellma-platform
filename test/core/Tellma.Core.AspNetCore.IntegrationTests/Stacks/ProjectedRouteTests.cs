@@ -44,6 +44,7 @@ namespace Tellma.Core.AspNetCore.IntegrationTests.Stacks
             "users/invitation-status", "users/me/test-notification", "users/notification-preferences/get",
             "users/notification-preferences/save",
             "roles/query", "roles/get", "roles/get-by-ids", "roles/save", "roles/delete", "roles/activate", "roles/deactivate",
+            "roles/confirm-filters",
             "role-memberships/query", "permissions/query",
             "reports/query", "reports/get", "reports/get-by-ids", "reports/save", "reports/delete", "reports/activate", "reports/deactivate",
             "reports/share", "reports/publish", "reports/transfer", "reports/audience", "reports/run",

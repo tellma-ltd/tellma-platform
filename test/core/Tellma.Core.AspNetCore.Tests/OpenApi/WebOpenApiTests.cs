@@ -12,6 +12,7 @@ using System.Net;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Composition;
+using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.AspNetCore.OpenApi;
 using Tellma.Core.AspNetCore.Tests.Api;
 using Tellma.Testing.WebHost;
@@ -173,6 +174,29 @@ namespace Tellma.Core.AspNetCore.Tests.OpenApi
         }
 
         [Fact]
+        public async Task The_sync_answers_settings_serialized_beforehand_are_described_as_the_settings()
+        {
+            JsonElement document = await ReadAsync(fixture.Started);
+
+            JsonElement answer = Component(document, Response(document, "/{tenantId}/api/web/client/sync"));
+            JsonElement settings = answer.GetProperty("properties").GetProperty("settings");
+
+            // --- The settings' own component, with every member the wire carries and no other ---
+            JsonElement schema = Component(document, settings);
+            JsonSerializerOptions http = fixture.Started.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+            string[] members = [.. http.GetTypeInfo(typeof(TenantSettingsForClient)).Properties.Where(static property => property.AttributeProvider is not null).Select(static property => property.Name)];
+            Assert.NotEmpty(members);
+            Assert.Equal(members.Order(StringComparer.Ordinal), schema.GetProperty("properties").EnumerateObject().Select(static member => member.Name).Order(StringComparer.Ordinal));
+
+            // --- Always answered, as null when the caller's settings are current ---
+            Assert.Contains("settings", answer.GetProperty("required").EnumerateArray().Select(static name => name.GetString()));
+            Assert.Contains("\"null\"", settings.GetRawText(), StringComparison.Ordinal);
+
+            // --- No component is left for the wrapper, which the wire never shows ---
+            Assert.DoesNotContain(document.GetProperty("components").GetProperty("schemas").EnumerateObject(), static component => component.Name.StartsWith("PreSerializedJson", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public async Task A_value_as_deep_as_the_wire_carries_is_described_level_by_level()
         {
             await using TellmaTestHost host = await TellmaTestHost.StartAsync(static options =>
@@ -302,7 +326,8 @@ namespace Tellma.Core.AspNetCore.Tests.OpenApi
             Assert.Equal(http.NumberHandling, schema.NumberHandling);
             Assert.Equal(http.UnmappedMemberHandling, schema.UnmappedMemberHandling);
             Assert.Equal([.. http.Converters.Select(static converter => converter.GetType())], [.. schema.Converters.Select(static converter => converter.GetType())]);
-            Assert.Equal([.. http.TypeInfoResolverChain.Select(static resolver => resolver.GetType())], [.. schema.TypeInfoResolverChain.Select(static resolver => resolver.GetType())]);
+            // --- One resolver of the document's own comes first, for the members serialized beforehand ---
+            Assert.Equal([typeof(PreSerializedMembers), .. http.TypeInfoResolverChain.Select(static resolver => resolver.GetType())], [.. schema.TypeInfoResolverChain.Select(static resolver => resolver.GetType())]);
 
             // --- The wire keeps its own, the document served ---
             _ = await ReadAsync(host);
@@ -391,6 +416,15 @@ namespace Tellma.Core.AspNetCore.Tests.OpenApi
 
             Assert.False(required, "The schema " + schema.GetRawText() + " references no component.");
             return null;
+        }
+
+        /// <summary>The component a schema references, read.</summary>
+        /// <param name="document">The document.</param>
+        /// <param name="schema">The schema.</param>
+        /// <returns>The component's schema.</returns>
+        private static JsonElement Component(JsonElement document, JsonElement schema)
+        {
+            return document.GetProperty("components").GetProperty("schemas").GetProperty(Reference(schema)!);
         }
 
         /// <summary>The one operation of a path.</summary>

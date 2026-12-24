@@ -586,9 +586,9 @@ next selection of the tab tries again, as the dialog's other lazy parts do.
 - **Grid behaviour.** The grid is one tab stop with arrow keys. Enter or a click copies the row's
   line (row activation, spec 0010 §C.1). Reference is a `tm-reference` chip (spec 0023 §3.3). A
   pending row's duration ticks each second.
-- **Narrow panel.** When the panel is too narrow for all five columns, Time and Outcome fold into the
-  Duration cell's second line. The panel's own width decides, not the viewport's, since the dialog
-  is narrower than the screen. Below `sm`, the dialog is full screen (spec 0010 §D.2).
+- **Narrow panel.** When the panel is too narrow for all five columns, below 837 px, Time and Outcome
+  fold into the Duration cell's second line. The panel's own width decides, not the viewport's, since
+  the dialog is narrower than the screen. Below `sm`, the dialog is full screen (spec 0010 §D.2).
 - **Buttons:** Copy diagnostics, Download diagnostic file (§10.4) and Report a problem (§12.2).
 - **Offline.** When the `/support` chunk cannot load offline, the tab shows "Diagnostics aren't
   available offline. Press {keys} to copy them." `tm-kbd` renders the keys. This text ships in the
@@ -696,7 +696,7 @@ The table gives each kind's minimum `state`; the owning spec completes the conte
 | `report` | `{ report: number \| string, parameters, reportKind, asTable }` | rendered rows | — | spec 0034 §13 |
 | `studio` | `{ report: number \| null, root: string, reportKind, dirty: boolean, problems: number }` | preview rows | — | spec 0034 §13 |
 | `dashboard` | `{ dashboard: number \| null, mode, present: boolean, parameters, widgets: [{ key, type, title, status, executedAt }] }` | — | — | spec 0035 §16 |
-| `settings` | `{ category, mode, dirty }` | — | edit | spec 0032 §7; spec 0032 §8 with `category` `'profile'`, `'region'` or `'display'`; spec 0028 §10.3 with `category: 'notifications'` |
+| `settings` | `{ category, mode, dirty }` | — | edit | `dirty` is also true in Language & region while a refused choice waits for Try again. Spec 0032 §7; spec 0032 §8 with `category` `'profile'`, `'region'` or `'display'`; spec 0028 §10.3 with `category: 'notifications'` |
 | `access` | `{ tab: 'permission' \| 'user', resource, action, user }` | — | — | spec 0032 §4.9 |
 | `custom` | the page's own; default `{}` | the page's own | the page's own | the route host, or the page (§2) |
 

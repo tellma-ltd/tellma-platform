@@ -11,7 +11,7 @@ import ts from 'typescript';
 import { tmCompressedSize, type TmCompressedSize } from '../common/files.js';
 import { TmBuildFailure, type TmBuildProblem } from '../common/problems.js';
 import { tmCodeFromSources, tmReadSourceMap } from '../output/source-attribution.js';
-import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointModule, tmEntryPointRoot, type TmBuildGraph } from '../output/stats.js';
+import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointChunk, tmEntryPointModule, tmEntryPointRoot, tmHeldModules, tmPackageFileNames, type TmBuildGraph } from '../output/stats.js';
 
 // The application's budgets (spec 0024 §12), measured gzip level 9 on the
 // output, with Brotli reported beside. A distribution raises one in its
@@ -19,15 +19,28 @@ import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointModule, tmEntryPoint
 // "…" } } }`, and a raise needs its note. The boot script's ceiling grows
 // with its string tables: 3 KB for the code with English, which every boot
 // script embeds, and 0.4 KB for each further table. Every lazily loaded
-// chunk no budget covers, a `@defer` block's or a distribution's route,
-// gets a line of its own with no level: the metafile records a dynamic
-// import, not whether a route or a `@defer` block made it.
+// chunk, a `@defer` block's or a route's, gets a line of its own with no
+// level, whether or not a budget covers it: its static closure beyond the
+// initial set. It has no level because code shared between chunks can move
+// from one to another; each platform chunk's own code has its ceiling in its
+// package, which the platform's size gate holds.
 //
 // A route's figure is the static closure of the chunk its host loads with
 // import() and of the distribution's layouts on it, beyond the initial set:
 // what the first visit to the route loads before it renders. A chunk the
 // platform loads on use from there, such as an entity's action dialog, is
-// not on the route: it gets its own lazy line.
+// not on the route.
+//
+// Four interactions have a level on what they add to a page that is already
+// open: the static closure of the chunks the interaction loads, less the
+// initial set and the page's own. Both are the platform's, stated in
+// INTERACTIONS: a distribution's layouts on the page are left out, so a
+// layout that loads a part itself can't hide the interaction's growth. A
+// failure names the files that grew since the level was set. Every chunk of
+// the platform's that an interaction's files load with import() is stated
+// there too, as one it loads or as one that waits for a later action; one
+// that is neither fails the build, since code moved behind a new import()
+// would else leave the figure without a word.
 //
 // The `@tellma/core` primary on the first frame: the code its modules
 // contributed to the initial JavaScript, which it shares with the app and
@@ -36,11 +49,10 @@ import { tmCorePrimaryModules, tmEchartsModule, tmEntryPointModule, tmEntryPoint
 // primary code the app does not use is shaken out first, and primary code
 // that loads only with import() later is not on the first frame. So it is a
 // lower bound of the primary's own weight, the whole entry point, whose
-// 55 KB cap the platform's size gate holds; a distribution checks it here
-// against the same level on its own app. The product owner raised that cap
-// from the 50 KB the client app foundation spec sets, and this level with it.
+// 58 KB cap, the product owner's, the platform's size gate holds; this line
+// has a level of its own, lower than the cap.
 
-/** The name prefix of a lazily loaded chunk's own line, followed by the module it starts at. */
+/** The name prefix of a lazily loaded chunk's own line, followed by the module it starts at, or the largest it holds when the build gives it none. */
 export const TM_LAZY_BUDGET_PREFIX = 'lazy:';
 
 /** The build problem code of a figure over its error level. */
@@ -69,10 +81,108 @@ export interface TmBudgetDefinition extends TmBudgetLevels {
   readonly name: string;
   /** What it measures. */
   readonly label: string;
+  /**
+   * What each file of an interaction weighed when its level was set, in KB
+   * at gzip level 9, by the name {@link TmBudgetFile} gives it; names under
+   * half a KB are left out. A failure compares with them to say which
+   * file grew, so a changed level comes with new weights.
+   */
+  readonly baseline?: Readonly<Record<string, number>>;
 }
 
+/** One chunk an interaction loads, by the modules it takes to find it in a build. */
+interface TmInteractionChunk {
+  /** The chunk's name in a failure, such as `details/tm-child-grid-view`. */
+  readonly name: string;
+  /** Tests a module's path for the one the chunk starts at. */
+  readonly test: (input: string) => boolean;
+}
+
+/** An interaction whose download has a level. */
+interface TmInteraction {
+  /** The budget's name. */
+  readonly name: string;
+  /** The page it starts from: the chunks already loaded, the page's own first. */
+  readonly from: readonly TmInteractionChunk[];
+  /** The chunks it loads, its own first. */
+  readonly opens: readonly TmInteractionChunk[];
+  /** The chunks its files load with `import()` only on a later action, such as a dialog's; the figure leaves them out. */
+  readonly later: readonly TmInteractionChunk[];
+}
+
+/**
+ * A chunk of a Tellma package an interaction reads.
+ *
+ * @param folder - The package's folder name, such as `tellma-core`.
+ * @param entryPoint - The entry point, such as `details`.
+ * @param chunk - The module its lazy chunk is named after; the entry point's own chunk when omitted.
+ * @returns The chunk.
+ */
+function chunkOf(folder: string, entryPoint: string, chunk?: string): TmInteractionChunk {
+  return chunk === undefined
+    ? { name: `${folder}/${entryPoint}`, test: tmEntryPointRoot(folder, entryPoint) }
+    : { name: `${folder}/${entryPoint}/${chunk}`, test: tmEntryPointChunk(folder, entryPoint, chunk) };
+}
+
+/** The interactions with a level, each from the page that is open when it starts to what it loads. */
+const INTERACTIONS: readonly TmInteraction[] = [
+  {
+    // A record's page, no child grid shown yet, to a child grid being edited: the grid, its editors and its on-demand parts.
+    name: 'editableGrid',
+    from: [chunkOf('tellma-core', 'details')],
+    opens: [
+      chunkOf('tellma-core', 'details', 'tm-child-grid-view'),
+      chunkOf('tellma-core', 'entity-editing'),
+      chunkOf('tellma-core-ui', 'grid-editing'),
+      chunkOf('tellma-core-ui', 'grid', 'grid-deferred'),
+    ],
+    // A calendar opened, a picture edited, a paste of entities, the picker's search dialog, and a grid that failed.
+    later: [
+      chunkOf('tellma-core-ui', 'date-picker', 'tm-date-popup'),
+      chunkOf('tellma-core-ui', 'image', 'tm-image-edit-pane'),
+      chunkOf('tellma-core-ui', 'grid', 'grid-recovery'),
+      chunkOf('tellma-core', 'entity-editing', 'tm-entity-paste'),
+      chunkOf('tellma-core', 'search'),
+    ],
+  },
+  {
+    // The reports' own page to the studio with every part it draws unasked: the definition, the preview and the checks.
+    // The studio is a record's create page, so the details host loads with it.
+    name: 'reportStudio',
+    from: [chunkOf('tellma-core', 'reports', 'tm-reports-page-body'), chunkOf('tellma-core', 'reports')],
+    opens: [
+      chunkOf('tellma-core', 'report-studio'),
+      chunkOf('tellma-core', 'report-studio', 'tm-studio-definition'),
+      chunkOf('tellma-core', 'report-studio', 'tm-studio-preview'),
+      chunkOf('tellma-core', 'report-studio', 'tm-studio-checks'),
+      chunkOf('tellma-core', 'details'),
+    ],
+    // One item of the definition opened.
+    later: [chunkOf('tellma-core', 'report-studio', 'tm-studio-item-editor')],
+  },
+  {
+    // A report shown as a table to one shown as a chart: the chart renderer and the engine.
+    name: 'firstChart',
+    from: [chunkOf('tellma-core', 'reports', 'tm-report-page-body'), chunkOf('tellma-core', 'reports')],
+    opens: [chunkOf('tellma-core', 'reports', 'tm-report-chart'), chunkOf('tellma-core-ui', 'chart', 'chart-engine')],
+    later: [],
+  },
+  {
+    // A dashboard's page, which the details host holds, to its editor.
+    name: 'dashboardEditor',
+    from: [chunkOf('tellma-core', 'dashboards', 'tm-dashboard-page'), chunkOf('tellma-core', 'dashboards'), chunkOf('tellma-core', 'details')],
+    opens: [chunkOf('tellma-core', 'dashboards', 'tm-dashboard-editor')],
+    // The gallery of widgets and the two dialogs.
+    later: [
+      chunkOf('tellma-core', 'dashboards', 'tm-dashboard-gallery'),
+      chunkOf('tellma-core', 'dashboards', 'tm-widget-dialog'),
+      chunkOf('tellma-core', 'dashboards', 'tm-dashboard-settings'),
+    ],
+  },
+];
+
 /** The application's budgets, with the platform's levels. */
-export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
+export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze<TmBudgetDefinition[]>([
   { name: 'initialJs', label: 'Initial JavaScript, with the modulepreloaded /shell and /attention', warn: 230, error: 260 },
   { name: 'initialCss', label: 'Initial CSS, fonts excluded', warn: null, error: 40 },
   // Raised from 110 KB to 112.5 KB for the search page's return and trees:
@@ -300,17 +410,102 @@ export const TM_BUDGETS: readonly TmBudgetDefinition[] = Object.freeze([
   // is that measure rounded up to the next 0.5 KB, within 1.25 times the
   // route's specified 80 KB.
   { name: 'detailsRoute', label: 'The details route beyond the initial set', warn: null, error: 90 },
-  // Raised from 170 KB to 200 KB, a deviation against the 170 KB spec 0024
-  // §12 sets for the engine, pending the product owner's ruling. No build
-  // reached the engine until the coded reports' route joined the route
-  // table; the first build that did, the fixture's, measured it at 199.83 KB
-  // gzip (168.86 KB Brotli), one chunk of ECharts' and ZRender's modules
-  // (571 KB of the chunk's 586 KB before compression) and the chart wrapper's
-  // option, theme and text code (14 KB). The level is that measure rounded
-  // up to the next 0.5 KB.
+  // Raised from 170 KB to 200 KB, approved by the product owner on 2026-12-21:
+  // the engine loads with the first chart drawn, so a page without one never
+  // downloads it. No build reached the engine until the coded reports' route
+  // joined the route table; the first build that did, the fixture's, measured
+  // it at 199.83 KB gzip (168.86 KB Brotli), one chunk of ECharts' and
+  // ZRender's modules (571 KB of the chunk's 586 KB before compression) and the
+  // chart wrapper's option, theme and text code (14 KB). The level is that
+  // measure rounded up to the next 0.5 KB.
   { name: 'echartsEngine', label: 'The ECharts engine beyond the initial set', warn: null, error: 200 },
+  // The four interactions' levels, new on 2026-12-23. In the order below, a
+  // local Release build of Acme measured 164.89, 105.73, 208.89 and 18.76 KB,
+  // and the fixture's build 165.14, 105.95, 208.91 and 18.78. Each level is the
+  // larger rounded up to the next 0.5 KB; the weights are Acme's, by names an
+  // app built on the published packages gives the same code.
+  {
+    name: 'editableGrid',
+    label: 'Opening an editable grid, from the details route',
+    warn: null,
+    error: 165.5,
+    baseline: {
+      'tellma-core-ui/grid': 56.13,
+      'tellma-core-ui/entity-picker': 13.82,
+      'tellma-core/entity-editing': 13.34,
+      'tellma-core-ui/select': 9.57,
+      'tellma-core-ui/grid-editing': 7.89,
+      'tellma-core-ui/menu': 7.52,
+      'tellma-core-ui/image': 7.02,
+      '@angular/cdk/fesm2022/dialog.mjs': 6.45,
+      'tellma-core-ui/chip': 5.03,
+      'tellma-core-ui/date-picker': 4.77,
+      'tellma-core-ui/multi-select': 3.79,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
+      'tellma-core-ui/form-field': 3.41,
+      'tellma-core/details/tm-child-grid-view': 3.36,
+      'tellma-core-ui/files': 3.13,
+      'tellma-core-ui/grid/grid-deferred': 3.12,
+      '@angular/aria/fesm2022/_tree-chunk.mjs': 2.56,
+      'tellma-core-ui/checkbox': 2.39,
+      'tellma-core-ui/number': 1.97,
+      'tellma-core-ui/private': 1.52,
+      'tellma-core-ui/input': 1.31,
+      'tellma-core-ui/kbd': 0.71,
+      'tellma-core-ui/contracts': 0.54,
+    },
+  },
+  {
+    name: 'reportStudio',
+    label: 'Opening the report studio, from the reports route',
+    warn: null,
+    error: 106,
+    baseline: {
+      'tellma-core/report-studio': 16.16,
+      'tellma-core/report-studio/tm-studio-definition': 10.93,
+      'tellma-core-ui/tree': 9.9,
+      'tellma-core-ui/select': 9.57,
+      'tellma-core/report-studio/tm-studio-checks': 8.52,
+      'tellma-core-ui/menu': 8.19,
+      'tellma-core/expression-editor': 7.89,
+      'tellma-core-ui/reorder-list': 4.7,
+      'tellma-core-ui/popover': 3.54,
+      '@angular/aria/fesm2022/_menu-chunk.mjs': 3.51,
+      'tellma-core-ui/segmented': 3.43,
+      'tellma-core-ui/form-field': 3.41,
+      'tellma-core-ui/switch': 2.71,
+      '@angular/aria/fesm2022/_tree-chunk.mjs': 2.56,
+      'tellma-core/report-studio/tm-studio-preview': 2.04,
+      'tellma-core-ui/number': 1.97,
+      'tellma-core-ui/drag-drop': 1.62,
+      'tellma-core-ui/search-field': 1.55,
+      'tellma-core-ui/input': 1.31,
+      'tellma-core-ui/kbd': 0.71,
+    },
+  },
+  {
+    name: 'firstChart',
+    label: 'Showing the first chart, from a report without one',
+    warn: null,
+    error: 209,
+    baseline: {
+      'tellma-core-ui/chart/chart-engine': 199.83,
+      'tellma-core/reports/tm-report-chart': 6.38,
+      'tellma-core/reports/tm-report-drill': 2.47,
+    },
+  },
+  {
+    name: 'dashboardEditor',
+    label: 'Entering the dashboard editor, from the dashboard page',
+    warn: null,
+    error: 19,
+    baseline: {
+      'tellma-core/dashboards/tm-dashboard-editor': 12.06,
+      '@angular/cdk/fesm2022/dialog.mjs': 6.45,
+    },
+  },
   { name: 'workerShell', label: "The worker's shell group", warn: 1536, error: null },
-  // The primary's cap, which the product owner raised from 50 KB to 55 KB.
+  // Born at 55 KB, the primary's own cap at the time.
   // Raised from 55 KB to 55.5 KB for the core feature's stock admin pages'
   // declarations: measured 55.07 on Acme's CI build (the fixture's 54.53),
   // as the primary entry point grew by 1.06 KB to 56.71 against its 57 KB
@@ -537,6 +732,22 @@ export interface TmBudgetFigure extends TmCompressedSize {
   readonly files: number;
   /** Why the output does not let the build measure the figure, when it does not; the figure then counts nothing. */
   readonly unmeasurable?: string;
+  /** What an interaction loads, by name, largest first; absent on every other figure. */
+  readonly parts?: readonly TmBudgetFile[];
+}
+
+/** What an interaction loads under one name: a file, or the files an app built on the packages' sources splits an entry point's code into. */
+export interface TmBudgetFile {
+  /**
+   * The Tellma entry point whose code it is, such as `tellma-core-ui/select`,
+   * with the chunk's module when the entry point loads it with `import()`,
+   * such as `tellma-core/details/tm-child-grid-view`; another package's
+   * module, such as `@angular/cdk/fesm2022/dialog.mjs`. The same whether the
+   * app is built on the published packages or on their sources.
+   */
+  readonly name: string;
+  /** Its size at gzip level 9, in bytes; its files' together when it has more than one. */
+  readonly gzip: number;
 }
 
 /** What the budgets measure, from the finished output. */
@@ -564,7 +775,7 @@ export interface TmBudgetInputs {
  *
  * @param inputs - What the budgets measure.
  * @returns One figure per budget, in TM_BUDGETS's order, then one per lazily
- * loaded chunk no budget covers, in its file's ordinal order.
+ * loaded chunk, in its file's ordinal order.
  */
 export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
   const sizes = new Map<string, TmCompressedSize>();
@@ -618,6 +829,47 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     });
     return beyondInitial(graph.staticClosure([...hosts, ...layouts]));
   };
+  // --- An interaction's figure: what it loads beyond the initial set and the page it starts from ---
+  const nameOf = tmPackageFileNames(graph);
+  const interaction = ({ name, from, opens, later }: TmInteraction): TmBudgetFigure => {
+    // The files holding each chunk's starting module, one it starts at before one that only holds it.
+    const filesOf = ({ test }: TmInteractionChunk): string[] => {
+      const starting = [...graph.outputs.values()].filter((output) => output.entryPoint !== undefined && test(output.entryPoint));
+      return starting.length > 0 ? starting.map((output) => output.path) : graph.outputsHolding(test);
+    };
+    const missing = [...from, ...opens].filter((chunk) => filesOf(chunk).length === 0);
+    if (missing.length > 0) {
+      // A build with neither the page nor the interaction's own chunk has no such interaction. With only
+      // some of them, a chunk was renamed or no longer loads on its own, and the figure would read low.
+      return missing.includes(from[0]!) && missing.includes(opens[0]!)
+        ? { name, gzip: 0, brotli: 0, files: 0 }
+        : { name, gzip: 0, brotli: 0, files: 0, unmeasurable: `The build has no chunk of its own for ${missing.map((chunk) => chunk.name).join(', ')}.` };
+    }
+    const loaded = graph.staticClosure(from.flatMap(filesOf));
+    const files = beyondInitial(graph.staticClosure(opens.flatMap(filesOf))).filter((file) => !loaded.has(file));
+    // --- Every platform chunk those files import() is accounted for: loaded already, or one of a later action ---
+    const known = new Set([...inputs.initialJs, ...loaded, ...files, ...later.flatMap(filesOf)]);
+    const reached = files.flatMap((file) => (graph.outputs.get(file)?.imports ?? []).filter((edge) => edge.kind === 'dynamic' && graph.outputs.has(edge.path)).map((edge) => edge.path));
+    const unlisted = [...new Set(reached.filter((file) => !known.has(file)).map(nameOf))].filter((chunk) => /^tellma-/.test(chunk)).sort();
+    if (unlisted.length > 0) {
+      return {
+        name,
+        gzip: 0,
+        brotli: 0,
+        files: 0,
+        unmeasurable:
+          `The interaction's files load ${unlisted.join(', ')} with import(), and the budget doesn't say when. In INTERACTIONS of @tellma/core-tools (src/checks/budgets.ts), ` +
+          `add each to the interaction's "opens" when it loads without another action of the user's, or to its "later" when it waits for one.`,
+      };
+    }
+    // --- What it loads, by name: a workspace build may split an entry point's code over several files ---
+    const weights = new Map<string, number>();
+    for (const file of files) {
+      weights.set(nameOf(file), (weights.get(nameOf(file)) ?? 0) + sizeOf(file).gzip);
+    }
+    const parts = [...weights].map(([part, gzip]) => ({ name: part, gzip })).sort((a, b) => b.gzip - a.gzip);
+    return { ...sum(name, files), parts };
+  };
   const reports = inputs.codedReports === undefined ? [] : [inputs.codedReports];
   const searchRoute = route('search');
   const detailsRoute = route('details');
@@ -628,22 +880,67 @@ export function tmMeasureBudgets(inputs: TmBudgetInputs): TmBudgetFigure[] {
     sum('searchRoute', searchRoute),
     sum('detailsRoute', detailsRoute),
     sum('echartsEngine', echartsEngine),
+    ...INTERACTIONS.map(interaction),
     sum('workerShell', inputs.shell),
     measurePrimary(inputs),
     { name: 'codedReports', ...tmCompressedSize(JSON.stringify(inputs.codedReports ?? [])), files: reports.length },
     sum('bootScript', ['tm-boot.js']),
   ];
 
-  // --- Each other lazily loaded chunk: its static closure beyond the initial set ---
-  const covered = new Set([...inputs.initialJs, ...searchRoute, ...detailsRoute, ...echartsEngine]);
-  for (const root of dynamic) {
-    if (!covered.has(root)) {
-      const files = beyondInitial(graph.staticClosure([root]));
-      figures.push(sum(`${TM_LAZY_BUDGET_PREFIX}${graph.outputs.get(root)?.entryPoint ?? root}`, files));
-    }
+  // --- Each lazily loaded chunk: its static closure beyond the initial set ---
+  for (const root of dynamic.filter((file) => !inputs.initialJs.has(file))) {
+    figures.push(sum(`${TM_LAZY_BUDGET_PREFIX}${graph.outputs.get(root)?.entryPoint ?? fileName(graph, root)}`, beyondInitial(graph.staticClosure([root]))));
   }
   return figures;
 }
+
+/**
+ * Names a file of the build by a module, which outlives the content hash in
+ * the file's own name: the module it starts at, else the largest it holds.
+ * A published package's lazy chunk is a module whose name has the package
+ * build's hash.
+ *
+ * @param graph - The build's graph.
+ * @param file - The file's path.
+ * @returns The module's path from its package's folder, or the file's path when it holds no module.
+ */
+function fileName(graph: TmBuildGraph, file: string): string {
+  const output = graph.outputs.get(file);
+  const module = output?.entryPoint ?? tmHeldModules(output)[0];
+  // From the last package folder on: node_modules', or a Tellma package's sources in a workspace.
+  return module === undefined ? file : module.replace(/^(?:.*\/)?node_modules\//, '').replace(/^(?:.*\/)?(?=tellma-(?:core|locale|module)[a-z-]*\/)/, '');
+}
+
+/** The least a name must have grown for a failure to list it, in KB. */
+const GROWTH = 0.05;
+
+/**
+ * Says which of an interaction's files grew since its level was set.
+ *
+ * @param figure - The figure, over its level.
+ * @returns A sentence naming each file that grew, or that the interaction
+ * did not load then, by growth; the largest files when none did. Empty for a
+ * figure that is no interaction's.
+ */
+function growthOf(figure: TmBudgetFigure): string {
+  if (figure.parts === undefined) {
+    return '';
+  }
+  const baseline = TM_BUDGETS.find((budget) => budget.name === figure.name)?.baseline ?? {};
+  const files = figure.parts.map(({ name, gzip }) => ({ name, kb: gzip / 1024, was: baseline[name] }));
+  const grown = files
+    .map((file) => ({ ...file, by: file.kb - (file.was ?? 0) }))
+    .filter((file) => file.by >= (file.was === undefined ? UNLISTED : GROWTH))
+    .sort((a, b) => b.by - a.by);
+  if (grown.length === 0) {
+    return ` No file grew by ${GROWTH} KB since the platform's level was set; the largest: ${files.slice(0, 3).map((file) => `${file.name} ${file.kb.toFixed(2)} KB`).join(', ')}.`;
+  }
+  const listed = grown.map((file) => `${file.name} ${file.kb.toFixed(2)} KB (${file.was === undefined ? 'new' : `+${file.by.toFixed(2)}`})`);
+  return ` Grown since the platform's level was set: ${listed.join(', ')}.`;
+}
+
+/** The weight from which a name belongs in a budget's baseline, in KB. */
+const UNLISTED = 0.5;
 
 // How far a file's code attributed to the primary through its source map
 // may stray from the bytes the stats give the primary's modules in it. With
@@ -733,7 +1030,7 @@ export function tmBudgetProblems(
         severity: 'error',
         key: `budget:${figure.name}`,
         feature,
-        message: `${kb.toFixed(2)} KB gzip is over the budget's error level of ${level.error} KB.`,
+        message: `${kb.toFixed(2)} KB gzip is over the budget's error level of ${level.error} KB.${growthOf(figure)}`,
       });
     } else if (level?.warn != null && kb > level.warn) {
       problems.push({
@@ -741,7 +1038,7 @@ export function tmBudgetProblems(
         severity: 'warning',
         key: `budget:${figure.name}`,
         feature,
-        message: `${kb.toFixed(2)} KB gzip is over the budget's warn level of ${level.warn} KB.`,
+        message: `${kb.toFixed(2)} KB gzip is over the budget's warn level of ${level.warn} KB.${growthOf(figure)}`,
       });
     }
   }

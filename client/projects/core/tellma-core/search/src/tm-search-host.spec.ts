@@ -657,6 +657,65 @@ describe('TmSearchHost', () => {
       expect(location.getState()).toEqual(expect.objectContaining({ tmFrom: '/17/customers', tmPage: 1 }));
     });
 
+    describe("the details page's pager", () => {
+      /** Whether a details page was up at each load of the pager's code, in order. */
+      let loads: boolean[];
+
+      /** Whether the pager's code fails to load. */
+      let fails: boolean;
+
+      beforeEach(async () => {
+        loads = [];
+        fails = false;
+        const { ɵtmDetailsPagingLoader: loader } = await import('@tellma/core/details');
+        const { load } = loader;
+        loader.load = () => {
+          loads.push(document.querySelector('tm-details-host') !== null);
+          return fails ? Promise.reject(new Error('The chunk failed to load.')) : load();
+        };
+        onTestFinished(() => void (loader.load = load));
+      });
+
+      it.each([
+        ['the open action', async () => void (await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 }))],
+        ["a click on the row's link", () => host()!.querySelectorAll<HTMLAnchorElement>('a.tm-search-host__link')[1]!.click()],
+      ])('starts loading as a row opens by %s, beside the navigation', async (_, act) => {
+        await open();
+        await tmSearchTestReturnLoads();
+        expect(loads).toEqual([]);
+        await act();
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
+        // The search page started it: no details page was up yet.
+        expect(loads[0]).toBe(false);
+      });
+
+      it('does not load as a declared row link opens', async () => {
+        await open('/17/customers', { customer: { ...CUSTOMER, rowLink: () => '/17/currencies' } });
+        await tmSearchTestReturnLoads();
+        host()!.querySelector<HTMLAnchorElement>('a.tm-search-host__link')!.click();
+        await tmSettleUntil(() => address() === '/17/currencies', 'the declared link opens');
+        expect(loads).toEqual([]);
+      });
+
+      it('does not load for a row the middle button opens in a new tab', async () => {
+        await open();
+        await tmSearchTestReturnLoads();
+        host()!
+          .querySelector('a.tm-search-host__link')!
+          .dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+        await tmSettle();
+        expect([address(), loads]).toEqual(['/17/customers', []]);
+      });
+
+      it('leaves the row opening when the load fails', async () => {
+        fails = true;
+        await open();
+        await tmSearchTestReturnLoads();
+        await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
+      });
+    });
+
     it('preloads the target of a row under the pointer and of the highlighted row, and the create page', async () => {
       const preload = vi.spyOn(TmUrls.prototype, 'preload');
       onTestFinished(() => preload.mockRestore());
@@ -1210,7 +1269,7 @@ describe('TmSearchHost', () => {
     });
 
     it('read once when a permissions move re-grants a column, and nothing when a move changes no request', async () => {
-      const reader = { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] };
+      const reader = { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] };
       // A currency's creation time is outside what a customer's read projects of its currency.
       const { api, rig } = await open('/17/customers', { access: reader, customer: { ...CUSTOMER, columns: ['Code', 'Name', 'Currency.CreatedAt'] } });
       expect(reads(api)[0]!['select']).not.toContain('Currency.CreatedAt');
@@ -1223,7 +1282,7 @@ describe('TmSearchHost', () => {
       expect(reads(api)).toHaveLength(1);
 
       // The currencies' read reaches the column again, whose term the select gains.
-      const granted = [...reader.securables, { resource: 'acme.Currency', action: 'Read', hasFilter: false }];
+      const granted = [...reader.securables, { resource: 'acme.Currency', action: 'Read', hasFilter: false, hasDirectGrant: true }];
       await rig.move({ ...rig.docs, me: { ...rig.docs.me, access: { ...rig.docs.me.access, tag: 'A3', securables: granted } } });
       await tmSettleUntil(() => reads(api).length === 2 && settled(), 'the re-grant reads again');
       expect(reads(api)[1]!['select']).toContain('Currency.CreatedAt');
@@ -2012,7 +2071,7 @@ describe('TmSearchHost', () => {
     });
 
     it('says why it is disabled while the user may not', async () => {
-      const { page } = await open('/17/customers', { access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      const { page } = await open('/17/customers', { access: { isSystem: false, securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       const create = await page.getCreate();
       expect(create?.href).toBeNull();
       expect(create?.disabledReason).toBeTruthy();

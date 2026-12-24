@@ -9,6 +9,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
+  booleanAttribute,
   Component,
   computed,
   contentChild,
@@ -66,6 +67,15 @@ function moved<T>(list: readonly T[], from: number, to: number): readonly T[] {
 }
 
 /**
+ * Whether a render dropped the focus to the body: focus anywhere else went
+ * there on purpose.
+ */
+function focusLost({ ownerDocument }: Element): boolean {
+  const active = ownerDocument.activeElement;
+  return active === null || active === ownerDocument.body;
+}
+
+/**
  * An ordered list the user rearranges by pointer or keyboard, which can
  * also take drops from other drag sources.
  *
@@ -88,6 +98,9 @@ function moved<T>(list: readonly T[], from: number, to: number): readonly T[] {
  * A move writes a new `items` array and emits `moved`. A drop of an
  * accepted external kind emits `received` with the insertion index; the
  * consumer inserts the item.
+ *
+ * A `readonly` list shows its rows without handles: nothing in it drags,
+ * it takes no drop, and its text can be selected.
  *
  * @tmGroup collection
  * @tmA11yNotes A named list; each row's handle is a button named
@@ -118,24 +131,26 @@ function moved<T>(list: readonly T[], from: number, to: number): readonly T[] {
             [class.tm-reorder-list__row--grabbed]="grab()?.key === key"
             [class.tm-reorder-list__row--dragging]="draggingKey() === key"
             [attr.data-key]="key"
-            [tmDragSource]="payloadOf(item)"
+            [tmDragSource]="readonly() ? null : payloadOf(item)"
           >
             <!-- The handle: a native button with the grab model's keys,
-                 whose click opens the move menu. -->
-            <button
-              type="button"
-              class="tm-reorder-list__handle"
-              aria-haspopup="menu"
-              [attr.aria-expanded]="menu.isOpen() && menuKey() === key"
-              [attr.aria-label]="handleLabel(item)"
-              [attr.aria-describedby]="instructionsId"
-              (click)="onHandleClick($event, key)"
-              (keydown)="onHandleKeydown($event, item, key)"
-              (keyup)="onHandleKeyup($event)"
-              (focusout)="onHandleFocusOut($event, key)"
-            >
-              <tm-icon [svg]="gripGlyph" />
-            </button>
+                 whose click opens the move menu. A readonly list has none. -->
+            @if (!readonly()) {
+              <button
+                type="button"
+                class="tm-reorder-list__handle"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menu.isOpen() && menuKey() === key"
+                [attr.aria-label]="handleLabel(item)"
+                [attr.aria-describedby]="instructionsId"
+                (click)="onHandleClick($event, key)"
+                (keydown)="onHandleKeydown($event, item, key)"
+                (keyup)="onHandleKeyup($event)"
+                (focusout)="onHandleFocusOut($event, key)"
+              >
+                <tm-icon [svg]="gripGlyph" />
+              </button>
+            }
             <div class="tm-reorder-list__content">
               @if (itemTemplate(); as custom) {
                 <ng-container
@@ -219,6 +234,9 @@ export class TmReorderList<T> {
   /** The list's accessible name. */
   readonly ariaLabel = input.required<string>();
 
+  /** Whether the order is only shown: no row has a handle or drags, and the list takes no drop. */
+  readonly readonly = input(false, { transform: booleanAttribute });
+
   /** The rows' size step. Unset, the workspace default (`lg` on a phone). */
   readonly size = input<TmControlSize | undefined>(undefined);
 
@@ -258,8 +276,10 @@ export class TmReorderList<T> {
   /** The drag kind of this list's own rows, which no other list accepts unless told to. */
   private readonly ownKind = `tm.reorder-list.${this.listId}`;
 
-  /** The kinds the drop target accepts: the list's own rows, then `accepts`; with `itemKind`, `accepts` alone. */
-  protected readonly acceptedKinds = computed(() => (this.itemKind() === undefined ? [this.ownKind, ...this.accepts()] : this.accepts()));
+  /** The kinds the drop target accepts: the list's own rows, then `accepts`; with `itemKind`, `accepts` alone; none while readonly. */
+  protected readonly acceptedKinds = computed(() =>
+    this.readonly() ? [] : this.itemKind() === undefined ? [this.ownKind, ...this.accepts()] : this.accepts(),
+  );
 
   /** The keyboard instructions, in the active language. */
   protected readonly instructions = computed(() => this.translate('reorderList.instructions')());
@@ -289,7 +309,7 @@ export class TmReorderList<T> {
   /** The move menu's name, "Move {label}". */
   protected readonly moveMenuLabel = computed(() => {
     const key = this.menuKey();
-    const item = key === null ? undefined : this.items().find((entry) => this.keyOf(entry) === key);
+    const item = key === null ? undefined : this.items()[this.indexOf(key)];
     return item === undefined
       ? null
       : this.translate('reorderList.moveMenu', { label: this.labelOf(item) })();
@@ -298,9 +318,8 @@ export class TmReorderList<T> {
   /** The move menu's four moves for its item, each disabled where it would move nothing. */
   protected readonly moveItems = computed<readonly TmMenuItem[]>(() => {
     const key = this.menuKey();
-    const items = this.items();
-    const from = key === null ? -1 : items.findIndex((item) => this.keyOf(item) === key);
-    const last = items.length - 1;
+    const from = key === null ? -1 : this.indexOf(key);
+    const last = this.items().length - 1;
     const move = (id: string, labelKey: string, to: number, disabled: boolean): TmMenuItem => ({
       id,
       labelKey,
@@ -353,10 +372,10 @@ export class TmReorderList<T> {
 
   constructor() {
     // A change to `items` from outside ends a grab quietly: the order it
-    // previews no longer describes the list.
+    // previews no longer describes the list. So does a list turned readonly.
     effect(() => {
       const grab = this.grab();
-      if (grab !== null && grab.base !== this.items()) {
+      if (grab !== null && (this.readonly() || grab.base !== this.items())) {
         untracked(() => this.endGrab());
       }
     });
@@ -390,32 +409,21 @@ export class TmReorderList<T> {
 
   /** Follows a hovering drag: the index it would land at, and the line's offset. */
   protected onDragOver(event: DragEvent): void {
-    const rows = Array.from(this.list().nativeElement.children) as HTMLElement[];
+    const rows = Array.from(this.list().nativeElement.children);
     const frameTop = this.frame().nativeElement.getBoundingClientRect().top;
-    let index = rows.length;
-    for (let i = 0; i < rows.length; i += 1) {
-      const rect = rows[i].getBoundingClientRect();
-      if (event.clientY < rect.top + rect.height / 2) {
-        index = i;
-        break;
-      }
+    let index = rows.findIndex((row) => {
+      const rect = row.getBoundingClientRect();
+      return event.clientY < rect.top + rect.height / 2;
+    });
+    if (index === -1) {
+      index = rows.length;
     }
-    // The line sits midway between the rows it falls between, or against
-    // the first or last row's outer edge.
-    let boundary = 0;
-    if (rows.length > 0) {
-      const before = index > 0 ? rows[index - 1].getBoundingClientRect().bottom : null;
-      const after = index < rows.length ? rows[index].getBoundingClientRect().top : null;
-      boundary =
-        (before !== null && after !== null ? (before + after) / 2 : (before ?? after ?? 0)) -
-        frameTop;
-    }
-    if (index !== this.insertIndex()) {
-      this.insertIndex.set(index);
-    }
-    if (boundary !== this.boundary()) {
-      this.boundary.set(boundary);
-    }
+    // The line sits midway between the rows it falls between, against the
+    // first or last row's outer edge, or at the top of an empty list.
+    const before = (rows[index - 1] as Element | undefined)?.getBoundingClientRect().bottom;
+    const after = (rows[index] as Element | undefined)?.getBoundingClientRect().top;
+    this.insertIndex.set(index);
+    this.boundary.set(((before ?? after ?? frameTop) + (after ?? before ?? frameTop)) / 2 - frameTop);
   }
 
   /**
@@ -453,9 +461,7 @@ export class TmReorderList<T> {
   private restoreFocus(element: HTMLElement): void {
     afterNextRender(
       () => {
-        const document = element.ownerDocument;
-        const active = document.activeElement;
-        if (element.isConnected && (active === null || active === document.body)) {
+        if (element.isConnected && focusLost(element)) {
           element.focus();
         }
       },
@@ -500,7 +506,8 @@ export class TmReorderList<T> {
         (event.key === 'ArrowUp' || event.key === 'ArrowDown')
       ) {
         event.preventDefault();
-        this.stepWithoutGrab(key, event.key === 'ArrowUp' ? -1 : 1);
+        // Alt+Up or Alt+Down moves the item one place at once.
+        this.moveTo(key, this.indexOf(key) + (event.key === 'ArrowUp' ? -1 : 1));
       }
       return;
     }
@@ -514,17 +521,9 @@ export class TmReorderList<T> {
     }
     const at = grab.order.indexOf(grab.item);
     const last = grab.order.length - 1;
-    const target =
-      event.key === 'ArrowUp'
-        ? at - 1
-        : event.key === 'ArrowDown'
-          ? at + 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null;
-    if (target !== null) {
+    const targets: Partial<Record<string, number>> = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: last };
+    const target = targets[event.key];
+    if (target !== undefined) {
       event.preventDefault();
       this.preview(Math.min(last, Math.max(0, target)));
     } else if (event.key === ' ' || event.key === 'Enter') {
@@ -596,8 +595,7 @@ export class TmReorderList<T> {
     const to = grab.order.indexOf(grab.item);
     this.endGrab();
     if (to !== grab.from) {
-      this.items.set(grab.order);
-      this.moved.emit({ item: grab.item, from: grab.from, to });
+      this.commitMove(grab.from, to);
     }
     this.announce('reorderList.dropped', grab.item, to, grab.order.length);
   }
@@ -624,12 +622,9 @@ export class TmReorderList<T> {
     this.releaseEscape = null;
   }
 
-  /** Alt+Up or Alt+Down: moves an item one place at once. */
-  private stepWithoutGrab(key: string, step: -1 | 1): void {
-    const from = this.items().findIndex((item) => this.keyOf(item) === key);
-    if (from !== -1) {
-      this.moveTo(key, from + step);
-    }
+  /** The position of the item a key names, or -1. */
+  private indexOf(key: string): number {
+    return this.items().findIndex((item) => this.keyOf(item) === key);
   }
 
   /**
@@ -638,8 +633,8 @@ export class TmReorderList<T> {
    */
   private moveTo(key: string, to: number): void {
     const items = this.items();
-    const from = items.findIndex((item) => this.keyOf(item) === key);
-    if (from === -1 || to === from || to < 0 || to >= items.length) {
+    const from = this.indexOf(key);
+    if (this.readonly() || from === -1 || to === from || to < 0 || to >= items.length) {
       return;
     }
     this.moving = true;
@@ -673,13 +668,9 @@ export class TmReorderList<T> {
         const row = Array.from(this.list().nativeElement.children).find(
           (element) => element.getAttribute('data-key') === key,
         );
-        if (row === undefined) {
-          return;
-        }
         // Moving a focused node drops focus to the body; focus anywhere
         // else outside the row went there on purpose and stays.
-        const active = row.ownerDocument.activeElement;
-        if (active === null || active === row.ownerDocument.body || row.contains(active)) {
+        if (row !== undefined && (focusLost(row) || row.contains(row.ownerDocument.activeElement))) {
           row.querySelector<HTMLElement>('.tm-reorder-list__handle')?.focus();
         }
       },

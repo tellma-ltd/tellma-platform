@@ -223,8 +223,6 @@ function glyphIs(fixture: ComponentFixture<unknown>, key: string, icon: typeof H
 }
 
 describe('TmPathPicker', () => {
-  afterEach(() => TestBed.resetTestingModule());
-
   describe('the fields', () => {
     it('lists scalars, one node per multilingual group, and navigations, and hides foreign keys, non-queryable fields and closed slots', async () => {
       const { harness } = await picker(system({ languages: 3 }));
@@ -298,7 +296,7 @@ describe('TmPathPicker', () => {
       const { harness } = await picker({
         chunk: unqueryable,
         labels: { en: LABELS },
-        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] },
       });
       expect(await harness.getKeys()).not.toContain('Currency');
 

@@ -106,24 +106,8 @@ export async function ɵtmRunAction(
   if (action.result === 'entities') {
     return { kind: 'entities', result: body as unknown as TmEntitiesResult };
   }
-  const jobId = action.result === 'own' ? jobOf(body) : null;
-  return jobId === null ? { kind: 'own', result: body } : { kind: 'job', jobId };
-}
-
-/**
- * The job a 202 `JobAccepted` answer started: a body that is exactly a job
- * id and the resource it works on.
- *
- * @param body - The action's own result.
- * @returns The job's id, or `null` for any other result.
- */
-function jobOf(body: TmJson): number | null {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    return null;
-  }
-  const { jobId, resourceId, ...rest } = body as TmJsonObject;
-  const valid = Number.isSafeInteger(jobId) && (resourceId === undefined || resourceId === null || Number.isSafeInteger(resourceId));
-  return valid && Object.keys(rest).length === 0 ? (jobId as number) : null;
+  // Spec 0029 §2.2: the declared kind alone says the answer is a started job, never the body's shape.
+  return action.result === 'job' ? { kind: 'job', jobId: (body as { readonly jobId: number }).jobId } : { kind: 'own', result: body };
 }
 
 /**

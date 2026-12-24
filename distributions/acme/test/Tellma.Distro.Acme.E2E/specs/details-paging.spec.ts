@@ -5,7 +5,9 @@
 
 import { type BrowserContext, type Page } from '@playwright/test';
 
-import { expect, test } from '../support/acme';
+import { signInAs } from '@tellma/core-testing/e2e';
+
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   arabicDigits,
   DETAILS,
@@ -21,9 +23,11 @@ import { gridRows, settleRead } from '../support/search';
 // Moving between records on the details page against the real server:
 // paging across the search page's edge reads the next page and lands on its
 // first record, each step pushing a history entry, so Back walks the
-// records again and then returns to the list (spec 0031 §12.2); and a
+// records again and then returns to the list (spec 0031 §12.2); a
 // child-row deep link (`?child=Lines:<id>`) opens the invoice's Lines tab,
-// flashes the line and says so in the page's polite region (spec 0031 §14).
+// flashes the line and says so in the page's polite region (spec 0031 §14);
+// and the pager's own code comes with a row the search page opens, before
+// the record's read answers, and never with a direct link (spec 0031 §12.1).
 
 /** The flashed grid row, as the grid marks it while its flash runs. */
 const FLASHED_ROW = '.tm-grid__row--flash';
@@ -141,5 +145,77 @@ test.describe('details paging', () => {
       text.showingLine(lang === 'ar' ? arabicDigits(line) : line),
     );
     await expect.poll(() => flashed(page)).toBe(true);
+  });
+});
+
+test.describe("the details page's pager", () => {
+  // The worker's install downloads every chunk, whatever page asks for it.
+  blockServiceWorker();
+
+  /** The JavaScript chunks the build emits. */
+  const CHUNK = /\/chunk-[^/]+\.js$/;
+
+  /** The compiled definition of the pager, which marks the chunk that holds it. */
+  const PAGER = 'selectors:[["tm-details-pager"]]';
+
+  /** The read of one customer. */
+  const READ = '**/1/api/web/customers/get';
+
+  test("comes with a row the search page opens while the record's read is held, and never with a direct link", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // The chunks the page downloads that hold the pager; the last check waits for every one read.
+    const pagers: string[] = [];
+    const reads: Promise<void>[] = [];
+    page.on('response', (response) => {
+      if (CHUNK.test(new URL(response.url()).pathname)) {
+        reads.push(
+          response.text().then(
+            (text) => void (text.includes(PAGER) && pagers.push(response.url())),
+            // A body the next document dropped is no download of this one's.
+            () => undefined,
+          ),
+        );
+      }
+    });
+
+    // --- A direct link: Refresh with no pager, and none of its code, once the page rests ---
+    await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
+    const row = gridRows(page).first();
+    const href = (await row.locator('a').first().getAttribute('href'))!;
+    await page.goto(href);
+    await landed(page);
+    await expect(page.locator(DETAILS.refresh)).toBeVisible();
+    const name = await page.locator(DETAILS.title).innerText();
+    await page.waitForLoadState('networkidle');
+    await Promise.all(reads);
+    expect(pagers).toEqual([]);
+    await expect(page.locator(DETAILS.next)).toHaveCount(0);
+
+    // --- From the search page, with the read held: the title, Refresh and the pager stand already ---
+    await settleRead(page, 'customers', () => page.goto('/1/customers?view=grid'));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(READ, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.locator(DETAILS.title)).toHaveText(name);
+    await expect(page.locator(DETAILS.next)).toBeVisible();
+    await expect(page.locator(DETAILS.refresh)).toBeVisible();
+    await expect.poll(() => pagerPosition(page)).toBe(1);
+    // A chunk runs in the page before the test has read its body.
+    await Promise.all(reads);
+    expect(pagers).toHaveLength(1);
+
+    // --- The record lands under them ---
+    release();
+    await landed(page);
+    await page.unrouteAll({ behavior: 'wait' });
   });
 });

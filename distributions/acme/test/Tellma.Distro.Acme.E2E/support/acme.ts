@@ -602,12 +602,13 @@ export async function expireInApp(page: Page): Promise<void> {
  *
  * @param page - The page.
  * @param shown - What shows once the app has re-checked.
+ * @param wait - How long each return waits for it, in milliseconds, before the next one; longer than whatever the app counts afresh from a return.
  * @returns A promise that settles once it shows.
  */
-export async function comeIntoViewUntil(page: Page, shown: Locator): Promise<void> {
+export async function comeIntoViewUntil(page: Page, shown: Locator, wait = 1_000): Promise<void> {
   await expect(async () => {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(shown).toBeVisible({ timeout: 1_000 });
+    await expect(shown).toBeVisible({ timeout: wait });
   }).toPass({ timeout: 30_000 });
 }
 

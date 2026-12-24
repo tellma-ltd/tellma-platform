@@ -19,6 +19,8 @@ import { ɵTM_UPLOAD_REFUSALS } from './tm-upload-failure';
 // cancelled, cleared, dismissed or removed, so Save can refuse while a file
 // the user picked has not arrived; the count of failures tells Save whether
 // any upload it waited for failed, even one its editor dismissed at once.
+// While a pick uploads, or waits to be tried again, no field holds it yet,
+// so the form asks before it is discarded, as for any unsaved change.
 // A form's host provides one; an editor outside any host uploads alone.
 // Each upload is timed from the pick to its blob staged or its failure, as
 // `tm.details.upload` (spec 0031 §18), and a pick the policy refuses before
@@ -71,6 +73,13 @@ export class TmUploads {
 
   /** How many uploads have failed, other than by an abort, since the form began; it only grows. */
   readonly failures: Signal<number> = this.#failures.asReadonly();
+
+  /**
+   * Whether the form holds a pick it has not stored: one that uploads, or
+   * one whose upload failed and waits to be tried again. Internal: the
+   * details record counts it among the form's unsaved changes.
+   */
+  readonly ɵheld: Signal<boolean> = computed(() => this.#running().size + this.#failed().size > 0);
 
   /** Where each upload's timing goes. */
   readonly #telemetry = inject(TmTelemetry);

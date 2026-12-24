@@ -51,7 +51,7 @@ const STRINGS = { en: { Acme_CreditReview: 'Credit review', Acme_Approvals: 'App
 /** Tenant 17's documents with stored pins, granting the centers, in a state. */
 function docs(pins: TmPinsDoc, state: TmLaunchDocs['tenant']['state'] = 'Active'): TmLaunchDocs {
   const { me } = TM_T17_DOCS;
-  const access = { ...me.access, securables: [{ resource: 'test.Center', action: 'Read', hasFilter: false }] };
+  const access = { ...me.access, securables: [{ resource: 'test.Center', action: 'Read', hasFilter: false, hasDirectGrant: true }] };
   return { ...TM_T17_DOCS, tenant: { ...TM_T17_DOCS.tenant, state }, me: { ...me, access, preferences: { 'nav.pinned': JSON.stringify(pins) } } };
 }
 

@@ -237,8 +237,12 @@ export interface TmActionMetadata {
   readonly singleTarget: boolean;
   /** Whether the action accepts a filter in place of ids. */
   readonly supportsFilter: boolean;
-  /** What the action returns: the entities it changed, its own result, or nothing. */
-  readonly result: 'entities' | 'own' | 'none';
+  /**
+   * What the action returns: the entities it changed, its own result, the
+   * background job it started, or nothing. A job is followed only for a
+   * `'job'` action, whatever another action's result looks like.
+   */
+  readonly result: 'entities' | 'own' | 'job' | 'none';
   /** The JSON Schema of the action's arguments. */
   readonly arguments?: TmJsonSchema;
   /** The action's arguments, one per top-level property. */

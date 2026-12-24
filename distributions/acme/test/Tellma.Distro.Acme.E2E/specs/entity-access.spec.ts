@@ -15,7 +15,7 @@ import {
   settleSearch,
   treeItem,
 } from '../support/entity';
-import { SEARCH_TEXT } from '../support/search';
+import { SEARCH_TEXT, gridRows, settleRead } from '../support/search';
 
 // What a restricted role reaches (spec 0029 §7, §6.4): the center reader
 // holds a filtered Read on centers, so a center's parent, a center it may
@@ -23,8 +23,8 @@ import { SEARCH_TEXT } from '../support/search';
 // code and names): the column tree offers no other path through it, though
 // an administrator's offers them, and a URL that names one drops it before
 // the read, which loads the readable columns without a 403. The reader
-// reads no root of the centers' tree, so the flows show the centers as a
-// flat list. The reader's account reads Arabic in both projects, so the
+// reads no root of the centers' tree, which says so and offers the List
+// view, so the other flows show the centers as a flat list. The reader's account reads Arabic in both projects, so the
 // flows match the columns by their keys. The column writes are held from
 // the user's stored preferences.
 
@@ -96,10 +96,12 @@ test.describe('entity access', () => {
       }
     });
 
-    test('settles the centers tree promptly when it reads no root', async ({ page }) => {
+    test('settles the centers tree promptly when it reads no root, and shows the centers as a list', async ({
+      page,
+    }) => {
       // The tree's read answers with no row, and the region stops being busy as soon as the
       // tree's code has landed, so a screen reader never hears a page still loading; the tree
-      // then says it has nothing to show, in the reader's Arabic.
+      // then says that it shows none of its items to the reader, in the reader's Arabic.
       const answered = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith('/centers/get-by-parent-ids'),
       );
@@ -111,9 +113,16 @@ test.describe('entity access', () => {
         { timeout: 3_000 },
       );
       await expect(page.locator('tm-search-host tm-search-tree-grid')).toBeVisible();
-      await expect(page.locator('tm-search-host tm-search-state')).toContainText(
-        SEARCH_TEXT.ar.noData,
+      const state = page.locator('tm-search-host tm-search-state');
+      await expect(state).toContainText(SEARCH_TEXT.ar.noRoots);
+
+      // --- Its button shows, as a flat list, the centers the reader may read ---
+      await settleRead(page, 'centers', () =>
+        state.getByRole('button', { name: SEARCH_TEXT.ar.switchToList }).click(),
       );
+      await expect(page).toHaveURL(/\/1\/centers\?list=1$/);
+      await expect(gridRows(page).first()).toBeVisible();
+      await expect(state).toHaveCount(0);
     });
 
     test('loads a URL naming an unreachable column with the readable ones, without a 403', async ({

@@ -385,11 +385,13 @@ export class TmRouteHost {
             () => ({ ok: false, cold: true }),
           );
     const loader = this.#loader();
-    const entity = this.#entity() !== undefined;
+    // The report studio reads a stored report on a declared page's route: without the metadata its read would ask for no
+    // extras, and so never learn that the user may not edit the report.
+    const entity = this.#entity() !== undefined || this.data().kind === 'studio';
 
     // --- All in memory: the page in its skeleton's render, with no task between (spec 0024 §4.4) ---
-    // The page's component has loaded, the Entities chunk too on an entity
-    // route, the tenant's launch documents are in memory and its language
+    // The page's component has loaded, the Entities chunk too on a route that
+    // reads an entity, the tenant's launch documents are in memory and its language
     // and calendar are loaded: nothing is left to wait for, so the page is
     // created before the host first renders. A reused host showing a page,
     // such as another entity's search page, takes the skeleton's path, so its

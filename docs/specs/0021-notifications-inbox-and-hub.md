@@ -595,22 +595,25 @@ FROM [core].[Notifications] AS [n] WHERE [n].[DedupKey] = @tb{b}_p0 AND [n].[Use
 ```
 
 Rules: ids are reserved inside the statement, never through the allocator (an id filtered out by a
-predicate is simply unused — sequences are not gap-free and nothing reads them as a count); the
-range is taken even when every recipient is filtered, because `@tb{b}_n > 0` is guaranteed by the C#
-side; `@tb{b}_p1 = 0` short-circuits the preferences seek for non-mutable types; the duplicate
-predicate is best effort — two concurrent batches can both pass it and both insert, which is
-accepted because a unique filtered index would fail a business save over a notification race (review
-flag 2); under `Ongoing` the same race can leave two rows for one condition, and one withdrawal
-removes both; under `Replace` the update runs first and the insert's duplicate predicate then skips
-every row it refreshed, so a recipient gets a refreshed row or a new one, never both, and a replace
-is exactly as best-effort as the predicate it rides; an unknown recipient id inserts nothing (the
-`EXISTS` on `core.Users`), and a recipient deactivated between validation and persist inserts
-nothing, so a save never fails for a notification reason. The withdrawal deletes read and unread
-rows alike and is idempotent. The `OUTPUT` result sets — the user ids inserted, under `Replace` the
-ids refreshed, and for a withdrawal the user ids and types deleted — are read by the notifier after
-execution and feed §3.4 and the `tellma.notifications.created`, `tellma.notifications.replaced` and
-`tellma.notifications.withdrawn` counters; the difference between `@tb{b}_n` and the rows returned
-feeds `tellma.notifications.suppressed`.
+predicate is simply unused — sequences are not gap-free and nothing reads them as a count); the range is
+taken even when every recipient is filtered, because `@tb{b}_n > 0` is guaranteed by the C# side;
+`@tb{b}_p1 = 0` short-circuits the preferences seek for non-mutable types; the duplicate predicate is
+best effort — two concurrent batches can both pass it and both insert, which is accepted because a unique
+filtered index would fail a business save over a notification race (review flag 2); under `Ongoing` the
+same race can leave two rows for one condition, and one withdrawal removes both; under `Replace` the
+update runs first and the insert's duplicate predicate then skips every row it refreshed, so a recipient
+gets a refreshed row or a new one, never both, and a replace is exactly as best-effort as the predicate
+it rides; an unknown recipient id inserts nothing (the `EXISTS` on `core.Users`), and a recipient
+deactivated between validation and persist inserts nothing, so a save never fails for a notification
+reason. The withdrawal deletes read and unread rows alike and is idempotent. The platform's own deletes
+know their rows' ids only inside the batch: a deleted report, dashboard or support request withdraws its
+notices through `Notifier.WithdrawEach`, internal to the core library, whose one statement deletes the
+rows of every key that is a prefix (`core.Report:`) followed by an id of the delete's id table. The
+`OUTPUT` result sets — the user ids inserted, under `Replace` the ids refreshed, and for a withdrawal the
+user ids and types deleted — are read by the notifier after execution and feed §3.4 and the
+`tellma.notifications.created`, `tellma.notifications.replaced` and `tellma.notifications.withdrawn`
+counters; the difference between `@tb{b}_n` and the rows returned feeds
+`tellma.notifications.suppressed`.
 
 The delivery enqueue inserts one `core.notification-delivery` job (§4.5) for each slice that holds
 an active recipient with some channel enabled for the type, by the user's preference row or else the
@@ -797,7 +800,8 @@ renders in.
 
 A channel that writes rows enlists them with `host` (spec 0015 §13.3), so they commit with the
 delivery job's completion; `email` enlists its rows through spec 0022's outbox (spec 0022 §4). Such
-a channel declares `IEnlists<TTarget>` for a stack that serves `Enlist`. The delivery frame admits
+a channel declares `IEnlists<TTarget>` for a stack that serves `Enlist`, and its feature contributes
+it by its class, so the composition holds the pair. The delivery frame admits
 it as a participant, and no other frame does. A channel that calls an API sends from `DeliverAsync`,
 so a crash between the send and the completion re-runs the job and can send twice; a channel that
 needs fail-closed delivery writes its own outbox row, as `email` does. An exception from
@@ -1135,9 +1139,10 @@ the other two. The name grammar is the type-key grammar of §2.3. Publishing an 
 | `job.changed` | `{ jobId }` | spec 0020 (claim, progress-carrying renewal, the immediate renewal after a jump in percent, `Append`, completion, the job actions) | the job's `RequestedById` |
 | `cache.changed` | `{ tag, value? }` | spec 0013 §2.5's epilogue contributor, per bumped tag; the tracker, as `{ tag: 'tenant' }` on a tenant state change (§6.5) | the tenant group for tenant-level tags; every connection of the tenant, told by the instance that hosts it, for `tenant`; the affected users for user-level tags (spec 0013 §2.5) |
 | `assignments.changed` | none | spec 0028's `IAssignments` and `assignments/seen` | the parties of the change (spec 0028 §4.5) |
-| `session.ended` | `{ reason }` | the hub's listeners (§6.5) | the closing connections |
+| `session.ended` | `{ reason, sessionHandle? }` | the hub's listeners (§6.5) | the closing connections |
 
-`session.ended` reasons: `session-terminated`, `access-revoked`, `tenant-unavailable`. Payloads are
+`session.ended` reasons: `session-terminated`, `session-replaced`, `access-revoked`,
+`tenant-unavailable`. `sessionHandle` names the session that ended, for the first two. Payloads are
 ids and short codes only; a payload whose serialisation exceeds `ClientEvent.MaxPayloadBytes`
 (4,096) is refused with `InvalidOperationException` — a thin event that grew is a design error, not
 a runtime condition. Both refusals are thrown to the caller synchronously by `Publish` and
@@ -1182,13 +1187,15 @@ registers in place of the null one.
 
 `HubConnectionTracker` (singleton) implements spec 0011's `ISessionTerminationListener` and
 `ITenantStateListener` (restated members: `SessionsTerminatedAsync(subject, sessionHandles)`,
-`TenantAccessRevokedAsync(tenantId, subject)`, `OnStateChangedAsync(tenant, previous)`), and maps
-each connection this instance hosts to `(tenantId, userId, subject, handle, HubCallerContext)`; the
-listener delivers handles (spec 0011 §7.4), so no session key is held, matched or logged here.
+`SessionsReplacedAsync(subject, sessionHandles)`, `TenantAccessRevokedAsync(tenantId, subject)`,
+`OnStateChangedAsync(tenant, previous)`, `OnRemovedAsync(tenant)`), and maps each connection this
+instance hosts to `(tenantId, userId, subject, handle, HubCallerContext)`; the listener delivers
+handles (spec 0011 §7.4), so no session key is held, matched or logged here.
 
 | Call | Event sent first | Then closed |
 |---|---|---|
 | `SessionsTerminatedAsync(subject, sessionHandles)` (back-channel logout, revocation; spec 0011) | `session.ended { session-terminated }` to each `t{tenantId}.x{handle}`, in every tenant the session may hold a connection in | every connection in those groups |
+| `SessionsReplacedAsync(subject, sessionHandles)` (a sign-in over the session, before it is answered; spec 0011) | `session.ended { session-replaced }`, to the same groups | every connection in those groups |
 | `TenantAccessRevokedAsync(tenantId, subject)` (spec 0018's `UserService` after a deactivation commits) | `session.ended { access-revoked }` to `t{tenantId}.s{subject}` | that group |
 | `OnStateChangedAsync(tenant, previous)` with the new state `Suspended` or `Retired`, and `OnRemovedAsync(tenant)` | `session.ended { tenant-unavailable }` to this instance's connections of the tenant | those connections |
 | `OnStateChangedAsync` to `ReadOnly`, `Frozen`, `Active` or `Provisioning` | `cache.changed { tag: 'tenant' }` to this instance's connections of the tenant, so open tabs re-read the tenant's state (spec 0025 §4.4) | nothing (reads stay allowed; a reconnect re-runs the verdicts) |
@@ -1199,9 +1206,10 @@ group.
 
 - **Telling a connection.** `session.ended` goes directly to each connection this instance hosts,
   and, for a session's end or a revocation in a mode that reaches other instances, to the rest of
-  the group (`GroupExcept`). The sends run side by side, each bounded at 2 seconds. A connection
-  whose send failed or did not finish in time is closed all the same and counts as untold
-  (`told = false`, §10.1).
+  the group (`GroupExcept`). The sends run side by side, each bounded at 2 seconds. A session's
+  close tells its groups, one per tenant, side by side too, 32 at a time, because a sign-in that
+  replaces a session is answered only after the close. A connection whose send failed or did not
+  finish in time is closed all the same and counts as untold (`told = false`, §10.1).
 - **A session's tenants** are those of its connections on this instance and, in a mode that reaches
   other instances, those of the subject's membership hints.
 - **Tenant state** changes run on every instance, so each instance tells and closes only its own
@@ -1209,7 +1217,7 @@ group.
 - **A late connect.** The tracker remembers an ended session, a revoked subject and an unavailable
   tenant for 5 minutes on Azure SignalR Service, which is how long a negotiate's token can still
   open a connection, and for 10 seconds self-hosted. A connection that arrives in that time is told
-  `session.ended` and closed.
+  `session.ended`, with the close's own reason, and closed.
 - **In-process and Redis.** `OnStateChangedAsync` reaches every instance, because every registry
   refreshes. The session store's and `UserService`'s calls run on the instance that served the
   logout or the deactivation, which aborts the connections it hosts. With a Redis backplane, the
@@ -1412,7 +1420,7 @@ public static class RealtimeTelemetryNames              // constants; Events is 
 | `tellma.realtime.events` (spec 0016) | counter, `{event}` | `event` | push volume |
 | `tellma.realtime.connections` | up-down counter, `{connection}` | `mode ∈ in-process \| redis \| azure` | open connections on this instance |
 | `tellma.realtime.connects` | counter, `{attempt}` | `outcome ∈ connected \| refused \| invocation-refused` | connect churn and refusals; `refused` also counts a hub request answered 401 or 403 by authentication, authorization or the CSRF control |
-| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| access-revoked \| tenant-unavailable`, `told ∈ true \| false` | forced closes, and whether `session.ended` was sent first |
+| `tellma.realtime.closes` | counter, `{connection}` | `reason ∈ session-terminated \| session-replaced \| access-revoked \| tenant-unavailable`, `told ∈ true \| false` | forced closes, and whether `session.ended` was sent first |
 
 The tenant and the user are never tags. Alert queries under `infra/monitoring/`: `suppressed`
 rising against `created` for one type (a mute wave or a dedup storm), `connects{refused}` per

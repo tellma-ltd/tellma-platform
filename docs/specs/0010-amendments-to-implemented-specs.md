@@ -343,7 +343,9 @@ public interface IResourceGrantEvaluator
   resources, and refused when one of them belongs to a retired origin. Grants for other distributions
   are unaffected, and an origin that another distribution still uses is not retired. A grant older than
   the retirement stays refused if the origin is used again later. The check runs at the token endpoint
-  alone, so a distribution's API requests cost nothing more.
+  alone, so a distribution's API requests cost nothing more. The authorization and device endpoints
+  read the same record to number a new grant (0003 §6.2), and they refuse a request for an origin
+  already retired at once, with `invalid_target`.
 - **A tenant's resource stands alone.** A request that names a per-tenant MCP resource names no other
   resource. Combining it with the distribution's origin or another tenant's MCP resource is refused with
   `invalid_target`, at every endpoint and for every grant, refresh and token exchange included. A
@@ -1858,9 +1860,9 @@ readonly rowHeaders = input(true, { transform: booleanAttribute }); // false: no
 - **Two shipped modifiers** cover the platform's needs without consumer CSS:
   - `tm-grid__row--muted` — secondary ink, for a tree ancestor shown only because a descendant
     matched;
-  - `tm-grid__row--emphasis` — weight 600 on `--grid-emphasis-bg` (a new token), for a totals row, which
-    is the last data row. The token is a subtle tint that stands apart from the zebra stripe in both
-    themes; a dense report may set the row off with a thin top separator.
+  - `tm-grid__row--emphasis` — weight 600 on `--grid-emphasis-bg` (a new token, `surface.sunken`), for a
+    totals row, which is the last data row. The token is a subtle tint that stands apart from the zebra
+    stripe in both themes; a dense report may set the row off with a thin top separator.
 - **`rowHeaders: false`** drops the row-number column and the corner. Mod+A and Shift+Space keep
   the selections those headers offered by pointer.
 
@@ -2074,8 +2076,8 @@ readonly items = computed<readonly TmMenuEntry[]>(() => [
   - A plain click or Enter runs `action()` with `preventDefault` when `action` is set, else follows
     the link.
   - Ctrl, ⌘, Shift and middle-click stay native.
-  - A link with `current` renders `aria-current="page"` and a visible mark that does not rely on colour
-    alone.
+  - A link with `current` renders `aria-current="page"`, an accent bar at its inline start and medium
+    weight. The bar is a border, so it does not rely on colour alone and forced colours keep it.
   - The panel's `contextmenu` suppression skips links, so "Copy link address" works.
 - **Icons.** The icon slot sets `--icon-size: var(--menu-icon-size)`. Each `TmMenuIcon` form
   renders its own way:
@@ -2110,9 +2112,10 @@ the ceilings of record become the measured surface after Part C.
 
 | Entry point | Ceiling (KB gzip) |
 |---|---|
-| `./grid` | 38 → **41.9** (§C.1–§C.15, without what the two rows below hold) |
+| `./grid` | 38 → **41.9** (§C.1–§C.15, without what the three lazy rows below hold) |
 | `./grid-editing` | **7.91**, new and lazy: the cell editors, the editing key resolver, the status bar and §C.15's popup pane |
 | the `grid-deferred` chunk of `./grid` | **3**, new and lazy: the context menu and the touch selection handles |
+| the `grid-recovery` chunk of `./grid` | **2**, new and lazy: the retries of an editing chunk that failed to load (§C.15) |
 | `./grid-engine` | **15.04** (§C.9 reuses `restoreExpansion`) |
 | `./tree-grid` | **3.04** |
 | `./menu` | 6 → **7.41** |
@@ -2122,8 +2125,9 @@ Once a grid is editable, the entry point preloads at the browser's first idle mo
 grid, or focus arriving in it, starts a preload that is still waiting at once, so a busy page's first key
 does not wait for an idle moment. 0004 §8.4's load window covers a key that comes before the code. The
 `grid-deferred` chunk loads at idle after the first render, or at once when one of its parts is wanted.
+An editable grid loads `grid-recovery` after it, before anything has failed.
 
-The search route's budget (spec 0024 §12) carries the grid and its engine, and neither lazy part.
+The search route's budget (spec 0024 §12) carries the grid and its engine, and no lazy part.
 
 ### §C.12 The key map, published and matched through `keys`
 
@@ -2281,9 +2285,11 @@ interface TmGridEditorPopup {
 - **Always edit mode.** The editor opens in edit mode even when typing seeds it, and F2 does not
   toggle the mode, so the arrows move inside the editor and never commit and move. A key that comes
   before `./grid-editing` has arrived starts 0004 §8.4's load-window draft, which the editor takes over.
-- **A load that fails.** While an entity draft is pending on that load, the grid retries it by itself: a
-  bounded number of attempts with backoff, one at a time, the typed text kept. When all of them fail, the
-  grid shows an error with **Retry** and **Discard**. It never reloads the page by itself.
+- **A load that fails.** While an entity draft is pending on that load, the grid retries it by itself:
+  three attempts, one at a time, after 1, 2 and 4 seconds, the typed text kept. When all of them fail, the
+  status band says "The editor didn't load, so the text you typed isn't looked up yet.", with **Retry**
+  and **Discard**. Discard puts back the value each cell had before its text, or before the first of
+  several texts that never resolved. The grid never reloads the page by itself.
 - **Composite editors.** An editor made of several controls provides its own `TM_CELL_EDITOR_HOST`
   (read `skipSelf`), so its inner controls register with it, not with the grid.
 - **Keys.**
@@ -2522,7 +2528,9 @@ interface TmModalConfig {           // existing members unchanged
   role?: 'dialog' | 'alertdialog';  // new; default 'dialog'; passed to CDK DialogConfig.role
   describedBy?: string;             // new: an element id inside the content; passed to DialogConfig.ariaDescribedBy
   closeOnNavigation?: boolean;      // new; default true: a browser Back or Forward closes the modal
+  unsaved?: () => boolean;          // new: whether the modal holds input a reload would lose; undefined = it doesn't say (spec 0024 §4.4)
 }
+// TmModalRef gains the same member, writable: unsaved: (() => boolean) | undefined; content that knows better sets its own
 ```
 
 **The drawer (`placement: 'end'`):**
@@ -4897,10 +4905,11 @@ nested parentheses; text past the limits.
 
 ### §F.24 Localized fields
 
-**Target:** 0008 §1.4 (`ValidatedExpression`), §2.1 (`QueryCompilationOptions`), §3 (the schema), §16
-(caches). **Requested by:** spec 0012 §2.6, §2.7, §11.1; spec 0014 §3.7; spec 0033 §3.1. **Why:** a
-multilingual group stores one column per language slot (`Name1`, `Name2`, `Name3`). A text that says
-`Name` means the name in the reader's language, and the engine picks the column when it compiles.
+**Target:** 0008 §1.4 (`ValidationOptions`, `ValidatedExpression`), §2.1 (`QueryCompilationOptions`,
+`CompiledQuery`), §3 (the schema), §16 (caches), Appendix A. **Requested by:** spec 0012 §2.6, §2.7, §11.1;
+spec 0014 §3.7; spec 0033 §3.1. **Why:** a multilingual group stores one column per language slot (`Name1`,
+`Name2`, `Name3`). A text that says `Name` means the name in the reader's language, and the engine picks the
+column when it compiles.
 
 ```csharp
 public sealed class PropertyDescriptor
@@ -4908,14 +4917,29 @@ public sealed class PropertyDescriptor
     public IReadOnlyList<string> SlotColumns { get; }              // new; a localized field's columns, slot 1 first; empty for an ordinary property
 }
 
+public sealed class EntityBuilder                                  // of QueryexSchemaBuilder
+{
+    public EntityBuilder Localized(string name, params IReadOnlyList<string> slots);   // new; slots: the names of one to three text properties, slot 1 first
+}
+
 public sealed record QueryCompilationOptions
 {
     public int ContentSlot { get; init; } = 1;                     // new; the reader's slot: 1, 2 or 3
 }
 
+public sealed record ValidationOptions
+{
+    public bool LanguageNeutral { get; init; }                     // new; refuses a localized field in the text
+}
+
 public sealed record ValidatedExpression
 {
     public bool ContainsLocalized { get; init; }                   // new; the expression reads a localized field
+}
+
+public sealed record CompiledQuery
+{
+    public bool ContainsLocalized { get; init; }                   // new; some clause of the query reads a localized field
 }
 
 public abstract class FilterTree
@@ -4948,15 +4972,21 @@ public abstract class FilterTree
   carry no language. The clamped slot is always in the compiled query's key, even for a text that names no
   localized field: a hit is served before the clauses are read. A constant statement (§F.9) reads no path,
   so its key does not change.
-- **`ContainsLocalized`** tells a host that a text's answer depends on the language. A host uses it to
-  refuse such a text (spec 0014 §3.7), or to re-run a query when its reader changes language.
-- **`LanguageNeutral`** is true exactly where its inner tree is, and compiles as the inner tree does. It
-  refuses a localized field anywhere inside, so a criterion wrapped in it fails closed and never resolves
-  by language. The rest of the filter it is composed into may still read `P`.
+- **`ContainsLocalized`** tells a host that an answer depends on the language: of one text on
+  `ValidatedExpression`, and of a whole query, whichever of its clauses reads the field, on
+  `CompiledQuery`. A host uses it to re-run a query when its reader changes language.
+- **`FilterTree.LanguageNeutral`** is true exactly where its inner tree is, and compiles as the inner tree
+  does. It refuses a localized field anywhere inside, so a criterion wrapped in it fails closed and never
+  resolves by language. The rest of the filter it is composed into may still read `P`.
+- **`ValidationOptions.LanguageNeutral`** refuses the same fields while the text can still be corrected, as
+  at a role's save (spec 0014 §3.7).
+- **The diagnostic** of both is QX3008, "a localized field is not permitted here", at the span of each such
+  path. Its argument is `name`, the dotted path as the schema spells it, such as `Manager.Name`.
 - **Discovery** reports `P` in `Paths` under its own name. A host that grants paths treats it as reading
   every slot the field has, whatever the reader's language.
-- **Caller errors:** a `ContentSlot` outside 1 to 3, and at `Build()` a localized field with no column or
-  one that shares its name with another member.
+- **Caller errors:** a `ContentSlot` outside 1 to 3; a key-set restriction (§F.1) over a localized field,
+  since the keys are of one column; and at `Build()` a localized field with no slot or more than three, one
+  that shares its name with another member, or slots that are not text properties of one collation.
 
 **Example —** `Select = "Id, Customer.Name"` and `OrderBy = "Customer.Name"` from `acme.SalesInvoice`,
 for a reader of slot 2:
@@ -4975,8 +5005,8 @@ and `Pn` at slots 1 to 3 over fields of one, two and three slots, in a filter, a
 grouping key and an aggregate, and for a nullable group; a plain column at slot 1. One text compiled at
 slots 1, 2 and 1 gives the right SQL each time, and two slots compiled in parallel never swap.
 `ContainsLocalized` over a nested read; `LanguageNeutral` refusing a localized field at any depth, inside
-`Via` and `Exists` too, beside a caller's filter that reads one; the caller errors. Differential over a
-fixture group with null slots.
+`Via` and `Exists` too, beside a caller's filter that reads one, and at validation; the caller errors.
+Differential over a fixture group with null slots.
 
 ### Part F — Testing
 

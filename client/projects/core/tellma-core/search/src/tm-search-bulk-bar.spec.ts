@@ -331,9 +331,10 @@ function action(name: string, patch: Partial<TmActionMetadata>): TmActionMetadat
  * terms that runs at once, an invite with an argument, a recalculation that
  * starts a job, a single-target run-now and a rename declared `bulk: false`.
  *
+ * @param recalculates - What the recalculation declares it returns; the job it starts when omitted.
  * @returns The chunk.
  */
-function actionsChunk(): TmEntitiesChunk {
+function actionsChunk(recalculates: TmActionMetadata['result'] = 'job'): TmEntitiesChunk {
   const { chunk } = tmTestEntities();
   return {
     ...chunk,
@@ -352,8 +353,8 @@ function actionsChunk(): TmEntitiesChunk {
                 arguments: { type: 'object' },
                 fields: [{ name: 'message', labelKey: 'Invite_Message', labelFallback: 'Message', required: false, value: { type: 'string', nullable: true } }],
               }),
-              action('recalculate', { labelFallback: 'Recalculate' }),
-              action('run-now', { labelFallback: 'Run now', singleTarget: true }),
+              action('recalculate', { labelFallback: 'Recalculate', result: recalculates }),
+              action('run-now', { labelFallback: 'Run now', singleTarget: true, result: 'job' }),
             ],
           },
     ),
@@ -779,6 +780,20 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Recalculate'), 'polite');
     });
 
+    it("follow no job for one whose own result looks like a started job's, and announce it like any other", async () => {
+      const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
+      onTestFinished(() => announce.mockRestore());
+      const { api, page } = await openWithActions({ chunk: actionsChunk('own') });
+      const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted').mockReturnValue(undefined as never);
+      api.respond('customers/recalculate', { jobId: 12, resourceId: null });
+      await select(page, 0, 1);
+
+      await run(page, 'Recalculate');
+      await tmSettleUntil(() => document.querySelector('[data-tm-selection-count]') === null, 'the selection clears');
+      expect(announce).toHaveBeenCalledWith('Recalculate ran on 2 items.', 'polite');
+      expect(started).not.toHaveBeenCalled();
+    });
+
     it('count the rows kept after a warning, and place a row error against them', async () => {
       const announce = vi.spyOn(LiveAnnouncer.prototype, 'announce').mockResolvedValue(undefined);
       onTestFinished(() => announce.mockRestore());
@@ -841,7 +856,7 @@ describe("the search page's selection bar and bulk actions", () => {
     });
 
     it('disable each action whose grant is missing, saying which permission it needs', async () => {
-      const { page } = await open({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+      const { page } = await open({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       await select(page, 0);
       const menu = await page.openSelectionActions();
       expect(await menu.getDisabledReason('Deactivate')).toBeTruthy();
@@ -883,6 +898,53 @@ describe("the search page's selection bar and bulk actions", () => {
       expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
     });
 
+    it.each(['primary', 'menu'] as const)('run a declared %s action through the warnings too, with no rows and the confirmed keys', async (group) => {
+      const sends: { readonly ids: readonly unknown[]; readonly confirmations: readonly string[] }[] = [];
+      const recount: TmSearchPageActionDeclaration = {
+        id: 'acme.customer.recount',
+        labelKey: 'Acme_Recount',
+        group,
+        run: (search, ids, confirmations) => {
+          sends.push({ ids, confirmations });
+          if (confirmations.length === 0) {
+            return Promise.reject(warning('Acme_Customer_Open', [2]));
+          }
+          search.refresh();
+          return Promise.resolve();
+        },
+      };
+      const { api } = await open({ customer: { ...CUSTOMER, pageActions: [recount] }, labels: { en: { Acme_Recount: 'Recount' } } });
+
+      const ended = contexts().invoke('acme.customer.recount', {});
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      expect(document.querySelector('tm-error-dialog-content')).toBeNull();
+      // The action names no rows, so none can be left out of it.
+      const buttons = [...modals()[0]!.querySelectorAll('button')].map((button) => button.textContent?.trim());
+      expect(buttons).not.toContain('Continue without this one');
+      await choose('Continue');
+      expect(await ended).toEqual({ outcome: 'done' });
+      expect(sends).toEqual([
+        { ids: [], confirmations: [] },
+        { ids: [], confirmations: ['Acme_Customer_Open'] },
+      ]);
+      await tmSettleUntil(() => settled() && calls(api, 'customers/query').length === 2, 'the action refreshes the page');
+      expect(modals()).toHaveLength(0);
+    });
+
+    it('change nothing when the user declines the warning of a declared action not over the selection', async () => {
+      const recount: TmSearchPageActionDeclaration = { id: 'acme.customer.recount', labelKey: 'Acme_Recount', run: vi.fn(() => Promise.reject(warning('Acme_Customer_Open', [2]))) };
+      const { api } = await open({ customer: { ...CUSTOMER, pageActions: [recount] }, labels: { en: { Acme_Recount: 'Recount' } } });
+
+      const ended = contexts().invoke('acme.customer.recount', {});
+      await tmSettleUntil(() => modals().length === 1, 'the warning asks');
+      await choose('Cancel');
+      expect(await ended).toEqual({ outcome: 'cancelled' });
+      await tmSettle();
+      expect(modals()).toHaveLength(0);
+      expect(recount.run).toHaveBeenCalledTimes(1);
+      expect(calls(api, 'customers/query')).toHaveLength(1);
+    });
+
     it("hide a declared action over the selection while the grant it requires is missing", async () => {
       const declared = (id: string, labelKey: string, requires: readonly [string, string]): TmSearchPageActionDeclaration => ({
         id,
@@ -892,7 +954,7 @@ describe("the search page's selection bar and bulk actions", () => {
         run: () => Promise.resolve(),
       });
       const { page } = await open({
-        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] },
+        access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] },
         customer: { ...CUSTOMER, pageActions: [declared('acme.customer.flag', 'Acme_Flag', ['acme.Customer', 'Update']), declared('acme.customer.note', 'Acme_Note', ['acme.Customer', 'Read'])] },
         labels: { en: { Acme_Flag: 'Flag', Acme_Note: 'Note' } },
       });

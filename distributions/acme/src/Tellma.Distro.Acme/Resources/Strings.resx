@@ -130,7 +130,13 @@
     <value>Run review</value>
   </data>
   <data name="Acme_CreditReview_Reviewed" xml:space="preserve">
-    <value>{count, plural, one {# customer has a credit limit.} other {# customers have a credit limit.}}</value>
+    <value>{count, plural, =0 {No customer has used {threshold, number}% or more of their credit limit.} one {# customer has used {threshold, number}% or more of their credit limit.} other {# customers have used {threshold, number}% or more of their credit limit.}}</value>
+  </data>
+  <data name="Acme_CreditReview_Outstanding" xml:space="preserve">
+    <value>Outstanding</value>
+  </data>
+  <data name="Acme_CreditReview_Utilization" xml:space="preserve">
+    <value>Utilization</value>
   </data>
   <data name="Acme_CreditReview_Failed" xml:space="preserve">
     <value>Couldn't run the review.</value>
@@ -147,6 +153,9 @@
   </data>
   <data name="Acme_Report_CreditExposure_Customer" xml:space="preserve">
     <value>Customer</value>
+  </data>
+  <data name="Acme_Report_CreditExposure_MinimumUtilizationPercent" xml:space="preserve">
+    <value>Minimum utilization (%)</value>
   </data>
   <data name="Acme_Report_CreditExposure_CreditLimit" xml:space="preserve">
     <value>Credit limit</value>

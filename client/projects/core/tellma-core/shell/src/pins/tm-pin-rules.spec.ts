@@ -287,8 +287,8 @@ describe("the pinned bar's rules", () => {
       const access = {
         ...TM_T17_DOCS.me.access,
         securables: [
-          { resource: 'test.Center', action: 'Read', hasFilter: false },
-          { resource: 'acme.SalesInvoiceLine', action: 'Read', hasFilter: false },
+          { resource: 'test.Center', action: 'Read', hasFilter: false, hasDirectGrant: true },
+          { resource: 'acme.SalesInvoiceLine', action: 'Read', hasFilter: false, hasDirectGrant: true },
         ],
       };
       const me = { ...TM_T17_DOCS.me, access, preferences: { 'nav.pinned': JSON.stringify(stored) } };

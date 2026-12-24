@@ -92,7 +92,9 @@ namespace Tellma.Core.Abstractions.Validation
         ///     The path of a payload row at any depth, such as <c>[0].Lines[2]</c>, where the payload
         ///     placed it: a child row the preprocessing kept keeps its index in the payload even when
         ///     rows before it were dropped or collapsed, so an error recorded under it lands on the row
-        ///     the caller sent. Null for a row the payload does not hold.
+        ///     the caller sent. A child row the preprocessing added has an index past every row the
+        ///     caller sent in its collection, so no error under it lands on one of theirs. Null for a
+        ///     row the payload does not hold.
         /// </summary>
         /// <param name="row">The row, as the payload holds it after preprocessing.</param>
         /// <returns>The row's path, or null.</returns>

@@ -183,8 +183,6 @@ export class TmReportStudioHarness extends ComponentHarness {
   readonly #root = this.locatorForOptional(new HarnessPredicate(TmSelectHarness, { selector: '.tm-report-studio__root' }));
   /** The type's segmented control. */
   readonly #kind = this.locatorForOptional(new HarnessPredicate(TmSegmentedHarness, { selector: 'tm-studio-definition > tm-segmented' }));
-  /** The panel's panes. */
-  readonly #panel = this.locatorForOptional('.tm-report-studio__panel');
   /** The preview's toolbar buttons. */
   readonly #toolbar = this.locatorForAll('.tm-studio-preview__toolbar button');
   /** The preview's empty text. */
@@ -282,15 +280,6 @@ export class TmReportStudioHarness extends ComponentHarness {
       throw new Error(`The studio shows no ${column} column.`);
     }
     await button.click();
-  }
-
-  /**
-   * Whether the panel is inert, as for a report the user may not edit.
-   *
-   * @returns `true` when inert.
-   */
-  async isPanelInert(): Promise<boolean> {
-    return (await (await this.#panel())?.getProperty<boolean>('inert')) ?? false;
   }
 
   /**

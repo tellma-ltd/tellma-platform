@@ -288,6 +288,7 @@ export type TmDashboardPageView = 'editor' | 'empty' | 'grid' | 'loading';
 // @public
 export class TmDashboardSettingsHarness extends ComponentHarness {
     addParameter(): Promise<void>;
+    cancel(): Promise<void>;
     canRemoveAnyway(): Promise<boolean>;
     done(): Promise<void>;
     getBoundWarning(): Promise<string | null>;
@@ -1018,12 +1019,15 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
         readonly label: string;
         readonly disabled: boolean;
     }[]>;
+    getConfirmButton(): Promise<TmButtonHarness | null>;
+    getConfirmErrors(): Promise<string[]>;
     getDriftBanner(): Promise<string | null>;
     getErrorCells(): Promise<TmPermissionErrorCell[]>;
     getFilterEditor(): Promise<TmExpressionEditorHarness>;
     getFilterHint(): Promise<string>;
     getFilterPane(): Promise<TmGridEditorPopupHarness | null>;
     getGrid(): Promise<TmGridHarness>;
+    getReviewNotice(): Promise<string | null>;
     getRowCount(): Promise<number>;
     getStatus(row: number): Promise<string | null>;
     getWhoHasThis(row: number): Promise<{
@@ -1036,6 +1040,7 @@ export class TmPermissionsEditorHarness extends ComponentHarness {
     isStatusError(row: number): Promise<boolean>;
     openFilter(row: number, via?: 'enter' | 'f2'): Promise<TmGridEditorPopupHarness>;
     pick(row: number, column: 'action' | 'resource', label: string): Promise<void>;
+    reviewFilter(row: number): Promise<boolean>;
 }
 
 // @public
@@ -1197,7 +1202,6 @@ export class TmReportStudioHarness extends ComponentHarness {
     hasShare(): Promise<boolean>;
     static hostSelector: string;
     isCollapsed(column: TmReportStudioColumn): Promise<boolean>;
-    isPanelInert(): Promise<boolean>;
     isParameterTypePicked(name: string): Promise<boolean>;
     openAddTo(key: string): Promise<TmMenuHarness>;
     openProblems(): Promise<TmMenuHarness>;
@@ -1698,6 +1702,7 @@ export interface TmWarmTenantOptions {
 
 // @public
 export class TmWidgetDialogHarness extends ComponentHarness {
+    cancel(): Promise<void>;
     done(): Promise<void>;
     getErrors(): Promise<string[]>;
     getParameters(): Promise<string[]>;

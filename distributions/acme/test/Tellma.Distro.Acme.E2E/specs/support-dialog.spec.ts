@@ -48,9 +48,9 @@ test.describe('the support dialog', () => {
     page,
     lang,
   }) => {
-    // The fake goes in before the page loads, which reads no customers until Run review. Chromium can
+    // The fake goes in before the page loads, which runs no report until Run review. Chromium can
     // miss a read from a page that the fresh service worker claimed just before the route was added.
-    const stop = await fakeProblem(page, 'web/customers/query', {
+    const stop = await fakeProblem(page, 'web/acme-reports/credit-exposure', {
       status: 500,
       code: 'server.internal',
     });

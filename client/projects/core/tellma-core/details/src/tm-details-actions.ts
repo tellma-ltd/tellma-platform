@@ -58,6 +58,7 @@ import Trash from 'lucide/dist/esm/icons/trash.mjs';
 
 import type { TmDetailsActionHost } from './tm-details-action-run';
 import { TmDetailsController } from './tm-details-controller';
+import { tmPresentError } from './tm-details-present';
 import type { TmDetailsRecordState } from './tm-details-record';
 import { ɵTM_PAGE_ACTION_BAR_HOST } from './tm-page-action-bar-host';
 
@@ -624,8 +625,7 @@ export class TmDetailsActions implements OnInit {
       } catch (error) {
         controller.ɵbusy.set(false);
         controller.ɵwrote(error as TmApiError);
-        const { TmErrorPresenter } = await import('@tellma/core/errors');
-        void environment.get(TmErrorPresenter).present(error as TmApiError, { kind: 'action', entity: record.descriptor.name });
+        void tmPresentError(environment, error, { kind: 'action', entity: record.descriptor.name });
         return { outcome: 'failed', error };
       }
       // --- The host the run reads and drives: the app's injector, the record on screen, the busy state and the read ---

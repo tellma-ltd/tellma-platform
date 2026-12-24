@@ -453,7 +453,7 @@
           "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
-          "result": "own",
+          "result": "job",
           "arguments": {
             "type": "object",
             "properties": {
@@ -833,7 +833,7 @@
           "allowWhenReadOnly": true,
           "singleTarget": false,
           "supportsFilter": false,
-          "result": "own",
+          "result": "job",
           "arguments": {
             "type": "object",
             "properties": {
@@ -1309,7 +1309,7 @@
           "destructive": false,
           "singleTarget": false,
           "supportsFilter": false,
-          "result": "own",
+          "result": "job",
           "arguments": {
             "type": "object",
             "properties": {

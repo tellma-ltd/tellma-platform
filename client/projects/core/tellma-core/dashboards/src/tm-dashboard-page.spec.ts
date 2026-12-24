@@ -881,7 +881,7 @@ describe('the dashboard page', () => {
     const coded = (id: number, key: string, x: number): TmJsonObject => ({ ...widget(id, 0, x, 0), reportId: null, reportKey: key });
     await start({ widgets: [coded(41, 'acme-credit-exposure', 0), coded(42, 'acme-gone', 6)] }, undefined, {
       isSystem: false,
-      securables: [{ resource: 'core.Dashboard', action: 'Read', hasFilter: false }],
+      securables: [{ resource: 'core.Dashboard', action: 'Read', hasFilter: false, hasDirectGrant: true }],
     });
     await rig.router.navigateByUrl('/17/dashboards/3');
     await tmSettleUntil(() => document.querySelectorAll('tm-dashboard-tile tm-empty-state').length === 2, 'both tiles show their state');

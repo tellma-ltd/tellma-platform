@@ -386,6 +386,39 @@ Format, one entry per ruling:
 
 Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not block. Spec 0023 §4.1 says overlay counters grow, with a minimum width of 16 px. Spec 0028 §5.2 says the counter has a fixed box. PC-208 follows 0023 and lists this as a deviation. Ahmad decides which spec gives way.
 
+## D-605 — A lost script offline: quarantined, and two groups land on one CI run (2026-12-23)
+
+- CI 51299827490 (777de035, pc/PC-FB52) was red on one test alone: attention-warm.spec:55 [chromium, ubuntu], which passed on its retry. Cause, read from the page watch: three scripts the service worker answers failed with net::ERR_ABORTED within 12 ms of an offline launch, before any answer began, which is the Chromium bug of D-549. The bell's panel was among them, and Chromium keeps a failed module failed for the life of its document.
+- The recovery reload does not run offline, by D-549's own scope, and D-549 also refused a retry in the harness only. So the test is quarantined with its signature, like the others of the family, and joins GitHub #44, which lifts them once Playwright bundles Chromium 161. Nothing of the group's own changes is involved.
+- The quarantine goes on pc/PC-FB51, which already contains 777de035: PC-FB50, PC-FB52, PC-FB51, PC-FB53 and PC-FB55 land together on that branch's one CI run, instead of a run of their own for a one-line test change.
+- Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
+- `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
+
+## D-607 — The spec corrections start on the 23rd, beside the last batches (2026-12-23)
+
+- **PC-SPECS2** takes the open register rows, the sentences PC-FB56, PC-FB57 and PC-FB59 owe, and the 32 rules the spec round left without a figure or a name. It edits docs/ only, which no batch touches, so it runs while PC-FB58, PC-FB60 and PC-FB61 finish. What those three owe follows in a short pass after they land.
+- **PC-FB58's Review 1** found that Confirm could stamp a permission's stored pair while another pair was on screen. The request now carries the pair and the public switch the user read, and the server compares them.
+- **PC-F379** (a dashboard tile whose code is lost offers a Try again that cannot work) joins PC-FB60.
+- **Joining PC-FB56 and PC-FB57** broke the build of the client's tests: one made `hasDirectGrant` required, the other added a test without it. Neither batch's own run could show it. A joined tree gets a build of the tests before it is pushed for CI.
+
+## D-606 — A lost script inside a page recovers too, on the same integration (2026-12-23)
+
+- CI 51331440246 (3fd04404, pc/PC-FB51) was red on two things. web.json was not regenerated after PC-FB55 reworded two descriptions. warm-launch.spec:865 [chromium, ubuntu] lost a script behind the studio's Definition panel (D-549's bug), and passed on its retry.
+- D-549's recovery covered routes, pages and views with an error block. A `@defer` block without one stays empty for the life of the document, and Angular only tells the error handler (NG0750). That is a defect, so it is fixed rather than quarantined: the app's error handler asks for the same recovery under the same guards (PC-F378). It stays within D-549's scope: online, once, and nothing unsaved.
+- A failed `import()` whose caller hears of it stays with its caller, since a preload must stay quiet. PC-F366 covers the shell panels that open on a press, and an error view for the studio's panels when the recovery is refused.
+- The twelve local failures of keyboard-insert and search-page were load: one after another with two workers, this tree passed 16 of 16 and the tree before it 15 of 16. From now on local browser runs use two workers while four agents work.
+
+
+## D-604 — Integration order and reviewers in the window (2026-12-22)
+
+- **PC-FB50, PC-FB52 and PC-F351 integrate without PC-FB53.** D-603 lets batches that are ready together share a run. PC-FB53 needed a second review, hours
+  more, while `platform-core` was red on PC-F351. PC-FB53, PC-FB55 and PC-FB51 share the next run.
+- **A slot is reused while its branch's CI runs.** The next batch starts from the integration head, and the landing commit, which touches plans/ only, is made
+  elsewhere. A red run is fixed on the branch before the landing, and the batch above it merges the fix.
+- **PC-FB51's Review 1 ran on `fable`,** as PROCESS §3 has for the second review of the security-bound identity checkpoints. It is the batch's one review unless
+  it escalates.
+- **#148, item 1, was left "to decide":** Cancel during an upload asks before it discards a picked image, as the issue suggests. Told to Ahmad on the 22nd; his to change.
+
 ## D-603 — The window runs to midnight of 2026-12-24; small fixes share a CI run (2026-12-22)
 
 Ahmad, 2026-12-22, about 10:55, verbatim: "The deadline is extended until midnight of Dec 24. Pick up whatever work you can complete by then. Batch the

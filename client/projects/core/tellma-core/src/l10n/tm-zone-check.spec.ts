@@ -33,7 +33,9 @@ import { TmZoneCheck } from './tm-zone-check';
 
 // The device-zone check over the test app: tenant 17 shows times in
 // Asia/Riyadh (+3), the browser's zone is scripted, and so are the page's
-// visibility, the input-idle moment and the server's answers. Each step of
+// visibility, the input-idle moment, which takes the two seconds it stands
+// for off the page's clock unless a test says otherwise, and the server's
+// answers. Each step of
 // the check, the automatic update with its failures, and the prompt, which
 // one tab of the user's asks once.
 
@@ -61,6 +63,12 @@ let idleGate: Promise<void> = Promise.resolve();
 
 /** How many times a check has waited for the input-idle moment. */
 let idleWaits = 0;
+
+/** How far the page's monotonic clock is ahead of the real one, in milliseconds. */
+let ahead = 0;
+
+/** Whether an input-idle moment takes its two seconds off the page's clock; a user idle for long takes none. */
+let idleTakes = true;
 
 /** The browser behind the app: the real page's events, with the visibility scripted. */
 function host(): TmApiHost {
@@ -140,6 +148,7 @@ async function setUp(options: TmZoneRigOptions = {}): Promise<TmZoneRig> {
         useValue: {
           whenIdle: () => {
             idleWaits++;
+            ahead += idleTakes ? 2000 : 0;
             return idleGate;
           },
         },
@@ -257,6 +266,10 @@ describe('TmZoneCheck', () => {
     visible = true;
     idleGate = Promise.resolve();
     idleWaits = 0;
+    ahead = 0;
+    idleTakes = true;
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
     // The browser reports the scripted zone wherever it would report its own.
     const real = Intl.DateTimeFormat.prototype.resolvedOptions;
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
@@ -588,6 +601,84 @@ describe('TmZoneCheck', () => {
       expect(prompt()).toBeNull();
       page.close();
       await tmSettleUntil(() => prompt() !== null);
+    });
+
+    describe('on a return to the tab', () => {
+      /** Starts the app with no change to handle, and leaves the tab alone for a minute; the device then moves and the user comes back. */
+      async function comeBack(): Promise<TmZoneRig> {
+        const rig = await setUp({ seen: 'Europe/London' });
+        await startup(rig);
+        await setSeen(rig, 'Asia/Riyadh');
+        idleTakes = false;
+        ahead += 60_000;
+        show();
+        return rig;
+      }
+
+      /** The tab comes into view. */
+      function show(): void {
+        visible = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+
+      /** Lets real time pass. */
+      const pass = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+      it('asks two seconds after the return, however long nobody touched the page before it', async () => {
+        const since = Date.now();
+        await comeBack();
+        await tmSettleUntil(() => prompt() !== null, 'the prompt opens');
+        expect(Date.now() - since).toBeGreaterThanOrEqual(1990);
+      });
+
+      it('waits for the user again when input comes in those two seconds', async () => {
+        await comeBack();
+        await tmSettleUntil(() => idleWaits === 1, 'the wait starts');
+        let idle!: () => void;
+        idleGate = new Promise((resolve) => (idle = resolve));
+        await tmSettleUntil(() => idleWaits === 2, 'the two seconds pass');
+        await tmSettle();
+        expect(prompt()).toBeNull();
+        idle();
+        await tmSettleUntil(() => prompt() !== null, 'the prompt opens');
+      });
+
+      it('starts the two seconds again when the tab hides and shows, and asks nothing while it is hidden', async () => {
+        await comeBack();
+        await tmSettleUntil(() => idleWaits === 1, 'the wait starts');
+        await pass(1200);
+        visible = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        const since = Date.now();
+        show();
+        await tmSettleUntil(() => prompt() !== null, 'the prompt opens');
+        expect(Date.now() - since).toBeGreaterThanOrEqual(1990);
+      });
+
+      it('asks nothing in a tab hidden during the wait, until it is shown again', async () => {
+        const rig = await comeBack();
+        await tmSettleUntil(() => idleWaits === 1, 'the wait starts');
+        visible = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await pass(2300);
+        await tmSettle();
+        expect(prompt()).toBeNull();
+        expect(seen(rig)).toBe('Asia/Riyadh');
+        show();
+        await tmSettleUntil(() => prompt() !== null, 'the prompt opens');
+      });
+
+      it('waits for a dialog opened in those two seconds to close', async () => {
+        await comeBack();
+        await tmSettleUntil(() => idleWaits === 1, 'the wait starts');
+        const page: TmModalRef = TestBed.inject(TmModal).open(TmSpecDialog, { title: 'A page dialog' });
+        // A timer may fire a little early by the clock the wait reads, which then takes one more round.
+        await tmSettleUntil(() => idleWaits >= 2, 'the two seconds pass');
+        await tmSettle();
+        expect(prompt()).toBeNull();
+        page.close();
+        await tmSettleUntil(() => prompt() !== null, 'the prompt opens');
+      });
     });
 
     it('asks nothing when the change is handled while it waits, as in another tab', async () => {

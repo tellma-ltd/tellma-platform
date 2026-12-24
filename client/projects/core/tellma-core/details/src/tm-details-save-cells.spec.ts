@@ -516,6 +516,22 @@ describe("the details save flow over a child grid's cells", () => {
     expect([details().dirty(), TestBed.inject(TmDrafts).load(key)]).toEqual([false, undefined]);
   });
 
+  it('counts held text and a picked file that still uploads apart: the record stays dirty until both are gone, and only the text keeps a draft', async () => {
+    const grid = await editContacts();
+    const { record } = TmTestCellsLayout.latest!;
+    const key = record.source.draftKey()!;
+    const draft = (): TmJson | undefined => TestBed.inject(TmDrafts).load(key);
+    await type(grid, 1, 1, 'abc');
+    await tmSettleUntil(() => draft() !== undefined, 'the draft is written');
+    void record.uploads.start('imageId', () => new Promise<TmBlobDescriptor>(() => undefined)).catch(() => undefined);
+    // The text goes while the file still uploads: its draft goes too, though the record is still dirty.
+    collection().reset!();
+    await tmSettle();
+    expect([details().dirty(), draft()]).toEqual([true, undefined]);
+    record.uploads.cancel('imageId');
+    expect(details().dirty()).toBe(false);
+  });
+
   it('a grid the layout removes and shows again leaves the base value in the cell whose text went with it', async () => {
     const grid = await editContacts();
     await type(grid, 0, 1, 'abc');

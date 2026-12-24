@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { DOCUMENT } from '@angular/common';
-import { untracked, type Injector } from '@angular/core';
+import { DestroyRef, untracked, type Injector } from '@angular/core';
 import { Router } from '@angular/router';
 import {
   TmDisplayNames,
@@ -238,7 +238,8 @@ export function ɵtmReportDrillRowMembers(
  */
 export function ɵtmReportDrillRow(host: TmReportHost, injector: Injector, row: readonly TmJson[] | null, newTab: boolean): void {
   const result = untracked(host.result);
-  if (result === undefined) {
+  // The user may have left while this code loaded, and a drill would then take them off the page they went to.
+  if (result === undefined || injector.get(DestroyRef).destroyed) {
     return;
   }
   const format = injector.get(ɵTmReportFormat);

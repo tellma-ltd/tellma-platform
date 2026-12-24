@@ -447,7 +447,7 @@ than `MaxIds` ids.
 | `Export` | the query returns `≤ MaxSynchronousExportRows` rows | above the cap: `LimitExceededException("Excel.Export.RowLimitExceeded", rows, cap)` (413) — the export **fails**, never truncates; the message and `arguments.remedy` name `export/start`, which runs the same request in the background (§4.2) |
 | `ExportForImport` | the same, counting parent rows; each sheet is additionally capped by `MaxExportRows` | the same; the message and `arguments.remedy` name `export-for-import/start`. A child sheet above its cap names no remedy, because its cap is the same on both routes |
 | `export/start`, `export-for-import/start` | never | the job fails a sheet above `MaxExportRows` (§4.2, §12.3) |
-| `Import` | `TotalRows ≤ MaxSynchronousImportRows` (summed over every mapped sheet), the file fits one save (parent rows within the parent ceiling, `TotalRows ≤ MaxRowsPerSave`), the file `≤ MaxSynchronousImportFileBytes` and its parts' uncompressed sum (§7.2) `≤ MaxSynchronousImportUncompressedBytes` | above any limit: `ImportException` with one error `Excel.Import.TooLargeForSynchronous` (arguments `rows`, `maxRows` — the row limit crossed — and `bytes`, `maxBytes` — the byte limit crossed, compressed or uncompressed), whose message says that a background import can take the file, or that it must be split, and names no route. The dialog then sends the same mapping, options and confirmations to `import/start` with `atomic: true`, when the entity's `Save` is not sensitive and the plan allows an atomic run (spec 0030 §13.3) |
+| `Import` | `TotalRows ≤ MaxSynchronousImportRows` (summed over every mapped sheet), the file fits one save (parent rows within the parent ceiling, `TotalRows ≤ MaxRowsPerSave`), the file `≤ MaxSynchronousImportFileBytes` and its parts' uncompressed sum (§7.2) `≤ MaxSynchronousImportUncompressedBytes` | above any limit: `ImportException` with one error `Excel.Import.TooLargeForSynchronous` (arguments `rows`, `maxRows` — the row limit crossed — and `bytes`, `maxBytes` — the byte limit crossed, compressed or uncompressed; and `atomicAllowed`, whether an atomic background import of the rows counted is allowed, absent when the file was refused before its rows were counted), whose message says that a background import can take the file, or that it must be split when the import needs a recent sign-in, and names no route. Spec 0030 §13.3 states what the dialog does then |
 | `import/start` | never | `Atomic = true` above `MaxAtomicImportRows`, parent rows above the parent ceiling or above the stack's `MaxRowsPerSave` fails the job in pass 1 with `Excel.Import.TooLargeForAtomic` (§12.4) |
 
 An export `/start` request enqueues its job alone; `import/start` inserts the `Import` row (§12.1)
@@ -610,7 +610,10 @@ or the English one where the Arabic name is blank.
 // Tellma.Core.Abstractions.Excel
 public sealed record ExcelQuery(
     string RootEntity, IReadOnlyList<string> SelectPaths, string? OrderBy, KeySetRestriction? Restriction,
-    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents);
+    IReadOnlyList<object>? RestrictionValues, int? Take, int? CountCap, IReadOnlyList<ExcelQuery>? Dependents)
+{
+    public ReferenceMetadata? OpenLookup { get; init; }                 // the [OpenLookup] reference whose values this looks up (§10.1)
+}
 
 public sealed record ExcelPage(
     IReadOnlyList<IReadOnlyList<object?>> Rows, IReadOnlyList<ExcelPage> Dependents, int? Count);
@@ -1122,6 +1125,10 @@ into one whose languages are `en, ar`; the plan reports the resolved slot (§8.3
 - **No language.** A column that names a slot with no language beside it (`Name2`) maps to that
   slot, subject to spec 0015's `Import.LanguageNotConfigured` when the slot is gated off. The
   group's name alone (`Name`) maps to slot 1.
+- **A display export's text belongs to no slot.** Its `Name` column holds what its reader saw (§5.3), so in
+  a workbook whose manifest says `Display` a column that resolves to a group's own name, on the entity or on
+  a reference, is server-owned (§8.1). A retyped header or a renamed sheet changes nothing. An override that
+  names a slot still maps it.
 
 ### 8.3 Column and collection paths
 
@@ -1272,7 +1279,8 @@ one round trip through `ReadAsync` over `EntityService.ExcelRowSource(ExportSour
 whose `RootEntity` is a lookup target on that entity under the caller's `Read` decision for its
 resource — `Denied` yields no rows, so an unreadable reference resolves as not found. A target
 nobody guards follows spec 0015 §7.4's rule: the target's own `Read` decision, or its owner's, opens
-the lookup; else a declaration scoped to the referring property; else it is denied. The compiled
+the lookup; else `[OpenLookup]` on the referring property, which the query carries as `OpenLookup`; else it
+is denied. Values of an open and of a closed property are never looked up together. The compiled
 shape of one query, illustratively (the row source binds the TVP as `@tb{b}_t{i}` and names it as
 the restriction's `TableSource`):
 
@@ -1539,15 +1547,20 @@ An export job starts with no row; an import job is enqueued in the transaction t
 
 **A run that would need step-up is refused first.** A background run has no sign-in to step up
 (spec 0020 §3.5). So before anything is written or enqueued, each `/start` route refuses work that
-reads or writes a sensitive pair (spec 0014 §4.3), with a message saying that the operation requires
-interactive authentication:
+reads or writes a sensitive pair (spec 0014 §4.3), whatever the caller's own sign-in. The refusal is a
+422 with the code `Jobs.InteractiveRequired`, or `individual-required` for a service account, which
+can never sign in (spec 0020 §3.5):
 
 - `import/start`, when the stack's `Save` is sensitive, or its `Read` is and the mode updates rows;
-- an export route, when the root's `Read` is sensitive, or a selected path reads a sensitive entity
-  beyond its related projection.
+- an export route, when the root's `Read` is sensitive, or the export reads a sensitive entity beyond
+  its related projection.
 
-The synchronous import or export of the same data runs, with step-up. The checks at run time stay,
-for a pair that becomes sensitive while the job waits.
+The synchronous import or export of the same data runs, with step-up.
+
+**What only the run finds.** An `Insert` file may name a stored row, whose lookup needs a `Read` that
+is sensitive. Only the job reads the file, so it checks this after pass 1 and before it saves a chunk
+(§12.4), and records `Jobs.InteractiveRequired` in its outcome. The checks at run time also stay for a
+pair that becomes sensitive while the job waits.
 
 **Export routes.** `export/start`, `export-for-import/start` and a child surface's `export/start`
 enqueue one `core.export` job through `IJobQueue.EnqueueAsync`, with no entity. The job request
@@ -1710,8 +1723,9 @@ only the `Import` row's completion write is enlisted (§12.6). Two passes over t
    rows or the stack's `MaxRowsPerSave` rows is `Excel.Import.TooLargeForAtomic` (`rows`,
    `maxRows`): the `/start` path reads no file, so these ceilings are checked here. When the item
    carries a checkpoint (§12.5), a session `OrderHash` that differs from the checkpoint's is
-   `Excel.Import.ResumeMismatch` (`expected`, `actual`). Any error completes the item with the
-   outcome of §12.6 before this attempt commits anything.
+   `Excel.Import.ResumeMismatch` (`expected`, `actual`). The handler then checks the reads that the
+   chunks still to save will ask for, and a sensitive one is `Jobs.InteractiveRequired` (§12.2). Any
+   error completes the item with the outcome of §12.6 before this attempt commits anything.
 2. **Pass 2:** from the checkpoint's `NextRow` (0 on a first run), parent rows in topological order
    are processed in chunks of `ImportChunkRows` (default 10,000 parent rows with every descendant
    row). A chunk is closed early when it would otherwise exceed the parent ceiling (§2.3) or the
@@ -2265,7 +2279,7 @@ All codes are constants on `ExcelErrorCodes`; coordinates are as listed (`—` =
 | `Excel.Export.InvalidQuery` | — / — / — | the first diagnostic's `code`, `location` and arguments, and its message as `detail` | the query no longer compiles |
 | `Excel.Export.LimitExceeded` | — / — / — | `limit`, `actual`, `maximum` | a ceiling that has no message of its own |
 | `Excel.Export.ReportNotFound` | — / — / — | — | the exported report was deleted, or the requester can no longer see it |
-| `Excel.Import.TooLargeForSynchronous` | — / — / — | `rows`, `maxRows`, `bytes`, `maxBytes` | a synchronous request above its limits (§2.3) |
+| `Excel.Import.TooLargeForSynchronous` | — / — / — | `rows`, `maxRows`, `bytes`, `maxBytes`, `atomicAllowed`? (absent when the rows were not counted) | a synchronous request above its limits (§2.3) |
 | `Excel.Import.TooLargeForAtomic` | — / — / — | `rows`, `maxRows` | an `Atomic` background import above `MaxAtomicImportRows`, the parent ceiling (§2.3) or the stack's `MaxRowsPerSave`, found in pass 1 (§12.4); the job's outcome carries it as its one error |
 | `Excel.Import.PackageTooLarge` | — / — / — | `bytes`, `max` | §7.2 |
 | `Excel.Import.TooManySharedStrings` | — / — / — | `entries`, `max` | the shared-string part holds more than `MaxSharedStringEntries` entries (§7.3) |
@@ -2300,6 +2314,7 @@ All codes are constants on `ExcelErrorCodes`; coordinates are as listed (`—` =
 | `Excel.Import.Forbidden` | — / — / — | `resource`, `action`, `reason`, `path`?, `resourceLabel`, `actionLabel` | the initiator's save was refused when a chunk ran (§12.6) |
 | `Excel.Import.StepUpRequired` | — / — / — | — | the save became sensitive while the job waited (§12.2) |
 | `Excel.Import.IndividualRequired` | — / — / — | — | only a person may make the save, and the import runs as a service account |
+| `Jobs.InteractiveRequired` (spec 0020 §3.5) | — / — / — | `resource`, `action` | the file names a stored row under a sensitive `Read`, found before the first chunk (§12.2) |
 | `Excel.Import.Refused` | — / — / — | the refusal's own | the resource no longer accepts the import's request |
 | `Excel.Import.Failed` | — / — / — | — | the `JobError.Code` of a failed background import (§12.6); `Imports.ErrorCount` carries the total |
 | `Imports.JobActive` | — / — / — | — | deleting an `Import` row whose job is `Pending`, `Running`, `Held` or `PendingConfirmation` (§12.1) |

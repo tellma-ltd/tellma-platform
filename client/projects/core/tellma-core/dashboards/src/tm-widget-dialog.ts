@@ -31,6 +31,7 @@ import {
 } from '@tellma/core';
 import type { TmDetailsContext } from '@tellma/core/details';
 import { TmReportParameterField } from '@tellma/core/reports';
+import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmFormField } from '@tellma/core-ui/form-field';
 import { TmInput } from '@tellma/core-ui/input';
@@ -48,8 +49,9 @@ import { ɵtmRefusedSource } from './tm-widget-report';
 
 // A widget's dialog (spec 0035 §13.4), a chunk of its own the editor opens
 // in a modal. It edits the widget's row in the working copy as the user
-// types, so its controls show the Save's errors and Cancel undoes it with
-// the rest: the title and description per content slot, the refresh
+// types, so its controls show the Save's errors; the editor puts the copy
+// back when anything but Done closes it. It holds
+// the title and description per content slot, the refresh
 // interval, a type's own settings editor, and, for a report widget, where
 // each of the report's parameters takes its value from: the dashboard
 // parameter of the same key, another dashboard parameter, a fixed value, or
@@ -96,6 +98,16 @@ interface TmBindingRow {
 }
 
 /**
+ * A JSON object, as it is.
+ *
+ * @param value - The value.
+ * @returns The object; `null` for any other value.
+ */
+function objectOf(value: unknown): TmJsonObject | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as TmJsonObject) : null;
+}
+
+/**
  * The value of a key in a record, ignoring the key's case.
  *
  * @param record - The record.
@@ -129,7 +141,7 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
     }
 
     <!-- Refresh: the dashboard's interval, or the widget's own -->
-    <div class="tm-widget-dialog__refresh" [attr.data-field]="'refreshMinutes'">
+    <div class="tm-widget-dialog__refresh" data-field="refreshMinutes">
       <tm-segmented [ariaLabel]="text('widget.refresh')" [value]="ownInterval() ? 'every' : 'default'" (valueChange)="interval($event)">
         <tm-segment value="default" [label]="dashboardDefault()" />
         <tm-segment value="every" [label]="text('widget.every')" />
@@ -143,7 +155,7 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
 
     <!-- The type's own settings, which write the widget's settings -->
     @if (settingsEditor(); as editor) {
-      <div class="tm-widget-dialog__settings" [attr.data-field]="'settingsJson'">
+      <div class="tm-widget-dialog__settings" data-field="settingsJson">
         <ng-container *ngComponentOutlet="editor; inputs: editorInputs()" />
       </div>
     }
@@ -154,18 +166,18 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
 
     <!-- A report widget's parameters: where each takes its value from, with a Save's error on the row it names -->
     @if (bindings().length > 0) {
-      <fieldset class="tm-widget-dialog__parameters" [attr.data-field]="'settingsJson'">
+      <fieldset class="tm-widget-dialog__parameters" data-field="settingsJson">
         <legend>{{ text('widget.parameters') }}</legend>
         @for (row of bindings(); track row.parameter.key) {
           <div class="tm-widget-dialog__binding" [attr.data-parameter]="row.parameter.key">
             <tm-form-field [label]="row.label" [error]="row.error ?? ''">
-              <tm-select [value]="row.source" (selectionChange)="choose(row, $event)" [invalid]="row.error !== null" [aria-label]="row.label">
+              <tm-select [value]="row.source" (selectionChange)="choose(row, $event)" [invalid]="row.error !== null">
                 @if (row.same) {
-                  <tm-option value="same" [label]="text('widget.same', { label: labelOf(row.same) })">{{ text('widget.same', { label: labelOf(row.same) }) }}</tm-option>
+                  <tm-option value="same" [label]="text('widget.same', { label: labelOf(row.same) })" />
                 }
-                <tm-option value="parameter" [label]="text('widget.parameter')">{{ text('widget.parameter') }}</tm-option>
-                <tm-option value="fixed" [label]="text('widget.fixed')">{{ text('widget.fixed') }}</tm-option>
-                <tm-option value="default" [label]="text('widget.reportDefault')">{{ text('widget.reportDefault') }}</tm-option>
+                <tm-option value="parameter" [label]="text('widget.parameter')" />
+                <tm-option value="fixed" [label]="text('widget.fixed')" />
+                <tm-option value="default" [label]="text('widget.reportDefault')" />
               </tm-select>
             </tm-form-field>
             @if (row.source === 'parameter') {
@@ -173,9 +185,9 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
                 <p class="tm-widget-dialog__note">{{ text('widget.noParameter', { label: row.label }) }}</p>
               } @else {
                 <tm-form-field [label]="text('widget.which', { label: row.label })">
-                  <tm-select [value]="row.named ?? undefined" (selectionChange)="bind(row.parameter.key, { parameter: $event })" [aria-label]="text('widget.which', { label: row.label })">
+                  <tm-select [value]="row.named ?? undefined" (selectionChange)="bind(row.parameter.key, { parameter: $event })">
                     @for (parameter of declared(); track parameter.key) {
-                      <tm-option [value]="parameter.key" [label]="labelOf(parameter)">{{ labelOf(parameter) }}</tm-option>
+                      <tm-option [value]="parameter.key" [label]="labelOf(parameter)" />
                     }
                   </tm-select>
                 </tm-form-field>
@@ -188,13 +200,15 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
       </fieldset>
     }
 
-    <!-- The edits land as they are made; Done closes -->
+    <!-- The edits land as they are made; Done keeps them, and any other way out puts back what they changed -->
     <div tmModalFooter>
-      <button tmButton type="button" variant="primary" (click)="ref.close()">{{ text('done') }}</button>
+      <button tmButton type="button" (click)="ref.close()">{{ cancel() }}</button>
+      <button tmButton type="button" variant="primary" (click)="ref.close(true)">{{ text('done') }}</button>
     </div>
   `,
   styles: `
-    .tm-widget-dialog {
+    .tm-widget-dialog,
+    .tm-widget-dialog__parameters {
       display: flex;
       flex-direction: column;
       gap: var(--space-3);
@@ -207,9 +221,6 @@ function spelled(record: Readonly<Record<string, unknown>>, key: string): string
       gap: var(--space-2);
     }
     .tm-widget-dialog__parameters {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-3);
       margin: 0;
       padding: 0;
       border: none;
@@ -238,11 +249,17 @@ export class ɵTmWidgetDialog {
   readonly #element: HTMLElement = inject(ElementRef).nativeElement;
   readonly #data = inject<TmWidgetDialogData>(TM_MODAL_DATA);
 
-  /** The modal, which Done closes. */
-  protected readonly ref = inject(TmModalRef);
+  /** The modal, which Done closes with `true`. */
+  protected readonly ref = inject<TmModalRef<boolean>>(TmModalRef);
+
+  /** Cancel's label. */
+  protected readonly cancel = inject(TM_UI_TRANSLATE)('confirm.cancel');
 
   /** The record's context. */
   readonly #details = this.#data.details;
+
+  /** Whether the widget takes the settings editor's writes: until the dialog closes other than by its Done, which puts its edits back. */
+  #live = true;
 
   /** The widget's row in the working copy. */
   readonly #row: Signal<TmJsonObject> = computed(() => {
@@ -290,8 +307,7 @@ export class ɵTmWidgetDialog {
   readonly #settings: Signal<TmJsonObject | null> = computed(() => {
     const json = this.#row()['settingsJson'];
     try {
-      const parsed = typeof json === 'string' ? (JSON.parse(json) as TmJson) : null;
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as TmJsonObject) : null;
+      return typeof json === 'string' ? objectOf(JSON.parse(json)) : null;
     } catch {
       return null;
     }
@@ -302,7 +318,11 @@ export class ɵTmWidgetDialog {
     () =>
       ({
         settings: this.#settings(),
-        change: (settings: TmJson | null) => this.#writeSettings(() => settings),
+        change: (settings: TmJson | null) => {
+          if (this.#live) {
+            this.#writeSettings(() => settings);
+          }
+        },
       }) satisfies TmWidgetSettingsEditorInputs,
   );
 
@@ -323,8 +343,7 @@ export class ɵTmWidgetDialog {
   /** Each report parameter's row. */
   protected readonly bindings: Signal<readonly TmBindingRow[]> = computed(() => {
     const declared = this.declared();
-    const raw = this.#settings()?.['bindings'];
-    const bindings = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Readonly<Record<string, Readonly<Record<string, TmJson>> | null>>;
+    const bindings = (objectOf(this.#settings()?.['bindings']) ?? {}) as Readonly<Record<string, Readonly<Record<string, TmJson>> | null>>;
     const parameters = this.#data.report?.parameters ?? [];
     const stored = 'id' in (this.#data.report?.ref ?? {});
     const sources = new Map(ɵtmWidgetSources(parameters, this.#settings(), declared));
@@ -334,16 +353,9 @@ export class ɵTmWidgetDialog {
       const name = spelled(bindings, parameter.key);
       const binding = name === undefined ? null : bindings[name];
       const same = declared.find((candidate) => candidate.key.toLowerCase() === parameter.key.toLowerCase());
-      const source: TmSource =
-        binding?.['unbound'] === true
-          ? 'default'
-          : binding !== null && binding !== undefined && 'value' in binding
-            ? 'fixed'
-            : typeof binding?.['parameter'] === 'string'
-              ? 'parameter'
-              : same === undefined
-                ? 'default'
-                : 'same';
+      const named = typeof binding?.['parameter'] === 'string' ? binding['parameter'] : null;
+      const value = binding?.['value'];
+      const source: TmSource = binding?.['unbound'] === true ? 'default' : value !== undefined ? 'fixed' : named !== null ? 'parameter' : same === undefined ? 'default' : 'same';
       const needsValue = parameter.required === true && parameter.default === undefined && parameter.hasDefault !== true;
       const label = this.labelOf(parameter);
       // The Save's own error first; else the server's rule: a stored report's fixed value must not be
@@ -361,8 +373,8 @@ export class ɵTmWidgetDialog {
         label,
         source,
         same,
-        named: typeof binding?.['parameter'] === 'string' ? binding['parameter'] : null,
-        value: binding !== null && binding !== undefined && 'value' in binding ? binding['value'] : undefined,
+        named,
+        value,
         needsValue,
         error: saved ?? (rule === null ? null : this.text(rule, { label })),
       };
@@ -371,6 +383,7 @@ export class ɵTmWidgetDialog {
 
   /** Loads the type's settings editor, and focuses the control an error points at. */
   constructor() {
+    void this.ref.closed.then((result) => (this.#live = result.via === 'api' && result.value === true));
     const load = this.#data.settingsEditor;
     if (load !== undefined) {
       void load().then(
@@ -489,8 +502,7 @@ export class ɵTmWidgetDialog {
    */
   protected bind(key: string, binding: TmJsonObject | null): void {
     this.#writeSettings((settings) => {
-      const raw = settings?.['bindings'];
-      const bindings: Record<string, TmJson> = { ...(raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as TmJsonObject) : {}) };
+      const bindings: Record<string, TmJson> = { ...objectOf(settings?.['bindings']) };
       const name = spelled(bindings, key);
       if (name !== undefined) {
         delete bindings[name];
@@ -498,7 +510,7 @@ export class ɵTmWidgetDialog {
       if (binding !== null) {
         bindings[key] = binding;
       }
-      const next: Record<string, TmJson> = { ...(settings ?? {}) };
+      const next: Record<string, TmJson> = { ...settings };
       if (Object.keys(bindings).length > 0) {
         next['bindings'] = bindings;
       } else {

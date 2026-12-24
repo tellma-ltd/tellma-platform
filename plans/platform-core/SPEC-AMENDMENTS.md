@@ -382,64 +382,120 @@ To edit in docs/specs/ once the code named here has landed. Each is open until t
 
 From PC-ML01 (stages 2 and 3):
 
-- [ ] 0010 F.24: a localized field inside `LanguageNeutral` is `QX3008`, argument `name` (the dotted path); the builder method is `EntityBuilder.Localized(name, slots...)`; `ValidationOptions.LanguageNeutral` refuses such a text at save time, with the span; a key-set restriction over a localized field is a caller error.
-- [ ] 0014 §3.7 rule 6: `slots` is one text separated by commas, and its paths are qualified (`Manager.Name1, Manager.Name2`).
-- [ ] 0016 §3.1: the 400 for a group's name in a body carries `reason = "localized-member"` and `path`.
-- [ ] 0016 §7.2, the example: the `property` argument is `Name`, not `Name1` (ruling R1-C1).
-- [ ] 0012 §3.2: `[DisplayNameSource]` naming one slot is refused at startup.
-- [ ] 0015 §4.2 and §5.4: `GetByParentIds` returns a `RowPage` (the rows plus `localized`), not a bare `QueryRowSet`.
-- [ ] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
-- [ ] 0033 (every other example) and 0034: the same `formatVersion: 2`.
-- [ ] 0033 §9.1 and 0034: `Localized` is also true when a list or a summary is ordered on the server by a text or navigation term with more than one admitted slot, the default order included; the client then reads again from the first page. A pivot sorts itself (S3-2).
-- [ ] 0018 §4.3: a role's members, listed by name, are read again after a language switch (S3-3, S4-2).
-- [ ] 0014 §5.2: a page's `localized` counts every clause of the query, the default order, a named filter and a service's search included; an access filter can't set it (S3-5).
-- [ ] 0019 §8.2: in a display export any column that resolves to a multilingual field's own name is server-owned, whatever its header or sheet is called now; an override that names a slot still maps it (S3-1, S4-1).
-- [ ] 0010 F.24: `CompiledQuery.ContainsLocalized`, beside `ValidatedExpression.ContainsLocalized`: whether any clause of the query reads a localized field.
-- [ ] 0033 §9.1 and 0034: the rule above holds for a chart too.
-- [ ] 0033 or 0034: a coded report whose own component fetches its data reads it again on a language switch by itself; the host does not do it.
+- [x] 0010 F.24: a localized field inside `LanguageNeutral` is `QX3008`, argument `name` (the dotted path); the builder method is `EntityBuilder.Localized(name, slots...)`; `ValidationOptions.LanguageNeutral` refuses such a text at save time, with the span; a key-set restriction over a localized field is a caller error.
+- [x] 0014 §3.7 rule 6: `slots` is one text separated by commas, and its paths are qualified (`Manager.Name1, Manager.Name2`).
+- [x] 0016 §3.1: the 400 for a group's name in a body carries `reason = "localized-member"` and `path`.
+- [x] 0016 §7.2, the example: the `property` argument is `Name`, not `Name1` (ruling R1-C1).
+- [x] 0012 §3.2: `[DisplayNameSource]` naming one slot is refused at startup.
+- [x] 0015 §4.2 and §5.4: `GetByParentIds` returns a `RowPage` (the rows plus `localized`), not a bare `QueryRowSet`.
+- [x] 0033 §3.1: the example shows `formatVersion: 1` beside `label1`; the document is version 2 (S2-2).
+- [x] 0033 (every other example) and 0034: the same `formatVersion: 2`.
+- [x] 0033 §9.1 and 0034: `Localized` is also true when a list or a summary is ordered on the server by a text or navigation term with more than one admitted slot, the default order included; the client then reads again from the first page. A pivot sorts itself (S3-2).
+- [x] 0018 §4.3: a role's members, listed by name, are read again after a language switch (S3-3, S4-2).
+- [x] 0014 §5.2: a page's `localized` counts every clause of the query, the default order, a named filter and a service's search included; an access filter can't set it (S3-5).
+- [x] 0019 §8.2: in a display export any column that resolves to a multilingual field's own name is server-owned, whatever its header or sheet is called now; an override that names a slot still maps it (S3-1, S4-1).
+- [x] 0010 F.24: `CompiledQuery.ContainsLocalized`, beside `ValidatedExpression.ContainsLocalized`: whether any clause of the query reads a localized field.
+- [x] 0033 §9.1 and 0034: the rule above holds for a chart too.
+- [x] 0033 or 0034: a coded report whose own component fetches its data reads it again on a language switch by itself; the host does not do it.
 
 From PC-FB47 (#69, #122):
 
-- [ ] 0018 §3.8: `issue-credentials` does not call `context.BeginExternalOperation()`: after a cancelled request, finishing would leave a new secret nobody received.
-- [ ] 0018 §3.3: in `[Taken]`, after the second `OR EXISTS` and before `THEN 1 ELSE 0 END AS [Taken]`, add `OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)`.
-- [ ] 0012 §6.5: the probe of a batch that may leave rows out. Any row found means committed. No row found means not committed if a declared row references nothing or a row that still exists, and unknown otherwise. The reference check is a separate statement after the count, with no locking hint. After "not committed", a re-run that writes none of the probed rows rolls back and is probed again.
-- [ ] 0015 §11.2: name the limit, `Tellma:Data:WriteBackTimeout` (30 s, at most 1 hour); the clock starts at the next round or at the end of the rounds, since the pipeline cannot see the answer; a persist already sent is never cancelled, so the longest finish is the limit plus one `CommandTimeout`. 0012's `DataOptions` listing takes the option.
-- [ ] 0022 §3: what happens to an email whose recipient is gone when it is written; only the welcome email is left out, through an internal opt-in.
+- [x] 0018 §3.8: `issue-credentials` does not call `context.BeginExternalOperation()`: after a cancelled request, finishing would leave a new secret nobody received.
+- [x] 0018 §3.3: in `[Taken]`, after the second `OR EXISTS` and before `THEN 1 ELSE 0 END AS [Taken]`, add `OR (o.[Subject] IS NOT NULL AND u.[Id] IS NOT NULL AND u.[Subject] IS NULL)`.
+- [x] 0012 §6.5: the probe of a batch that may leave rows out. Any row found means committed. No row found means not committed if a declared row references nothing or a row that still exists, and unknown otherwise. The reference check is a separate statement after the count, with no locking hint. After "not committed", a re-run that writes none of the probed rows rolls back and is probed again.
+- [x] 0015 §11.2: name the limit, `Tellma:Data:WriteBackTimeout` (30 s, at most 1 hour); the clock starts at the next round or at the end of the rounds, since the pipeline cannot see the answer; a persist already sent is never cancelled, so the longest finish is the limit plus one `CommandTimeout`. 0012's `DataOptions` listing takes the option.
+- [x] 0022 §3: what happens to an email whose recipient is gone when it is written; only the welcome email is left out, through an internal opt-in.
 
 From PC-FB48 (#116, #117); its review file has the exact sentences for the first two:
 
-- [ ] 0011 §3.3 and §4.6, 0012 §4.3: `tenant-schema-behind` is told to active members only, found by reading `core.Users` alone; anyone else gets 404 `tenant-not-found`.
-- [ ] 0014's or 0011 §4.3's options: `Tellma:Access:MembershipCheckTimeout` (10 s) and `ConcurrentMembershipChecksPerTenant` (16); 0016 §1.3 and §8.2: `BlobReadQueuePerUser` is 256 by default.
-- [ ] 0016 §8.3 and §11.4: a wait for a permit does not count towards a web request's timeout; it does count towards a tool call's 60 s.
-- [ ] 0016 §5.5: a membership nobody can verify is 503 only for a caller with a cached connection or an active row in their own tenant list; anyone else gets the 404, and it is logged.
+- [x] 0011 §3.3 and §4.6, 0012 §4.3: `tenant-schema-behind` is told to active members only, found by reading `core.Users` alone; anyone else gets 404 `tenant-not-found`.
+- [x] 0014's or 0011 §4.3's options: `Tellma:Access:MembershipCheckTimeout` (10 s) and `ConcurrentMembershipChecksPerTenant` (16); 0016 §1.3 and §8.2: `BlobReadQueuePerUser` is 256 by default.
+- [x] 0016 §8.3 and §11.4: a wait for a permit does not count towards a web request's timeout; it does count towards a tool call's 60 s.
+- [x] 0016 §5.5: a membership nobody can verify is 503 only for a caller with a cached connection or an active row in their own tenant list; anyone else gets the 404, and it is logged.
 
 From PC-F326 (with PC-F322):
 
-- [ ] 0025 §2.6 step 2: on the expiry path the clean-up also keeps the session end the tab has recorded, beside the drafts.
-- [ ] 0024 §8.6 step 2: when the cookie names a different session after the clean-up than it did before (or names one where there was none), the
+- [x] 0025 §2.6 step 2: on the expiry path the clean-up also keeps the session end the tab has recorded, beside the drafts.
+- [x] 0024 §8.6 step 2: when the cookie names a different session after the clean-up than it did before (or names one where there was none), the
   expiry is recorded, but the cookie stays and no `session.expired` is posted.
 
 From PC-FB49 (#118 server part, #119, #143, #125); its review file has the exact sentences:
 
-- [ ] 0015 §7.4: name the attribute, `[OpenLookup]`; a validator's load is such a use when it names the property, `Visible<T, TReferring>(reference, …)`.
-- [ ] 0015 §7.2, the `Visible` row: the overload, whose property is on an entity the validator's own stack writes and refers to the loaded type (anything else throws); the plain load of a target nobody guards returns no row and warns once per entity type.
-- [ ] 0014 §4.5 and 0019 §10.1: the check `core.reference-targets` and `ExcelQuery.OpenLookup`; startup also fails when a target's guard has no `Read`, and `[OpenLookup]` is no way out of that.
-- [ ] 0014 §4.3 and 0015 §9.1: a sensitive `Read`'s assurance applies to a delete and to an entity action that names a row, not to saves alone, before the first round trip.
-- [ ] 0015 §8: `ModifiedByName` is also null when the caller's read of users is not unrestricted; a caller is always named to themselves, and the platform's own work sees every name.
-- [ ] 0016 §11.6: each write tool is also held to `(E, Read)`; an API action too when its securable is E's own `Save`, `Delete` or an entity action's, so an import is.
-- [ ] 0018 §3.2 and its log list: `UsersInviteNotRecorded(answered)`.
+- [x] 0015 §7.4: name the attribute, `[OpenLookup]`; a validator's load is such a use when it names the property, `Visible<T, TReferring>(reference, …)`.
+- [x] 0015 §7.2, the `Visible` row: the overload, whose property is on an entity the validator's own stack writes and refers to the loaded type (anything else throws); the plain load of a target nobody guards returns no row and warns once per entity type.
+- [x] 0014 §4.5 and 0019 §10.1: the check `core.reference-targets` and `ExcelQuery.OpenLookup`; startup also fails when a target's guard has no `Read`, and `[OpenLookup]` is no way out of that.
+- [x] 0014 §4.3 and 0015 §9.1: a sensitive `Read`'s assurance applies to a delete and to an entity action that names a row, not to saves alone, before the first round trip.
+- [x] 0015 §8: `ModifiedByName` is also null when the caller's read of users is not unrestricted; a caller is always named to themselves, and the platform's own work sees every name.
+- [x] 0016 §11.6: each write tool is also held to `(E, Read)`; an API action too when its securable is E's own `Save`, `Delete` or an entity action's, so an import is.
+- [x] 0018 §3.2 and its log list: `UsersInviteNotRecorded(answered)`.
 
 From PC-FB54 (a sign-in over a live session):
 
-- [ ] 0011 §4.5: the interface gains `SessionsReplacedAsync`, called by the session store for a sign-in over a session.
-- [ ] 0011 §5.5: the old session is told as replaced, before the new cookie is sent.
-- [ ] 0021 §6.3: the event is `{ reason, sessionHandle? }`, and the reasons gain `session-replaced`.
-- [ ] 0021 §6.5: a row for `SessionsReplacedAsync`. §10.1: the closes counter's `reason` gains the same value.
-- [ ] 0024 §8.5: the client goes by the session that the event names.
-- [ ] 0024 §8.6 step 2: the 5 s wait, what a page closed during it does, and following a newer session.
-- [ ] 0024 §8.4: a 401 on the logout ends the sign-out only when no newer session comes within the same wait.
-- [ ] 0025 §8.1: `ended(reason, sh?)`. §8.5: a row for `session-replaced` (stop, wait for the cookie, connect again).
-- [ ] 0025 §2.6 step 2: the clean-up of an expiry also keeps `tm.session.end`.
+- [x] 0011 §4.5: the interface gains `SessionsReplacedAsync`, called by the session store for a sign-in over a session.
+- [x] 0011 §5.5: the old session is told as replaced, before the new cookie is sent.
+- [x] 0021 §6.3: the event is `{ reason, sessionHandle? }`, and the reasons gain `session-replaced`.
+- [x] 0021 §6.5: a row for `SessionsReplacedAsync`. §10.1: the closes counter's `reason` gains the same value.
+- [x] 0024 §8.5: the client goes by the session that the event names.
+- [x] 0024 §8.6 step 2: the 5 s wait, what a page closed during it does, and following a newer session.
+- [x] 0024 §8.4: a 401 on the logout ends the sign-out only when no newer session comes within the same wait.
+- [x] 0025 §8.1: `ended(reason, sh?)`. §8.5: a row for `session-replaced` (stop, wait for the cookie, connect again).
+- [x] 0025 §2.6 step 2: the clean-up of an expiry also keeps `tm.session.end`.
+
+From PC-FB50 (background jobs and notifications):
+
+- [x] 0020 §2.1, §3.3, §3.4 rule 3, §3.6, §5.6: name `Jobs.PartialFailure`, `JobItem.FailPartially`, the arguments and the log event.
+- [x] 0020 §3.4, §5.5: the interruption limit is 20 for every handler, and the code is `Jobs.InterruptionsExhausted`.
+- [x] 0020 §5.6, the guard failure: every item `Interrupted` but these: one whose action committed stays `Failed` with its code (a lost result, and a partial failure too); one whose cancel was requested is `Cancelled` (§3.4); one the handler neither marked nor touched before the host stopped or its token was cancelled is `Released` (§3.4 rule 4).
+- [ ] 0020 §3.6: "whose action committed with its result lost or in part"; the cases gain a completion refused for good, such as in a catalog outage longer than `MaxStaleness`, after which the re-run repeats the action (subject to the owner's answer).
+- [x] 0011 §3.4, the renewal's exception: a tenant whose state or location this instance wrote is withheld from it, within `MaxStaleness` too, until a reload that began after the write is published. The bounds are measured on the monotonic clock.
+- [x] 0011 §3.4: "a further bounded period" is `Tellma:Catalog:LeaseRenewalGrace`, 15 minutes past `MaxStaleness`, at most an hour, counted from the end of `MaxStaleness`.
+- [x] 0020 §5.2: a renewal made this way raises no `job.changed`.
+- [x] 0021 §4.4: a sender that writes rows is contributed by its class, so that the composition holds its pair.
+- [x] 0028 §10.3: the two texts of `Rejected`.
+
+From PC-FB52 (no lost work):
+
+- [x] 0015 §14.1: the `CommitUnknown` factory and the `IsCommitUnknown` flag on `DependencyUnavailableException`.
+- [x] 0024 §11: `TmErrorContext` gains `create` and `rereads`; the text of `reloadBlocked`, shown as a sticky toast on a page and in place in the picker's modal.
+- [x] 0024 §4.4: `unsaved` on the modal's configuration and reference is how a dialog says whether it holds input; a failed navigation's Try again asks the same check as every other; a page says it holds input with `dirty: true` in its context's `state` or with a `form`.
+- [x] 0031 §3.2: "`loading` over a held record: Edit disabled" holds for a loud read; during a quiet refresh Edit stays enabled, and a press starts the edit once the read lands.
+- [x] 0031 §8.6: `guard(check)` becomes `guard(check, unsaved?)`.
+- [x] 0030 §13.3: an import that may have gone through closes the dialog, marks the page stale and reads it again, and the error says to check the entity's list.
+- [x] 0026 §9.3: `settings`: `dirty` is true on My settings' Language & region while a refused choice waits for Try again.
+
+From PC-FB51 (the management API's tenant, and retired origins):
+
+- [x] 0003 §10.2, §11.4: `tenantId` in the body on create and in the query on get and delete; `400` when a distribution omits it; the control plane's named tenant must match; refused reads are logged too; the audit action; `503` while the distribution's origin is off the list, for a create and for an account not found.
+- [x] 0003 §6.2, 0010 §A.2: how a stored grant is told as refused (the retirement number on the scope and on the grant); a device code counts from its request; remembered consent lapses.
+- [x] 0010 §A.2: "The check runs at the token endpoint alone" gains: a request for an origin already retired is refused where it is made.
+- [x] 0003, the audit catalog: `ServiceAccountRefused` and `RetiredGrantRefused`.
+
+From PC-FB53 (held grid cells, drafts, uploads):
+
+- [x] 0031 §4.1: `TmDetailsCollectionRef` gains `held: Signal<readonly TmDetailsHeldCell[]>`, `commitEdit?(): void` and `reset?(): void`, which Cancel calls. `dirty` is "the working copy differs from the base, or a registered collection holds a cell".
+- [x] 0031 §8.1 step 1: "In edit mode, Save commits any open grid editor. Then, on a clean record with no upload running and no held cell, it returns to view mode".
+- [x] 0031 §8.1 step 3: "from the counts" becomes "from the cells each collection registers"; the source's check is skipped while a cell is held; the cells are read again after `beforeSave`.
+- [x] 0004: `TmGrid` gains `heldCells` and `commitEdit()`.
+- [x] 0010 §C.15: "three attempts, after 1, 2 and 4 seconds", and what Discard restores.
+- [x] 0010 §C.11: rows for the `grid-recovery` chunk of `./grid` (2 KB, loaded by editable grids after `grid-deferred`) and the `tm-details-resume` chunk of `./details` (2 KB); `tm-details-draft` at 2.5 KB.
+- [x] 0031 §11.1: a cell whose grid holds its text keeps its base value in the draft, and `unkept` counts such cells. §11.2: the notice adds them to the values that did not carry over; the same holds within a page when a collection's grid goes away.
+- [x] 0031 §11.2: if the code that opens a draft cannot load, the record opens without it and the notice says so; the draft is neither replaced nor cleared until a later open has read it.
+- [x] 0004 §5.1: `clearHistory()` also drops rejected text and the lookups in flight; undoing a commit whose lookup was still open empties the redo stack; a write over a waiting text is always an undo step, and undoing it brings the text back as `resolutionFailed`, as does undoing the deletion of its row, or redoing its commit alone.
+- [x] 0004 §9.2: a waiting cell, like a rejected one, is copied as its text, with no raw value.
+- [x] 0010 §C.6: `--grid-emphasis-bg` is `surface.sunken`.
+- [x] 0005 §6.4: the frame while loading, the failure message, and the close when focus moves on.
+
+From PC-FB55 (interactive-only imports):
+
+- [x] 0019 §12.2: name the code `Jobs.InteractiveRequired`; the job refuses an import whose file names a stored row under a sensitive `Read` before it saves a chunk, with that code in the outcome. Appendix A: a row for the code.
+- [x] 0019 §2.3, Appendix A: `Excel.Import.TooLargeForSynchronous` gains the argument `atomicAllowed`, absent when the rows were not counted.
+- [x] 0020 §3.5: name the shared check and its code.
+- [x] 0030 §13.3: "A sensitive Save never goes to the background" also covers the update modes under a sensitive `Read`; the background bullet gains the sentence about parts; the resend after a 413 goes by the refusal's `atomicAllowed`, and by the plan's only when the refusal has none.
+
+From the joint landing of those batches (D-605):
+
+- [x] 0031 §3.4: Cancel's question comes from the dialogs' chunk, loaded as an edit starts. If it cannot load, the edit stays and the error presenter says why.
+- [x] 0024 §4.4, the recovery reload: a `@defer` block without an `@error` block whose code did not load asks for it too, through the app's error handler, with `kind` `lazy` (D-606).
 
 ## Swept from decisions before 2026-12-17 (D-551)
 

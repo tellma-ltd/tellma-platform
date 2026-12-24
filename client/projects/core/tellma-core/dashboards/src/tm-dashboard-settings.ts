@@ -34,6 +34,7 @@ import {
 } from '@tellma/core';
 import type { TmDetailsContext } from '@tellma/core/details';
 import { ɵTM_REPORT_DECIMAL_DISPLAYS, ɵTM_REPORT_GROUPED_DISPLAYS, ɵTM_REPORT_MAX_DECIMALS } from '@tellma/core/reports';
+import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmButton } from '@tellma/core-ui/button';
 import { TmCheckbox } from '@tellma/core-ui/checkbox';
 import { TmFormField } from '@tellma/core-ui/form-field';
@@ -46,7 +47,8 @@ import { TmOption, TmSelect } from '@tellma/core-ui/select';
 import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 
 // The dashboard's settings dialog (spec 0035 §13.5), a chunk of its own the
-// editor opens in a modal. It edits the working copy as the user types: the
+// editor opens in a modal. It edits the working copy as the user types, which
+// the editor puts back when anything but Done closes it: the
 // title per content slot, whose placeholder is the default title; the code;
 // the refresh interval, empty for never; and the parameters, in a reorder
 // list, each with its key, label per slot, type, entity (a searchable list,
@@ -116,17 +118,14 @@ const DATE_STYLES: readonly NonNullable<TmReportFormat['dateStyle']>[] = ['numer
 let items = 0;
 
 /**
- * A parameter's choice value as its type reads it: a number, a yes or no, or text.
+ * An object with members changed, without the ones set to `undefined`.
  *
- * @param text - The value as typed.
- * @param type - The parameter's type.
- * @returns The value.
+ * @param value - The object.
+ * @param changes - The members.
+ * @returns The object.
  */
-function choiceValue(text: string, type: TmReportParameterType | undefined): string | number | boolean {
-  if (type === 'Numeric' && text.trim() !== '' && Number.isFinite(Number(text))) {
-    return Number(text);
-  }
-  return type === 'Bool' ? text.trim().toLowerCase() === 'true' : text;
+function patched<T extends object>(value: T | undefined, changes: object): T {
+  return Object.fromEntries(Object.entries({ ...value, ...changes }).filter(([, member]) => member !== undefined)) as T;
 }
 
 /**
@@ -152,7 +151,7 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
     }
 
     <!-- The parameters, in the bar's order -->
-    <section class="tm-dashboard-settings__parameters" [attr.data-field]="'parametersJson'" aria-labelledby="tm-dashboard-settings-parameters">
+    <section class="tm-dashboard-settings__parameters" data-field="parametersJson" aria-labelledby="tm-dashboard-settings-parameters">
       <h3 id="tm-dashboard-settings-parameters" class="tm-dashboard-settings__heading">{{ text('parameters.list') }}</h3>
       <!-- A Save's errors on the parameters that name no parameter in the list -->
       @for (error of parametersErrors(); track $index) {
@@ -181,19 +180,13 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
               }
             </div>
             <div class="tm-dashboard-settings__row">
-              <tm-form-field class="tm-dashboard-settings__type" [label]="text('parameters.type')">
-                <tm-select [value]="item.parameter.type ?? 'String'" (selectionChange)="retype(item, $event)" [aria-label]="text('parameters.type')">
-                  @for (type of types; track type) {
-                    <tm-option [value]="type" [label]="text('parameters.types.' + type)">{{ text('parameters.types.' + type) }}</tm-option>
-                  }
-                </tm-select>
-              </tm-form-field>
+              <ng-container *ngTemplateOutlet="choice; context: { $implicit: item, member: 'type', value: item.parameter.type ?? 'String', values: types }" />
               @if (item.parameter.type === 'Numeric') {
                 <tm-form-field [label]="text('parameters.entity')">
-                  <tm-select [value]="item.parameter.entity ?? ''" (selectionChange)="patch(item, entityPatch($event))" [aria-label]="text('parameters.entity')">
-                    <tm-option value="" [label]="text('parameters.noEntity')">{{ text('parameters.noEntity') }}</tm-option>
+                  <tm-select [value]="item.parameter.entity ?? ''" (selectionChange)="patch(item, entityPatch($event))">
+                    <tm-option value="" [label]="text('parameters.noEntity')" />
                     @for (entity of entities(); track entity.name) {
-                      <tm-option [value]="entity.name" [label]="entity.label">{{ entity.label }}</tm-option>
+                      <tm-option [value]="entity.name" [label]="entity.label" />
                     }
                   </tm-select>
                 </tm-form-field>
@@ -205,27 +198,16 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
             @if (displaysOf(item.parameter); as displays) {
               @if (displays.length > 0) {
                 <div class="tm-dashboard-settings__row">
-                  <tm-form-field [label]="text('parameters.display')">
-                    <tm-select [value]="item.parameter.display ?? displays[0]" (selectionChange)="patch(item, { display: $event, format: undefined })" [aria-label]="text('parameters.display')">
-                      @for (display of displays; track display) {
-                        <tm-option [value]="display" [label]="text('parameters.displays.' + display)">{{ text('parameters.displays.' + display) }}</tm-option>
-                      }
-                    </tm-select>
-                  </tm-form-field>
                   @let display = item.parameter.display ?? displays[0]!;
+                  <ng-container *ngTemplateOutlet="choice; context: { $implicit: item, member: 'display', value: display, values: displays }" />
                   @switch (display) {
                     @case ('monthName') {
-                      <ng-container *ngTemplateOutlet="calendar; context: { $implicit: item, viewer: false }" />
+                      <ng-container *ngTemplateOutlet="choice; context: { $implicit: item, member: 'calendar', value: item.parameter.format?.calendar ?? 'gc', values: calendars }" />
                     }
                     @case ('date') {
-                      <tm-form-field [label]="text('parameters.dateStyle')">
-                        <tm-select [value]="item.parameter.format?.dateStyle ?? 'medium'" (selectionChange)="format(item, { dateStyle: $event })" [aria-label]="text('parameters.dateStyle')">
-                          @for (style of dateStyles; track style) {
-                            <tm-option [value]="style" [label]="text('parameters.dateStyles.' + style)">{{ text('parameters.dateStyles.' + style) }}</tm-option>
-                          }
-                        </tm-select>
-                      </tm-form-field>
-                      <ng-container *ngTemplateOutlet="calendar; context: { $implicit: item, viewer: true }" />
+                      <ng-container *ngTemplateOutlet="choice; context: { $implicit: item, member: 'dateStyle', value: item.parameter.format?.dateStyle ?? 'medium', values: dateStyles }" />
+                      <!-- A date picker's calendar is the viewer's own by default -->
+                      <ng-container *ngTemplateOutlet="choice; context: { $implicit: item, member: 'calendar', value: item.parameter.format?.calendar ?? '', values: viewerCalendars }" />
                     }
                     @case ('enum') {}
                     @case ('weekdayName') {}
@@ -297,23 +279,21 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
       <button tmButton type="button" class="tm-dashboard-settings__add" (click)="add()">{{ text('parameters.add') }}</button>
     </section>
 
-    <!-- A calendar select: a month name's, or a date picker's with the viewer's own as its default -->
-    <ng-template #calendar let-item let-viewer="viewer">
-      <tm-form-field [label]="text('parameters.calendar')">
-        <tm-select [value]="item.parameter.format?.calendar ?? (viewer ? '' : 'gc')" (selectionChange)="format(item, { calendar: $event || undefined })" [aria-label]="text('parameters.calendar')">
-          @if (viewer) {
-            <tm-option value="" [label]="text('parameters.viewerCalendar')">{{ text('parameters.viewerCalendar') }}</tm-option>
-          }
-          @for (calendar of calendars; track calendar) {
-            <tm-option [value]="calendar" [label]="text('parameters.calendars.' + calendar)">{{ text('parameters.calendars.' + calendar) }}</tm-option>
+    <!-- A select of a parameter's type, display, date style or calendar; an empty value is the viewer's own calendar -->
+    <ng-template #choice let-item let-member="member" let-value="value" let-values="values">
+      <tm-form-field [label]="text('parameters.' + member)" [attr.data-member]="member">
+        <tm-select [value]="value" (selectionChange)="pick(item, member, $event)">
+          @for (option of values; track option) {
+            <tm-option [value]="option" [label]="text(option ? 'parameters.' + member + 's.' + option : 'parameters.viewerCalendar')" />
           }
         </tm-select>
       </tm-form-field>
     </ng-template>
 
-    <!-- The edits land as they are made; Done closes -->
+    <!-- The edits land as they are made; Done keeps them, and any other way out puts back what they changed -->
     <div tmModalFooter>
-      <button tmButton type="button" variant="primary" (click)="ref.close()">{{ text('done') }}</button>
+      <button tmButton type="button" (click)="ref.close()">{{ cancel() }}</button>
+      <button tmButton type="button" variant="primary" (click)="ref.close(true)">{{ text('done') }}</button>
     </div>
   `,
   styles: `
@@ -329,8 +309,12 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
       flex-direction: column;
       gap: var(--space-2);
     }
-    .tm-dashboard-settings__heading {
+    .tm-dashboard-settings__heading,
+    .tm-dashboard-settings__error,
+    .tm-dashboard-settings__empty {
       margin: 0;
+    }
+    .tm-dashboard-settings__heading {
       color: var(--text-strong);
       font-size: var(--text-sm);
       font-weight: var(--weight-semibold);
@@ -353,12 +337,10 @@ function choiceValue(text: string, type: TmReportParameterType | undefined): str
       margin: 0;
     }
     .tm-dashboard-settings__error {
-      margin: 0;
       color: var(--error);
       font-size: var(--text-xs);
     }
     .tm-dashboard-settings__empty {
-      margin: 0;
       color: var(--text-secondary);
     }
     .tm-dashboard-settings__remove,
@@ -378,14 +360,20 @@ export class ɵTmDashboardSettings {
   readonly #data = inject<TmDashboardSettingsData>(TM_MODAL_DATA);
   readonly #details = this.#data.details;
 
-  /** The modal, which Done closes. */
-  protected readonly ref = inject(TmModalRef);
+  /** The modal, which Done closes with `true`. */
+  protected readonly ref = inject<TmModalRef<boolean>>(TmModalRef);
+
+  /** Cancel's label. */
+  protected readonly cancel = inject(TM_UI_TRANSLATE)('confirm.cancel');
 
   /** The types, in order. */
   protected readonly types = TYPES;
 
   /** The calendars. */
   protected readonly calendars = CALENDARS;
+
+  /** The calendars after the viewer's own, which is no value. */
+  protected readonly viewerCalendars = ['', ...CALENDARS];
 
   /** The date styles. */
   protected readonly dateStyles = DATE_STYLES;
@@ -496,8 +484,9 @@ export class ɵTmDashboardSettings {
           setTimeout(() => {
             const count = untracked(this.items).length;
             const index = focus === 'parametersJson' ? untracked(this.#errors).find((error) => error.index !== null && error.index < count)?.index : undefined;
+            // No parameter is at an undefined index, so without an error on one the focus goes to the field.
             const target =
-              (index === undefined || index === null ? null : this.#element.querySelector<HTMLElement>(`[data-index="${String(index)}"] .tm-dashboard-settings__key`)) ??
+              this.#element.querySelector<HTMLElement>(`[data-index="${String(index)}"] .tm-dashboard-settings__key`) ??
               this.#element.querySelector<HTMLElement>(`[data-field="${focus}"] input, [data-field="${focus}"] button`);
             // Focus brings the parameter into view in the dialog's scroller.
             target?.focus();
@@ -567,7 +556,7 @@ export class ɵTmDashboardSettings {
    */
   protected errorsOf(item: TmParameterItem): readonly string[] {
     const index = this.positions().get(item.id);
-    return this.#errors().flatMap((error) => (error.index !== null && error.index === index ? [error.message] : []));
+    return this.#errors().flatMap((error) => (error.index === index ? [error.message] : []));
   }
 
   /**
@@ -603,14 +592,18 @@ export class ɵTmDashboardSettings {
   }
 
   /**
-   * A choice's value as the item's type reads it.
+   * A choice's value as the item's type reads it: a number, a yes or no, or text.
    *
    * @param text - The value as typed.
    * @param item - The item.
    * @returns The value.
    */
   protected choiceOf(text: string, item: TmParameterItem): string | number | boolean {
-    return choiceValue(text, item.parameter.type);
+    const type = item.parameter.type;
+    if (type === 'Numeric' && text.trim() !== '' && Number.isFinite(Number(text))) {
+      return Number(text);
+    }
+    return type === 'Bool' ? text.trim().toLowerCase() === 'true' : text;
   }
 
   /** Adds a parameter: a text one, keyed after its place, at the end. */
@@ -686,13 +679,20 @@ export class ɵTmDashboardSettings {
   }
 
   /**
-   * Changes a parameter's type: its entity, display and format go with the old one.
+   * Takes a choice of a parameter's select: a new type drops its entity,
+   * display and format, a new display drops its format, and any other
+   * member is the format's.
    *
    * @param item - The item.
-   * @param type - The new type.
+   * @param member - The member: `type`, `display`, `dateStyle` or `calendar`.
+   * @param value - Its value; empty for none.
    */
-  protected retype(item: TmParameterItem, type: TmReportParameterType): void {
-    this.patch(item, { type, entity: undefined, display: undefined, format: undefined });
+  protected pick(item: TmParameterItem, member: string, value: string): void {
+    if (member === 'type' || member === 'display') {
+      this.patch(item, { ...(member === 'type' && { entity: undefined, display: undefined }), format: undefined, [member]: value });
+    } else {
+      this.format(item, { [member]: value || undefined });
+    }
   }
 
   /**
@@ -702,7 +702,7 @@ export class ɵTmDashboardSettings {
    * @param changes - The members.
    */
   protected format(item: TmParameterItem, changes: Partial<TmReportFormat>): void {
-    const next = Object.fromEntries(Object.entries({ ...item.parameter.format, ...changes }).filter(([, value]) => value !== undefined)) as TmReportFormat;
+    const next = patched(item.parameter.format, changes);
     this.patch(item, { format: Object.keys(next).length === 0 ? undefined : next });
   }
 
@@ -720,7 +720,7 @@ export class ɵTmDashboardSettings {
     } else if (index < 0) {
       choices.push(changes as TmReportChoice);
     } else {
-      choices[index] = Object.fromEntries(Object.entries({ ...choices[index], ...changes }).filter(([, value]) => value !== undefined)) as unknown as TmReportChoice;
+      choices[index] = patched(choices[index], changes);
     }
     this.format(item, { choices: choices.length === 0 ? undefined : choices });
   }
@@ -737,7 +737,7 @@ export class ɵTmDashboardSettings {
     if (['type', 'entity', 'display', 'format'].some((member) => member in changes) && !('key' in changes)) {
       this.#fresh.delete(item.id);
     }
-    const parameter = Object.fromEntries(Object.entries({ ...item.parameter, ...changes }).filter(([, value]) => value !== undefined)) as unknown as TmDashboardParameter;
+    const parameter = patched(item.parameter, changes);
     this.#write(
       untracked(this.items).map((candidate) => (candidate.id === item.id ? { id: item.id, parameter } : candidate)),
       also,

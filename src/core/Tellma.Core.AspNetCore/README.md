@@ -127,7 +127,7 @@ Maps the tenantless platform routes and returns the tenant route groups:
 | `GET /health/live`, `GET /health/ready` | anonymous |
 | `/api/admin/v1/...` | `Tellma.ControlPlane`; when `Tellma:Admin:Enabled` (default: standalone identity) |
 | `GET /.well-known/oauth-protected-resource/{tenantId}/mcp` | anonymous; RFC 9728 metadata, output-cached five minutes |
-| `GET /openapi/web.json` | anonymous; the web surface's OpenAPI 3.1 document, in Development alone, output-cached five minutes; its schemas are the real wire types, generated under the HTTP JSON options with the document's own nesting limit (`WebOpenApi.SchemaMaxDepth`, 128: a type nesting about 63 objects or 31 polymorphic levels) in place of the wire's 16, which still bounds every body; in Development the `host.openapi-depth` startup check refuses a web route's body or answer whose schema would not fit |
+| `GET /openapi/web.json` | anonymous; the web surface's OpenAPI 3.1 document, in Development alone, output-cached five minutes; its schemas are the real wire types, generated under the HTTP JSON options with the document's own nesting limit (`WebOpenApi.SchemaMaxDepth`, 128: a type nesting about 63 objects or 31 polymorphic levels) in place of the wire's 16, which still bounds every body, a member the platform serialized once and serves as bytes (`PreSerializedJson<T>`, the settings of `client/sync`) described as its `T`; in Development the `host.openapi-depth` startup check refuses a web route's body or answer whose schema would not fit |
 | `GET /bff/login` | anonymous; the sign-in challenge |
 | `POST /bff/logout` | `Tellma.Web`; the sign-out, `global` or `local` |
 | `GET /bff/user` | `Tellma.Web`; the user and the tenants the membership hints list |
@@ -168,6 +168,7 @@ The provider's support team reads a tenant's support requests over the admin sur
 | Route | Answer |
 |---|---|
 | `GET tenants/{id}/support-requests?before=&take=` | A page of `AdminSupportRequest`, newest first by when each was sent (the higher number first between two sent at once): each request after the request `before` in that order, the last of the previous page (from the newest when absent), at most `take` (1 to 100, default 50), with its sender's name and email, the trace ids as a list, whether it has a screenshot and the document's size. A `take` or `before` out of range answers `400 bad-request`, and a `before` the tenant holds no request of answers `404 not-found`. Numbers are not issued in the order requests are sent, so the page is by time, not below a number. |
+| `GET tenants/{id}/support-requests/{requestId}` | One `AdminSupportRequest` by its number, as the list shows it. The page is for browsing; this answers "request 1042, tenant 17", and a link to one request. |
 | `GET tenants/{id}/support-requests/{requestId}/dump` | The diagnostic document exactly as stored, `application/json`, as the attachment `support-request-{id}-{requestId}.json`. |
 | `GET tenants/{id}/support-requests/{requestId}/screenshot` | The screenshot under its own type, as the attachment `support-request-{id}-{requestId}.{png,jpg,webp}`. |
 
@@ -177,8 +178,8 @@ and a `Suspended` one `403 tenant-suspended`, as the rest of the admin surface d
 request, or a request without a screenshot, answers `404 not-found`. Every answer carries
 `Cache-Control: no-store`, and the two files the blob downloads' guards (`nosniff`, `frame-ancestors
 'self'`). Each read logs `SupportRequestRead` with the tenant, the request ids it returned and the
-control plane's client, so the support team's reads are audited; a list refused for an unknown
-`before` logs that id, since the refusal tells whether it exists.
+control plane's client, so the support team's reads are audited; a read of an unknown request, and a
+list refused for an unknown `before`, log that id, since the refusal tells whether it exists.
 
 ### The web API
 

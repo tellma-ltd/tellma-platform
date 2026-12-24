@@ -472,13 +472,14 @@ export async function openReadingClient(page: Page, url: string): Promise<string
 }
 
 /**
- * Reads the ids of an entity's rows that a filter matches, through tenant
- * 1's API as the app calls it.
+ * Reads the ids of an entity's rows that a filter matches, through a
+ * tenant's API as the app calls it.
  *
  * @param page - A page of the app, signed in.
  * @param client - The `Tellma-Client` header the app sends.
  * @param segment - The entity's segment, such as `centers`.
  * @param filter - The Queryex filter.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The ids, in the server's order.
  */
 export function queryIds(
@@ -486,10 +487,11 @@ export function queryIds(
   client: string,
   segment: string,
   filter: string,
+  tenant = 1,
 ): Promise<number[]> {
   return page.evaluate(
-    async ({ client, segment, filter }) => {
-      const response = await fetch(`/1/api/web/${segment}/query`, {
+    async ({ client, segment, filter, tenant }) => {
+      const response = await fetch(`/${tenant}/api/web/${segment}/query`, {
         method: 'POST',
         headers: { 'Tellma-Client': client, 'Content-Type': 'application/json' },
         body: JSON.stringify({ select: 'Id', filters: [filter], take: 50, includeInactive: true }),
@@ -501,17 +503,18 @@ export function queryIds(
       const page = JSON.parse(text) as { rows: { rows: [number][] } };
       return page.rows.rows.map(([id]) => id);
     },
-    { client, segment, filter },
+    { client, segment, filter, tenant },
   );
 }
 
 /**
- * Deletes an entity's rows through tenant 1's API as the app calls it.
+ * Deletes an entity's rows through a tenant's API as the app calls it.
  *
  * @param page - A page of the app, signed in.
  * @param client - The `Tellma-Client` header the app sends.
  * @param segment - The entity's segment, such as `centers`.
  * @param ids - The rows' ids.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The answer's status.
  */
 export function deleteIds(
@@ -519,58 +522,70 @@ export function deleteIds(
   client: string,
   segment: string,
   ids: readonly number[],
+  tenant = 1,
 ): Promise<number> {
   return page.evaluate(
-    async ({ client, segment, ids }) => {
-      const response = await fetch(`/1/api/web/${segment}/delete`, {
+    async ({ client, segment, ids, tenant }) => {
+      const response = await fetch(`/${tenant}/api/web/${segment}/delete`, {
         method: 'POST',
         headers: { 'Tellma-Client': client, 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids }),
       });
       return response.status;
     },
-    { client, segment, ids: [...ids] },
+    { client, segment, ids: [...ids], tenant },
   );
 }
 
 // --- The user's stored state ---
 
-/** The writes a context holds unanswered, until its flow's end aborts them. */
-const HELD = new WeakMap<BrowserContext, Route[]>();
+/** The writes a context holds unanswered, until its flow's end aborts them, and what matches them. */
+interface HeldWrites {
+  /** The writes so far. */
+  readonly routes: Route[];
+  /** Matches a write to hold. */
+  readonly matches: (url: URL) => boolean;
+}
+
+/** The held writes of each context that holds any. */
+const HELD = new WeakMap<BrowserContext, HeldWrites>();
 
 /**
- * Matches the writes of the user's state in tenant 1 that an entity flow
+ * Matches the writes of the user's state in a tenant that an entity flow
  * sets off and must not store: the preferences (the shown columns) and the
  * locale (the language).
  *
- * @param url - The request's URL.
- * @returns True for such a write.
+ * @param tenant - The tenant.
+ * @returns A test of a request's URL, true for such a write.
  */
-function userWrites(url: URL): boolean {
-  return (
-    url.pathname.startsWith('/1/api/web/users/me/preferences/') ||
-    url.pathname === '/1/api/web/users/me/locale'
-  );
+function userWritesOf(tenant: number): (url: URL) => boolean {
+  const me = `/${tenant}/api/web/users/me`;
+  return ({ pathname }) => pathname.startsWith(`${me}/preferences/`) || pathname === `${me}/locale`;
 }
 
 /**
  * Holds, unanswered, every write of the user's preferences and locale in
- * tenant 1 that the context's pages send, so a flow that changes the shown
+ * a tenant that the context's pages send, so a flow that changes the shown
  * columns or the language changes the device alone: the principals are
  * shared by flows that run in parallel. The flow holds them before it
- * loads the app, and ends with {@link releaseUserWrites}.
+ * loads the app, and ends with {@link releaseUserWrites}. A context holds
+ * the writes of one tenant, its first call's.
  *
  * @param context - The context.
+ * @param tenant - The tenant; 1 when omitted.
  * @returns The held writes so far, which the flow may read.
  */
-export async function holdUserWrites(context: BrowserContext): Promise<readonly Route[]> {
-  const held = HELD.get(context) ?? [];
+export async function holdUserWrites(
+  context: BrowserContext,
+  tenant = 1,
+): Promise<readonly Route[]> {
+  const held = HELD.get(context) ?? { routes: [], matches: userWritesOf(tenant) };
   HELD.set(context, held);
   await quietDepartures(context);
-  await context.route(userWrites, (route) => {
-    held.push(route);
+  await context.route(held.matches, (route) => {
+    held.routes.push(route);
   });
-  return held;
+  return held.routes;
 }
 
 /**
@@ -584,7 +599,8 @@ export async function holdUserWrites(context: BrowserContext): Promise<readonly 
  */
 export async function releaseUserWrites(page: Page, outcome?: AcmeTestOutcome): Promise<void> {
   const context = page.context();
-  await leaveHeldWrites(page, userWrites, HELD.get(context) ?? [], outcome);
+  const held = HELD.get(context);
+  await leaveHeldWrites(page, held?.matches ?? userWritesOf(1), held?.routes ?? [], outcome);
   await page.close();
   await context.unrouteAll({ behavior: 'ignoreErrors' });
 }

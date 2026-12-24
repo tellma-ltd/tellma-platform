@@ -390,3 +390,8 @@ By the orchestrator, on the tree that joins PC-FB50 to PC-FB55. A later batch's 
     `tmIsChunkError` accepts the code. Offline, or when the guards refuse, the panel stays empty as before.
 - **The two local browser failures above** did not come from this branch. With two workers it passed 16 of 16, and the
   tree before it 15 of 16, under the same load.
+- **Checked here before the second push:** build, typechecks, lint, sizes, the API reports and the tooling tests. In the
+  full `core` run 15 of 5,289 tests timed out on the loaded machine; their ten files then passed 570 of 570 with two
+  workers. `recovery-reload.spec.ts` has a new flow that loses the Definition panel's code: it fails on the build before
+  this change and passes on this one, in English and Arabic. Of 62 browser tests one failed, a speed gate (1.1 s against
+  1 s, chromium-ar), which only CI's machine can judge.

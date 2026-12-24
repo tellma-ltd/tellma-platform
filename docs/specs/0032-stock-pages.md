@@ -87,11 +87,12 @@ documentation comments, bodies and cancellation tokens are omitted.
 | `TmGlCenterDetails`, `TmGlCenterFields` | `@tellma/module-gl/centers` | `module/tellma-module-gl/centers/` | lazy |
 
 - **What `/admin` imports.** Statically: the primary, `/entity`, `/import-result` (spec 0030 §13.3),
-  `/details` and `/attention-rows` (for job labels and following an import's job, spec 0028 §1), and
-  `/entity-editing` inside a `@defer` block only. It reaches `/attention-pages` only through
-  `import()`: for the hub's Notifications section (spec 0028 §10.3), and for
-  `tm-notification-settings` in `TmUserPreferencesDialog` (§4.8). That chunk counts toward neither
-  `/admin`'s budget nor the dialog's.
+  `/details`, `/drafts` (for the drafts of its source pages), `/search-normalize` (to match text in the
+  members list and the access page), `/expression-editor` (in the permissions editor, §5.3) and
+  `/attention-rows` (for job labels and following an import's job, spec 0028 §1), and `/entity-editing`
+  from its lazy chunks only. It reaches `/attention-pages` only through `import()`: for the hub's
+  Notifications section (spec 0028 §10.3), and for `tm-notification-settings` in
+  `TmUserPreferencesDialog` (§4.8). That chunk counts toward neither `/admin`'s budget nor the dialog's.
 - **Internal layouts.** The schedule, outgoing email, export and import layouts and the schedules'
   Job cell are not exported. Each is a chunk of its own, which the declarations reach through
   `/admin`'s internal `ɵTM_ADMIN_LAYOUTS`, as they reach the three dialogs through
@@ -743,6 +744,9 @@ no request of its own.
   or scheduled. A user with a current and a scheduled window has a row for each.
 - **Limits.** The server sends at most 500 members, ordered by name. A 500-row list adds "Showing
   the first 500 members." Over 20 rows, a search field filters the rows on the client.
+- **Language switch.** The server ordered the names in the reader's language, so more than one member
+  makes the page refresh quietly, whichever tab shows. A page restored from the tab's memory does the same
+  when its members were read in another language.
 - **Read-only.** "Add a role to a user from the user's page." links to `/{t}/users`.
 - **Insets.** The tab's lines and its search take the fields' inline room from the card's edge (32
   px, or the card's own padding below `sm`), and the grid runs edge to edge. A line that stands in
@@ -1198,7 +1202,8 @@ declare function tmMeSource(): TmDetailsSource<UserProfileView>; // Profile (§8
   - The theme and the automatic time-zone option stay live in both, being device settings.
 - **Page context.** Each section publishes kind `settings` (spec 0026 §9.3): Profile through its
   source (§8.2); Language & region and Display with `{ category: 'region' | 'display', mode:
-  'edit', dirty: false }`; Notifications as spec 0028 §10.3 says.
+  'edit', dirty }`, where `dirty` is true only in Language & region, while a refused choice waits for
+  Try again; Notifications as spec 0028 §10.3 says.
 
 ### 8.2 Profile
 
@@ -1419,7 +1424,7 @@ declare class TmEmailBody {
 4. **Geometry.** The frame and the text view share one fixed height, 480 px (320 px below `sm`),
    and scroll inside.
    - A `tm-segmented` HTML / Text sits above.
-   - "Remote images and links to them aren't loaded." always sits below.
+   - "Remote content isn't loaded in this preview." always sits below.
    - Text renders in a wrapping `pre` with `dir="auto"`.
 
 ## 11. Exports and Imports

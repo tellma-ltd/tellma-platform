@@ -94,8 +94,10 @@ let nextId = 0;
  *   Every drop has a path that does not drag: Enter on a field, or a
  *   double-click on one with no fields under it, opens an "Add to" menu of
  *   the report type's targets, and the term lists reorder by keyboard. The splitter is a focusable separator.
- *   Adding a field is announced politely. A standard report's panel is
- *   inert, with a notice that says why.
+ *   Adding a field is announced politely. A report the user may not
+ *   edit, such as a standard one, keeps its panel readable and reachable by
+ *   keyboard: its controls are read-only or disabled, nothing in it drags,
+ *   and a notice says why.
  */
 @Component({
   selector: 'tm-report-studio',
@@ -135,11 +137,9 @@ let nextId = 0;
         @if (state.readOnly()) {
           <!-- A user who may not create reports is not told to save a copy. -->
           <p class="tm-report-studio__notice" role="note">
+            {{ text(copyUrl() ? 'readOnly' : 'viewOnly') }}
             @if (copyUrl(); as url) {
-              {{ text('readOnly') }}
               <a class="tm-report-studio__copy" [routerLink]="url">{{ text('saveCopy') }}</a>
-            } @else {
-              {{ text('viewOnly') }}
             }
           </p>
         }
@@ -149,17 +149,15 @@ let nextId = 0;
     <!-- The problems badge, at every width, leads the title row's end slot while the definition has problems: the slot
     packs toward the row's end, so its arrival with the checks moves nothing drawn. -->
     <ng-template tmDetailsHeaderEnd>
-      @if (state.checks(); as checks) {
-        @if (checks.problems().length > 0) {
-          <ng-container [ngTemplateOutlet]="checks.badge() ?? null" />
-        }
-      }
+      <ng-container [ngTemplateOutlet]="(state.checks()?.problems()?.length && state.checks()!.badge()) || null" />
     </ng-template>
 
     <!-- The checks: the validation, the preview's runs, the page context and its actions; the badge is their template.
-    They load once the browser is idle, so opening the studio does not wait for them; when their code does not load, an error
-    view over the panels says so, with Try again. -->
-    @defer (when idle()) {
+    They load once the browser is idle, so opening the studio does not wait for them, or at the first edit when that comes
+    first: an edit is checked and previewed in a browser that is never idle. A report the user may only view has no edit
+    to wait for, and its parameters are the checks' to show, so there they load at once.
+    When their code does not load, an error view over the panels says so, with Try again. -->
+    @defer (when idle() || state.readOnly() || state.details.dirty()) {
       <tm-studio-checks />
     } @error {
       <tm-studio-chunk-error titleKey="tm.studio.checksFailed" />
@@ -177,7 +175,7 @@ let nextId = 0;
         [otherMin]="340"
         [ariaLabel]="text('panels')"
       >
-        <section tmSplitterPane="start" class="tm-report-studio__panel" data-theme="dark" [inert]="state.readOnly()">
+        <section tmSplitterPane="start" class="tm-report-studio__panel" data-theme="dark">
           <ng-container [ngTemplateOutlet]="panel" />
         </section>
         <section tmSplitterPane="end" class="tm-report-studio__preview" [attr.aria-label]="text('preview')">
@@ -185,7 +183,7 @@ let nextId = 0;
         </section>
       </tm-splitter>
     } @else if (state.view() === 'definition') {
-      <section class="tm-report-studio__panel tm-report-studio__panel--alone" data-theme="dark" [inert]="state.readOnly()">
+      <section class="tm-report-studio__panel tm-report-studio__panel--alone" data-theme="dark">
         <ng-container [ngTemplateOutlet]="panel" />
       </section>
     } @else {
@@ -240,7 +238,7 @@ let nextId = 0;
             [readonly]="!state.editable()"
           >
             @for (option of state.roots(); track option.name) {
-              <tm-option [value]="option.name" [label]="option.label">{{ option.label }}</tm-option>
+              <tm-option [value]="option.name" [label]="option.label" />
             }
           </tm-select>
           <!-- The fields: dragged into a target, or added by Enter, or a leaf's double-click, through the "Add to" menu. -->
@@ -251,7 +249,7 @@ let nextId = 0;
               size="sm"
               [root]="root"
               mode="fields"
-              draggable
+              [draggable]="!state.readOnly()"
               dateParts
               [ariaLabel]="text('fields')"
               (activate)="openAddTo($event)"
@@ -470,8 +468,8 @@ export class TmReportStudio {
     return id === null || !this.state.details.can.create() ? null : this.#router.parseUrl(this.#urls.create('core.Report', { clone: id }));
   });
 
-  // The checks' trigger: the semantics of `@defer (on idle)`, written as a
-  // signal the block reads with `when`. Angular keeps its idle trigger in
+  // One of the checks' triggers, beside the first edit and a report the user may only view: the semantics of
+  // `@defer (on idle)`, written as a signal the block reads with `when`. Angular keeps its idle trigger in
   // @angular/core, which the app's first load carries, so the built-in
   // trigger would add its scheduler to every page's first load.
   /** Whether the browser has been idle since the studio's first render: the checks load. */

@@ -100,7 +100,7 @@ describe('the chunk graph', () => {
     expect(tmEchartsModule('src/echarts-like.ts')).toBe(false);
   });
 
-  it('reads the source modules, each import marked relative or by package name', () => {
+  it('reads the source modules, each import marked relative or by package name, and dynamic when it is an import()', () => {
     const file = join(scratch(), 'stats.json');
     writeFileSync(
       file,
@@ -129,7 +129,7 @@ describe('the chunk graph', () => {
     expect([...graph.modules.keys()]).toEqual(['src/main.ts', 'src/app.ts']);
     expect(graph.modules.get('src/main.ts')!.imports).toEqual([
       { path: 'src/app.ts', relative: true },
-      { path: 'lib/x.ts', relative: true },
+      { path: 'lib/x.ts', relative: true, dynamic: true },
       { path: 'src/index.ts', relative: true },
       { path: 'index.ts', relative: true },
       { path: 'node_modules/.hidden/x.js', relative: false },

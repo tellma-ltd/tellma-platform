@@ -582,7 +582,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
   /** The field's name and placeholder: "Search". */
   readonly searchLabel = this.#l10n.ɵtext('tm.tenantShell.bar.search');
 
-  // --- The candidates and the index: built on the first open ---
+  // --- The candidates and the index: built once the browser is idle, or by an open that comes first ---
 
   /** The routed tenant's pins the user may open, each with its URL and label, in the bar's order. */
   readonly #pins = computed(() => {
@@ -780,6 +780,20 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
     });
     // --- The providers' runs, a chunk loaded only when a provider is registered ---
     this.#loadRuns();
+    // --- The page index, once the browser is idle, so the first open need not build it; it holds until what it lists changes ---
+    let ended = false;
+    const prepare = (): void => {
+      if (!ended) {
+        untracked(this.#index);
+      }
+    };
+    const view = this.#document.defaultView;
+    // Safari has no idle callback: a task of its own, after the panel's chunk is in, does as well.
+    if (view?.requestIdleCallback) {
+      view.requestIdleCallback(prepare);
+    } else {
+      setTimeout(prepare);
+    }
     // --- Every change of the text: the providers' edges and the announcement ---
     effect(() => {
       const query = this.launcher.query();
@@ -805,6 +819,7 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
       }
     });
     inject(DestroyRef).onDestroy(() => {
+      ended = true;
       navigations.unsubscribe();
       modals();
       this.close('route');
@@ -867,7 +882,8 @@ export class TmLauncherPanel implements TmLauncherSurface, TmLauncherSheetHost {
       // Text typed while the open waited stays as typed, unselected.
       this.#focusInput(!typed);
     }
-    // The page index builds on the first open, so the first keystroke finds it.
+    // The page index is built by now, or builds here: an open that beats the browser's idle time, or follows a change of
+    // what the index holds, builds it, so the first keystroke finds it (spec 0027 §9.8).
     untracked(this.#index);
     if (untracked(this.state) === 'typed') {
       this.#queryChanged(untracked(this.launcher.query));

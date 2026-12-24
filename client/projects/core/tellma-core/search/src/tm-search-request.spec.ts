@@ -117,7 +117,7 @@ describe('search request', () => {
   });
 
   it('leaves out a column filter whose column the user can no longer read, which the state reported when it dropped it', async () => {
-    const { telemetry } = await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false }] } });
+    const { telemetry } = await tmEntityRig({ access: { securables: [{ resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
     const setting = tmSearchTestSetting('acme.Customer', {});
     const state = { ...tmSearchResolve(setting, {}).state, query: { columnFilters: { 'Currency.Name': 'contains:usd', Code: 'eq:A' } } };
     const request = tmSearchRequest(setting, state, tmSearchPlan(setting, state));

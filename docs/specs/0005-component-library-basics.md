@@ -464,9 +464,11 @@ the APG date-picker-dialog pattern with the APG combobox-datepicker's focus/open
   typed text through the §6.3 parse, then moves focus into the active view — onto the day
   matching the field's (just-committed) value, else today. **Esc** closes without committing
   and returns focus to the input; selection commits, closes, and returns focus to the input.
-- **The first open loads the views** (§16). The popup opens in the key's own frame with a loading state
-  of the views' size. Focus stays in the input until the calendar renders, Esc dismisses the popup, and a
-  load that lands after a dismissal does not reopen it.
+- **The first open loads the views** (§16). The popup opens in the key's own frame as an empty dialog
+  frame of the views' size, with `aria-busy`. Focus stays in the input, or on the button that opened it,
+  until the calendar renders. Esc dismisses the popup, and it closes when focus moves on to another
+  control. A load that lands after that does not reopen it. When the load fails, the frame says "The
+  calendar didn't load. Type the date instead." as an alert, and typing works as before.
 - **Views:** day grid → month grid → year grid, cycled by the header button exactly as the mode
   ladder requires: the header shows "month year" in day view (clicking it switches to month
   view and the label becomes the year), "year" in month view (clicking switches to year view,
@@ -588,6 +590,8 @@ srcForSize?: (src: string, size: number) => string;  // default: appends ?size=<
 defer: boolean;                    // default true — IntersectionObserver-deferred fetch
 editSrc?: string;                  // URL of the stored ORIGINAL — enables re-fitting an existing
                                    //   image; absent = an existing image can only be replaced/deleted
+editedSrc?: string | null;         // the src a host stored the last edit under; while src is this one, the
+                                   //   pick and its fit stay on screen; any other src discards them
 // Content
 <ng-template tmImagePlaceholder>   // no-image state; default: a generic image glyph
 // Edit-mode output
@@ -988,10 +992,9 @@ outside the DoD). Per-component semantics live in §3–§13; the cross-cutting 
   keys are direction-mapped (inline-start/end) like the grid's. Numerals in `tmNumber` and date
   displays render via `Intl` with the locale's numbering system; numeric grid cells align
   physically right (§5), so numerals stay right-aligned under RTL too, while a number in a details form
-  starts at the app's start edge, as its view mode does. The date placeholder
-  keeps the directional marks ICU puts in the pattern: without them an ASCII hint (`dd/mm/yyyy`)
-  lays out left-to-right inside an RTL field and its fields read in the opposite order to the
-  value that replaces them.
+  starts at the app's start edge, as its view mode does. The date placeholder carries no directional
+  mark, as a formatted date does not (spec 0010 §D.14): both lay out as one left-to-right run in an RTL
+  field, so the placeholder's fields read in the value's order.
 - Every built-in string resolves through `TM_UI_TRANSLATE` with English in-package:
   button/modal/preview/image/file affordance labels, dropzone hints and rejection reasons,
   date-picker labels (choose date, previous/next month, view-switch buttons, Today, Clear),

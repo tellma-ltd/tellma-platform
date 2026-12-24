@@ -24,7 +24,7 @@ import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettle, tmSettleUntil } from '../../src/routes/tm-app.testing.util';
-import { tmUseTokens } from '../../src/routes/tm-axe.testing.util';
+import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmEndInset, tmGapOf } from '../../src/routes/tm-layout.testing.util';
 
 // The report studio on a routed app with a scripted server, over the
@@ -117,6 +117,11 @@ function read(record: TmJsonObject = {}, refused: Readonly<Record<string, string
 
 describe('the report studio', () => {
   let rig: TmEntityRig;
+
+  // The studio's deferred blocks load once, so a test that waits for one does not time its cold load.
+  beforeAll(async () => {
+    await Promise.all([import('./tm-studio-definition'), import('./tm-studio-item-editor'), import('./tm-studio-checks'), import('./tm-studio-preview')]);
+  }, 60_000);
 
   /**
    * Starts the app with the stored report scripted.
@@ -315,18 +320,34 @@ describe('the report studio', () => {
     return (await harness.getItem())!;
   }
 
-  /** The viewport before the tests, restored after each. */
-  let viewport: [number, number];
+  // The studio opens once before the first test, with its own long limit, so every chunk behind the page (the panel,
+  // the preview, the checks, and the details page's action bar) is loaded: the tests' waits are for what the page
+  // draws, and must not also time a cold load.
+  beforeAll(async () => {
+    const size = [window.innerWidth, window.innerHeight] as const;
+    // From md, the preview shows beside the panel.
+    await browser.viewport(1280, 900);
+    await start();
+    await TestBed.inject(Router).navigateByUrl('/17/reports/5/studio');
+    await vi.waitFor(
+      () => {
+        TestBed.tick();
+        const drawn = ['tm-studio-definition tm-segmented', 'tm-studio-preview', 'tm-studio-checks', '[data-tm-action="studio.preview"]'];
+        expect(drawn.filter((selector) => document.querySelector(selector) === null)).toEqual([]);
+      },
+      { timeout: 50_000 },
+    );
+    TestBed.resetTestingModule();
+    await browser.viewport(...size);
+  }, 60_000);
 
   beforeEach(async () => {
-    viewport = [window.innerWidth, window.innerHeight];
+    // The viewport before the test, restored after it.
+    const viewport: [number, number] = [window.innerWidth, window.innerHeight];
     // From md, the panel and the preview sit side by side.
     await browser.viewport(1280, 900);
-  });
-
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    await browser.viewport(...viewport);
+    // Runs once the app is gone, after every hook that follows the test.
+    return () => browser.viewport(...viewport);
   });
 
   describe('create mode', () => {
@@ -381,6 +402,35 @@ describe('the report studio', () => {
       }
     });
 
+    it('loads the checks at the first edit in a browser that is never idle, which then validates and previews', async () => {
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      try {
+        await start();
+        rig.api.respond('queryex/discover', () => ({ diagnostics: [], parameters: [], paths: [], usesAggregation: false }));
+        await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+        await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
+        await tmSettle();
+        // Opening the studio on a root is no edit.
+        expect(document.querySelector('tm-studio-checks')).toBeNull();
+
+        const harness = await studio();
+        await harness.addField('Name', 'Columns');
+        await tmSettleUntil(() => document.querySelector('tm-studio-checks') !== null, 'the checks load at the edit');
+        await vi.advanceTimersByTimeAsync(600);
+        await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs on its own');
+        await (await harness.getFilter())!.setValue('CreditLimit > 5');
+        await tmSettleUntil(() => calls('queryex/discover').length > 0, 'the expression is checked');
+
+        // A definition with a problem says so.
+        await harness.removeTerm('columns', 0);
+        await tmSettleUntil(() => document.querySelector('.tm-studio-checks__badge') !== null, 'the problem shows');
+      } finally {
+        vi.useRealTimers();
+        idle.mockRestore();
+      }
+    });
+
     it("preselects the query's root when the address gains it in place, and asks before a new one clears the terms", async () => {
       await start();
       // From a report's page, then the create page with no root: the studio stays as the address gains one.
@@ -415,9 +465,9 @@ describe('the report studio', () => {
     it("preselects the query's root once the Root select comes to list it after the studio opens", async () => {
       // The user may create reports and read customer contacts, but not yet customers: the query's root is not listed.
       const grants = [
-        { resource: 'core.Report', action: 'Read', hasFilter: false },
-        { resource: 'core.Report', action: 'Save', hasFilter: false },
-        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false },
+        { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+        { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+        { resource: 'acme.CustomerContact', action: 'Read', hasFilter: false, hasDirectGrant: true },
       ];
       await start({}, { access: { isSystem: false, securables: grants } });
       const harness = await open('/17/reports/new?root=acme.Customer');
@@ -428,7 +478,7 @@ describe('the report studio', () => {
       const docs = rig.docs;
       await rig.move({
         ...docs,
-        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false }] } },
+        me: { ...docs.me!, access: { ...docs.me!.access, tag: 'A2', securables: [...grants, { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true }] } },
       });
       await tmSettle();
       expect(await harness.getRoot()).toBe('Customers');
@@ -1166,9 +1216,201 @@ describe('the report studio', () => {
 
       expect(await harness.getNotice()).toContain('You can view this report. Save a copy to change it.');
       expect(await harness.getCopyHref()).toBe('/17/reports/new?clone=5');
-      expect(await harness.isPanelInert()).toBe(true);
+      expect(document.querySelector('tm-report-studio [inert]')).toBeNull();
       expect(await (await page()).getMode()).toBe('view');
       await tmSettleUntil(() => calls('reports/run').length === 1, 'the preview runs');
+    });
+
+    /** The parameter the read-only documents hold, with every member its card can show for a date. */
+    const SINCE = { key: 'Since', type: 'Date', default: 'today()', label1: 'Since when', display: 'date', format: { dateStyle: 'long' } };
+
+    /** A stored definition of each report type, with every section, option and format filled in. */
+    const FULL: Readonly<Record<string, object>> = {
+      List: {
+        parameters: [SINCE],
+        filter: 'CreatedAt > @Since',
+        list: { columns: [{ path: 'Name', label1: 'Customer' }, { path: 'CreditLimit', display: 'number', format: { decimals: 1 } }], orderBy: [{ term: 0, desc: true }, { expr: 'Code' }], top: 50 },
+      },
+      Summary: {
+        parameters: [SINCE],
+        filter: 'CreatedAt > @Since',
+        summary: { columns: [{ path: 'Name', label1: 'Customer' }, { expr: 'sum(CreditLimit)' }], having: 'sum(CreditLimit) > 0', orderBy: [{ term: 1 }], top: 20, totals: true },
+        drillColumns: ['Name', 'CreditLimit'],
+      },
+      Pivot: {
+        pivot: { rows: [{ path: 'Name', order: 'desc', attributes: [{ path: 'Code' }] }], columns: [], measures: [{ expr: 'sum(CreditLimit)' }], rowTotals: true, columnTotals: true },
+        drillColumns: ['Name'],
+      },
+      Chart: {
+        chart: {
+          type: 'column',
+          dimensions: [{ path: 'Name' }],
+          measure: { expr: 'sum(CreditLimit)' },
+          orderBy: 'measure',
+          order: 'desc',
+          options: { legend: 'top', stack: 'stacked', markers: true, labels: true, palette: 'diverging', min: 0, max: 100, thresholds: [{ value: 10, tone: 'warning' }] },
+        },
+      },
+    };
+
+    /**
+     * Opens the studio on a full definition the user may not edit.
+     *
+     * @param kind - The report type.
+     * @returns The studio's harness.
+     */
+    async function readOnly(kind: string, options: TmEntityRigOptions = {}): Promise<TmReportStudioHarness> {
+      await start({}, options);
+      rig.api.respond('reports/get', () => read({ kind, definitionJson: JSON.stringify({ formatVersion: 2, ...FULL[kind] }) }, { save: 'outside-filter' }));
+      rig.api.respond('queryex/discover', () => ({
+        diagnostics: [],
+        parameters: [{ name: 'Since', sites: [], type: 'Date', conflicts: [] }],
+        paths: [],
+        usesAggregation: kind !== 'List',
+      }));
+      const harness = await open('/17/reports/5/studio');
+      if ('parameters' in FULL[kind]!) {
+        await tmSettleUntil(() => document.querySelector('.tm-studio-parameters__card') !== null, 'the parameter shows');
+      }
+      return harness;
+    }
+
+    /** The panel's controls that can still take an edit, or that a drag can start from, by what they say. */
+    function live(): string[] {
+      const panel = document.querySelector('.tm-report-studio__panel')!;
+      const says = (element: Element): string =>
+        `${element.tagName.toLowerCase()} ${element.getAttribute('aria-label') ?? element.closest('[aria-label], tm-form-field')?.textContent?.trim().slice(0, 40) ?? ''}`;
+      const typed = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type="checkbox"], [type="radio"]), textarea')].filter((input) => !input.readOnly && !input.disabled && !input.matches('tm-path-picker input'));
+      const chosen = [...panel.querySelectorAll('.tm-select__trigger, [role="switch"], [role="radiogroup"]')].filter((control) => control.getAttribute('aria-readonly') !== 'true');
+      const dragged = [...panel.querySelectorAll('[draggable="true"], .tm-reorder-list__handle, [aria-multiselectable="true"]')];
+      // The buttons that change nothing: a column's rail, a term, and the open item's Done.
+      const pressed = [...panel.querySelectorAll<HTMLButtonElement>('button')].filter((button) => !button.disabled && !button.matches('[aria-expanded], .tm-studio-item-editor__done, tm-path-picker button'));
+      return [...typed, ...chosen, ...dragged, ...pressed].map(says);
+    }
+
+    /**
+     * The text the user would copy from an element, as a selection of all of it gives.
+     *
+     * @param element - The element.
+     * @returns The text.
+     */
+    function copied(element: Element): string {
+      // While a text box has the focus, the browser reads the selection inside it.
+      (document.activeElement as HTMLElement | null)?.blur();
+      const selection = window.getSelection()!;
+      selection.selectAllChildren(element);
+      const text = selection.toString().trim();
+      selection.removeAllRanges();
+      return text;
+    }
+
+    for (const kind of Object.keys(FULL)) {
+      it(`keeps the panel of a ${kind.toLowerCase()} the user may not edit within reach, with no control that takes an edit`, async () => {
+        const harness = await readOnly(kind);
+        const list = ({ List: 'columns', Summary: 'columns', Pivot: 'rows', Chart: 'dimensions' } as const)[kind]!;
+        await harness.openTerm(list, 0);
+        await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item opens');
+        await tmSettle();
+
+        expect(live()).toEqual([]);
+        expect(document.querySelector('.tm-studio-terms__sum, .tm-studio-terms__empty, .tm-studio-definition__drill')).toBeNull();
+        // Each control still takes the keyboard's focus.
+        const reached = [...document.querySelectorAll<HTMLElement>('.tm-report-studio__panel :is(input:not([type="radio"]), textarea, .tm-select__trigger)')].filter((control) => control.checkVisibility());
+        for (const control of reached) {
+          control.focus();
+          expect(document.activeElement).toBe(control);
+        }
+        expect(reached.length).toBeGreaterThan(5);
+        expect(calls('reports/save')).toEqual([]);
+        expect(await (await page()).getBadges()).not.toContain('Unsaved changes');
+      });
+    }
+
+    it('shows the parameters of a report the user may not edit, and its preview, in a browser that is never idle', async () => {
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      try {
+        await readOnly('Summary');
+        expect(document.querySelector('.tm-studio-parameters__card')!.textContent).toContain('@Since');
+        await tmSettleUntil(() => calls('reports/run').length > 0, 'the preview runs on its own');
+      } finally {
+        idle.mockRestore();
+      }
+    });
+
+    it('says how to add a parameter only to a user who can, without waiting for the checks, whose landing then moves nothing', async () => {
+      const hint = (): string | undefined => document.querySelector('[data-section="parameters"] .tm-studio-definition__hint')?.textContent?.trim();
+      await readOnly('Chart');
+      expect(document.querySelector('[data-section="parameters"]')).not.toBeNull();
+      expect(hint()).toBeUndefined();
+      TestBed.resetTestingModule();
+
+      // The checks wait for a browser that is never idle, and the hint does not wait for them.
+      const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation(() => 0);
+      try {
+        await start();
+        await TestBed.inject(Router).navigateByUrl('/17/reports/new?root=acme.Customer');
+        await tmSettleUntil(() => document.querySelector('tm-studio-definition tm-segmented') !== null, 'the definition loads');
+        await tmSettle();
+        expect([document.querySelector('tm-studio-checks'), hint()]).toEqual([null, 'Write @Name in the filter or an expression to add a parameter.']);
+      } finally {
+        idle.mockRestore();
+      }
+    });
+
+    it("tells assistive technology and the clipboard a read-only report's terms, expressions, parameters and settings", async () => {
+      const harness = await readOnly('Summary');
+      // A term is named by what it is, since nothing in it can be edited.
+      const terms = [...document.querySelectorAll('tm-studio-terms[data-list="columns"] .tm-studio-terms__open')];
+      const names = terms.map((term) =>
+        term
+          .getAttribute('aria-labelledby')!
+          .split(' ')
+          .map((id) => document.getElementById(id)!.textContent!.trim())
+          .join(' '),
+      );
+      expect(names[0]).toBe('Customer Name');
+      expect(names[1]).toContain('sum(CreditLimit)');
+      expect(copied(terms[1]!)).toContain('sum(CreditLimit)');
+
+      // The expressions, the parameter's card and the settings, as their controls hold them.
+      expect(await (await harness.getFilter())!.getValue()).toBe('CreatedAt > @Since');
+      expect(await (await harness.getHaving())!.getValue()).toBe('sum(CreditLimit) > 0');
+      expect(await (await harness.getParameterDefault('Since')).getValue()).toBe('today()');
+      expect(await (await harness.getParameterDisplay('Since'))!.getTriggerText()).toBe('Date');
+      const order = document.querySelector('[data-order="0"] .tm-select__trigger')!;
+      // The browser copies nothing out of a scrolling box without height, which the test page's leftover room can leave these two.
+      for (const box of ['.tm-details__band--hatch', '.tm-report-studio__definition']) {
+        Object.assign(document.querySelector<HTMLElement>(box)!.style, { flex: 'none', blockSize: '400px' });
+      }
+      expect(copied(order)).toBe('sum(CreditLimit)');
+      const drill = document.querySelector<HTMLTextAreaElement>('[data-section="drillColumns"] textarea')!;
+      expect(drill.value).toBe('Name\nAcme_Customer_CreditLimit');
+      expect(document.querySelector('.tm-report-studio__panel')!.closest('[inert]')).toBeNull();
+    });
+
+    for (const language of ['en', 'ar'] as const) {
+      it(`meets the accessibility rules on a report the user may not edit, ${language === 'en' ? 'left to right' : 'right to left'}`, async () => {
+        onTestFinished(tmUseTokens());
+        const harness = await readOnly('Chart', { language });
+        tmUseTheme('light');
+        await harness.openTerm('dimensions', 0);
+        await tmSettleUntil(() => document.querySelector('tm-studio-item-editor') !== null, 'the item opens');
+        await tmSettle();
+        expect(document.documentElement.dir).toBe(language === 'en' ? 'ltr' : 'rtl');
+        expect(await tmAxeViolations(document.querySelector('.tm-report-studio__panel')!, 'light')).toEqual([]);
+      });
+    }
+
+    it('starts no drag and opens no Add to menu on a report the user may not edit', async () => {
+      const harness = await readOnly('List');
+      const frame = document.querySelector('tm-studio-terms[data-list="columns"] .tm-reorder-list__frame')!;
+      drop(frame, dragField('Code'));
+      await tmSettle();
+      const field = await (await harness.getPicker())!.getNode('Code');
+      await field.click();
+      await field.press('Enter');
+      await tmSettle();
+      expect([await harness.getTerms('columns'), document.querySelector('.tm-menu__panel')]).toEqual([['Customer', 'Acme_Customer_CreditLimit'], null]);
     });
 
     it('offers no copy to a user who may not create reports', async () => {
@@ -1178,8 +1420,8 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },
@@ -1200,9 +1442,9 @@ describe('the report studio', () => {
           access: {
             isSystem: false,
             securables: [
-              { resource: 'core.Report', action: 'Read', hasFilter: false },
-              { resource: 'core.Report', action: 'Save', hasFilter: false },
-              { resource: 'acme.Customer', action: 'Read', hasFilter: false },
+              { resource: 'core.Report', action: 'Read', hasFilter: false, hasDirectGrant: true },
+              { resource: 'core.Report', action: 'Save', hasFilter: false, hasDirectGrant: true },
+              { resource: 'acme.Customer', action: 'Read', hasFilter: false, hasDirectGrant: true },
             ],
           },
         },

@@ -414,6 +414,10 @@ export type {
 export { TmLeader } from './src/state/leader/tm-leader';
 export { TM_LEADER_DOCUMENTS, type TmLeaderDocument, ɵTM_UNIQUE_LEADER_DOCUMENTS } from './src/state/leader/tm-leader-documents';
 export { TM_LEADER_LOAD as ɵTM_LEADER_LOAD, type TmLeaderModule as ɵTmLeaderModule } from './src/app/tm-app-init';
+// How a load that no press asks for recovers, which the leader's realtime
+// connection shares with the app's start.
+export { tmLoadRetry as ɵtmLoadRetry, type TmLoadRetry as ɵTmLoadRetry } from './src/app/tm-load-retry';
+export { tmReimport as ɵtmReimport } from './src/app/tm-reimport';
 
 // The launch documents and their cache: the routed tenant's settings,
 // envelope and facts, the cacheable lists, and the one path that syncs them.

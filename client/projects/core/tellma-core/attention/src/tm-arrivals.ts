@@ -3,8 +3,6 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-/// <reference types="@tellma/core-tools/lucide-icons" />
-
 import { DestroyRef, DOCUMENT, effect, inject, Injectable, Injector, runInInjectionContext, type Signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 import {
@@ -25,10 +23,10 @@ import {
 } from '@tellma/core';
 import { TmIconRegistry } from '@tellma/core-ui/icon';
 import { TmToasts } from '@tellma/core-ui/toast';
-import Inbox from 'lucide/dist/esm/icons/inbox.mjs';
 
 import type { TmArrivalToasts } from './tm-arrival-toasts';
 import { tmRegisterAttentionStrings } from './tm-attention-strings';
+import { tmRegisterInboxIcon } from './tm-inbox-icon';
 
 // The arrival engine (spec 0028 §8.2–§8.3): every tab watches the stored
 // inbox, assignments and tenant documents, and the visible, focused tab
@@ -98,7 +96,7 @@ export class TmArrivals {
   constructor() {
     tmRegisterAttentionStrings(this.#l10n);
     // The assignment toasts draw the inbox by name.
-    inject(TmIconRegistry).register({ inbox: Inbox });
+    tmRegisterInboxIcon(inject(TmIconRegistry));
 
     // --- The overflow pill: "{n} more · Open notifications" inside a tenant, else the default ---
     this.#toasts.ɵsetOverflow((hidden) =>

@@ -191,8 +191,6 @@ function textareaOf(fixture: ComponentFixture<unknown>): HTMLTextAreaElement {
 }
 
 describe('TmExpressionEditor', () => {
-  afterEach(() => TestBed.resetTestingModule());
-
   describe('the status line', () => {
     it('reads No problems once checked, and the first problem with a count of the rest', async () => {
       await rig({ 'Nope = 1 and Bad = 2': [unknown(0, 'Nope'), unknown(13, 'Bad')] });

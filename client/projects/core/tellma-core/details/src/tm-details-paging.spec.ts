@@ -6,6 +6,7 @@
 import { Location } from '@angular/common';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Router } from '@angular/router';
 import { TmApiError, type TmEntityDescriptor, type TmJsonObject, TmPageActions, type TmQueryRowSet, type TmSearchSnapshot, TmUrls } from '@tellma/core';
@@ -18,6 +19,7 @@ import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testin
 import { tmLoadTestPage, tmSettle, tmSettleUntil, tmWaitUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { tmSearchTestReturnLoads } from '../../search/src/tm-search.testing.util';
 import { injectTmDetails } from './tm-details-context';
+import { TmDetailsController, ɵtmDetailsPagingLoader } from './tm-details-controller';
 import {
   tmDetailsMaxPage,
   tmDetailsPageIds,
@@ -37,7 +39,9 @@ import {
 // delete that returns to the drill-through list the record came from, a
 // jump to the list's entry adopting the snapshot that supersedes it, paging
 // within the ids of a snapshot with no request, a neighbour deleted since
-// the search, and fast steps where only the last read lands.
+// the search, and fast steps where only the last read lands. The pager's own
+// code loads for a record that carries a list alone, and while it is late,
+// or when it fails, the page keeps its Refresh.
 
 /** The page key the customers' search page remembers its snapshot under. */
 const FROM = '/17/customers';
@@ -218,7 +222,7 @@ describe('the details pager', () => {
   /** Starts the app with the customers' search page and their reads. */
   async function start(): Promise<void> {
     rig = await tmEntityRig({
-      access: { securables: ['Read', 'Save', 'Delete'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false })) },
+      access: { securables: ['Read', 'Save', 'Delete'].map((action) => ({ resource: 'acme.Customer', action, hasFilter: false, hasDirectGrant: true })) },
       customer: { columns: ['Code', 'Name'], orderBy: 'Code' },
     });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
@@ -628,6 +632,160 @@ describe('the details pager', () => {
 
     await pager.next();
     await landed(7);
+  });
+
+  describe("while the pager's code is not in", () => {
+    /** Each load asked for: what lands it with the pager's code, and what fails it. */
+    let loads: { readonly land: () => Promise<void>; readonly fail: () => void }[];
+
+    beforeEach(() => {
+      loads = [];
+      const { load } = ɵtmDetailsPagingLoader;
+      ɵtmDetailsPagingLoader.load = () =>
+        new Promise((resolve, reject) =>
+          loads.push({ land: () => load().then(resolve), fail: () => reject(new Error('The chunk failed to load.')) }),
+        );
+      onTestFinished(() => void (ɵtmDetailsPagingLoader.load = load));
+      TestBed.inject(TmPageState).remember(tmPageStateKey(FROM), unpaged([5, 6, 7]));
+    });
+
+    /** Whether Refresh and the pager show. */
+    const trailing = (): readonly [boolean, boolean] => [
+      document.querySelector('.tm-details__refresh') !== null,
+      document.querySelector('tm-details-pager') !== null,
+    ];
+
+    /**
+     * Opens a record with the search page's state, and waits for the record alone.
+     *
+     * @param id - The record's id.
+     */
+    async function openRecord(id: number): Promise<void> {
+      await TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+      await tmSettleUntil(() => shows(id), `customer ${id} lands`);
+    }
+
+    it('loads none for a record opened directly, which has its Refresh', async () => {
+      await TestBed.inject(Router).navigateByUrl('/17/customers/6');
+      await tmSettleUntil(() => shows(6), 'customer 6 lands');
+      await tmSettle();
+      expect([loads.length, trailing()]).toEqual([0, [true, false]]);
+    });
+
+    it('shows Refresh alone once the load fails, and the pager on the next record, which loads it again', async () => {
+      await openRecord(5);
+      expect([loads.length, trailing()]).toEqual([1, [false, false]]);
+      loads[0]!.fail();
+      await tmSettleUntil(() => trailing()[0], 'Refresh shows');
+      expect(trailing()).toEqual([true, false]);
+
+      await openRecord(6);
+      expect(loads).toHaveLength(2);
+      await loads[1]!.land();
+      await landed(6);
+      expect([trailing(), await position()]).toEqual([[true, true], '2 / 3']);
+    });
+
+    it('shows Refresh alone after three seconds of a load that hangs, and the pager should it land after all', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      const opened = TestBed.inject(Router).navigateByUrl('/17/customers/5', { state: { tmFrom: FROM, tmPage: 1 } });
+      await tmWaitUntil(() => shows(5), () => step(0), 'customer 5 lands');
+      await opened;
+      await step(2_999);
+      expect(trailing()).toEqual([false, false]);
+      await step(1);
+      expect(trailing()).toEqual([true, false]);
+
+      // Refresh reads the record again while the pager's code is still out.
+      const reads = (): number => rig.api.calls().filter((call) => call.route === 'customers/get').length;
+      const before = reads();
+      document.querySelector<HTMLButtonElement>('.tm-details__refresh')!.click();
+      await tmWaitUntil(() => reads() > before && shows(5), () => step(0), 'customer 5 is read again');
+
+      await loads[0]!.land();
+      await tmWaitUntil(() => trailing()[1], () => step(0), 'the pager shows');
+      expect(trailing()).toEqual([true, true]);
+    });
+
+    it.each([
+      ['fails before its three seconds are over', 1_000, 0],
+      ['fails after them, while the next one runs', 3_000, 1_000],
+    ])('gives a load its own three seconds when the one before it %s', async (_, before, after) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      const show = async (id: number): Promise<void> => {
+        const opened = TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+        await tmWaitUntil(() => shows(id), () => step(0), `customer ${id} lands`);
+        await opened;
+      };
+      await show(5);
+      await step(before);
+      if (after === 0) {
+        loads[0]!.fail();
+        await step(0);
+      }
+      expect(trailing()).toEqual([true, false]);
+
+      // --- The next record's load has all of its own time, whatever becomes of the first ---
+      await show(6);
+      expect([loads.length, trailing()]).toEqual([2, [false, false]]);
+      await step(after);
+      loads[0]!.fail();
+      await step(0);
+      expect(trailing()).toEqual([false, false]);
+      await step(2_999 - after);
+      expect(trailing()).toEqual([false, false]);
+      await step(1);
+      expect(trailing()).toEqual([true, false]);
+    });
+
+    it('shows Refresh with the pager a late load brings while the next record’s own still runs', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      for (const id of [5, 6]) {
+        const opened = TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+        await tmWaitUntil(() => shows(id), () => step(0), `customer ${id} lands`);
+        await opened;
+        await step(id === 5 ? 3_000 : 0);
+      }
+      expect([loads.length, trailing()]).toEqual([2, [false, false]]);
+      await loads[0]!.land();
+      await tmWaitUntil(() => trailing()[1], () => step(0), 'the pager shows');
+      expect(trailing()).toEqual([true, true]);
+    });
+
+    it('makes one pager of a hung load and the next record’s, whichever lands first', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const step = async (ms: number): Promise<void> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        TestBed.tick();
+      };
+      for (const id of [5, 6]) {
+        const opened = TestBed.inject(Router).navigateByUrl(`/17/customers/${id}`, { state: { tmFrom: FROM, tmPage: 1 } });
+        await tmWaitUntil(() => shows(id), () => step(0), `customer ${id} lands`);
+        await opened;
+        await step(3_000);
+      }
+      expect(loads).toHaveLength(2);
+      const controller = rig.router.fixture.debugElement.query(By.css('tm-details-host')).injector.get(TmDetailsController);
+      await loads[1]!.land();
+      await step(0);
+      const pager = controller.ɵpaging();
+      expect(pager).not.toBeNull();
+      await loads[0]!.land();
+      await step(0);
+      expect(controller.ɵpaging()).toBe(pager);
+    });
   });
 
   it('aborts the reads of fast steps, so of three nexts only the last lands', async () => {

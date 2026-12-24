@@ -5,7 +5,7 @@
 
 import { Location, NgComponentOutlet } from '@angular/common';
 import { SpyLocation } from '@angular/common/testing';
-import type { HarnessLoader } from '@angular/cdk/testing';
+import { type HarnessLoader, manualChangeDetection } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { ChangeDetectionStrategy, Component, Injector, input, type Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
@@ -13,7 +13,7 @@ import { Router } from '@angular/router';
 import { TmApiError, type TmJsonObject, TmPageContexts, type TmSecurableMetadata } from '@tellma/core';
 import { TmDetailsKit, TmFieldGroup, ɵTM_DETAILS_RECORD, type ɵTmDetailsRecordState } from '@tellma/core/details';
 import { TmEntityActions, type TmEntityActionOutcome } from '@tellma/core/entity';
-import { type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
+import { TmDetailsPageHarness, type TmFakeApiCall, type TmFakeDetails, TmFieldHarness, TmMembershipsHarness, tmFakeDetails } from '@tellma/core-testing';
 import { TM_NOW } from '@tellma/core-ui';
 import { tmIsApplePlatform } from '@tellma/core-ui/keys';
 import { TmTabGroupHarness } from '@tellma/core-ui-testing';
@@ -30,7 +30,7 @@ import { TmUserDetails, TmUserStateBadge } from './tm-user-details';
 // with its Period words, its window editor writing both bounds as one undo
 // step on a stored row and on the placeholder row, the places its errors
 // land and where a summary item takes the user, the Role picker's filter,
-// the signature on its paper, the Sign-in tab in each state with every
+// the signature on its paper and while it uploads, the Sign-in tab in each state with every
 // delivery answer, and the Access tab's checks as the tabs switch. The Invite and Issue credentials dialogs open through the
 // entity's actions as the page opens them, over the fake server: every
 // invite outcome, the results a 502 got to reported on close, a step-up's
@@ -263,7 +263,7 @@ describe('the user page', () => {
     });
 
     it('shows the Access tab to a reader of roles only', async () => {
-      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false }] } });
+      await start({ access: { isSystem: false, securables: [{ resource: 'core.User', action: 'Read', hasFilter: false, hasDirectGrant: true }] } });
       const rendered = await render();
       const tabs = await rendered.loader.getHarness(TmTabGroupHarness);
       const labels = await Promise.all((await tabs.getTabs()).map((tab) => tab.getLabel()));
@@ -383,6 +383,42 @@ describe('the user page', () => {
         expect(reachable([...signature.querySelectorAll('[data-tm-image-action]')], panel)).toEqual([true, true, true]);
       });
     }
+
+    it("asks before the page's Cancel discards a signature that still uploads, and still offers Crop once the upload lands", async () => {
+      await start();
+      rig.api.respond('users/get', () => ({ entities: [user()], related: {}, extras: { permissions: [] } }));
+      let finish!: (blob: TmJsonObject) => void;
+      rig.api.respond('blobs/user-signature', () => new Promise<TmJsonObject>((resolve) => (finish = resolve)));
+      await rig.router.navigateByUrl('/17/users/7');
+      await tmSettleUntil(() => document.querySelector('tm-user-tabs tm-details-tabs') !== null, 'the user lands');
+      const loader = TestbedHarnessEnvironment.loader(rig.router.fixture);
+      const page = await loader.getHarness(TmDetailsPageHarness);
+      await (await loader.getHarness(TmTabGroupHarness)).selectTab('Signature');
+      await page.click('edit');
+      await tmSettleUntil(() => document.querySelector('tm-signature-field input[type="file"]') !== null, 'the signature editor loads');
+      const signature = document.querySelector<HTMLElement>('tm-signature-field')!;
+
+      await manualChangeDetection(async () => {
+        await pickSignature(signature);
+        await tmSettleUntil(() => rig.api.calls().some((call) => call.route === 'blobs/user-signature'), 'the upload starts');
+        signature.querySelector<HTMLElement>('.tm-image__done')!.click();
+        await tmSettle();
+
+        // --- Cancel asks, and Keep editing keeps the picture ---
+        await page.click('cancel');
+        await tmSettleUntil(() => modals().length === 1, 'the question opens');
+        expect(modals()[0]!.textContent).toContain('Discard changes?');
+        await choose('Keep editing');
+        expect(await page.getMode()).toBe('edit');
+
+        // --- The upload lands: the picture can still be framed again ---
+        finish({ id: 61, kind: 'user-signature', contentType: 'image/png', size: '512' });
+        await tmSettleUntil(() => signature.querySelector('tm-progress-ring') === null, 'the upload lands');
+        await tmSettle();
+      });
+      expect(signature.querySelector('[data-tm-image-action="adjust"]')).not.toBeNull();
+      expect(signature.querySelector('.tm-image__crop-view')).not.toBeNull();
+    });
 
     it("spans My settings' signature card, so the paper has room for its full size beside one-column fields", async () => {
       await start();

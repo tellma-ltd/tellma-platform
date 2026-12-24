@@ -235,6 +235,11 @@ Validation (§3.2 step 1, before anything is staged) throws a `ValidationExcepti
 - `Email.TooLarge` — bodies plus every attachment's size above `MaxMessageBytes`; a blob
   attachment's `Size` comes from its `ResolveAsync` load.
 
+**A recipient deleted meanwhile.** `RecipientUserId` is a foreign key, so an email whose recipient is gone
+when the frame persists fails the whole frame as `Fk.NotFound`. The welcome email alone (spec 0018 §3.3) is
+left out instead, with its job, through an option of the request that is internal to the platform. Such a
+call carries no attachments.
+
 Blob failures carry spec 0017's codes. Staging an `EmailAttachment` or a copy can throw
 `BlobRejectedException` (spec 0017 §3.2, §8.2) with `Blob.TooLarge`, `Blob.StagingQuotaExceeded` or
 `Blob.UnsupportedType`, the last for a type outside the `Attachment` preset's allow-list, which

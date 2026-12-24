@@ -256,6 +256,7 @@ function valueOf(property: TmEditedProperty): TmValueDescriptor {
             <tm-image
               [mode]="writable() ? 'edit' : 'view'"
               [src]="blobSrc()"
+              [editedSrc]="uploadedSrc()"
               alt=""
               [width]="imageWidth()"
               [height]="imageHeight()"
@@ -516,11 +517,10 @@ export class TmValueEditor {
   });
 
   /** The current image's URL; empty for none. */
-  protected readonly blobSrc = computed(() => {
-    const id = this.#blobId();
-    const policy = this.policy();
-    return id === null || policy === null ? '' : this.#urls.blob(policy.kind, id);
-  });
+  protected readonly blobSrc = computed(() => this.#srcOf(this.#blobId()));
+
+  /** The URL of the image this editor last uploaded, which keeps the user's pick on screen, ready to frame again; empty for none. */
+  protected readonly uploadedSrc = computed(() => this.#srcOf(this.#uploaded()?.id ?? null));
 
   /** The current file's download URL. */
   protected readonly fileHref = computed(() => {
@@ -632,6 +632,17 @@ export class TmValueEditor {
     state.value.set(null);
     state.markAsDirty();
     state.markAsTouched();
+  }
+
+  /**
+   * An image's URL.
+   *
+   * @param id - The blob's id, or `null` for none.
+   * @returns The URL; empty for none.
+   */
+  #srcOf(id: number | null): string {
+    const policy = this.policy();
+    return id === null || policy === null ? '' : this.#urls.blob(policy.kind, id);
   }
 
   /** The path an upload is listed under. */

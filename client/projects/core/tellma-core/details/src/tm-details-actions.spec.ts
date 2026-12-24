@@ -170,7 +170,7 @@ function acmeChunk(): TmEntitiesChunk {
                 fields: [{ name: 'message', labelKey: 'Invite_Message', required: false, value: { type: 'string', nullable: true } }],
               }),
               action('archive', { labelFallback: 'Archive', destructive: true, result: 'none' }),
-              action('run-now', { labelFallback: 'Run now', singleTarget: true }),
+              action('run-now', { labelFallback: 'Run now', singleTarget: true, result: 'job' }),
             ],
           },
     ),
@@ -295,8 +295,8 @@ function notFound(): TmApiError {
  * @param permission - The permission's action.
  * @returns The grant.
  */
-function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean } {
-  return { resource: 'acme.Customer', action: permission, hasFilter: false };
+function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
+  return { resource: 'acme.Customer', action: permission, hasFilter: false, hasDirectGrant: true };
 }
 
 /** Whether the overlay's scrim shows. */
@@ -717,7 +717,8 @@ describe("the details page's record actions", () => {
         ɵtmDetailsActionRunLoader.load = load;
       }
 
-      expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' });
+      // The answer does not wait for the presenter's own chunk.
+      await vi.waitFor(() => expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: 'offline' }), { kind: 'action', entity: 'acme.Customer' }));
       expect(TmTestActionsLayout.latest!.details.busy()).toBe(false);
       expect(calls('customers/deactivate')).toEqual([]);
       expect(await page.isEnabled('edit')).toBe(true);
@@ -1237,6 +1238,21 @@ describe("the details page's record actions", () => {
 
       expect(started).toHaveBeenCalledWith(12);
       expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
+    });
+
+    it("toasts no job for an action whose own result looks like a started job's, and reads the record again", async () => {
+      await start();
+      const page = await openCustomer(5);
+      const started = vi.spyOn(TestBed.inject(TmOutcomeToasts), 'jobStarted');
+      rig.api.respond('customers/invite', { jobId: 12, resourceId: 5 });
+
+      await (await page.openActions()).clickItem('Invite');
+      await tmSettleUntil(() => invite !== null, 'the declared dialog opens');
+      expect(await invite!.run({ message: 'Hi' })).toEqual({ kind: 'own', result: { jobId: 12, resourceId: 5 } });
+      await tmSettleUntil(() => telemetry('tm.details.action').length === 1 && calls('customers/get').length === 2, 'the action ends over a new read');
+
+      expect(telemetry('tm.details.action').map((event) => event['outcome'])).toEqual(['ok']);
+      expect(started).not.toHaveBeenCalled();
     });
   });
 

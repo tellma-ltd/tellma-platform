@@ -67,6 +67,7 @@ stack core.Role
   feature: core
   action activate: entity Activate built-in filtered args -; mutation, idempotent; result EntitiesResult<Role>; mcp Full, revision 0; -
   action deactivate: entity Activate built-in filtered args -; mutation, idempotent; result EntitiesResult<Role>; mcp Full, revision 0; -
+  action confirm-filters: entity Save filtered children args ConfirmFiltersArguments; mutation; result EntitiesResult<Role>; mcp Hidden, revision 0; Confirms filters written in an older version of the expression language, under the current one.
   action export: api core.Role:Read body ExportRequest handler ExcelOperations<Role>; idempotent, long; result ExportOutcome; mcp Full, revision 0; -
   action export/start: api core.Role:Read body ExportRequest handler ExcelOperations<Role>; mutation, read-only-ok; result JobAccepted; mcp Full, revision 0; -
   action export-for-import: api core.Role:Read body ExportForImportRequest handler ExcelOperations<Role>; idempotent, long; result ExportOutcome; mcp Full, revision 0; -

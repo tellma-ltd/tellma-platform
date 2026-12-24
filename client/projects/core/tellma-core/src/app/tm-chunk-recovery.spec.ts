@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { LiveAnnouncer } from '@angular/cdk/a11y';
-import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, type EnvironmentProviders, Injector, type Provider, signal } from '@angular/core';
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector, type EnvironmentProviders, Injectable, Injector, type Provider, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideTellmaStateTesting, provideTellmaTesting, TmFakeApi, TmFakeTelemetry } from '@tellma/core-testing';
 import { ɵtmModalOpened } from '@tellma/core-ui/overlay';
@@ -141,6 +141,38 @@ describe('the recovery reload of a chunk that failed to load', () => {
     expect(await TestBed.inject(TM_API_UPDATES).check()).toBe('unreachable');
     expect(await settles(tmChunkFailure(injector(), LOST, 'route'))).toBe(false);
     expect(host.reloads).toBe(1);
+  });
+
+  /**
+   * A loader of the update service's entry point whose chunk is lost once
+   * and then loads, as when the loss ends between two asks.
+   *
+   * @param update - What the loaded service's check answers.
+   */
+  function lostOnce(update: TmApiUpdateCheck): () => Promise<TmUpdatesModule | null> {
+    @Injectable()
+    class Updates {
+      readonly check = (): Promise<TmApiUpdateCheck> => Promise.resolve(update);
+    }
+    TestBed.configureTestingModule({ providers: [Updates] });
+    let asked = 0;
+    return () => (asked++ === 0 ? Promise.reject(LOST) : Promise.resolve({ TmUpdates: Updates } as unknown as TmUpdatesModule));
+  }
+
+  it.each<TmApiUpdateCheck>(['none', 'unreachable'])(
+    "reloads once when the update service's chunk was lost and a second ask gets it, whose check answers %s",
+    async (update) => {
+      const host = rig(null, lostOnce(update));
+      expect(await settles(tmChunkFailure(injector(), LOST, 'route'))).toBe(false);
+      expect(host.reloads).toBe(1);
+      expect(tmReadRecoveryMark(host.sessionStorage)).toEqual({ at: expect.any(Number), kind: 'route' });
+    },
+  );
+
+  it("shows client-outdated, with no reload, when the update service's chunk loads on a second ask and finds a newer version", async () => {
+    const host = rig(null, lostOnce('ready'));
+    expect(await tmChunkFailure(injector(), LOST, 'route')).toBe('client-outdated');
+    expect(host.reloads).toBe(0);
   });
 
   it("shows offline, with no reload, when the update service's chunk was lost and the server does not answer a probe past the worker", async () => {
