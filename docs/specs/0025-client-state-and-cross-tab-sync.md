@@ -1073,7 +1073,7 @@ The two kinds differ only in when they flush:
 | Kind | Flushed |
 |---|---|
 | Curated | at once; sets within one task coalesce |
-| Write-behind | 2 s after the key's last change, at most once per 10 s per tab; at once on `visibilitychange: hidden`, or when the stored form exceeds 8 KB. `nav.recent` alone waits at least 5 min between flushes, the hidden flush included; `pagehide` sends it like any dirty key |
+| Write-behind | 2 s after the key's last change, at most once per 10 s per tab; at once on `visibilitychange: hidden`, unless a `pagehide` that sent every key came just before (below), or when the stored form exceeds 8 KB. `nav.recent` alone waits at least 5 min between flushes, the hidden flush included; `pagehide` sends it like any dirty key |
 
 - **Routes.** Both kinds flush through `TmApi.write('users/me/preferences/set', { items: [{ key,
   value }] })`. Resets go through `users/me/preferences/delete` with `{ keys }`. The bodies are
@@ -1083,8 +1083,14 @@ The two kinds differ only in when they flush:
 - **On `pagehide`.** Every dirty and in-flight key goes through `TmApi.send` to the same routes,
   newest first, and the response is never read. Each tenant with pending keys gets its own calls,
   with its `tenantId` (spec 0024 §10.1). All the bodies of all tenants together carry at most
-  16 KB; the rest is dropped with `reason: 'pagehide-cap'`. An in-flight key is resent because the
-  unload aborts its write.
+  16 KB; the rest is left out, and telemetry counts it with `reason: 'pagehide-cap'`. An in-flight
+  key is resent because the unload aborts its write.
+  - **The hidden flush that follows.** A closing page goes hidden right after its `pagehide`. When
+    every key fitted, the hidden flush sends nothing, so a closing page sends each waiting key once.
+    When the cap left some out, the flush runs by its usual rules and gives them a second chance.
+  - **A page that lives on.** No answer to the `pagehide` calls is read, so the keys stay dirty and
+    are saved when they are due. The page flushes on hidden again once it has been visible or has had
+    its `pageshow`.
 - **At sign-out.** Every tab sends its dirty keys at once when it answers sign-out's question, and
   sign-out waits for them as for a running save (spec 0024 §8.4).
 - **Transient failures.** `offline`, `unavailable` and `server` keep the keys dirty for the next
@@ -1293,7 +1299,7 @@ deployment.
 | Bus | unit, PR | the channel per type; unknown `v` and `type` ignored; close and reopen around the back-forward cache |
 | Leader | unit, two instances, real Web Locks, PR | grant and every release reason; the steal rules (hung, hidden and disconnected, never a visible leader, never `disabled`); a probe drawing only reports that do not answer it, then the second probe; a report without `answers`; a failed load of `/leader` and of `/realtime`, retried one attempt at a time; the holder re-check; the degraded follower's 60 s probe; a queued request aborted on `freeze` and re-requested on `resume` |
 | `TmHub` | unit, fake connection, PR | §8.3's schedule and jitter bounds; nudges; the 100 s attempt deadline and the 5 s stop; terminal verdicts stop the loop; a refusal followed by a successful sync keeps the attempt counter; relay and drop rules; the `TmHubHttpClient` check |
-| Preferences | unit, PR | the read order; a same-frame `set`; flush timings; the `pagehide` bodies per tenant and their shared cap; a dropped write's `revert`; adoption; a received value drops the dirty one; the overlay's end; the key-cap drop and restore; a `tenant-frozen` answer dropped silently with `read-only`; no flush while `Frozen`, then the dirty keys flushed when a sync reports `Active`; `nav.recent`'s 5 min spacing |
+| Preferences | unit, PR | the read order; a same-frame `set`; flush timings; the `pagehide` bodies per tenant and their shared cap; one send per waiting key as the page closes, and a flush of what the cap left out; the unconfirmed keys saved by a page that lives on; a dropped write's `revert`; adoption; a received value drops the dirty one; the overlay's end; the key-cap drop and restore; a `tenant-frozen` answer dropped silently with `read-only`; no flush while `Frozen`, then the dirty keys flushed when a sync reports `Active`; `nav.recent`'s 5 min spacing |
 | Page state, drafts, tree, recents | unit, PR | page state: LRU of 20, `markStale` on search and details entries and on entries whose `shows` lists the entity, a permissions move marking every entry of the tenant stale, a languages change forgetting them and any other settings move keeping them; drafts: debounce, `pagehide` flush, quota, `sub` refusal; tree: the cap and `replace`; recents: kinds, dwell, de-duplication, cap, title source and its language, a create page never counted, a new tab's merge with the stored list, and a `no-access` or `unavailable` page skipped, back when access returns, with `nav.recent` unchanged |
 | Multi-tab (Playwright, Acme host) | e2e, PR | the scenarios below |
 | Multi-tab on WebKit (`@cross-engine`) | e2e, PR | a hidden leader that stops answering is replaced through the hung-leader rule when a follower becomes visible |
