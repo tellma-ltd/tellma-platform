@@ -394,6 +394,12 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-608 — The second group lands in two rounds (2026-12-23)
+
+- **PC-FB60 with PC-FB61** (fourteen items) goes to CI as soon as it is ready. CI is idle meanwhile, so nothing waits for the round, and a fault in it shows a day before the deadline. PC-FB62 and PC-FB63 follow together, on top of it.
+- **PC-FB62** had a second review of the cache refresher alone, since fix 1 replaced its overlap rules (PROCESS §4.4). It found a regression that one-tab tests could not show.
+- **PC-F386** (a held preference write that still reaches the server) joins PC-FB62: it can turn any CI round red.
+
 ## D-607 — The spec corrections start on the 23rd, beside the last batches (2026-12-23)
 
 - **PC-SPECS2** takes the open register rows, the sentences PC-FB56, PC-FB57 and PC-FB59 owe, and the 32 rules the spec round left without a figure or a name. It edits docs/ only, which no batch touches, so it runs while PC-FB58, PC-FB60 and PC-FB61 finish. What those three owe follows in a short pass after they land.
