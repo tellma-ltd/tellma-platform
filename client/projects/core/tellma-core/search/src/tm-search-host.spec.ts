@@ -658,19 +658,19 @@ describe('TmSearchHost', () => {
     });
 
     describe("the details page's pager", () => {
-      /** Whether a details page was up at each load of the pager's code, in order. */
-      let loads: boolean[];
+      /** How often the pager's code was asked for. */
+      let loads: number;
 
       /** Whether the pager's code fails to load. */
       let fails: boolean;
 
       beforeEach(async () => {
-        loads = [];
+        loads = 0;
         fails = false;
         const { ɵtmDetailsPagingLoader: loader } = await import('@tellma/core/details');
         const { load } = loader;
         loader.load = () => {
-          loads.push(document.querySelector('tm-details-host') !== null);
+          loads++;
           return fails ? Promise.reject(new Error('The chunk failed to load.')) : load();
         };
         onTestFinished(() => void (loader.load = load));
@@ -682,11 +682,12 @@ describe('TmSearchHost', () => {
       ])('starts loading as a row opens by %s, beside the navigation', async (_, act) => {
         await open();
         await tmSearchTestReturnLoads();
-        expect(loads).toEqual([]);
+        expect(loads).toBe(0);
         await act();
-        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
-        // The search page started it: no details page was up yet.
-        expect(loads[0]).toBe(false);
+        // The details page asks once for itself, so a second load is the search page's. The two run side by side, and
+        // either may ask first.
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads > 1, 'the second row opens, and both pages ask for the pager');
+        expect(loads).toBe(2);
       });
 
       it('does not load as a declared row link opens', async () => {
@@ -694,7 +695,7 @@ describe('TmSearchHost', () => {
         await tmSearchTestReturnLoads();
         host()!.querySelector<HTMLAnchorElement>('a.tm-search-host__link')!.click();
         await tmSettleUntil(() => address() === '/17/currencies', 'the declared link opens');
-        expect(loads).toEqual([]);
+        expect(loads).toBe(0);
       });
 
       it('does not load for a row the middle button opens in a new tab', async () => {
@@ -704,7 +705,7 @@ describe('TmSearchHost', () => {
           .querySelector('a.tm-search-host__link')!
           .dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
         await tmSettle();
-        expect([address(), loads]).toEqual(['/17/customers', []]);
+        expect([address(), loads]).toEqual(['/17/customers', 0]);
       });
 
       it('leaves the row opening when the load fails', async () => {
@@ -712,7 +713,7 @@ describe('TmSearchHost', () => {
         await open();
         await tmSearchTestReturnLoads();
         await TestBed.inject(TmPageContextHarness).invoke('search.open', { id: 2 });
-        await tmSettleUntil(() => address() === '/17/customers/2' && loads.length > 0, 'the second row opens');
+        await tmSettleUntil(() => address() === '/17/customers/2' && loads > 0, 'the second row opens');
       });
     });
 
