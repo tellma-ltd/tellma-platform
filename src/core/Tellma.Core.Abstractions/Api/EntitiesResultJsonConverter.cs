@@ -56,8 +56,8 @@ namespace Tellma.Core.Abstractions.Api
 
     /// <summary>
     ///     Writes one entity's <see cref="EntitiesResult{TEntity}" />:
-    ///     <c>{ "ids": [ … ], "entities": [ … ], "related": { … }, "extras": { … } }</c>, <c>related</c>
-    ///     and <c>extras</c> absent when null.
+    ///     <c>{ "ids": [ … ], "entities": [ … ], "related": { … }, "unnamedUsers": [ … ], "extras": { … } }</c>,
+    ///     <c>related</c>, <c>unnamedUsers</c> and <c>extras</c> absent when null.
     /// </summary>
     /// <remarks>
     ///     Each entity is written by its runtime type, so a leaf's own members travel even when the
@@ -121,11 +121,23 @@ namespace Tellma.Core.Abstractions.Api
 
             writer.WriteEndArray();
 
-            // --- The related rows and the extras, when present ---
+            // --- The related rows, when present ---
             if (value.Related is RelatedEntities related)
             {
                 writer.WritePropertyName("related");
                 JsonSerializer.Serialize(writer, related, options.GetTypeInfo(typeof(RelatedEntities)));
+            }
+
+            // --- The users the caller is not named, when there are any: ids, as a user's key is written ---
+            if (value.UnnamedUsers is IReadOnlyList<int> unnamed)
+            {
+                writer.WriteStartArray("unnamedUsers");
+                foreach (int id in unnamed)
+                {
+                    writer.WriteNumberValue(id);
+                }
+
+                writer.WriteEndArray();
             }
 
             if (value.Extras is IReadOnlyDictionary<string, JsonElement> extras)

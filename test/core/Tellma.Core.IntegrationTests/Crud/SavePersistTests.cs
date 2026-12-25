@@ -114,15 +114,18 @@ namespace Tellma.Core.IntegrationTests.Crud
             Widget committed = Assert.Single(saved.Entities);
             Assert.Equal(userId, committed.ModifiedById);
             Assert.Equal([userId], saved.Related!.Sets.Values.SelectMany(static set => set.Entities).OfType<User>().Select(static user => user.Id));
+            Assert.Equal([WellKnownIds.SystemUserId], saved.UnnamedUsers);
 
             Assert.Equal(("Delta 2", true, createdAt, WellKnownIds.SystemUserId), (committed.Name1, committed.IsActive, committed.CreatedAt, committed.CreatedById));
             Assert.True(await fixture.Connect.ScalarAsync<bool>(ConnectDatabase.TenantA, "SELECT [IsActive] FROM [fixture].[Widgets] WHERE [Id] = 4;"));
         }
 
-        [Fact]
-        public async Task A_row_another_caller_changes_or_deletes_before_the_commit_is_a_conflict_naming_its_modifier_or_not_found()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("Id > 0")]
+        public async Task A_row_another_caller_changes_or_deletes_before_the_commit_is_a_conflict_naming_its_modifier_or_not_found(string? users)
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, null));
+            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, users));
             int id = await CreateParcelAsync(subject, "conflicted");
 
             // --- Changed on another connection between the two round trips: the stamp the payload echoes moved ---

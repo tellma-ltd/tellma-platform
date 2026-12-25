@@ -1666,13 +1666,14 @@ export class TmDetailsController<T = TmJsonObject> implements TmDetailsHostView<
   }
 
   /**
-   * Feeds the display names with a read's or a save's record and related rows.
+   * Feeds the display names with a read's or a save's record, its related
+   * rows and the users it leaves unnamed.
    *
    * @param entity - The record's entity.
    * @param record - The record.
    */
   #remember(entity: string, record: TmDetailsRecord<T>): void {
-    this.#names.rememberRelated(record.related ?? {});
+    this.#names.rememberRelated(record.related ?? {}, record.unnamedUsers);
     this.#names.remember(entity, [record.entity as TmJsonObject]);
   }
 

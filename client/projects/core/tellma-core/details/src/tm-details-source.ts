@@ -28,6 +28,8 @@ export interface TmDetailsRecord<T> {
   readonly entity: T;
   /** The related rows, by entity name. */
   readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+  /** The users who created or last modified the record and whom the user may not read, by id; absent when none. */
+  readonly unnamedUsers?: readonly number[];
   /** The extras, by name. */
   readonly extras?: Readonly<Record<string, TmJson>>;
 }
@@ -228,6 +230,8 @@ interface TmEntitiesResult<T> {
   readonly entities: readonly T[];
   /** The related rows, by entity name. */
   readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+  /** The users who created or last modified the record and whom the user may not read, by id; absent when none. */
+  readonly unnamedUsers?: readonly number[];
   /** The extras, by name. */
   readonly extras?: Readonly<Record<string, TmJson>>;
 }
@@ -243,7 +247,7 @@ function recordOf<T>(result: TmEntitiesResult<T>): TmDetailsRecord<T> {
   if (entity === undefined) {
     throw new Error('The server returned no record.');
   }
-  return { entity, related: result.related ?? {}, extras: result.extras ?? {} };
+  return { entity, related: result.related ?? {}, unnamedUsers: result.unnamedUsers, extras: result.extras ?? {} };
 }
 
 /**

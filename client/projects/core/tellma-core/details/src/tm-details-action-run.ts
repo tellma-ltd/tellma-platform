@@ -350,7 +350,7 @@ function adopt<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>,
   const fresh: TmDetailsRecord<T> = { entity: entity as T, related: result.related ?? {}, extras: result.extras ?? {} };
   // The display names learn the read-back, as they learn a read's.
   const names = host.injector.get(TmDisplayNames);
-  names.rememberRelated(fresh.related ?? {});
+  names.rememberRelated(fresh.related ?? {}, result.unnamedUsers);
   names.remember(record.descriptor.name, [entity]);
   record.land(fresh);
   record.form().reset();

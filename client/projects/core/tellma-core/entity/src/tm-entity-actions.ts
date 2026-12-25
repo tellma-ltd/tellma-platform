@@ -57,6 +57,8 @@ export interface TmEntitiesResult<T = TmJsonObject> {
   readonly entities: readonly T[];
   /** The related rows, by entity name. */
   readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+  /** The users who created or last modified the rows and whom the user may not read, by id; absent when none. */
+  readonly unnamedUsers?: readonly number[];
   /** The extras asked for, by name, such as `permissions`. */
   readonly extras?: Readonly<Record<string, TmJson>>;
 }

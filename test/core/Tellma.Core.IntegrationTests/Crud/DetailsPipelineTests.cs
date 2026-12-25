@@ -122,11 +122,13 @@ namespace Tellma.Core.IntegrationTests.Crud
         }
 
         [Fact]
-        public async Task Who_created_and_last_modified_a_row_is_named_to_a_caller_who_may_read_every_user_and_to_that_user_alone()
+        public async Task Who_created_and_last_modified_a_row_is_named_to_a_caller_whose_read_of_users_admits_them_and_to_that_user_the_others_listed_as_unnamed()
         {
             (string Resource, string Action, string? Filter) widgets = (Widgets, AccessActions.Read, null);
             (int ownId, string own) = await fixture.SeedCallerAsync(widgets);
-            (_, string filtered) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, "Id > 0"));
+            (_, string some) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, string.Create(CultureInfo.InvariantCulture, $"Id = {ownId}")));
+            (_, string all) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, "Id > 0"));
+            (_, string none) = await fixture.SeedCallerAsync(widgets);
             (_, string reader) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, null));
 
             // --- A widget the first caller changed last and the system user created ---
@@ -138,21 +140,32 @@ namespace Tellma.Core.IntegrationTests.Crud
                     string.Create(CultureInfo.InvariantCulture, $"UPDATE [fixture].[Widgets] SET [ModifiedById] = {ownId} WHERE [Id] = {id};"),
                 ]);
 
-            // --- Unrestricted: both. Filtered, or not at all: none but the caller's own. The ids stay for everyone ---
-            Assert.Equal([WellKnownIds.SystemUserId, ownId], await NamedAsync(reader));
-            Assert.Equal([], await NamedAsync(filtered));
-            Assert.Equal([ownId], await NamedAsync(own));
+            // --- Unrestricted: both. Filtered: whom the filter admits. Not at all: none but the caller's own.
+            // The ids stay for everyone, and the result lists those without a name ---
+            await ReadsAsync(reader, named: [WellKnownIds.SystemUserId, ownId], unnamed: null);
+            await ReadsAsync(all, named: [WellKnownIds.SystemUserId, ownId], unnamed: null);
+            await ReadsAsync(some, named: [ownId], unnamed: [WellKnownIds.SystemUserId]);
+            await ReadsAsync(own, named: [ownId], unnamed: [WellKnownIds.SystemUserId]);
+            await ReadsAsync(none, named: [], unnamed: [WellKnownIds.SystemUserId, ownId]);
 
-            // The users the details read names, by id, once each has a name.
-            async Task<IEnumerable<int>> NamedAsync(string subject)
+            // The users a details read names, by id, once each has a name, and those it lists as unnamed:
+            // in one round trip for every caller, once the caches are warm.
+            async Task ReadsAsync(string subject, int[] named, int[]? unnamed)
             {
+                await using (AsyncServiceScope cold = await fixture.ScopeAsync(subject))
+                {
+                    _ = await WidgetService(cold).GetByIdAsync(id, new DetailsRequest(), Token);
+                }
+
                 await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
-                EntitiesResult<Widget> read = await WidgetService(scope).GetByIdAsync(id, new DetailsRequest(), Token);
+                (EntitiesResult<Widget> read, int roundTrips) = await MeasureAsync(scope, () => WidgetService(scope).GetByIdAsync(id, new DetailsRequest(), Token));
+                Assert.Equal(1, roundTrips);
                 Widget widget = Assert.Single(read.Entities);
                 Assert.Equal((WellKnownIds.SystemUserId, ownId), (widget.CreatedById, widget.ModifiedById));
                 User[] users = [.. read.Related!.Sets.Values.Where(static set => typeof(User).IsAssignableFrom(set.EntityType)).SelectMany(static set => set.Entities).Cast<User>()];
                 Assert.All(users, static user => Assert.False(string.IsNullOrEmpty(user.Name1)));
-                return users.Select(static user => user.Id).Order();
+                Assert.Equal(named.Order(), users.Select(static user => user.Id).Order());
+                Assert.Equal(unnamed?.Order(), read.UnnamedUsers);
             }
         }
 

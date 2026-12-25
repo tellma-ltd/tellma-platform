@@ -790,7 +790,7 @@ describe('the role page', () => {
      * @param problems - The problems left.
      */
     function answer(problems: TmJson = []): void {
-      rig.api.respond('roles/confirm-filters', { entities: [role({ modifiedAt: CONFIRMED_AT })], related: {}, extras: { problems } });
+      rig.api.respond('roles/confirm-filters', { entities: [role({ modifiedAt: CONFIRMED_AT })], related: {}, unnamedUsers: [7], extras: { problems } });
     }
 
     /**
@@ -840,7 +840,10 @@ describe('the role page', () => {
       expect(await (await grid.getFilterEditor()).getValue()).toBe(STALE);
       expect(confirmations()).toEqual([]);
 
+      // The answer leaves a user unnamed, whom the display names then never ask for.
+      const remembered = vi.spyOn(rig.names, 'rememberRelated');
       await confirm(grid);
+      expect(remembered.mock.calls).toEqual([[{}, [7]]]);
       expect(confirmations()).toEqual([
         expect.objectContaining({ ids: [5], arguments: { filters: [{ permissionId: 51, resource: 'acme.Customer', action: 'Read', isPublic: false, filter: STALE, modifiedAt: '2026-11-02T08:00:00.0000000+00:00' }] }, returnEntities: true }),
       ]);

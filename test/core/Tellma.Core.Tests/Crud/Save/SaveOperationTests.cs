@@ -47,6 +47,9 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <summary>The user who last modified every stored document.</summary>
         private const int Modifier = 7;
 
+        /// <summary>A grant filter on users which the scripted read finds no user under.</summary>
+        private const string AdmitsNobody = "IsActive = false";
+
         /// <summary>The stamp every stored document carries.</summary>
         private static readonly DateTimeOffset Stamp = new(2026, 11, 16, 8, 30, 0, 123, TimeSpan.FromHours(3));
 
@@ -1482,7 +1485,9 @@ namespace Tellma.Core.Tests.Crud.Save
             string root = statement.Spec.Root.Name;
             if (root == CoreResources.User)
             {
-                return new RowPage(Names(statement.Spec.Select.Split(','), statement.KeySet<IdList>().Select(static row => row.Id)), null, null, null);
+                // A caller whose filter on users admits nobody is named nobody.
+                bool nobody = QueryRig.Render(statement.Spec.Filter).Contains(AdmitsNobody, StringComparison.Ordinal);
+                return new RowPage(Names(statement.Spec.Select.Split(','), nobody ? [] : statement.KeySet<IdList>().Select(static row => row.Id)), null, null, null);
             }
 
             if (statement.Batch.Purpose != BatchPurpose.Validate)
@@ -1519,7 +1524,7 @@ namespace Tellma.Core.Tests.Crud.Save
         /// <param name="columns">The columns the read selects, the key first.</param>
         /// <param name="ids">The users the read asks for.</param>
         /// <returns>The row set.</returns>
-        private static QueryRowSet Names(string[] columns, IEnumerable<int> ids)
+        internal static QueryRowSet Names(string[] columns, IEnumerable<int> ids)
         {
             using DataTable table = new();
             _ = table.Columns.Add(columns[0], typeof(int));

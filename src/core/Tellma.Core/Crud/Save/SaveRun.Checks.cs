@@ -13,7 +13,6 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Data.Ids;
 using Tellma.Core.Data.Trees;
-using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Crud.Save
 {
@@ -32,9 +31,6 @@ namespace Tellma.Core.Crud.Save
 
         /// <summary>The stamp's form on the wire: seven fractional digits and the offset, so it round-trips.</summary>
         private const string StampFormat = "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffzzz";
-
-        /// <summary>A user's name columns, in language order.</summary>
-        private static readonly string[] NameColumns = MultilingualSlots.NamesOf("Name");
 
         /// <summary>The stored child rows the save deletes by synchronisation, by entity and id.</summary>
         private readonly HashSet<(EntityMetadata Entity, long Id)> _deleted = [];
@@ -232,7 +228,8 @@ namespace Tellma.Core.Crud.Save
 
             // --- The conflict, counted, with each modifier's name ---
             _operation.Metrics.CountConflicts(CrudMetrics.StampConflict, conflicts.Count);
-            IReadOnlyDictionary<int, string?> names = await ModifierNamesAsync([.. conflicts.Select(static conflict => conflict.ModifiedById).Distinct()]).ConfigureAwait(false);
+            IReadOnlyDictionary<int, string?> names = await ModifierNames.ReadAsync(
+                _operation.Runner, _operation.Accessor, _operation.Reads.ModifiersToName(), _map, [.. conflicts.Select(static conflict => conflict.ModifiedById).Distinct()], _cancellationToken).ConfigureAwait(false);
             throw new ConcurrencyException(
                 ConflictCode,
                 [.. conflicts.Select(conflict => new ConcurrencyConflict(
@@ -241,87 +238,6 @@ namespace Tellma.Core.Crud.Save
                     conflict.ModifiedById,
                     names.GetValueOrDefault(conflict.ModifiedById),
                     IsMissing: false))]);
-        }
-
-        // Spec 0015 §8: the modifier's name in the reader's content language, falling back to the
-        // primary name when that twin is empty. The early conflict is rare, so its names cost a round
-        // trip of their own rather than a join on every update's images. A name is display data the
-        // conflict may leave out, so a caller who may not read every user, or is below the assurance that
-        // read asks for (spec 0014 §4.3), is told their own name alone rather than refused.
-        /// <summary>Loads the names of the users who last modified the conflicting rows.</summary>
-        /// <param name="userIds">The users' ids.</param>
-        /// <returns>
-        ///     The name, in the reader's language, of each user the caller may be told of; empty when the
-        ///     tenant's schema holds no users.
-        /// </returns>
-        private async Task<IReadOnlyDictionary<int, string?>> ModifierNamesAsync(int[] userIds)
-        {
-            NamedModifiers named = _operation.Reads.ModifiersToName();
-            int[] told = [.. userIds.Where(id => named.Include(id))];
-            if (told.Length == 0)
-            {
-                return new Dictionary<int, string?>();
-            }
-
-            // --- The name columns the tenant's schema declares ---
-            if (_map.Schema.FindEntity(CoreResources.User) is not EntityDescriptor users)
-            {
-                return new Dictionary<int, string?>();
-            }
-
-            string[] columns = [.. NameColumns.Where(name => users.Properties.Any(property => property.Name == name))];
-            if (columns.Length == 0)
-            {
-                return new Dictionary<int, string?>();
-            }
-
-            // --- One read of the users, unfiltered: the caller may be told every name it asks for ---
-            BatchResult<RowPage>? page = null;
-            QueryRowSet rows = await _operation.Runner.RunAsync(
-                BatchPurpose.Validate,
-                (_, batch) =>
-                {
-                    batch.Limits = QueryexProfiles.PipelineLimits;
-                    string key = users.Key.Name;
-                    page = batch.Rows(
-                        new QuerySpec
-                        {
-                            Root = users,
-                            Select = $"{key},{string.Join(',', columns)}",
-                            Restrictions = [new KeySetRestriction(key, KeyTables.Bind(batch, told).Name)],
-                        },
-                        arguments: null,
-                        options: null);
-                    return ValueTask.CompletedTask;
-                },
-                (_, _) => page!.Value.Rows,
-                _cancellationToken).ConfigureAwait(false);
-            RequestContext current = _operation.Accessor.Current;
-            current.ApplyCultures();
-            int language = current.ContentLanguageIndex;
-
-            // --- Each user's name in the reader's language, else the primary one ---
-            Dictionary<int, string?> names = new(rows.RowCount);
-            Array ids = rows.GetBuffer(0);
-            for (int row = 0; row < rows.RowCount; row++)
-            {
-                string? primary = Text(rows, 1, row);
-                int twin = Array.IndexOf(columns, MultilingualSlots.NameOf("Name", language));
-                string? localized = twin > 0 ? Text(rows, twin + 1, row) : null;
-                names[Convert.ToInt32(ids.GetValue(row), CultureInfo.InvariantCulture)] = string.IsNullOrEmpty(localized) ? primary : localized;
-            }
-
-            return names;
-        }
-
-        /// <summary>A text cell of a loaded row set.</summary>
-        /// <param name="rows">The rows.</param>
-        /// <param name="column">The column.</param>
-        /// <param name="row">The row.</param>
-        /// <returns>The text, or null.</returns>
-        private static string? Text(QueryRowSet rows, int column, int row)
-        {
-            return rows.IsNull(column, row) ? null : (string?)rows.GetBuffer(column).GetValue(row);
         }
 
         // Spec 0015 §6.2 and §6.6 step 3: an update's server-owned values come from its stored row;

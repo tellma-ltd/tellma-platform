@@ -123,6 +123,19 @@ class TmTestDotsLayout {
   }
 }
 
+/** A layout of the users who created and last modified the record. */
+@Component({
+  selector: 'tm-test-audit-page-layout',
+  imports: [TmDetailsKit],
+  template: `
+    <tm-details-card>
+      <tm-field path="CreatedBy" readonly />
+      <tm-field path="ModifiedBy" readonly />
+    </tm-details-card>
+  `,
+})
+class TmTestAuditPageLayout {}
+
 /** A read the test answers when it chooses. */
 interface TmPendingRead {
   /** The read's call. */
@@ -215,13 +228,15 @@ describe('the details host', () => {
    * @param actions - The customer actions granted.
    * @param declaration - More of the customer's declaration.
    * @param providers - Providers beside the app's, such as a test's own browser.
+   * @param more - Securables granted beside the customer's.
    */
   async function start(
     actions: readonly string[] = ['Read', 'Save'],
     declaration: TmEntityRigOptions['customer'] = {},
     providers: readonly Provider[] = [],
+    more: readonly ReturnType<typeof grant>[] = [],
   ): Promise<void> {
-    rig = await tmEntityRig({ access: { securables: actions.map(grant) }, customer: declaration, providers });
+    rig = await tmEntityRig({ access: { securables: [...actions.map(grant), ...more] }, customer: declaration, providers });
     rig.api.respond('customers/get', (call: TmFakeApiCall) => {
       const id = (call.body as { readonly id: number }).id;
       if (!hold) {
@@ -1651,5 +1666,57 @@ describe('the details host', () => {
     // --- Once it lands, Back reaches the entry before the record's ---
     location.back();
     await tmSettleUntil(() => location.path() === '/17', 'Back leaves the record');
+  });
+
+  describe('the users who created and last modified the record', () => {
+    /** A read of users under a filter, as every member holds. */
+    const SOME_USERS = { resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: true } as const;
+
+    /**
+     * Opens customer 5, created by user 7 and last modified by user 17.
+     *
+     * @param answer - What the read says of the two.
+     */
+    async function openAudited(answer: TmJsonObject): Promise<void> {
+      tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestAuditPageLayout));
+      await start(['Read', 'Save'], {}, [], [SOME_USERS]);
+      rig.api.respond('users/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false }], rows: [] } });
+      const read = customer(5);
+      const [entity] = read['entities'] as TmJsonObject[];
+      rig.api.respond('customers/get', () => ({ ...read, entities: [{ ...entity, createdById: 7, modifiedById: 17 }], ...answer }));
+      await open('/17/customers/5');
+      await tmSettleUntil(() => shown().length === 2 && shown().every(([name]) => name !== ''), 'both users show');
+    }
+
+    /** Each user's text and link. */
+    function shown(): [string, string | null][] {
+      return [...document.querySelectorAll('tm-details-card tm-value')].map((value) => [
+        value.querySelector('tm-display-name')?.textContent?.trim() ?? '',
+        value.querySelector('a')?.getAttribute('href') ?? null,
+      ]);
+    }
+
+    /** The filters of the reads of users so far. */
+    function asked(): unknown[] {
+      return rig.api.calls().filter((call) => call.route === 'users/query').map((call) => (call.body as { readonly filters: unknown }).filters);
+    }
+
+    it('are asked for in no read of their own: one the record leaves unnamed shows by id, without a link', async () => {
+      await openAudited({ related: { 'core.User': [{ id: 17, name1: 'Farah', name2: null }] }, unnamedUsers: [7] });
+      expect(shown()).toEqual([
+        ['#7', null],
+        ['Farah', '/17/users/17'],
+      ]);
+
+      // A read of a third user, asked for after them, is the only one sent.
+      rig.names.resolve('core.User', [99]);
+      await tmSettleUntil(() => rig.names.label('core.User', 99)() !== null, 'the third user is asked for');
+      expect(asked()).toEqual([['Id in (99)']]);
+    });
+
+    it("are asked for when the record's read neither names them nor says they are unnamed", async () => {
+      await openAudited({ related: { 'core.User': [{ id: 17, name1: 'Farah', name2: null }] } });
+      expect(asked()).toEqual([['Id in (7)']]);
+    });
   });
 });

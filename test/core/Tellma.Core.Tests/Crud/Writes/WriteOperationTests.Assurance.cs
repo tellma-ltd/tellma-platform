@@ -6,11 +6,14 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
+using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Data;
 using Tellma.Core.Tests.Crud.Query;
+using Tellma.Core.Tests.Crud.Save;
 
 namespace Tellma.Core.Tests.Crud.Writes
 {
@@ -137,9 +140,10 @@ namespace Tellma.Core.Tests.Crud.Writes
         [InlineData(true, true, "every", "Bea")]
         [InlineData(false, false, "every", "Bea")]
         [InlineData(false, true, "none", null)]
-        [InlineData(false, true, "Id = me()", null)]
-        [InlineData(false, true, "IsActive = true", null)]
-        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_only_to_a_caller_who_may_read_every_user(bool sensitive, bool assured, string users, string? named)
+        [InlineData(false, true, "IsActive = true", "Bea")]
+        [InlineData(true, false, "IsActive = true", null)]
+        [InlineData(false, true, "IsActive = false", null)]
+        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_only_to_a_caller_who_may_read_that_user(bool sensitive, bool assured, string users, string? named)
         {
             if (sensitive)
             {
@@ -156,6 +160,15 @@ namespace Tellma.Core.Tests.Crud.Writes
 
             _rig.Assurance = assured ? _rig.Assurance : null;
             FailPersist(new ConcurrencyConflictException([new ConflictRow(3, false, Stamp, 9, "Bea", null, null)], statementOrdinal: 1));
+
+            // --- Whether a filter on users admits the modifier is a read of its own, which finds nobody under the last ---
+            _ = _rig.Script.OnRows(static statement => new RowPage(
+                SaveOperationTests.Names(
+                    statement.Spec.Select.Split(','),
+                    QueryRig.Render(statement.Spec.Filter).Contains("IsActive = false", StringComparison.Ordinal) ? [] : statement.KeySet<IdList>().Select(static row => row.Id)),
+                null,
+                null,
+                null));
 
             // --- The name alone is left out: neither operation asks for a step-up, or for a grant, to be answered ---
             ConcurrencyException deleting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeleteByIdsAsync([3], null, Token)));
