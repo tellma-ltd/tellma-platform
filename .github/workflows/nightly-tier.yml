@@ -1,20 +1,9 @@
 # Nightly tier: the slow, broad and timing-sensitive tests the PR tier (ci.yml) leaves out, and the
 # Windows run of three integration suites the PR tier runs on Linux only.
 #
-# GitHub fires `schedule` (and accepts `workflow_dispatch`) only for workflows on the default
-# branch, so main carries a trampoline under this same file name: each night it runs
-# `gh workflow run nightly-tier.yml --ref platform-core`, and GitHub then runs THIS version of the
-# file from platform-core. Hence no schedule here, and every job is guarded to platform-core.
-#
-# The guards also let a manual dispatch of a `pc/**` working branch through
-# (`gh workflow run nightly-tier.yml --ref pc/<id>`), so a fix to a failure only this tier sees is
-# proven on its own branch before it merges onward. A working branch runs this tier only on such a
-# dispatch, never on a schedule or a push. A dispatch on any other branch that carries this file
-# skips every job.
-#
-# When platform-core merges into main, this file replaces the trampoline. At that merge, add the
-# schedule trigger back and point the job guards' platform-core half at refs/heads/main, or the
-# nightly tier stops running.
+# It runs each night on the default branch. A manual dispatch runs it on any branch that carries this
+# file (`gh workflow run nightly-tier.yml --ref <branch>`), so a fix to a failure only this tier sees
+# is proven on its own branch before it merges.
 #
 # Selection, mirrored by CONTRIBUTING.md:
 #   - dotnet: every test carrying [Trait("Category", "Nightly")], whatever its other Category
@@ -65,6 +54,8 @@
 name: Nightly tier
 
 on:
+  schedule:
+    - cron: '23 2 * * *' # 02:23 UTC daily
   workflow_dispatch:
     inputs:
       visual-baselines:
@@ -78,7 +69,7 @@ permissions:
 # One nightly at a time per branch, never cancelled: a manual dispatch while the scheduled run is
 # still going queues behind it rather than replacing it. The group is per branch because GitHub
 # keeps one pending run per group and cancels an older pending one, so a working branch's dispatch
-# must never share platform-core's group, where it could cancel a queued nightly.
+# must never share the default branch's group, where it could cancel a queued nightly.
 concurrency:
   group: nightly-tier-${{ github.ref }}
   cancel-in-progress: false
@@ -101,7 +92,6 @@ jobs:
   # Server containers, which Windows runners cannot host. The Chromium install serves the identity
   # E2E project, whose Playwright tests may carry the Nightly category too.
   dotnet:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 120
     runs-on: ubuntu-latest
     steps:
@@ -164,7 +154,6 @@ jobs:
   # unit test moved to the nightly tier must keep its Windows run. Nightly integration and E2E tests
   # stay on the Linux job above: they need Linux containers or the Linux browser setup.
   dotnet-windows:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 120
     runs-on: windows-latest
     steps:
@@ -197,7 +186,6 @@ jobs:
   # as in ci.yml's integration legs), which the PR tier runs on Linux only. The other integration suites need nothing Windows-specific and
   # run on Linux alone, in the PR tier and in the dotnet job above.
   integration-windows:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 45
     runs-on: windows-latest
     env:
@@ -247,7 +235,6 @@ jobs:
   # still runs. The summary lists each test's outcome and warns of each failure; the TRX files and
   # any identity E2E traces are uploaded whatever the outcome.
   dotnet-quarantine:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     continue-on-error: true
     timeout-minutes: 75
     runs-on: ubuntu-latest
@@ -297,7 +284,6 @@ jobs:
   # does. Outside the verdict, with a time limit per test step and a summary, as on Linux; each step
   # runs whatever the one before it concluded.
   dotnet-quarantine-windows:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     continue-on-error: true
     timeout-minutes: 90
     runs-on: windows-latest
@@ -379,7 +365,6 @@ jobs:
   # engine's Web Locks and broadcast channels). The gates include the 15-minute hidden-leader soak
   # and the realtime-off polling flow's minutes (spec 0025 §14), which the job's limit leaves room for.
   acme-e2e:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
@@ -501,7 +486,6 @@ jobs:
   # time still stops on its own and writes its report, traces and errors for the upload below; a
   # job killed at its limit leaves none of them.
   acme-e2e-windows:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     # The leg in the job's name, so a run's list of jobs says which one failed.
     name: acme-e2e-windows (${{ matrix.leg }})
     timeout-minutes: 75
@@ -673,7 +657,6 @@ jobs:
   # The Playwright nightly tier on the showcase, every browser engine, quarantined tests excluded,
   # then the rendering probes on a slowed CPU.
   client-e2e:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     timeout-minutes: 120
     runs-on: ubuntu-latest
     # The client's own scripts run from client/, where their path arguments (the report and
@@ -756,7 +739,6 @@ jobs:
   # conclusion is honest, but `continue-on-error` keeps it out of the run's verdict. Triage reads the
   # per-test table in the job summary; the full report is uploaded whatever the outcome.
   client-e2e-quarantine:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     continue-on-error: true
     timeout-minutes: 60
     runs-on: ubuntu-latest
@@ -810,7 +792,6 @@ jobs:
   # per-test table goes to the job summary, and the full report, with each failed run's page watch
   # and the host's log, is uploaded whatever the outcome.
   acme-e2e-quarantine:
-    if: github.ref == 'refs/heads/platform-core' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/pc/'))
     continue-on-error: true
     # Ten runs of every quarantined flow in each project that selects it.
     timeout-minutes: 120

@@ -1,20 +1,9 @@
 name: CI
 
-# Pull requests and pushes to main run the whole PR tier. A push to a `pc/**` working branch runs
-# it only when the branch's head commit is an integration commit, so the branch is verified once,
-# just before it merges onward, rather than on every implementation or fix-round push.
-# Integration commits are titled `<id>: integrate`, `<id>: integrate (merge platform-core)` or
-# `<id>: integrate (CI fixes)`.
-#
-# Every job's `if:` below carries that push gate beside its draft guard. For any other push to a
-# `pc/**` branch, GitHub still creates a run, but every job in it is skipped. The gate's
-# `contains` ignores case and reads the whole message, body included, so other commits keep that
-# phrase out of their messages. A push event carries no pull request, so the draft guards let
-# every push through. The gate lets every pull request and every push to main through. The gated
-# `if:` values are double-quoted because a plain YAML scalar cannot hold the phrase's colon and space.
+# Pull requests and pushes to main run the whole PR tier.
 on:
   push:
-    branches: [main, 'pc/**']
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
@@ -48,7 +37,7 @@ env:
 jobs:
   # Build everything and run the unit suites (integration excluded) on both OSes.
   build-test:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     # Windows measured 12.4, 18.0, 18.0 and over 20.2 min (cut off mid-suite) on 2026-11-21, by runner speed.
     timeout-minutes: 30
     strategy:
@@ -115,7 +104,7 @@ jobs:
   # .editorconfig the IDE uses — no per-rule enumeration. A dedicated job so a style failure reads
   # as a style failure, not an OS-specific one.
   format:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -142,7 +131,7 @@ jobs:
   # added later lands there rather than nowhere. The suites' tests live in namespaces under their
   # assemblies' names, which the filters match.
   integration:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -170,7 +159,7 @@ jobs:
   #   2. Package flow: pack both libraries to a local feed and repeat against the
   #      PackageReference variant of the host.
   design-e2e:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 25
     runs-on: ubuntu-latest
     env:
@@ -240,7 +229,7 @@ jobs:
   # Browser end-to-end scenarios (Playwright + Chromium) for the identity UI, including passkeys
   # via the CDP virtual authenticator. The browser download is cached on the package version.
   identity-e2e:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -279,7 +268,7 @@ jobs:
   # gates (schema + missing-ref), the build, API goldens, docs/MCP generation + validation, and
   # bundle budgets.
   client:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -305,7 +294,7 @@ jobs:
 
   # The client's full unit suite, in real Chromium (vitest browser mode), over the packages' build.
   client-unit:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -339,7 +328,7 @@ jobs:
   # touch battery. Firefox and WebKit, and tests tagged @nightly, @perf or @quarantine, run in
   # nightly-tier.yml.
   client-e2e:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
@@ -379,7 +368,7 @@ jobs:
   # Linux run covers the browser behaviour. Path separators, line endings and shell differences
   # surface here first.
   client-windows:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 45
     runs-on: windows-latest
     steps:
@@ -416,7 +405,7 @@ jobs:
   # source checks, ng build, the worker and the output checks; any problem fails it) and copies the
   # app into wwwroot. The served output must hold the hashed bundle and the worker.
   acme-client:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -547,7 +536,7 @@ jobs:
   # honest, so a failure still shows as a red job on the run and the pull request, with an error
   # annotation and its report uploaded.
   acme-dev-server:
-    if: "${{ !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !github.event.pull_request.draft }}
     continue-on-error: true
     timeout-minutes: 40
     runs-on: ubuntu-latest
@@ -591,10 +580,9 @@ jobs:
 
   # PR merge gate: the single status check required by branch protection. It fails if any job
   # below did not succeed, without making any individual job a required check (which would couple
-  # branch protection to job names / the OS matrix). It skips with the others on a `pc/**` push
-  # that is not an integration push; nothing requires it there.
+  # branch protection to job names / the OS matrix).
   all-checks-passed:
-    if: "${{ !cancelled() && !github.event.pull_request.draft && (github.event_name != 'push' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, ': integrate')) }}"
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     # Include every required job in this list — a job missing here is NOT gated.
     # Branch protection must require THIS job only.
     # acme-dev-server is left out on purpose: it is non-blocking (continue-on-error).

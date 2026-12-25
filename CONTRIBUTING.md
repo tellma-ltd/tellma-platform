@@ -3,13 +3,12 @@
 ## Test tiers
 
 Tests run in two tiers. The **PR tier** gates every pull request and every push to one
-(`.github/workflows/ci.yml`). It also runs on every push to `main`, and on a push to a `pc/**`
-working branch whose head commit is an integration commit (its message contains `: integrate`);
-any other push to a `pc/**` branch skips every job. The **nightly tier** holds what is too slow,
-too broad or too timing-sensitive for that: full viewport and language matrices, Firefox and
-WebKit, performance budgets, soaks and long waits (`.github/workflows/nightly-tier.yml`). It also
-runs three integration suites on Windows, which the PR tier runs on Linux only. Tests reach the
-nightly tier only through the tags below; everything untagged is PR tier.
+(`.github/workflows/ci.yml`). It also runs on every push to `main`. The **nightly tier** holds what
+is too slow, too broad or too timing-sensitive for that: full viewport and language matrices,
+Firefox and WebKit, performance budgets, soaks and long waits
+(`.github/workflows/nightly-tier.yml`). It also runs three integration suites on Windows, which the
+PR tier runs on Linux only. Tests reach the nightly tier only through the tags below; everything
+untagged is PR tier.
 
 Before tagging a slow test nightly, try to make it fast: a wall-clock wait (a watchdog, a poll
 interval, an expiry) is driven by a fake clock or a test `TimeProvider` wherever that is possible.
@@ -301,11 +300,10 @@ node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/dev-server.mjs
 
 ### Nightly tier
 
-`nightly-tier.yml` runs each night on the `platform-core` branch, and can be started by hand with
-`gh workflow run nightly-tier.yml --ref platform-core`. A `pc/**` working branch runs it only when
-dispatched by hand the same way (`--ref pc/<id>`), never on a schedule or a push, so a fix to a
-failure only the nightly tier sees can be proven on its branch before it merges; each branch's
-runs queue in a group of their own. Its commands also run locally; an empty tier passes.
+`nightly-tier.yml` runs each night on `main`. It can also be started by hand on any branch, with
+`gh workflow run nightly-tier.yml --ref <branch>`, so a fix to a failure only the nightly tier sees
+can be proven on its branch before it merges; each branch's runs queue in a group of their own. Its
+commands also run locally; an empty tier passes.
 
 ```bash
 dotnet test Tellma.slnx --filter "Category=Nightly&Category!=Quarantine&Live!=true"

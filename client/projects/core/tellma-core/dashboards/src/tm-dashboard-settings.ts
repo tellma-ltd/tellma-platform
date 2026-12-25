@@ -63,8 +63,8 @@ import { ɵtmDashboardEditorStrings } from './tm-dashboard-editor-strings';
 // would leave a required report parameter without a source the Save takes
 // is refused, naming those tiles. A new key carries the parameter's
 // bindings with it, as each keystroke lands; a key that is empty or another
-// parameter's leaves them where they were, naming the tiles (D-513: spec
-// 0035 §13.5 covers removal only).
+// parameter's leaves them where they were, naming the tiles (spec 0035
+// §13.5 covers removal only).
 
 /** What the editor gives the settings dialog. */
 export interface TmDashboardSettingsData {
