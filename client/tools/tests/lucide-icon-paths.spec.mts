@@ -90,6 +90,9 @@ function manifests(folder: string): string[] {
     if (name === 'node_modules' || name === 'dist') {
       continue;
     }
+    if (basename(folder) === 'fixtures' && name.startsWith('run-')) {
+      continue;
+    }
     const path = join(folder, name);
     if (statSync(path).isDirectory()) {
       files.push(...manifests(path));
