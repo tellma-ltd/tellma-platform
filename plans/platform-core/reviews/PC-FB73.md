@@ -189,4 +189,93 @@ twelve new cases. The sixth, a chunk of updates, first armed the wrong chunk and
 
 ### Findings
 
+Reviewed by reading only; nothing was run. No blocking, two major, four minor. R1-1 is closed for the import: no path left
+saves one of its rows twice or leaves one out.
+
+**R2-1 (major). A stop is still recorded without its outcome when the outage refuses the stop's own write.**
+`src/core/Tellma.Core/Jobs/JobOutcomeRules.cs:197-200`; `src/core/Tellma.Core/Excel/ImportJobHandler.cs:171,250`.
+
+- R1-3's fix covers a stop whose record reached the completion batch (`workLost`). The likelier order is that the outage comes first: `StopAsync` enlists the Import row, and `host.PersistAsync` runs a validation round (0019 line 218), which needs a connection.
+- Failure: a cancel is requested while a long chunk runs. The staleness bound passes. The chunk commits. The loop calls `StopAsync`, its round is refused with `catalog-unavailable`, and the exception escapes (the second `StopAsync`, in the catch, fails too). Nothing was appended, so `AppendedToCompletion` is false and `workLost` is false. The item is unmarked and its cancel was requested, so the decided outcome is `Cancelled`, and `WhileStale` records it alone. The Import row keeps a null `ResultJson` for good although chunks were saved.
+- This is worse than before the batch: then the completion was refused, the lease lapsed, and the next claim recorded the stop from the checkpoint.
+- No test covers it. The integration case composes its note before the outage, and the unit theory pins `Cancelled` as recorded when nothing is lost.
+
+Fix: answer null for a decided `Cancelled` unless the handler returned (`ending.Kind == Returned`) with nothing lost; or never record a stop on this route, since the next claim always does and repeats no action. Change §5.2's first bullet and the README, and add an import case: cancel in a chunk, then `CatalogUnavailable` before the stop.
+
+**R2-2 (major). Every other handler that checkpoints through `Append` still has R1-1's fault, and the new public text sends it there.**
+`src/core/Tellma.Core/Jobs/JobRunner.cs:571-572`; `src/core/Tellma.Core/Jobs/JobItemProgress.cs:164-198`; `src/core/Tellma.Core.Abstractions/Jobs/JobErrorCodes.cs:57-65`.
+
+- 0020 §3.6 calls a handler correct when it checkpoints with `Append` inside its own transaction and resumes from it. After an unknown commit that is not so: the item keeps the checkpoint from before the chunk, and the completion writes it over the newer stored one (`COALESCE([o].[StateJson], [j].[StateJson])`).
+- Failure, by default: a distribution's handler saves chunk 2 through a stack with `OnPersist` and `Append`. It commits, and the response is lost. The job fails with `Jobs.CommitUnknown` and the checkpoint of chunk 1. An administrator checks the records and presses Retry, as the text asks; the job resumes after chunk 1 and saves chunk 2 twice.
+- Failure, by our advice: the remark says that a handler whose repeat is harmless may turn the error into an ordinary failure. A checkpointing handler looks like exactly that, and it is then retried from the old checkpoint without anyone checking.
+- Such a handler cannot do what the import does: `JobItem.StateJson` has an internal setter, and nothing public reads the stored checkpoint back.
+- A batch the handler sends itself has the fault for a proven commit too. `RunProvenCommitCallbacks` is on an internal interface, and only the pipelines call it. The new test `A_checkpoint_whose_commit_only_the_probe_proved_is_the_items_and_the_completion_keeps_it` passes because it calls that method itself, which no handler can.
+- No platform handler but the import uses `Append` today, so nothing shipped is affected. The contract is public.
+
+Fix: make it a rule of `Append`, not of the import. Note on the slot that an appended checkpoint is unsettled; settle it in `Commit`, or when a later `Report` gives a checkpoint. While it is unsettled, build the item's facts with a null `StateJson`, so the statement keeps what is stored. After a rollback the stored one is the right one too. The import then needs no line of its own. Test with a handler of the fixture: a chunk that commits and answers `CommitUnknown`, then the administrator's retry. State it in 0020 §3.3 and §5.4.
+
+**R2-3 (minor). The stop after an unknown commit can be lost.**
+`src/core/Tellma.Core/Excel/ImportJobHandler.cs:229-244`; `src/core/Tellma.Core/Jobs/JobOutcomeRules.cs:98,117-129,150-153`.
+
+- **Last attempt:** the mark is a retry, so on the third attempt `Exhausted` turns it into `Failed` with `Jobs.AttemptsExhausted`. The person who asked for the stop gets a failure notice, the Import row says nothing of the saved rows, and an administrator's Retry clears the cancel and resumes the import.
+- **The completion's guard fails** (permissions or settings moved during the run), or the batch is refused: `AfterGuardFailure` and `AfterFailedCompletion` ignore the mark and record `Cancelled` alone.
+- **The cancel arrives between the catch and the outcome rules:** the item is unmarked, so it is `Cancelled` alone. The window is very short.
+- 0020 §3.4 says without a condition that "the retry is due at once and only records the stop". A second cancel and the retention are safe: the row stays `Pending` and flagged, and the claim reads the flag before the attempts.
+
+Fix: do not exhaust a retry whose cancel was requested, since the next claim runs no work whatever its attempt count. In the two failure rules, keep a marked retry of a cancelled item as a retry with no delay. Test the last attempt.
+
+**R2-4 (minor). On the last allowed attempt, a handler the outage stopped after its action records `Jobs.Internal`.**
+`src/core/Tellma.Core/Jobs/JobOutcomeRules.cs:191`.
+
+- The rule asks for `!decided.EndsJob`. When the attempts are used up, `Exhausted` has already made the retry a failure, so the first test is false and the decided `Jobs.Internal` ("An unexpected error occurred while running the job.") is recorded. Nothing tells the reader that an action was saved, and Retry repeats it. A handler with `MaxAttempts = 1`, the natural choice for an action that must not repeat, always lands here.
+- 0020 §5.2's third bullet and the README say `Jobs.CommittedResultLost` without this limit. The unit test passes only a retry and an interruption.
+
+Fix: test `decided.Kind != JobOutcomeKind.Cancelled` instead, and add the exhausted case to the unit test. Say in §5.2 what a requested cancel does there.
+
+**R2-5 (minor). Two public texts for handler authors are wrong after the change.**
+
+- `src/core/Tellma.Core.Abstractions/Jobs/JobItem.cs:18-28`: the remarks list how an unmarked item ends. They leave out the unknown commit, so by them it falls under "any other exception retries it"; and a cancelled item ends cancelled "unless an action is known to have committed", which now also covers one that may have.
+- `src/core/Tellma.Core.Abstractions/Jobs/JobErrorCodes.cs:52-61`: "its trace id finds the logged exception" holds only when the exception escapes. The same remark tells a batch handler to catch it and mark the item, and then nothing logs it: the worker logs only what was thrown, and the pipeline only counts it (R1-4).
+
+Fix: add both cases to the `JobItem` remarks, and say that a handler that catches the exception logs it itself.
+
+**R2-6 (minor). 0011 still says in three places that the exception is for renewals alone.**
+`docs/specs/0011-distribution-host-and-multitenancy.md:893-895` ("sends one renewal statement and nothing else"), `:1238` ("a lease renewal uses §3.5's renewal-only path") and `:2558` ("answering a lease renewal alone").
+
+- They contradict the new §3.4, and the first describes the very door that now also sends the completion.
+
+Fix: name both statements in the three places, and rename "The renewal-only path".
+
+**Checked, no finding.**
+- **The import's chunk, each way it can end.** "Item" is the in-memory checkpoint.
+  - Committed or proven: stored and item both move, and `Commit` runs once.
+  - Unknown: the stored one moved exactly if the rows did; the item is null, so the completion keeps the stored one. A chunk still in flight on the server is safe: its append and the completion take the same row's lock, and whichever comes second either sees the other's checkpoint or fails the fence.
+  - Refused, or cancelled in the chunk: neither moves. The outcome is enlisted from the last committed checkpoint.
+  - Host stopping: an interruption, with the item's checkpoint or null after an unknown commit. The Import row is unchanged.
+  - Lease lost: nothing is recorded, and the next claim reads the stored one.
+  - Last attempt: `Failed`, the stored checkpoint kept for an administrator's retry, the Import row null as 0019 §12.6 allows.
+- **Renewals.** The import reports no checkpoint, only percent and messages, so no buffered one exists for a renewal to write after the import cleared its own.
+- **`Append`'s two callbacks.** The executor runs the commit callbacks only when the response was read, and the pipeline runs the proven ones only on that verdict, so one batch never runs both. The versions are taken at each composition, and a recording batch replays the whole append on the batch that is sent, so the version check holds.
+- **`WhileStale`.** Apart from R2-1 and R2-4: no combination records a success for lost work. An unmarked item of a partition in which another item's action committed fails too, as §3.4 rule 3 already does. A wait for confirmation or an explicit retry after a committed action runs again, as it does without an outage.
+- **The second send.** The batch runs in a transaction, so a failed fence rolls it back. If the first send committed, the second finds no row under the token; if the first is still in flight, one of the two fails the fence. Nothing is recorded twice. The run is then counted as a lost lease rather than a completion, which only the metrics and the log show.
+- **An unknown commit whose probe the outage refuses** stays `commit-unknown`, and its failure is recorded on the stale route.
+- **The file retention, `JobWriteUnconfirmed`, the notes of a committed action and 0020 §5.6** agree with the code and the responses.
+
 ### Responses
+
+All six applied.
+
+- **R2-1:** a stop is recorded on that route only when the handler returned with nothing lost. The same holds for the
+  fresh batch of the outcomes alone, whose stop lost the handler's word on it before.
+- **R2-2:** now a rule of `Append`. A batch that ends with its response lost tells its composers
+  (`DataBatch.OnCommitInDoubt`), the slot marks the checkpoint as in doubt, and the completion and the renewals then write
+  none. A proven commit or a later report settles it. A chunk known to have rolled back is not in doubt, so an older
+  reported checkpoint still reaches the row. The import has no line of its own any more. A proven commit of a batch the
+  handler sends itself needs no callback now: the stored checkpoint stays.
+- **R2-3:** a retry of an item whose cancel was requested gets one attempt more, no more than one, and outlives a
+  completion that failed. A cancel that arrives in the instant between the import's catch and the outcome rules still ends
+  the job without the import's own record of it. Left: closing it needs a rule for every handler.
+- **R2-4, R2-5, R2-6:** applied as proposed. A requested cancel in R2-4's case is left to the next claim.
+
+**Checks after fix 2.** Solution build 0 warnings; `Tellma.Core.Tests` jobs and data 1,019, Abstractions 1,094, integration jobs 256 and
+background Excel 47: all passed.

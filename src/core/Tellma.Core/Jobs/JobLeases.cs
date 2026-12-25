@@ -599,6 +599,24 @@ namespace Tellma.Core.Jobs
         /// <summary>Whether the row's completion is being sent.</summary>
         public bool Completing => _completing;
 
+        /// <summary>
+        ///     Whether the stored checkpoint may be newer than the item's: a chunk that carried one lost
+        ///     its response. The stored one moved exactly when the chunk's rows did, so nothing may
+        ///     write an older one over it.
+        /// </summary>
+        public bool CheckpointInDoubt
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return field;
+                }
+            }
+
+            private set;
+        }
+
         /// <summary>The checkpoints reported so far.</summary>
         public long StateVersion => Interlocked.Read(ref _stateVersion);
 
@@ -618,6 +636,32 @@ namespace Tellma.Core.Jobs
         public void MarkObserved()
         {
             _observed = true;
+        }
+
+        /// <summary>Records that a chunk that carried a checkpoint lost its response, unless a checkpoint was reported since.</summary>
+        /// <param name="stateVersion">The checkpoints reported when the chunk was composed.</param>
+        public void DoubtCheckpoint(long stateVersion)
+        {
+            lock (_gate)
+            {
+                if (_stateVersion != stateVersion)
+                {
+                    return;
+                }
+
+                // One reported before the chunk is older than the chunk's, so no renewal carries it any more.
+                CheckpointInDoubt = true;
+                _stateJson = null;
+            }
+        }
+
+        /// <summary>Records that a chunk that carried a checkpoint is known to have committed.</summary>
+        public void SettleCheckpoint()
+        {
+            lock (_gate)
+            {
+                CheckpointInDoubt = false;
+            }
         }
 
         /// <summary>Records that the row's completion is being sent.</summary>
@@ -686,6 +730,7 @@ namespace Tellma.Core.Jobs
                 if (stateJson is not null)
                 {
                     _stateJson = stateJson;
+                    CheckpointInDoubt = false;
                     _ = Interlocked.Increment(ref _stateVersion);
                 }
 

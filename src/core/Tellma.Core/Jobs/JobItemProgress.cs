@@ -173,8 +173,14 @@ namespace Tellma.Core.Jobs
             long bufferVersion = _slot.BufferVersion;
             data.OnCommitted(_ => Commit());
 
-            // A commit only the probe proved runs no callback of the above. The checkpoint is stored all
-            // the same, and an item that kept the older one would write it back over it at the end.
+            // A batch whose response was lost runs no callback of the above, though its checkpoint may be
+            // stored, or is. The item's older one must not be written back over it at the end (spec 0020
+            // §3.3): the slot remembers the doubt, which a proof of the commit settles.
+            if (stateJson is not null)
+            {
+                data.OnCommitInDoubt(() => _slot.DoubtCheckpoint(stateVersion));
+            }
+
             data.OnCommitProven(Commit);
 
             // --- The requester learns of the checkpoint with the commit ---
@@ -187,9 +193,14 @@ namespace Tellma.Core.Jobs
 
             void Commit()
             {
-                if (stateJson is not null && _slot.StateVersion == stateVersion)
+                if (stateJson is not null)
                 {
-                    _setState(stateJson);
+                    if (_slot.StateVersion == stateVersion)
+                    {
+                        _setState(stateJson);
+                    }
+
+                    _slot.SettleCheckpoint();
                 }
 
                 _slot.Clear(bufferVersion, percent is not null, message is not null, stateJson is not null);

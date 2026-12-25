@@ -229,10 +229,8 @@ namespace Tellma.Core.Excel
             catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
             {
                 // Spec 0020 §3.4 fails a job whose write may have committed. An import goes on instead: the
-                // chunk's checkpoint is stored exactly when its rows are, so the next attempt learns from it
-                // whether to save the chunk again. This run no longer knows where the import stands, so it
-                // drops its own checkpoint, and the completion then keeps the stored one.
-                item.StateJson = null;
+                // chunk's checkpoint is stored exactly when its rows are, and the completion keeps the stored
+                // one (§3.3), so the next attempt learns from it whether to save the chunk again.
                 if (item.CancellationReason == JobCancellationReason.CancelRequested)
                 {
                     // The stop's outcome says which rows were saved: the next claim records it, at once,

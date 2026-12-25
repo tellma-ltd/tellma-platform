@@ -3172,12 +3172,14 @@ declared as its one write, so no caller authority refuses it:
   tenant whose state or location this instance wrote renews nothing, in a scope or without one, until
   the registry has reloaded: a renewal that falls in the moments between the two fails with
   `catalog-unavailable` and is sent again. No claim or poll goes the stale way.
-- **The append** writes a fenced checkpoint into a handler's own transaction.
+- **The append** writes a fenced checkpoint into a handler's own transaction. When the chunk's response
+  is lost, the checkpoint is in doubt (`JobSlot.CheckpointInDoubt`): the stored one moved exactly when the
+  chunk did, so neither the completion nor a renewal writes an older one over it.
 - **The completion** records each job's outcome under the claim's token. While the registry is stale
   beyond its bound, only that a job ended is recorded, the same way as the renewal
   (`StaleLeaseRenewal.CompleteAsync`, logged as `JobsCompletedOnStaleCatalog`): the statement alone,
   under the held token, with no notice, no `job.changed` and nothing the handler composed onto the
-  completion. A job with nothing lost records its own outcome. When the handler's own writes are lost
+  completion. A job with nothing lost records its own outcome, a stop only when its handler returned. When the handler's own writes are lost
   with the completion, or the refusal itself stopped the handler, the job runs again, unless an action
   committed while it ran (`WriteFrames.ActionCommitted`): then it fails with
   `Jobs.CommittedResultLost`. A job to run again records nothing, and its lease lapses.

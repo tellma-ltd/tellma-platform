@@ -17,7 +17,7 @@ namespace Tellma.Core.Jobs
     /// <param name="Reason">Why the item's token was cancelled; none when it was not.</param>
     /// <param name="Mark">The handler's explicit outcome; null when it left the item unmarked.</param>
     /// <param name="Observed">Whether the handler reported progress, a checkpoint or an outcome for the item.</param>
-    /// <param name="StateJson">The item's last checkpoint, which the completion binds.</param>
+    /// <param name="StateJson">The item's last checkpoint, which the completion binds; null to keep the stored one, when there is none or the stored one may be newer.</param>
     internal sealed record JobItemFacts(
         int Attempts,
         int Interruptions,
@@ -46,7 +46,9 @@ namespace Tellma.Core.Jobs
     // Spec 0020 §3.4, in its order: a lost lease discards every outcome; a marked item keeps its
     // own; an unmarked item whose cancel was requested is cancelled; every other follows how the
     // invocation ended. Then a retry at the last allowed attempt fails, with its error or with
-    // Jobs.AttemptsExhausted. A run something other than its handler ended is an interruption, which
+    // Jobs.AttemptsExhausted. A handler that asks to retry an item whose cancel was requested leaves
+    // the stop to the next claim, so that one is allowed an attempt more, and its mark outlives a
+    // completion that failed. A run something other than its handler ended is an interruption, which
     // spends no attempt and has a larger limit of its own. Every outcome that records a code records
     // the trace id of the activity the invocation ran in.
     /// <summary>Maps each item of an ended invocation to the outcome its completion records.</summary>
@@ -124,7 +126,7 @@ namespace Tellma.Core.Jobs
             }
 
             JobOutcome outcome = item.Reason == JobCancellationReason.CancelRequested
-                ? JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson)
+                ? LeavesStop(item) ? JobOutcome.Retry(0, null, item.StateJson) : JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson)
                 : Unmarked(item, failure, policy, traceId, random);
             return Exhausted(outcome, item, policy, traceId);
         }
@@ -151,7 +153,9 @@ namespace Tellma.Core.Jobs
 
             if (item.Reason == JobCancellationReason.CancelRequested)
             {
-                return JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson);
+                return LeavesStop(item)
+                    ? JobOutcome.Retry(0, null, item.StateJson)
+                    : JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, traceId), item.StateJson);
             }
 
             // Only a cancelled invocation leaves an item untouched: one that returned or threw answers
@@ -166,9 +170,10 @@ namespace Tellma.Core.Jobs
         // stands: such an item runs again, unless an action already committed in the invocation, which
         // a new run would repeat. Then it fails with the code of a result that was lost, whose text
         // sends the reader to the records. So does an item whose handler the outage itself stopped
-        // after such an action. An item to run again has nothing to record: its lease lapses. Neither
-        // does a stop whose record on the owning row is lost: the next claim records both, and runs
-        // no action.
+        // after such an action, on its last attempt too. An item to run again has nothing to record: its
+        // lease lapses. Neither does a stop whose handler did not return, or whose own record of it is
+        // lost: the outage may be what kept the handler from saying what was done, and the next claim
+        // records both, and runs no action.
         /// <summary>
         ///     The outcome a completion may still record on one item while the tenant registry is too
         ///     stale to carry any other write: only one that ends the job.
@@ -188,7 +193,7 @@ namespace Tellma.Core.Jobs
 
             // --- The outage stopped the handler after its action committed: a new run would repeat it ---
             var lost = JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, traceId), item.StateJson);
-            if (actionCommitted && item.Mark is null && !decided.EndsJob && IsCatalogUnavailable(ending.Exception))
+            if (actionCommitted && item.Mark is null && decided.Kind != JobOutcomeKind.Cancelled && IsCatalogUnavailable(ending.Exception))
             {
                 return lost;
             }
@@ -196,7 +201,7 @@ namespace Tellma.Core.Jobs
             // --- Nothing is lost with the completion: the outcome stands when it ends the job ---
             if (!workLost)
             {
-                return decided.EndsJob ? decided : null;
+                return decided.EndsJob && (decided.Kind != JobOutcomeKind.Cancelled || ending.Kind == JobEndingKind.Returned) ? decided : null;
             }
 
             // --- The handler's writes are lost: a commit known before, then one that a new run would repeat ---
@@ -204,6 +209,14 @@ namespace Tellma.Core.Jobs
                 ?? (!actionCommitted
                     ? null
                     : decided.Kind == JobOutcomeKind.Failed ? decided : decided.Kind == JobOutcomeKind.Succeeded ? lost : null);
+        }
+
+        /// <summary>Whether the handler left a requested stop to the next claim, by asking to retry the item.</summary>
+        /// <param name="item">The item.</param>
+        /// <returns>True when it did.</returns>
+        private static bool LeavesStop(JobItemFacts item)
+        {
+            return item is { Reason: JobCancellationReason.CancelRequested, Mark.Kind: JobItemMarkKind.Retry };
         }
 
         /// <summary>Whether a refusal is the tenant registry's, whose snapshot is stale beyond its bound.</summary>
@@ -302,7 +315,9 @@ namespace Tellma.Core.Jobs
         /// <returns>The outcome.</returns>
         private static JobOutcome Exhausted(JobOutcome outcome, JobItemFacts item, JobRetryPolicy policy, string? traceId)
         {
-            if (outcome.Kind != JobOutcomeKind.Retry || item.Attempts < policy.MaxAttempts)
+            // The attempt more that a stop is left to runs no work; without a bound, a handler that asked
+            // for it at every claim would never end.
+            if (outcome.Kind != JobOutcomeKind.Retry || item.Attempts < policy.MaxAttempts + (LeavesStop(item) ? 1 : 0))
             {
                 return outcome;
             }

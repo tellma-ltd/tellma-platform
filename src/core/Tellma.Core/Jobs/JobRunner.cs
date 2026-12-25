@@ -568,8 +568,15 @@ namespace Tellma.Core.Jobs
                 JobsLog.JobWriteUnconfirmed(_logger, thrown, handler.Key);
             }
 
+            // A checkpoint in doubt is left out of the completion, which then keeps the stored one.
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
-                item.Job.Attempts, item.Job.Interruptions, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
+                item.Job.Attempts,
+                item.Job.Interruptions,
+                partition.Rows[index].ConfirmedKeys,
+                item.CancellationReason,
+                item.Mark,
+                slots[index].Observed,
+                slots[index].CheckpointInDoubt ? null : item.StateJson))];
             IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(facts, ending, partition.Policy, partition.TraceId, Random.Shared);
             if (outcomes is null)
             {
@@ -770,7 +777,11 @@ namespace Tellma.Core.Jobs
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                return await RefusedAsync(partition.TenantId, handler, partition.Lease, completions, partition.ClaimedAt, failure).ConfigureAwait(false);
+                // What the handler had to say of a stop was discarded with its work, so the next claim
+                // records both.
+                return await RefusedAsync(
+                    partition.TenantId, handler, partition.Lease, completions, partition.ClaimedAt, failure, static outcome => outcome.EndsJob && outcome.Kind != JobOutcomeKind.Cancelled)
+                    .ConfigureAwait(false);
             }
         }
 
@@ -784,9 +795,10 @@ namespace Tellma.Core.Jobs
         /// <param name="completions">The outcomes, in claim order.</param>
         /// <param name="claimedAt">When the claim's rows arrived.</param>
         /// <param name="failure">The failure.</param>
+        /// <param name="stands">Which outcomes a stale registry may still record.</param>
         /// <returns>How each job ended.</returns>
         private async Task<IReadOnlyList<JobSettled>> RefusedAsync(
-            int tenantId, JobHandlerRegistration handler, JobLease? lease, IReadOnlyList<JobCompletion> completions, long claimedAt, Exception failure)
+            int tenantId, JobHandlerRegistration handler, JobLease? lease, IReadOnlyList<JobCompletion> completions, long claimedAt, Exception failure, Func<JobOutcome, bool> stands)
         {
             Job[] jobs = [.. completions.Select(static completion => completion.Job)];
             if (lease is null || !JobOutcomeRules.IsCatalogUnavailable(failure))
@@ -795,7 +807,7 @@ namespace Tellma.Core.Jobs
             }
 
             JobsLog.JobCompletionFailed(_logger, failure, handler.Key, StaleNext);
-            JobOutcome?[] ended = [.. completions.Select(static completion => completion.Outcome.EndsJob ? completion.Outcome : null)];
+            JobOutcome?[] ended = [.. completions.Select(completion => stands(completion.Outcome) ? completion.Outcome : null)];
             return await StaleAsync(tenantId, handler, lease, jobs, ended, claimedAt).ConfigureAwait(false);
         }
 
@@ -905,7 +917,7 @@ namespace Tellma.Core.Jobs
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                return await RefusedAsync(tenantId, handler, lease, completions, claimedAt, failure).ConfigureAwait(false);
+                return await RefusedAsync(tenantId, handler, lease, completions, claimedAt, failure, static outcome => outcome.EndsJob).ConfigureAwait(false);
             }
         }
 

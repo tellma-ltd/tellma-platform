@@ -226,10 +226,29 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: true, TraceId));
             Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), stopping, JobOutcome.Interrupted(0, State, TraceId), workLost, actionCommitted: true, TraceId));
 
+            // --- On its last attempt too, whose failure would otherwise not say that an action was saved ---
+            var exhausted = JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.Internal, null, TraceId), State);
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(attempts: 5), refused, exhausted, workLost, actionCommitted: true, TraceId));
+
             // --- With no action committed, by the handler's own wish, or for a reason of its own, it does ---
             Assert.Null(JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: false, TraceId));
             Assert.Null(JobOutcomeRules.WhileStale(Item(mark: new JobItemMark(JobItemMarkKind.Retry, null, null, null)), refused, retry, workLost, actionCommitted: true, TraceId));
             Assert.Null(JobOutcomeRules.WhileStale(Item(), broken, retry, workLost, actionCommitted: true, TraceId));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_stop_the_stale_registry_kept_the_handler_from_recording_is_left_to_the_next_claim(bool actionCommitted)
+        {
+            var cancelled = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
+            JobItemFacts item = Item(reason: JobCancellationReason.CancelRequested);
+            var refused = JobEnding.Of(new TenantUnavailableException(1, null, TenantProblemCodes.CatalogUnavailable, retryAfter: null), cancelled: true, hostStopping: false);
+
+            Assert.Null(JobOutcomeRules.WhileStale(item, refused, cancelled, workLost: false, actionCommitted, TraceId));
+
+            // --- One that returned with nothing to lose said all it had to ---
+            Assert.Same(cancelled, JobOutcomeRules.WhileStale(item, JobEnding.Returned, cancelled, workLost: false, actionCommitted, TraceId));
         }
 
         [Theory]
@@ -414,6 +433,24 @@ namespace Tellma.Core.Tests.Jobs
                 [JobOutcomeKind.Succeeded, JobOutcomeKind.Cancelled, JobOutcomeKind.Retry],
                 outcomes.Select(static outcome => outcome.Kind));
             Assert.Equal(60, outcomes[2].RetryAfterSeconds);
+        }
+
+        [Fact]
+        public void A_stop_the_handler_leaves_to_the_next_claim_gets_that_claim_on_the_last_attempt_and_after_a_failed_completion()
+        {
+            JobItemMark mark = new(JobItemMarkKind.Retry, TimeSpan.Zero, null, null);
+            JobItemFacts last = Item(attempts: 5, mark: mark, reason: JobCancellationReason.CancelRequested);
+            var next = JobOutcome.Retry(0, null, State);
+
+            Assert.Equal(next, Decide(last, JobEnding.Returned));
+            Assert.Equal(next, JobOutcomeRules.AfterGuardFailure(last, JobEnding.Returned, TraceId));
+            Assert.Equal(next, JobOutcomeRules.AfterFailedCompletion(last, JobEnding.Unexpected(new TimeoutException()), Policy, TraceId, new Random(1)));
+
+            // --- One attempt more and no other: a handler that asks at every claim ends too ---
+            Assert.Equal(JobOutcomeKind.Failed, Decide(last with { Attempts = 6 }, JobEnding.Returned).Kind);
+
+            // --- With no stop to leave, the last attempt is the last ---
+            Assert.Equal(JobOutcomeKind.Failed, Decide(last with { Reason = JobCancellationReason.None }, JobEnding.Returned).Kind);
         }
 
         // --- Rule 4: how the invocation ended ---
