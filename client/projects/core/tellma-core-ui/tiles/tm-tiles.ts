@@ -696,6 +696,7 @@ export class TmTiles<T> implements TmGridDriverTarget {
     // with its slot. Slots follow from the last render's, and the same lines
     // keep the same slots, so re-running this for another reason (a
     // selection) re-binds nothing.
+    const slotsBefore = this.lineSlots;
     this.lineSlots = ɵtmTilesAssignSlots(
       ɵtmTilesRenderedLines(
         window.start,
@@ -722,7 +723,15 @@ export class TmTiles<T> implements TmGridDriverTarget {
         if (flash !== null && flash.id === id) {
           classes += flash.keyframes === 1 ? ' tm-tiles__item--flash' : ' tm-tiles__item--reflash';
         }
-        const src = this.imageSrcOf(row, content, scrolling, shownImages);
+        let src = this.imageSrcOf(row, content, scrolling, shownImages);
+        // Creating images would be a good part of the scroll's own frame, so
+        // a line it brings in shows placeholders, and the next task, which
+        // renders the overscan, creates them. Tracked only where an image
+        // waits, so a scroll within the same lines still renders nothing.
+        if (src !== null && !slotsBefore.has(line) && untracked(this.sliceFrom) !== null) {
+          this.sliceFrom();
+          src = null;
+        }
         tiles.push({
           row,
           id,

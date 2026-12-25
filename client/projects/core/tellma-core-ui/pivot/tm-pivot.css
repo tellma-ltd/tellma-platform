@@ -74,8 +74,14 @@
   cursor: default;
   border-block-end: var(--border-width) solid var(--pivot-line);
   border-inline-end: var(--border-width) solid var(--pivot-line);
-  /* The focus ring is the inset shadow below; a transparent outline stays
-     for forced colors, where it turns visible. */
+}
+
+/* The focus ring is an inset shadow; a transparent outline takes its place
+   in forced colors, where it turns visible, as it does on a hovered drill
+   target. No other cell has one: every outline is painted, a transparent
+   one too, and a scroll step paints hundreds of cells. */
+.tm-pivot__cell:focus-visible,
+.tm-pivot__value--link:hover {
   outline: var(--focus-ring-width) solid transparent;
   outline-offset: calc(-1 * var(--focus-ring-width));
 }

@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+import { tmComputeAxisWindow, type TmAxisWindowArgs } from '@tellma/core-ui/grid-engine';
+
 import type { ɵTmPivotColumns, ɵTmPivotHeaderCell } from './pivot-layout';
 
 /**
@@ -26,6 +28,33 @@ export function ɵtmPivotSpan(
 ): { readonly start: number; readonly end: number } {
   const from = Math.max(0, Math.min(start, count - length));
   return { start: from, end: Math.min(count, from + length) };
+}
+
+/**
+ * The window over a scrolled axis, of a fixed length: as many items as the
+ * viewport can show, one more for the part items at its edges, and the
+ * overscan each side, whatever the offset's alignment.
+ *
+ * In the frame of the scroll that came from the offset `from`, the window
+ * moves from where it stood only as far as the items now visible need, so
+ * the frame re-binds no overscan item. A jump that keeps no item re-binds
+ * the whole window either way, so it takes its overscan at once.
+ */
+export function ɵtmPivotWindow(
+  axis: TmAxisWindowArgs,
+  from?: number,
+): { readonly start: number; readonly end: number } {
+  const shown = axis.viewportSize / axis.itemSize;
+  const length = Math.ceil(shown) + 1 + 2 * axis.overscan;
+  let { start } = tmComputeAxisWindow(axis);
+  if (from !== undefined) {
+    const stood = tmComputeAxisWindow({ ...axis, scrollOffset: from }).start;
+    if (Math.abs(start - stood) < length) {
+      const first = axis.scrollOffset / axis.itemSize;
+      start = Math.max(Math.ceil(first + shown) - length, Math.min(stood, Math.floor(first)));
+    }
+  }
+  return ɵtmPivotSpan(start, length, axis.itemCount);
 }
 
 /**
