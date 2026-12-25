@@ -14,7 +14,7 @@ import { storyUrl } from '../support/story-map';
  * Browser battery for tm-pivot: the axe floor in both themes and
  * directions; the five looks and their rules as computed in light, dark
  * and right-to-left; the keyboard, activation and the refusal; the real
- * clipboard; the sticky set at host widths; the focused cell under forced
+ * clipboard; the sticky set at host widths; the outlines of forced
  * colors; and the large cube's text calls, which only rendered cells make.
  */
 
@@ -175,7 +175,7 @@ test.describe('the looks', () => {
 });
 
 test.describe('forced colors', () => {
-  test('only the focused cell has the outline that stands in for the focus ring', async ({ page }) => {
+  test('only the focused cell and a hovered one that drills have an outline', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
     await open(page, 'pivot');
     const outline = (cell: Locator) =>
@@ -191,21 +191,27 @@ test.describe('forced colors', () => {
       probe.remove();
       return color;
     });
-    const cells = pivot(page).locator('.tm-pivot__cell');
+    const ring = { outlineStyle: 'solid', outlineWidth: '2px', outlineColor: highlight };
+    /** How many cells have an outline: forced colors paint a transparent one too. */
+    const outlined = () =>
+      pivot(page)
+        .locator('.tm-pivot__cell')
+        .evaluateAll((all) => all.filter((cell) => getComputedStyle(cell).outlineStyle !== 'none').length);
+
+    // The focused cell's outline stands in for its focus ring.
     await rowHeader(page, 'Riyadh').click();
     await page.keyboard.press('ArrowDown');
     const focused = pivot(page).locator('.tm-pivot__cell:focus-visible');
-    await expect(focused).toHaveCount(1);
-    expect(await outline(focused)).toEqual({
-      outlineStyle: 'solid',
-      outlineWidth: '2px',
-      outlineColor: highlight,
-    });
-    // Forced colors repaint a transparent outline too, so no other cell has one.
-    const outlined = await cells.evaluateAll(
-      (all) => all.filter((cell) => getComputedStyle(cell).outlineStyle !== 'none').length,
-    );
-    expect(outlined).toBe(1);
+    // The key shows the ring on the clicked cell first, then moves the focus.
+    await expect.poll(() => outline(focused)).toEqual(ring);
+    await expect.poll(outlined).toBe(1);
+
+    // A hovered cell that drills has one as well, in place of its hover fill; a refused one has none.
+    await valueCell(page, 'Malaz', 0).hover();
+    await expect.poll(() => outline(valueCell(page, 'Malaz', 0))).toEqual(ring);
+    await expect.poll(outlined).toBe(2);
+    await valueCell(page, 'Olaya', 0).hover();
+    await expect.poll(outlined).toBe(1);
   });
 });
 

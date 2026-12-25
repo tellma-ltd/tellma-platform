@@ -725,8 +725,9 @@ export class TmTiles<T> implements TmGridDriverTarget {
         }
         let src = this.imageSrcOf(row, content, scrolling, shownImages);
         // Creating images would be a good part of the scroll's own frame, so
-        // a line it brings in shows placeholders, and the next task, which
-        // renders the overscan, creates them. Tracked only where an image
+        // a line it brings in shows placeholders in that frame. The next
+        // render creates them: the overscan's in the next task, or a second
+        // scroll's if its frame comes first. Tracked only where an image
         // waits, so a scroll within the same lines still renders nothing.
         if (src !== null && !slotsBefore.has(line) && untracked(this.sliceFrom) !== null) {
           this.sliceFrom();
