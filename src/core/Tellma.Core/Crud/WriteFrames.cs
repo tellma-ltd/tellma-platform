@@ -13,7 +13,7 @@ namespace Tellma.Core.Crud
     // pipeline's own operation is no frame of its own, its descriptor judging it when no frame does.
     /// <summary>
     ///     The write frames open in a scope, outermost first, which the tenant-state verdict of every
-    ///     persist reads. Scoped.
+    ///     persist reads, and whether an action committed in the scope. Scoped.
     /// </summary>
     internal sealed class WriteFrames
     {
@@ -22,6 +22,14 @@ namespace Tellma.Core.Crud
 
         /// <summary>The open frames, outermost first.</summary>
         private readonly List<WriteFrame> _open = [];
+
+        /// <summary>Whether an action committed in the scope.</summary>
+        private volatile bool _actionCommitted;
+
+        // Spec 0020 §5.2: read by the job worker when an outage refuses the completion of a handler
+        // that returned, since running the job again would repeat the action.
+        /// <summary>Whether an action that changes data committed its persist in the scope: an entity action or an API action's frame.</summary>
+        public bool ActionCommitted => _actionCommitted;
 
         /// <summary>The open frames, outermost first.</summary>
         public IReadOnlyList<WriteFrame> Open
@@ -53,6 +61,12 @@ namespace Tellma.Core.Crud
             }
 
             return new Leaving(this, frame);
+        }
+
+        /// <summary>Notes that an action that changes data committed its persist in the scope.</summary>
+        public void NoteActionCommitted()
+        {
+            _actionCommitted = true;
         }
 
         /// <summary>Leaves a frame.</summary>

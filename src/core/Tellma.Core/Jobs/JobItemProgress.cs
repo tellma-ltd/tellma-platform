@@ -171,15 +171,17 @@ namespace Tellma.Core.Jobs
             // and the buffer drops what the append wrote unless something was reported since ---
             long stateVersion = _slot.StateVersion;
             long bufferVersion = _slot.BufferVersion;
-            data.OnCommitted(_ =>
-            {
-                if (stateJson is not null && _slot.StateVersion == stateVersion)
-                {
-                    _setState(stateJson);
-                }
+            data.OnCommitted(_ => Commit());
 
-                _slot.Clear(bufferVersion, percent is not null, message is not null, stateJson is not null);
-            });
+            // A batch whose response was lost runs no callback of the above, though its checkpoint may be
+            // stored, or is. The item's older one must not be written back over it at the end (spec 0020
+            // §3.3): the slot remembers the doubt, which a proof of the commit settles.
+            if (stateJson is not null)
+            {
+                data.OnCommitInDoubt(() => _slot.DoubtCheckpoint(stateVersion));
+            }
+
+            data.OnCommitProven(Commit);
 
             // --- The requester learns of the checkpoint with the commit ---
             if (_slot.RequestedById is int requester)
@@ -188,6 +190,21 @@ namespace Tellma.Core.Jobs
             }
 
             Log(percent, message);
+
+            void Commit()
+            {
+                if (stateJson is not null)
+                {
+                    if (_slot.StateVersion == stateVersion)
+                    {
+                        _setState(stateJson);
+                    }
+
+                    _slot.SettleCheckpoint();
+                }
+
+                _slot.Clear(bufferVersion, percent is not null, message is not null, stateJson is not null);
+            }
         }
 
         /// <summary>Runs the renewal a jump asked for; its failure is logged, and the next renewal carries the report.</summary>

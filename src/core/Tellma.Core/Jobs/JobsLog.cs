@@ -100,6 +100,20 @@ namespace Tellma.Core.Jobs
         public static partial void JobActionPartiallyFailed(ILogger logger, Exception exception, string handlerKey);
 
         /// <summary>
+        ///     The connection was lost while a write a handler ran was committing and the handler let that
+        ///     escape: nothing tells whether it committed, so its unmarked jobs fail and do not run again.
+        ///     The recorded trace id is this event's.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">What the write threw.</param>
+        /// <param name="handlerKey">The handler key.</param>
+        [LoggerMessage(
+            EventName = "JobWriteUnconfirmed",
+            Level = LogLevel.Error,
+            Message = "A write the handler of {HandlerKey} ran may or may not have committed; its unmarked jobs fail and do not run again.")]
+        public static partial void JobWriteUnconfirmed(ILogger logger, Exception exception, string handlerKey);
+
+        /// <summary>
         ///     A completion failed: its handler statements and enlisted writes are discarded and a
         ///     completion carrying the outcomes alone follows, or its lease is left to lapse.
         /// </summary>
@@ -207,6 +221,21 @@ namespace Tellma.Core.Jobs
             Level = LogLevel.Warning,
             Message = "The tenant catalog is unavailable; {Leases} job lease(s) this instance holds were renewed from the tenant's last-known entry, and no other work reaches the tenant.")]
         public static partial void JobLeasesRenewedOnStaleCatalog(ILogger logger, int leases);
+
+        /// <summary>
+        ///     Jobs that ended while the catalog was out of reach for longer than its staleness bound were
+        ///     recorded through the tenant's last-known entry. Their notices and events were not sent, and
+        ///     whatever their handler composed onto the completion was discarded.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="handlerKey">The handler.</param>
+        /// <param name="recorded">How many jobs were recorded as ended.</param>
+        /// <param name="left">How many jobs of the same run were left to run again.</param>
+        [LoggerMessage(
+            EventName = "JobsCompletedOnStaleCatalog",
+            Level = LogLevel.Warning,
+            Message = "The tenant catalog is unavailable; {Recorded} job(s) of {HandlerKey} were recorded as ended through the tenant's last-known entry, without their notices, and {Left} were left to run again.")]
+        public static partial void JobsCompletedOnStaleCatalog(ILogger logger, string handlerKey, int recorded, int left);
 
         /// <summary>A poll stamped the tenant's heartbeat, at most once a minute; the log-based staleness alert reads it.</summary>
         /// <param name="logger">The logger.</param>

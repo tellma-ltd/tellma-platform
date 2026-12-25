@@ -1148,6 +1148,11 @@ in statement order:
    `RelatedEntities` for every navigation in `DetailsExpand` (depth ≤ `MaxExpandDepth`, each
    related entity restricted to its own `RelatedSelect` projection, no row-level filter — a caller
    who may read a row may read what it points at; a partially visible document does not exist).
+   The root's `CreatedBy` and `ModifiedBy` are the exception, unless the entity's own `[DetailsExpand]`
+   lists them: `RelatedEntities` names those two users as §8 names a conflict's modifier, to a caller
+   whose read of `core.User` is unrestricted and meets its bar, and to the user themself. Everyone else
+   gets the ids alone. An entity lists them when its creator is part of what it says, as `SupportRequest`,
+   `Import` and `Export` do.
    Ten thousand lines pointing at one center carry one center. The related entities of children and
    collections load from the foreign keys the batch captured: one statement per target and expand level,
    inside the same round trip.

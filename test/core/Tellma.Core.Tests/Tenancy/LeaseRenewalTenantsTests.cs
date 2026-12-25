@@ -234,7 +234,7 @@ namespace Tellma.Core.Tests.Tenancy
             harness.Time.Advance(TimeSpan.FromMinutes(6));
             Assert.NotNull(harness.Services.GetRequiredService<ILeaseRenewalTenants>().FindForLeaseRenewal(1, Home));
 
-            // --- The registry's own lookups, the connections, and the system scope a claim, a poll and a completion open ---
+            // --- The registry's own lookups, the connections, and the system scope a claim and a poll open ---
             ITenantConnectionFactory connections = harness.Services.GetRequiredService<ITenantConnectionFactory>();
             AssertRefused(Assert.Throws<TenantUnavailableException>(() => harness.Registry.Find(1)));
             AssertRefused(Assert.Throws<TenantUnavailableException>(() => harness.Registry.Get(1)));
@@ -244,11 +244,11 @@ namespace Tellma.Core.Tests.Tenancy
         }
 
         [Fact]
-        public void The_stale_lease_renewal_alone_takes_the_door_and_the_renewal_alone_takes_it()
+        public void The_stale_lease_renewal_alone_takes_the_door_and_the_renewal_and_the_job_runner_alone_take_it()
         {
             // --- Every class of the platform that is handed the door, or the class behind it ---
             Assert.Equal([typeof(StaleLeaseRenewal)], TakersOf(typeof(ILeaseRenewalTenants)));
-            Assert.Equal([typeof(JobRenewal)], TakersOf(typeof(StaleLeaseRenewal)));
+            Assert.Equal([typeof(JobRenewal), typeof(JobRunner)], TakersOf(typeof(StaleLeaseRenewal)));
 
             // --- No public contract offers it: the registry's own interface has no such member ---
             Assert.False(typeof(ILeaseRenewalTenants).IsPublic);

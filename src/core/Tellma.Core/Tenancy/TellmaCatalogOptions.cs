@@ -52,10 +52,11 @@ namespace Tellma.Core.Tenancy
 
         /// <summary>
         ///     How long past <see cref="MaxStaleness" /> a tenant's last-known entry may still renew the
-        ///     lease of a job this instance is already running; 15 minutes by default, and zero for
-        ///     never. It keeps a longer catalog outage from starting a running job a second time on
-        ///     another instance. It serves nothing else, and a suspension or a relocation the snapshot
-        ///     already shows, or this instance wrote itself, stops the renewals at once; one another
+        ///     lease of a job this instance is already running, and record on it that the job ended; 15
+        ///     minutes by default, and zero for never. It keeps a longer catalog outage from starting a
+        ///     running job a second time on another instance, and from repeating what an ended one
+        ///     committed. It serves nothing else, and a suspension or a relocation the snapshot already
+        ///     shows, or this instance wrote itself, stops both at once; one another
         ///     instance made during the outage goes unseen by them for at most this long.
         /// </summary>
         public TimeSpan LeaseRenewalGrace { get; set; } = TimeSpan.FromMinutes(15);

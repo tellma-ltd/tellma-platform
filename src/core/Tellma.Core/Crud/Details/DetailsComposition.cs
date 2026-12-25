@@ -129,7 +129,7 @@ namespace Tellma.Core.Crud.Details
             foreach (DetailsTargets targets in projection.Targets)
             {
                 BatchResult<RowPage> rows = batch.Rows(
-                    new QuerySpec { Root = targets.Root, Select = targets.Select, Aggregate = true, Restrictions = [new KeySetRestriction(targets.KeyPath, IdsSource.Name)] },
+                    new QuerySpec { Root = targets.Root, Select = targets.Select, Aggregate = true, Filter = targets.Filter, Restrictions = [new KeySetRestriction(targets.KeyPath, IdsSource.Name)] },
                     arguments: null,
                     options: null);
                 _targets.Add((targets, rows));

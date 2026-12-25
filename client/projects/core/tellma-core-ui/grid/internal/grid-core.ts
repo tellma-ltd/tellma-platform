@@ -4779,9 +4779,19 @@ export class ɵTmGridCore<T>
       case 'clear':
         engine.clearSelection();
         return true;
-      case 'fillDown':
-        engine.clipboard.fillDown();
+      case 'fillDown': {
+        // A cell without a value to copy holds the fill back: the focus goes there, with the reason.
+        const refused = engine.clipboard.fillDown();
+        if (refused) {
+          engine.nav.setActive(refused);
+          engine.selection.collapseTo(refused);
+          this.announcements.announce('grid.announce.fillRefused');
+          this.showTransientNotice('grid.announce.fillRefused');
+          this.requestReveal();
+          this.requestFocusActive();
+        }
         return true;
+      }
       case 'undo':
         engine.history.undo();
         return true;
@@ -4809,9 +4819,9 @@ export class ɵTmGridCore<T>
         return true;
       case 'escape': {
         // A copy marquee has no pending cut behind it — announce the right one.
-        const clearedCopy =
-          untracked(() => engine.clipboard.pendingCut()) === null &&
-          untracked(() => engine.clipboard.copyMarquee()) !== null;
+        const clearedCopy = untracked(
+          () => engine.clipboard.pendingCut() === null && engine.clipboard.copyMarquee() !== null,
+        );
         if (engine.escape()) {
           // Stage one of the Esc chain cleared the clipboard marquee (§9.5).
           this.announcements.announce(

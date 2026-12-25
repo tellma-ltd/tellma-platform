@@ -204,7 +204,7 @@ this spec and the delivery enqueue of spec 0021 §3.3 (§4.1), never through `ID
 | `ProgressPercent` | `tinyint` | yes | `CK_Jobs_Progress (ProgressPercent <= 100)` | |
 | `ProgressKey` | `nvarchar(64)` | yes | | the last progress message's resource key (§3.3) |
 | `ProgressArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
-| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations`, `Jobs.InterruptionsExhausted`, `Jobs.CommittedResultLost`, `Jobs.PartialFailure` (§3.4, §3.8), a handler's code or a validation code |
+| `ErrorCode` | `nvarchar(64)` | yes | | a resource key: `Jobs.UserInactive`, `Jobs.AttemptsExhausted`, `Jobs.EntityMissing`, `Jobs.HeldAfterGap`, `Jobs.Cancelled`, `Jobs.Internal`, `Jobs.HandlerRetired`, `Jobs.TooManyConfirmations`, `Jobs.InterruptionsExhausted`, `Jobs.CommittedResultLost`, `Jobs.PartialFailure`, `Jobs.CommitUnknown` (§3.4, §3.8), a handler's code or a validation code |
 | `ErrorArgumentsJson` | `nvarchar(4000)` | yes | | its arguments |
 | `ErrorTraceId` | `varchar(32)` | yes | | the W3C trace id of the activity that recorded the error (§3.4) |
 | `PendingConfirmationsJson` | `nvarchar(max)` | yes | `CK_Jobs_PendingConfirmations ((Status = 'PendingConfirmation' AND PendingConfirmationsJson IS NOT NULL) OR (Status <> 'PendingConfirmation' AND PendingConfirmationsJson IS NULL))` | the warnings awaiting confirmation (§3.8) |
@@ -478,7 +478,7 @@ public sealed class JobFailedException(JobError Error) : Exception;         // f
 | `JobItem.CancellationToken` | Linked to the batch token; also cancelled alone when a renewal reports this row's `CancelRequestedAt` (§5.2). For a batch of one, item and batch tokens coincide. |
 | `JobItem.CancellationReason` | `None` until the item's token is cancelled; then `CancelRequested`, `LeaseLost` or `HostStopping`, the reason §3.4 maps the item under; once set it changes only to `LeaseLost`. |
 | `JobItem.Arguments<TArgs>` | Deserializes `ArgumentsJson` with `TellmaJson.Options` (spec 0016 §3.1): unknown members ignored, missing members defaulted; `null` when the column is null and `TArgs` is nullable, else a fresh default instance. |
-| `JobItem.State<TState>` | The checkpoint the claim returned or the handler last wrote through `Report` or `Flush`, or through an `Append` whose batch committed; `null` when none. An `Append`'s state becomes current only when its batch commits: `Append` registers an `IDataBatch.OnCommitted` callback that sets it, so it is current when the chunk's save returns. Until then the previous value stands, and the completion binds that value (§5.4). |
+| `JobItem.State<TState>` | The checkpoint the claim returned or the handler last wrote through `Report` or `Flush`, or through an `Append` whose batch committed; `null` when none. An `Append`'s state becomes current only when its batch commits: `Append` registers an `IDataBatch.OnCommitted` callback that sets it, and the same for a commit only the probe proved, so it is current when the chunk's save returns. Until then the previous value stands, and the completion binds that value (§5.4). A chunk whose response was lost leaves the checkpoint in doubt: the stored one moved exactly when the chunk did, so the completion binds none and keeps it, until a proven commit or a later `Report` settles the doubt. |
 | `JobItem.Succeed` / `Retry` / `Fail` / `FailPartially` | Explicit per-item outcomes; the last call wins; unmarked items follow §3.4. A handler never marks an item `Cancelled`: it leaves the item unmarked and §3.4 maps it from its reason. |
 | `JobItem.Retry(after)` | `after` null ⇒ the backoff of §5.5; a supplied delay is used verbatim (capped at 30 days). |
 | `JobItem.FailPartially` | Fails the item for good because an action it ran committed only part of its work. The error is the one §3.4 rule 3 records. A handler whose `BatchSize` is over 1 catches the exception around each item's action and marks that item; one that escapes fails every unmarked item. |
@@ -499,15 +499,25 @@ Evaluated by the worker per item after `Execute` returns or throws, in this orde
 1. When any item's `CancellationReason` is `LeaseLost`, the completion is not executed (the fence
    would reject it) and every outcome is discarded, marked ones included.
 2. A marked item keeps its explicit outcome.
-3. When `Execute` threw `CommittedResultLostException` or `PartialFailureException` (spec 0015
-   §14.1), an action it ran is known to have committed, but its result was lost, or it did only part
-   of its work. Every unmarked item is `Failed` and is never retried automatically. This wins over a
-   requested cancel and over a host stop, because the action did commit.
+3. When `Execute` threw `CommittedResultLostException`, `PartialFailureException` or a
+   `DependencyUnavailableException` whose `IsCommitUnknown` is true (spec 0015 §14.1), an action it ran
+   committed, but its result was lost, or it did only part of its work; or a write it ran may have
+   committed. Every unmarked item is `Failed` and is never retried automatically. This wins over a
+   requested cancel and over a host stop, because a new run could repeat what committed.
    - A lost result records `Jobs.CommittedResultLost`.
    - A partial failure records the exception's own code, or `Jobs.PartialFailure` for the platform's
      own `partial-failure`. Its arguments are `{ count, failed, results }`: how many rows failed or
      were not attempted, their ids, and the results of the others. What does not fit the column is
      left out: first `failed`, else `results`, else both.
+   - An unknown commit records `Jobs.CommitUnknown`, whose text asks the reader to check the records
+     before running the job again. The worker logs the exception as `JobWriteUnconfirmed`. A batch the
+     handler sends itself surfaces the data layer's own exception (spec 0012 §6.5), which this rule does
+     not read: what a repeat does is the handler's to know.
+   - Two platform handlers are not failed by an unknown commit, since a repeat does no harm. A background
+     import (spec 0019) commits its checkpoint with each chunk: it is retried, and goes on from the stored
+     checkpoint, which says whether the chunk committed (§3.3). When a cancel was requested meanwhile, the
+     retry is due at once and only records the stop. The file
+     retention reads every page afresh, so it is retried as after any database failure.
 4. An unmarked item whose reason is `CancelRequested` is `Cancelled` (`Jobs.Cancelled`), however
    `Execute` ended.
 5. Every other unmarked item follows how `Execute` ended:
@@ -537,6 +547,8 @@ every log line).
 - **Failed attempts.** `Retry` becomes `Failed` (with the same error, or `Jobs.AttemptsExhausted`
   when none) when the row's `Attempts` (already incremented by the claim) is at or above
   `MaxAttempts`. Handler failures count this way, and so does a crash that leaves the row `Running`.
+  One `Retry` more is allowed to a handler that leaves a requested cancel to the next claim, which only
+  records the stop (§5.1). That mark also stands when the completion fails (§5.4, §5.6).
 - **Interruptions.** `Interrupted` is the outcome of a run that something other than its handler
   ended: the host stopped, or the completion's guard failed because permissions or another version
   tag moved (§5.6). It keeps the checkpoint, runs again at once, gives the claim's attempt back, and
@@ -574,7 +586,8 @@ an interruption or a `Retry` re-runs the item, possibly on another instance. Tha
 item whose action committed with its result lost or in part, when the lease lapses or the process
 crashes before the completion records it (§3.4 rule 3). A handler is correct when either
 every step is idempotent or it checkpoints through `StateJson` (`Report` + `Flush`, or `Append`
-inside its own transaction) and resumes from the checkpoint. Statements a handler appends to
+inside its own transaction) and resumes from the checkpoint. A chunk that may have committed keeps
+this true: the next run reads the stored checkpoint, whose move is the chunk's own (§3.3). Statements a handler appends to
 `JobBatch.Batch` and the writes it enlists with the job frame (§8) are inside the completion
 transaction and therefore atomic with the outcome; side effects outside the database (an email sent,
 a file written) must be recorded where a re-run can detect them: in that transaction (the export's
@@ -828,8 +841,27 @@ WHERE [j].[Status] = 'Running';
   final one included, still uses the tenant's last-known entry, within the further bounded period of
   spec 0011 §3.4, so a longer catalog outage does not let a running job start twice elsewhere. It
   runs on the database the lease was claimed in and under its existing token. A known suspension or
-  relocation, or the end of the period, stops the renewals and the lease lapses. No claim, poll or
-  completion uses this exception, and a renewal made this way raises no `job.changed`.
+  relocation, or the end of the period, stops the renewals and the lease lapses. No claim or poll uses
+  this exception, and a renewal made this way raises no `job.changed`.
+- **A job that ends on a stale registry.** A completion refused with `catalog-unavailable` is answered
+  the same way: within that period, on the lease's own database and under its token, the worker sends the
+  completion statement alone. It sends no notification, no `job.changed` and nothing the handler
+  composed. It records only outcomes that end a job:
+  - Nothing of the handler is lost with the completion: the item's `Succeeded`, `Failed` or `Cancelled`.
+    A `Cancelled` is recorded only when the handler returned. One that threw may have been refused the
+    write that says what was done before the stop, so the next claim records the stop.
+  - The handler appended statements or enlisted writes, which are lost: an item whose action committed
+    or may have (§3.4 rule 3) keeps its failure. Any other item runs again, unless an action that changes
+    data committed during the invocation. Then an item that succeeded is `Failed` with
+    `Jobs.CommittedResultLost`, and one that failed keeps its error. A requested cancel is left to the next
+    claim, which records it with what the handler has to say of the stop (§5.1) and repeats no action.
+  - This same refusal is what stopped the handler, after such an action: an unmarked item is `Failed` with
+    `Jobs.CommittedResultLost`, on its last attempt too. One whose cancel was requested is left to the next
+    claim.
+  - An action counts once its pipeline persisted: an entity action's own persist, or that of an API
+    action's frame. A batch an action sends itself does not.
+  - An item to run again records nothing, and its lease lapses.
+  - The statement is sent once more when its own response is lost: its token makes that safe.
 - A row whose `CancelRequestedAt` is not null cancels that item's token with reason
   `CancelRequested`.
 - Progress rows that were carried are cleared from the buffer; `job.changed { jobId }` is published
@@ -909,7 +941,8 @@ Outcome to row mapping:
 The error columns are the group of §2.1: the code, its arguments and the trace id (§3.4).
 The last checkpoint is `JobItem.State<TState>()` when the completion is built (§3.3); the worker
 binds it as the outcome's `StateJson`, so a chunk that rolled back after its `Append` never
-reaches the row.
+reaches the row. It binds null while the checkpoint is in doubt (§3.3), and the statement then keeps the
+stored one.
 `PendingConfirmationsJson` is null on every outcome but `PendingConfirmation` (§3.8). The
 worker appends the completion statement to the batch before handing the batch to the handler,
 binding a `JobOutcomeList` it fills after `Execute` returns; TVP rows are bound when the round trip
@@ -924,7 +957,8 @@ executes. The `OUTPUT` rows drive the instruments (§13) and the `job.changed` e
   administrator's `retry` and `resume` reset both counts.
 - Backoff for `Retry` without a supplied delay: `RetryAfterSeconds = U(0, min(RetryMaxSeconds,
   RetryBaseSeconds × 2^(Attempts − 1)))` — full jitter, applied to the database clock.
-- Poison: a row whose `Attempts` reaches `MaxAttempts` is `Failed` at its completion (§3.4); one a
+- Poison: a row whose `Attempts` reaches `MaxAttempts` is `Failed` at its completion, but for the retry
+  that leaves a requested cancel to the next claim (§3.4); one a
   crash left `Running` past its last attempt is failed by its next claim without the handler (§5.1),
   at `MaxAttempts + 1`; either stays `Failed` until retention or an administrator's `retry`, which
   resets both counts to 0. The claim's counters (`tellma.jobs.claimed`, `batch_fill`) count such
@@ -959,7 +993,7 @@ Failure handling:
   executing a fresh completion batch that carries only the completion statement with every item
   `Interrupted` (§3.4); the handler's statements and enlisted groups are discarded and the work
   re-runs under the new permissions, with no attempt spent. Three kinds of item are the exception:
-  one whose action committed, with its result lost or in part, stays `Failed` with its code (§3.4
+  one whose action committed or may have, stays `Failed` with its code (§3.4
   rule 3); one whose cancel was requested is `Cancelled`; and one the handler had neither marked nor
   touched when the host stopped or its token was cancelled is `Released`. A `50401`
   re-check (`TenantNotFoundException`: the run-as user was deactivated during the run) takes the
@@ -973,8 +1007,11 @@ Failure handling:
   statement and the worker's notifications (§10), every item mapped by §3.4's rules for an exception
   from `Execute`: a `ValidationException` fails every item at once with its first error's code and
   arguments; anything else is `Retry` with `Jobs.Internal`, under the backoff of §5.5. An item whose
-  action committed keeps its failure here too (§3.4 rule 3). Should that batch fail too, the lease is
-  left to lapse.
+  action committed, or may have, keeps its failure here too (§3.4 rule 3). Should that batch fail too, the
+  lease is left to lapse.
+- A completion refused because the registry is stale beyond its bound takes the path of §5.2. The fresh
+  batch of either case above records there the outcomes that end a job; the others were to run again
+  whatever the registry answered.
 
 ## 6. The worker
 
@@ -1657,7 +1694,9 @@ built-in's handler is `RunsWhenReadOnly` (§3.1).
     `JobProgress` (`Debug`: the percent and the rendered message), `JobCompleted` (outcome,
     duration, and the rendered error of a `Failed` or `Retry` outcome), `JobHandlerFailed` (`Error`:
     the exception `Execute` threw, §3.4), `JobActionPartiallyFailed` (`Error`: the partial failure an
-    escaped `PartialFailureException` reports, §3.4), `JobCompletionFailed` (`Error`: the completion's
+    escaped `PartialFailureException` reports, §3.4), `JobWriteUnconfirmed` (`Error`: the write that may
+    have committed, §3.4), `JobLeasesRenewedOnStaleCatalog` and `JobsCompletedOnStaleCatalog` (`Warning`,
+    §5.2), `JobCompletionFailed` (`Error`: the completion's
     failure, §5.6), `JobBatchFailed`, `JobLeaseLost`, `JobRenewalFailed`, `JobHandlerAbandoned`,
     `JobScopeUnavailable` and `JobNoticeRecipientsFailed`.
   - **The worker:** `JobPollFailed`, `JobPollNoticesFailed`, `JobPollerRetired`,
@@ -2155,7 +2194,8 @@ completion interrupting every item with the handler's statements discarded (§5.
 `Interrupted` un-counting, `Interrupted` keeping the checkpoint and incrementing `Interruptions`, a
 crash still counting, and `retry` and `resume` resetting both counts; renewals continuing on a stale
 registry entry within its bound, on the claimed database alone, and ending at a known suspension or
-relocation (§5.2); a resumed item reading the checkpoint its claim returned; the completions without
+relocation, and a job that ends then recorded as ended, or run again when its own writes were lost and no
+action committed (§5.2); an unknown commit failing the job at once (§3.4); a resumed item reading the checkpoint its claim returned; the completions without
 a handler of §5.4 (`Jobs.AttemptsExhausted` for a row past its last attempt, `Jobs.Cancelled` for a
 re-claimed row with `CancelRequestedAt` set, `Jobs.EntityMissing`, `Jobs.UserInactive`); the gap
 hold with per-requester counts, the heartbeat throttle and the stamp last; the retired-key cancel (a

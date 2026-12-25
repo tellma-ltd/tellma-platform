@@ -14,6 +14,7 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Crud;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Data;
@@ -265,6 +266,33 @@ namespace Tellma.Core.Tests.Crud.Enlistment
             FailPersist(CommitVerdict.Unknown);
             DependencyUnavailableException unknown = await Assert.ThrowsAsync<DependencyUnavailableException>(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
             Assert.True(unknown.IsCommitUnknown);
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData(CommitVerdict.Committed, true)]
+        [InlineData(CommitVerdict.Unknown, false)]
+        public async Task An_api_action_is_noted_in_its_scope_once_its_frames_commit_is_known(CommitVerdict? verdict, bool noted)
+        {
+            bool? before = null;
+            bool? after = null;
+            _hooks.Stamp = async (service, host, body, cancellationToken) =>
+            {
+                WriteFrames frames = _scoped!.GetRequiredService<WriteFrames>();
+                before = frames.ActionCommitted;
+                _ = await service.EnlistSaveAsync(host, [Note("noted")]);
+                _ = await Record.ExceptionAsync(() => host.PersistAsync(cancellationToken));
+                after = frames.ActionCommitted;
+                return body.Name!;
+            };
+            if (verdict is CommitVerdict lost)
+            {
+                FailPersist(lost);
+            }
+
+            _ = await Record.ExceptionAsync(() => InvokeAsync(EnlistmentModel.Stamp, new EnStamp { Name = "ab" }));
+
+            Assert.Equal((false, noted), (before, after));
         }
 
         [Fact]

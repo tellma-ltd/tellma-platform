@@ -29,6 +29,7 @@ namespace Tellma.Core.Crud.Details
     /// <param name="securables">The registered securables.</param>
     /// <param name="services">The scope's services, which hold the details contributors.</param>
     /// <param name="projections">The details projections.</param>
+    /// <param name="reads">The rule of which users the caller is named.</param>
     /// <param name="schemas">The tenant schemas and their maps.</param>
     /// <param name="materializer">The entity materializer.</param>
     /// <param name="metadata">The tenant model's entity metadata.</param>
@@ -39,6 +40,7 @@ namespace Tellma.Core.Crud.Details
         ISecurableRegistry securables,
         IServiceProvider services,
         DetailsProjections projections,
+        TargetReads reads,
         QueryexSchemaProvider schemas,
         EntityMaterializer materializer,
         IEntityMetadataProvider metadata,
@@ -124,6 +126,13 @@ namespace Tellma.Core.Crud.Details
 
             // --- Steps 1 and 2: the main ids, the rows, their collections and what they point at ---
             DetailsProjection projection = projections.For(stack, map.Schema, map.Declared(entity));
+            if (!reads.ModifiersToName(user).Everyone)
+            {
+                // The creator and the last modifier stay as ids, as a save conflict leaves them, but
+                // where the caller is that user, and where another navigation of the record names them.
+                projection = projection with { RootSelect = projection.UnnamedSelect, Targets = [.. projection.Targets, .. projection.OwnNames] };
+            }
+
             // The producers decide what their extras show from the same set and at the same instant.
             DetailsComposition<TEntity, TKey> composition = new(
                 batch,

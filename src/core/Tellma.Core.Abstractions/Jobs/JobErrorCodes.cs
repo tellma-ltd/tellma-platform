@@ -49,6 +49,24 @@ namespace Tellma.Core.Abstractions.Jobs
         /// </remarks>
         public const string PartialFailure = "Jobs.PartialFailure";
 
+        /// <summary>
+        ///     The connection was lost while a write the handler ran was committing, and nothing can tell
+        ///     whether it did; the job is not retried, since a new attempt could run the write again. The
+        ///     error carries no arguments, and its trace id finds the logged exception.
+        /// </summary>
+        /// <remarks>
+        ///     A <see cref="Errors.DependencyUnavailableException" /> whose
+        ///     <see cref="Errors.DependencyUnavailableException.IsCommitUnknown" /> is true and which a
+        ///     handler lets escape fails every item it left unmarked with this code, as a lost result
+        ///     does. A handler whose batch size is over one catches it around each item's write, logs it,
+        ///     since the worker logs only what escapes, and marks that item failed with this code. A handler
+        ///     whose repeat is harmless may turn it into an ordinary failure instead, so the item runs again:
+        ///     one that appends a checkpoint to each write resumes from the stored checkpoint, which moved
+        ///     only if the write committed. A batch the handler sends itself surfaces
+        ///     the data layer's own exception, which is not mapped to this code.
+        /// </remarks>
+        public const string CommitUnknown = "Jobs.CommitUnknown";
+
         /// <summary>The job was stopped: a cancel was requested, or retention stopped a job that waited too long.</summary>
         public const string Cancelled = "Jobs.Cancelled";
 

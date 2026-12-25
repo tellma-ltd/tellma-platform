@@ -94,6 +94,9 @@ namespace Tellma.Core.Data.Batches
         /// <summary>The announcements of a commit only the probe proved, in registration order.</summary>
         private readonly List<Action> _proven = [];
 
+        /// <summary>Told when the batch ended without its caller learning from a response that it committed.</summary>
+        private readonly List<Action> _inDoubt = [];
+
         /// <summary>Whether the owner ran the announcements of a proven commit.</summary>
         private bool _provenRan;
 
@@ -569,6 +572,20 @@ namespace Tellma.Core.Data.Batches
             _proven.Add(callback);
         }
 
+        /// <summary>
+        ///     Registers what to do when the batch ends with its response lost, so its commit callbacks
+        ///     never run although it may have committed, or did. It runs before the caller learns of the
+        ///     failure, and so before any callback of a proven commit.
+        /// </summary>
+        /// <param name="callback">What to do; it must not throw.</param>
+        /// <exception cref="InvalidOperationException">The batch already executed.</exception>
+        internal void OnCommitInDoubt(Action callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            EnsureComposing();
+            _inDoubt.Add(callback);
+        }
+
         /// <inheritdoc />
         public void RunProvenCommitCallbacks(Action<Delegate, Exception> failed)
         {
@@ -694,7 +711,27 @@ namespace Tellma.Core.Data.Batches
                 }
             }
 
-            return _executor.ExecuteAsync(this, cancellationToken);
+            return SendAsync(cancellationToken);
+        }
+
+        /// <summary>Sends the sealed batch, telling the composers that asked when its response is lost.</summary>
+        /// <param name="cancellationToken">The caller's token.</param>
+        /// <returns>The outcome.</returns>
+        private async Task<BatchOutcome> SendAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await _executor.ExecuteAsync(this, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DataAccessAmbiguousException)
+            {
+                foreach (Action callback in _inDoubt)
+                {
+                    callback();
+                }
+
+                throw;
+            }
         }
 
         // ===================== The internal channel =====================

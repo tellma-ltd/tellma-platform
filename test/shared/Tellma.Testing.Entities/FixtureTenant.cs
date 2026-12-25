@@ -72,8 +72,8 @@ namespace Tellma.Testing.Entities
         /// <summary>
         ///     Whether the tenant catalog has been out of reach for longer than the registry's staleness
         ///     bound; false when the host is composed. While it is, the registry refuses every lookup, so
-        ///     no tenant scope opens, and answers the renewal of held job leases alone, as within the
-        ///     lease-renewal grace. The state and the location stay as last known.
+        ///     no tenant scope opens and an open one gets no connection, and answers for held job leases
+        ///     alone, as within the lease-renewal grace. The state and the location stay as last known.
         /// </summary>
         public bool CatalogUnavailable
         {
@@ -322,17 +322,17 @@ namespace Tellma.Testing.Entities
             }
         }
 
-        /// <summary>Opens connections to the fixture database within a scope.</summary>
+        /// <summary>Opens connections to the fixture database within a scope, as long as the registry answers for the tenant.</summary>
         /// <param name="registry">The registry, which holds the tenant as it is now.</param>
         private sealed class FixtureConnectionProvider(FixtureTenantRegistry registry) : ITenantConnectionProvider
         {
             /// <inheritdoc />
-            public TenantInfo Tenant => registry.Current;
+            public TenantInfo Tenant => registry.Get(registry.Current.Id);
 
             /// <inheritdoc />
             public async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken = default)
             {
-                SqlConnection connection = new(registry.Current.ConnectionString);
+                SqlConnection connection = new(Tenant.ConnectionString);
                 try
                 {
                     await connection.OpenAsync(cancellationToken).ConfigureAwait(false);

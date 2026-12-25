@@ -16,12 +16,14 @@ using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Composition;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Access;
 using Tellma.Core.Crud;
+using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
@@ -42,6 +44,46 @@ namespace Tellma.Core.IntegrationTests.Excel
     {
         /// <summary>Called with the nodes of each validation; nothing when null.</summary>
         public Func<IReadOnlyList<Node>, Task>? Validating { get; set; }
+    }
+
+    /// <summary>Has the next batch that writes a table commit and lose its response, so its caller hears only a verdict on the commit.</summary>
+    internal sealed class LostResponses : IDataBatchAudit
+    {
+        /// <summary>The armed table and verdict; null when none is armed.</summary>
+        private Tuple<TableName, CommitVerdict>? _armed;
+
+        /// <summary>Whether a lost response is armed and has not happened yet.</summary>
+        public bool Armed => Volatile.Read(ref _armed) is not null;
+
+        /// <summary>Arms a lost response.</summary>
+        /// <param name="writing">The table whose next writer loses its response.</param>
+        /// <param name="verdict">What its caller hears.</param>
+        public void Arm(TableName writing, CommitVerdict verdict)
+        {
+            Volatile.Write(ref _armed, Tuple.Create(writing, verdict));
+        }
+
+        /// <summary>Disarms a lost response that has not happened.</summary>
+        public void Reset()
+        {
+            Volatile.Write(ref _armed, null);
+        }
+
+        /// <inheritdoc />
+        public ValueTask<object?> BeforeAsync(CancellationToken cancellationToken)
+        {
+            return ValueTask.FromResult<object?>(null);
+        }
+
+        /// <inheritdoc />
+        public ValueTask AfterAsync(object? state, IReadOnlySet<TableName> writtenTables, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(writtenTables);
+            Tuple<TableName, CommitVerdict>? armed = Volatile.Read(ref _armed);
+            return armed is not null && writtenTables.Contains(armed.Item1) && ReferenceEquals(Interlocked.CompareExchange(ref _armed, null, armed), armed)
+                ? throw new DataAccessAmbiguousException(new TimeoutException("The test dropped the connection during the commit."), armed.Item2)
+                : ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>
@@ -123,6 +165,9 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <summary>What each validation of a node save does besides; nothing when null.</summary>
         public NodeSaveHook NodeHook { get; } = new();
 
+        /// <summary>The responses a test has a committed batch lose, which <see cref="ResetAsync" /> disarms.</summary>
+        internal LostResponses Responses { get; } = new();
+
         /// <summary>The codec's options, which a test may change and <see cref="ResetAsync" /> puts back.</summary>
         public ExcelOptions Options => Tenant.Services.GetRequiredService<IOptions<ExcelOptions>>().Value;
 
@@ -140,6 +185,7 @@ namespace Tellma.Core.IntegrationTests.Excel
                     _ = services.AddInMemoryBlobs();
                     _ = services.AddSingleton(Probe);
                     _ = services.AddSingleton(NodeHook);
+                    _ = services.AddSingleton<IDataBatchAudit>(Responses);
                     _ = services.AddSingleton<ExportedRuns>();
                     _ = services.Replace(ServiceDescriptor.Scoped<INotifier>(_ => Notices));
                     _ = services.AddFakeLogging();
@@ -204,6 +250,7 @@ namespace Tellma.Core.IntegrationTests.Excel
             Notices.Clear();
             Probe.Clear();
             NodeHook.Validating = null;
+            Responses.Reset();
             SensitiveReads.Clear();
             SensitiveSaves.Clear();
             Log.Clear();

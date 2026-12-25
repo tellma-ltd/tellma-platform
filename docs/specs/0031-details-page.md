@@ -311,7 +311,8 @@ Only the record's data waits: everything else renders at its final size before t
   nothing (§4.2). Focus moves to the first editable field that is on screen, so Edit leaves the
   user on the tab they chose; with none on screen, the title takes focus. The status says "Editing
   {name}".
-- **Cancel** (`details.cancel`), when dirty, first asks through `TmConfirm.ask`:
+- **Cancel** (`details.cancel`), when dirty or while a picked file is still uploading, first asks
+  through `TmConfirm.ask`:
   "Discard changes?" / "Your changes to this record will be lost.", with Discard changes (ghost)
   and Keep editing (primary). The host then cancels the edit's uploads, clears server errors (§8.5),
   resets the form to `base` and returns to view mode. It clears the draft and moves focus as §5.4
@@ -855,7 +856,8 @@ error.
 
 `<tm-details-audit />`, one line in the layout, renders the collapsed "Audit info" card. It shows
 Created by (a link), Created at, Modified by and Modified at, with instants in the display zone and
-spec 0029 §12.2's zone label. It renders nothing on entities without audit columns, and nothing in
+spec 0029 §12.2's zone label. A user the server does not name (spec 0015 §5.3) shows by id, "#7", with
+no link. It renders nothing on entities without audit columns, and nothing in
 create mode, before the record has them.
 
 ## 7. Validation

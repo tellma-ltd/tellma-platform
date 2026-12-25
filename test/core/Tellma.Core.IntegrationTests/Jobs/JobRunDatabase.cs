@@ -554,6 +554,12 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <summary>The table whose next writer loses its response; null when none is armed.</summary>
         private TableName? _losesResponseWriting;
 
+        /// <summary>What the caller of the response lost by table hears of its commit.</summary>
+        private volatile CommitVerdict _verdict = CommitVerdict.Committed;
+
+        /// <summary>How many batches begin before the one that loses its connection unsent; negative when none is armed.</summary>
+        private int _losesSendIn = -1;
+
         /// <summary>How many batches lost their response since the last reset.</summary>
         private int _responsesLost;
 
@@ -582,6 +588,12 @@ namespace Tellma.Core.IntegrationTests.Jobs
         /// <inheritdoc />
         public async ValueTask<object?> BeforeAsync(CancellationToken cancellationToken)
         {
+            // --- The armed batch never reaches the database, and its caller cannot tell ---
+            if (Volatile.Read(ref _losesSendIn) >= 0 && Interlocked.Decrement(ref _losesSendIn) == -1)
+            {
+                throw LostResponse(CommitVerdict.Unknown);
+            }
+
             // --- While a lost response is armed, the version the batch begins at, so its end can tell whether it wrote ---
             long? since = Armed ? await CurrentVersionAsync(cancellationToken).ConfigureAwait(false) : null;
 
@@ -610,15 +622,27 @@ namespace Tellma.Core.IntegrationTests.Jobs
         ///     however many batches end before it.
         /// </summary>
         /// <param name="writing">The table whose next writer loses its response.</param>
-        public void LoseResponse(TableName writing)
+        /// <param name="verdict">What its caller hears of the commit.</param>
+        public void LoseResponse(TableName writing, CommitVerdict verdict = CommitVerdict.Committed)
         {
             ArgumentNullException.ThrowIfNull(writing);
+            _verdict = verdict;
             Volatile.Write(ref _losesResponseWriting, writing);
+        }
+
+        /// <summary>Arms a lost connection for a batch that is never sent: it does nothing, and its caller hears that it may have committed.</summary>
+        /// <param name="batchesAhead">How many batches begin before that one, those refused a connection included.</param>
+        public void LoseSend(int batchesAhead)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(batchesAhead);
+            _ = Interlocked.Exchange(ref _losesSendIn, batchesAhead);
         }
 
         /// <summary>Disarms a lost response that has not happened yet, and forgets the responses lost.</summary>
         public void Reset()
         {
+            _verdict = CommitVerdict.Committed;
+            _ = Interlocked.Exchange(ref _losesSendIn, -1);
             _ = Interlocked.Exchange(ref _losesResponseIn, -1);
             Volatile.Write(ref _losesResponseWriting, null);
             _ = Interlocked.Exchange(ref _responsesLost, 0);
@@ -641,7 +665,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                     && await WroteAnyAsync(since, [writing], cancellationToken).ConfigureAwait(false)
                     && ReferenceEquals(Interlocked.CompareExchange(ref _losesResponseWriting, null, writing), writing))
                 {
-                    throw LostResponse();
+                    throw LostResponse(_verdict);
                 }
 
                 // --- The batch armed by its place among the committing batches committed, and the probe is all its caller hears ---
@@ -650,7 +674,7 @@ namespace Tellma.Core.IntegrationTests.Jobs
                     && await WroteAnyAsync(since, writtenTables, cancellationToken).ConfigureAwait(false)
                     && Interlocked.Decrement(ref _losesResponseIn) == -1)
                 {
-                    throw LostResponse();
+                    throw LostResponse(CommitVerdict.Committed);
                 }
 
                 // Below -1, nothing is armed: two batches that raced past the read put the count back.
@@ -665,12 +689,13 @@ namespace Tellma.Core.IntegrationTests.Jobs
             await inner.AfterAsync(window.InnerState, writtenTables, cancellationToken).ConfigureAwait(false);
         }
 
-        /// <summary>Counts a lost response and returns what its caller hears: only the probe's verdict.</summary>
+        /// <summary>Counts a lost response and returns what its caller hears: only the verdict.</summary>
+        /// <param name="verdict">The verdict.</param>
         /// <returns>The exception to throw.</returns>
-        private DataAccessAmbiguousException LostResponse()
+        private DataAccessAmbiguousException LostResponse(CommitVerdict verdict)
         {
             _ = Interlocked.Increment(ref _responsesLost);
-            return new DataAccessAmbiguousException(new TimeoutException("The test dropped the connection during the commit."), CommitVerdict.Committed);
+            return new DataAccessAmbiguousException(new TimeoutException("The test dropped the connection during the commit."), verdict);
         }
 
         /// <summary>The database's change-tracking version now.</summary>
@@ -1098,6 +1123,26 @@ namespace Tellma.Core.IntegrationTests.Jobs
     {
         /// <summary>The action's name.</summary>
         public const string Dispatch = "dispatch";
+
+        /// <summary>The name of the action that finishes.</summary>
+        public const string Forward = "forward";
+
+        /// <summary>Notes the forwarding in every shipment's payload.</summary>
+        /// <param name="context">The action's context.</param>
+        /// <returns>A task that completes when the change is composed.</returns>
+        [EntityAction(Forward)]
+        public async Task ForwardAsync(ActionContext<Shipment, long> context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            await context.Loader.LoadAsync();
+            script.Dispatched.Enqueue([.. context.Entities.Select(static shipment => shipment.Id)]);
+            foreach (Shipment shipment in context.Entities)
+            {
+                shipment.Payload += "+forwarded";
+            }
+
+            context.Save(context.Entities);
+        }
 
         /// <summary>The code of the action's partial failure.</summary>
         public const string PartialCode = "Test.HalfDispatched";

@@ -11,6 +11,7 @@ using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
+using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.Localization;
@@ -224,6 +225,20 @@ namespace Tellma.Core.Excel
                 metrics.Imported(entity.Name, request.Mode, background: true, session.Order.Count, elapsed.TotalSeconds, lookups);
                 metrics.ImportChunks(entity.Name, chunks);
                 ExcelLog.ImportCompleted(_logger, entity.Name, mode, outcome.Inserted, outcome.Updated, (long)elapsed.TotalMilliseconds);
+            }
+            catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
+            {
+                // Spec 0020 §3.4 fails a job whose write may have committed. An import goes on instead: the
+                // chunk's checkpoint is stored exactly when its rows are, and the completion keeps the stored
+                // one (§3.3), so the next attempt learns from it whether to save the chunk again.
+                if (item.CancellationReason == JobCancellationReason.CancelRequested)
+                {
+                    // The stop's outcome says which rows were saved: the next claim records it, at once,
+                    // from the stored checkpoint, and runs no chunk.
+                    item.Retry(TimeSpan.Zero);
+                }
+
+                throw new DependencyUnavailableException(unknown.Dependency, retryAfter: null, unknown);
             }
             catch (Exception failure) when (item.CancellationReason == JobCancellationReason.CancelRequested && Refusal(failure) is null)
             {

@@ -5,6 +5,7 @@
 
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Jobs;
 
@@ -123,6 +124,131 @@ namespace Tellma.Core.Tests.Jobs
 
             // --- The batch could not be sent at all ---
             Assert.Equal(Lost, JobOutcomeRules.AfterFailedCompletion(Item(), JobEnding.OfUnsent(escaped, new FormatException()), Policy, TraceId, new Random(1)));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void A_write_that_may_have_committed_fails_the_job_with_its_own_code_rather_than_run_again(bool cancelled, bool hostStopping)
+        {
+            var unknown = JobEnding.Of(DependencyUnavailableException.CommitUnknown("database", new TimeoutException()), cancelled, hostStopping);
+
+            // --- Every unmarked item fails, a cancelled one too, on its first attempt; the marks stand ---
+            IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(
+                [Item(observed: true), Item(), Item(reason: JobCancellationReason.CancelRequested), Item(mark: JobItemMark.Succeeded)],
+                unknown,
+                Policy,
+                TraceId,
+                new Random(1));
+            Assert.NotNull(outcomes);
+            Assert.Equal([Unknown, Unknown, Unknown, JobOutcome.Succeeded(State)], outcomes);
+
+            // --- It outlives a completion that failed to record it, whether it escaped or was marked ---
+            JobItemMark marked = new(JobItemMarkKind.Failed, null, new JobError(JobErrorCodes.CommitUnknown), null);
+            Assert.Equal(Unknown, JobOutcomeRules.AfterGuardFailure(Item(), unknown, TraceId));
+            Assert.Equal(Unknown, JobOutcomeRules.AfterGuardFailure(Item(mark: marked), JobEnding.Returned, TraceId));
+            Assert.Equal(Unknown, JobOutcomeRules.AfterFailedCompletion(Item(), JobEnding.OfRefused(unknown, new TimeoutException()), Policy, TraceId, new Random(1)));
+        }
+
+        [Fact]
+        public void A_database_that_is_unavailable_with_nothing_committed_is_still_retried()
+        {
+            var unavailable = JobEnding.Of(new DependencyUnavailableException("database", null, new TimeoutException()), cancelled: false, hostStopping: false);
+
+            Assert.Equal((JobOutcomeKind.Retry, JobErrorCodes.Internal), (Decide(Item(), unavailable).Kind, Decide(Item(), unavailable).ErrorCode));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void While_the_registry_is_stale_an_outcome_that_ends_a_job_with_nothing_lost_is_recorded_and_any_other_is_not(bool actionCommitted)
+        {
+            JobOutcome[] ending =
+            [
+                JobOutcome.Succeeded(State),
+                JobOutcome.Failed(new JobOutcomeError("Acme.Closed", null, TraceId), State),
+                JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State),
+            ];
+            JobOutcome[] again =
+            [
+                JobOutcome.Retry(60, null, State),
+                JobOutcome.Interrupted(0, State, TraceId),
+                JobOutcome.Released(),
+                JobOutcome.PendingConfirmation("[]", State),
+            ];
+
+            Assert.All(ending, outcome => Assert.Same(outcome, JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, outcome, workLost: false, actionCommitted, TraceId)));
+            Assert.All(again, outcome => Assert.Null(JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, outcome, workLost: false, actionCommitted, TraceId)));
+        }
+
+        [Fact]
+        public void While_the_registry_is_stale_a_job_whose_own_writes_are_lost_runs_again_unless_an_action_committed()
+        {
+            var succeeded = JobOutcome.Succeeded(State);
+            var failed = JobOutcome.Failed(new JobOutcomeError("Acme.Closed", null, TraceId), State);
+            var cancelled = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
+            var retry = JobOutcome.Retry(60, null, State);
+
+            // --- No action committed: the marks rest on writes that are gone ---
+            Assert.Null(Lose(succeeded, actionCommitted: false));
+            Assert.Null(Lose(failed, actionCommitted: false));
+
+            // --- A stop is recorded with what the handler wrote of it or not at all: the next claim records both ---
+            Assert.Null(Lose(cancelled, actionCommitted: false));
+            Assert.Null(Lose(cancelled, actionCommitted: true));
+
+            // --- An action committed: a new run would repeat it, unless the handler itself asked for one ---
+            Assert.Equal(Lost, Lose(succeeded, actionCommitted: true));
+            Assert.Equal(failed, Lose(failed, actionCommitted: true));
+            Assert.Null(Lose(retry, actionCommitted: true));
+
+            // --- An ending that already says so keeps its code, whatever the item was marked ---
+            var unknown = JobEnding.Of(DependencyUnavailableException.CommitUnknown("database", null), cancelled: false, hostStopping: false);
+            Assert.Equal(Unknown, JobOutcomeRules.WhileStale(Item(), unknown, Unknown, workLost: true, actionCommitted: false, TraceId));
+
+            static JobOutcome? Lose(JobOutcome decided, bool actionCommitted)
+            {
+                return JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, decided, workLost: true, actionCommitted, TraceId);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_handler_the_stale_registry_itself_stopped_after_its_action_committed_does_not_run_again(bool workLost)
+        {
+            var refused = JobEnding.Of(new TenantUnavailableException(1, null, TenantProblemCodes.CatalogUnavailable, retryAfter: null), cancelled: false, hostStopping: false);
+            var stopping = JobEnding.Of(refused.Exception, cancelled: false, hostStopping: true);
+            var broken = JobEnding.Of(new TimeoutException(), cancelled: false, hostStopping: false);
+            var retry = JobOutcome.Retry(60, new JobOutcomeError(JobErrorCodes.Internal, null, TraceId), State);
+
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: true, TraceId));
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), stopping, JobOutcome.Interrupted(0, State, TraceId), workLost, actionCommitted: true, TraceId));
+
+            // --- On its last attempt too, whose failure would otherwise not say that an action was saved ---
+            var exhausted = JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.Internal, null, TraceId), State);
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(attempts: 5), refused, exhausted, workLost, actionCommitted: true, TraceId));
+
+            // --- With no action committed, by the handler's own wish, or for a reason of its own, it does ---
+            Assert.Null(JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: false, TraceId));
+            Assert.Null(JobOutcomeRules.WhileStale(Item(mark: new JobItemMark(JobItemMarkKind.Retry, null, null, null)), refused, retry, workLost, actionCommitted: true, TraceId));
+            Assert.Null(JobOutcomeRules.WhileStale(Item(), broken, retry, workLost, actionCommitted: true, TraceId));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_stop_the_stale_registry_kept_the_handler_from_recording_is_left_to_the_next_claim(bool actionCommitted)
+        {
+            var cancelled = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
+            JobItemFacts item = Item(reason: JobCancellationReason.CancelRequested);
+            var refused = JobEnding.Of(new TenantUnavailableException(1, null, TenantProblemCodes.CatalogUnavailable, retryAfter: null), cancelled: true, hostStopping: false);
+
+            Assert.Null(JobOutcomeRules.WhileStale(item, refused, cancelled, workLost: false, actionCommitted, TraceId));
+
+            // --- One that returned with nothing to lose said all it had to ---
+            Assert.Same(cancelled, JobOutcomeRules.WhileStale(item, JobEnding.Returned, cancelled, workLost: false, actionCommitted, TraceId));
         }
 
         [Theory]
@@ -307,6 +433,24 @@ namespace Tellma.Core.Tests.Jobs
                 [JobOutcomeKind.Succeeded, JobOutcomeKind.Cancelled, JobOutcomeKind.Retry],
                 outcomes.Select(static outcome => outcome.Kind));
             Assert.Equal(60, outcomes[2].RetryAfterSeconds);
+        }
+
+        [Fact]
+        public void A_stop_the_handler_leaves_to_the_next_claim_gets_that_claim_on_the_last_attempt_and_after_a_failed_completion()
+        {
+            JobItemMark mark = new(JobItemMarkKind.Retry, TimeSpan.Zero, null, null);
+            JobItemFacts last = Item(attempts: 5, mark: mark, reason: JobCancellationReason.CancelRequested);
+            var next = JobOutcome.Retry(0, null, State);
+
+            Assert.Equal(next, Decide(last, JobEnding.Returned));
+            Assert.Equal(next, JobOutcomeRules.AfterGuardFailure(last, JobEnding.Returned, TraceId));
+            Assert.Equal(next, JobOutcomeRules.AfterFailedCompletion(last, JobEnding.Unexpected(new TimeoutException()), Policy, TraceId, new Random(1)));
+
+            // --- One attempt more and no other: a handler that asks at every claim ends too ---
+            Assert.Equal(JobOutcomeKind.Failed, Decide(last with { Attempts = 6 }, JobEnding.Returned).Kind);
+
+            // --- With no stop to leave, the last attempt is the last ---
+            Assert.Equal(JobOutcomeKind.Failed, Decide(last with { Reason = JobCancellationReason.None }, JobEnding.Returned).Kind);
         }
 
         // --- Rule 4: how the invocation ended ---
@@ -531,6 +675,9 @@ namespace Tellma.Core.Tests.Jobs
 
             Assert.Equal(new JobRetryPolicy(3, 10, 90), JobRetryPolicy.Of(options));
         }
+
+        /// <summary>The outcome of an item whose write may have committed.</summary>
+        private static JobOutcome Unknown => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommitUnknown, null, TraceId), State);
 
         /// <summary>The outcome of an item whose action committed and lost its result.</summary>
         private static JobOutcome Lost => JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, TraceId), State);

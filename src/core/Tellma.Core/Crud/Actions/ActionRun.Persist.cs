@@ -103,6 +103,7 @@ namespace Tellma.Core.Crud.Actions
             {
                 // The probe found a row the batch inserted: the action committed, its response lost
                 // with the connection. What its composers announce without the results is announced first.
+                NoteCommitted();
                 AnnounceProvenCommit();
                 return await AfterProvenCommitAsync().ConfigureAwait(false);
             }
@@ -136,6 +137,7 @@ namespace Tellma.Core.Crud.Actions
             }
 
             // --- The commit: the method resumes, the post-commit phase runs, then the answer ---
+            NoteCommitted();
             Services.Accessor.Current.ApplyCultures();
             ExceptionDispatchInfo? failed = await ResumeMethodAsync().ConfigureAwait(false);
             await ResumeReleasedAsync().ConfigureAwait(false);
@@ -143,6 +145,15 @@ namespace Tellma.Core.Crud.Actions
             RaiseAfterCommit(failed);
             _partial?.Throw();
             return OwnResult ? _result : _readBack?.Complete() ?? IdsOnly();
+        }
+
+        /// <summary>Notes in the scope that the action committed, unless it changes no data.</summary>
+        private void NoteCommitted()
+        {
+            if (_descriptor.Mutation)
+            {
+                Services.Frames.NoteActionCommitted();
+            }
         }
 
         // Spec 0015 §8's rule for a committed write: once the action committed, nothing answers it

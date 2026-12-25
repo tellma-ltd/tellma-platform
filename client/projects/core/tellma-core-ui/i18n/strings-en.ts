@@ -125,6 +125,7 @@ export const TM_UI_STRINGS_EN = {
       selectionAll: 'All cells selected',
       copied: '{cells, plural, one {1 cell} other {# cells}} copied',
       copyRefused: 'Cannot copy a multi-range selection of this shape',
+      fillRefused: 'Cannot fill down from this cell yet',
       copyFailed: 'Copy failed — select the cells and copy again',
       cutCancelled: 'Cut cancelled',
       marqueeCleared: 'Marquee cleared',

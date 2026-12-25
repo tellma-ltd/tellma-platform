@@ -134,13 +134,13 @@ namespace Tellma.Core.Abstractions.Tests.Jobs
         public void A_partial_failure_marks_the_item_failed_with_the_actions_code_unfinished_rows_and_results()
         {
             JobItem<Job> item = JobTestItems.Create();
-            Assert.False(JobItemMark.Succeeded.HasCommitted);
+            Assert.False(JobItemMark.Succeeded.MayHaveCommitted);
             item.Fail(new JobError("Acme.Closed"));
-            Assert.False(item.Mark!.HasCommitted);
+            Assert.False(item.Mark!.MayHaveCommitted);
 
             item.FailPartially(new PartialFailureException("Acme.HalfSent", new[] { new { Id = 5, Sent = true } }, ["6", "7"]));
 
-            Assert.Equal((JobItemMarkKind.Failed, "Acme.HalfSent", true), (item.Mark!.Kind, item.Mark.Error!.Code, item.Mark.HasCommitted));
+            Assert.Equal((JobItemMarkKind.Failed, "Acme.HalfSent", true), (item.Mark!.Kind, item.Mark.Error!.Code, item.Mark.MayHaveCommitted));
             Assert.Equal(/*lang=json,strict*/ """{"count":2,"failed":["6","7"],"results":[{"id":5,"sent":true}]}""", item.Mark.ErrorArgumentsJson);
             Assert.Equal("failure", Assert.Throws<ArgumentNullException>(() => item.FailPartially(null!)).ParamName);
         }
@@ -168,9 +168,9 @@ namespace Tellma.Core.Abstractions.Tests.Jobs
             Assert.Equal(/*lang=json,strict*/ """{"count":1,"failed":["6"]}""", item.Mark!.ErrorArgumentsJson);
 
             // --- The platform's problem code, and one wider than the column, give way to the job's ---
-            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.HasCommitted));
+            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.MayHaveCommitted));
             item.FailPartially(new PartialFailureException(new string('E', JobLimits.MaxKeyLength + 1), new { Sent = 1 }, []));
-            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.HasCommitted));
+            Assert.Equal((JobErrorCodes.PartialFailure, true), (item.Mark!.Error!.Code, item.Mark.MayHaveCommitted));
         }
 
         [Fact]

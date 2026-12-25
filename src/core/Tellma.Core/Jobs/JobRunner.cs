@@ -18,6 +18,7 @@ using Tellma.Core.Abstractions.Realtime;
 using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
+using Tellma.Core.Crud;
 using Tellma.Core.Crud.Enlistment;
 using Tellma.Core.Crud.Save;
 using Tellma.Core.Crud.Validation;
@@ -81,6 +82,9 @@ namespace Tellma.Core.Jobs
         /// <summary>What follows a completion failure that leaves the lease to lapse.</summary>
         private const string LapseNext = "the lease is left to lapse and the jobs run again once it does.";
 
+        /// <summary>What follows a completion the unavailable catalog refused.</summary>
+        private const string StaleNext = "only the jobs that ended are recorded, while the last-known entry of the tenant may still be used; the others run again once their lease lapses.";
+
         /// <summary>What follows a failure of the post-commit work after a committed completion.</summary>
         private const string PostCommitNext = "the jobs completed, but the post-commit work of a write they enlisted did not finish.";
 
@@ -112,6 +116,9 @@ namespace Tellma.Core.Jobs
         /// <summary>Runs the renewal a handler's flush or jump asks for.</summary>
         private readonly IJobRenewal _renewal;
 
+        /// <summary>Records that a job ended while the tenant registry is too stale to open a scope.</summary>
+        private readonly StaleLeaseRenewal _stale;
+
         /// <summary>Renders progress and error keys for the log.</summary>
         private readonly JobLogText _text;
 
@@ -131,17 +138,27 @@ namespace Tellma.Core.Jobs
         /// <param name="scopes">Opens the job and system scopes.</param>
         /// <param name="leases">The leases this instance holds.</param>
         /// <param name="renewal">Runs the renewal a handler's flush or jump asks for.</param>
+        /// <param name="stale">Records that a job ended while the tenant registry is stale.</param>
         /// <param name="text">Renders progress and error keys for the log.</param>
         /// <param name="wake">Wakes this instance's pollers.</param>
         /// <param name="time">The clock.</param>
         /// <param name="metrics">The job instruments.</param>
         /// <param name="loggers">Creates the job machinery's logger.</param>
         public JobRunner(
-            ITenantScopeFactory scopes, JobLeases leases, IJobRenewal renewal, JobLogText text, TenantPollerWake wake, TimeProvider time, JobsMetrics metrics, ILoggerFactory loggers)
+            ITenantScopeFactory scopes,
+            JobLeases leases,
+            IJobRenewal renewal,
+            StaleLeaseRenewal stale,
+            JobLogText text,
+            TenantPollerWake wake,
+            TimeProvider time,
+            JobsMetrics metrics,
+            ILoggerFactory loggers)
         {
             ArgumentNullException.ThrowIfNull(scopes);
             ArgumentNullException.ThrowIfNull(leases);
             ArgumentNullException.ThrowIfNull(renewal);
+            ArgumentNullException.ThrowIfNull(stale);
             ArgumentNullException.ThrowIfNull(text);
             ArgumentNullException.ThrowIfNull(wake);
             ArgumentNullException.ThrowIfNull(time);
@@ -150,6 +167,7 @@ namespace Tellma.Core.Jobs
             _scopes = scopes;
             _leases = leases;
             _renewal = renewal;
+            _stale = stale;
             _text = text;
             _wake = wake;
             _time = time;
@@ -510,6 +528,7 @@ namespace Tellma.Core.Jobs
             var frame = OpenWriteFrame.ForJob(
                 services.GetRequiredService<SaveOperation>(), handler.Key, handler.HandlerType, handler.Options.RunsWhenReadOnly, batch, lease.ScopeToken);
             JobBatch<TItem> jobBatch = new() { Items = items, Batch = batch };
+            int workerStatements = batch.Statements.Count;
             Exception? thrown = null;
             cancellation.Token = lease.ScopeToken;
             long invokedAt = _time.GetTimestamp();
@@ -544,9 +563,20 @@ namespace Tellma.Core.Jobs
             {
                 JobsLog.JobActionPartiallyFailed(_logger, thrown, handler.Key);
             }
+            else if (thrown is DependencyUnavailableException { IsCommitUnknown: true })
+            {
+                JobsLog.JobWriteUnconfirmed(_logger, thrown, handler.Key);
+            }
 
+            // A checkpoint in doubt is left out of the completion, which then keeps the stored one.
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
-                item.Job.Attempts, item.Job.Interruptions, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
+                item.Job.Attempts,
+                item.Job.Interruptions,
+                partition.Rows[index].ConfirmedKeys,
+                item.CancellationReason,
+                item.Mark,
+                slots[index].Observed,
+                slots[index].CheckpointInDoubt ? null : item.StateJson))];
             IReadOnlyList<JobOutcome>? outcomes = JobOutcomeRules.Decide(facts, ending, partition.Policy, partition.TraceId, Random.Shared);
             if (outcomes is null)
             {
@@ -563,7 +593,8 @@ namespace Tellma.Core.Jobs
 
             List<JobCompletion> completions = [.. partition.Jobs.Select((job, index) => new JobCompletion(job, outcomes[index]))];
             IReadOnlyList<IReadOnlyList<NotificationRequest>> successNotices = [.. items.Select(static item => item.SuccessNotifications)];
-            JobMainCompletion main = new(services, frame, batch, prologue, user, bound, facts, thrown, ending);
+            bool carriesWork = frame.AppendedToCompletion || batch.Statements.Count > workerStatements;
+            JobMainCompletion main = new(services, frame, batch, prologue, user, bound, facts, thrown, ending, carriesWork);
             using Activity? settle = JobsActivities.StartSettle(handler.Key, partition.Jobs);
             (IReadOnlyList<JobSettled> settled, Exception? end) = await SendAsync(partition, main, completions, successNotices).ConfigureAwait(false);
             frame.EndCompletion(end);
@@ -674,6 +705,16 @@ namespace Tellma.Core.Jobs
                 Completed(partition.TenantId, handler, completions, partition.ClaimedAt);
                 return (Settled(completions), null);
             }
+            catch (TenantUnavailableException unavailable) when (JobOutcomeRules.IsCatalogUnavailable(unavailable))
+            {
+                // §5.2: the registry went stale beyond its bound while the handler ran, so no scope and
+                // no connection carries the handler's work; only that a job ended may still be recorded.
+                JobsLog.JobCompletionFailed(_logger, unavailable, handler.Key, StaleNext);
+                bool acted = services.GetRequiredService<WriteFrames>().ActionCommitted;
+                JobOutcome?[] ended = [.. completions.Select((completion, index) =>
+                    JobOutcomeRules.WhileStale(main.Facts[index], main.Ending, completion.Outcome, main.CarriesWork, acted, partition.TraceId))];
+                return (await StaleAsync(partition.TenantId, handler, partition.Lease, partition.Jobs, ended, partition.ClaimedAt).ConfigureAwait(false), unavailable);
+            }
             catch (DataAccessAmbiguousException ambiguous)
             {
                 JobsLog.JobCompletionFailed(_logger, ambiguous, handler.Key, LapseNext);
@@ -717,7 +758,7 @@ namespace Tellma.Core.Jobs
         /// <summary>
         ///     Completes a partition with a fresh batch of the outcomes and the worker's notices alone, in
         ///     the job scope; an inactive run-as user takes the inactive path, and any other failure
-        ///     leaves the lease to lapse.
+        ///     leaves the lease to lapse, but for what <see cref="StaleAsync" /> may still record.
         /// </summary>
         /// <param name="partition">The partition.</param>
         /// <param name="services">The job scope's services.</param>
@@ -736,8 +777,85 @@ namespace Tellma.Core.Jobs
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                return Unsettled(partition.TenantId, handler, partition.Lease, partition.Jobs, failure);
+                // What the handler had to say of a stop was discarded with its work, so the next claim
+                // records both.
+                return await RefusedAsync(
+                    partition.TenantId, handler, partition.Lease, completions, partition.ClaimedAt, failure, static outcome => outcome.EndsJob && outcome.Kind != JobOutcomeKind.Cancelled)
+                    .ConfigureAwait(false);
             }
+        }
+
+        /// <summary>
+        ///     The end of a completion of the outcomes alone that failed: when the stale registry refused
+        ///     it, the outcomes that end their job are still recorded on the held lease; otherwise nothing is.
+        /// </summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="handler">The jobs' handler.</param>
+        /// <param name="lease">The claim's lease; null for rows no handler ran, which were never tracked and wait for the next claim.</param>
+        /// <param name="completions">The outcomes, in claim order.</param>
+        /// <param name="claimedAt">When the claim's rows arrived.</param>
+        /// <param name="failure">The failure.</param>
+        /// <param name="stands">Which outcomes a stale registry may still record.</param>
+        /// <returns>How each job ended.</returns>
+        private async Task<IReadOnlyList<JobSettled>> RefusedAsync(
+            int tenantId, JobHandlerRegistration handler, JobLease? lease, IReadOnlyList<JobCompletion> completions, long claimedAt, Exception failure, Func<JobOutcome, bool> stands)
+        {
+            Job[] jobs = [.. completions.Select(static completion => completion.Job)];
+            if (lease is null || !JobOutcomeRules.IsCatalogUnavailable(failure))
+            {
+                return Unsettled(tenantId, handler, lease, jobs, failure);
+            }
+
+            JobsLog.JobCompletionFailed(_logger, failure, handler.Key, StaleNext);
+            JobOutcome?[] ended = [.. completions.Select(completion => stands(completion.Outcome) ? completion.Outcome : null)];
+            return await StaleAsync(tenantId, handler, lease, jobs, ended, claimedAt).ConfigureAwait(false);
+        }
+
+        // Spec 0020 §5.2 and spec 0011 §3.4: the one write beside the renewal that a stale registry
+        // lets through. No notice, no job.changed and no work of the handler goes with it, and a job
+        // that is to run again records nothing, so its lease lapses as in any outage.
+        /// <summary>Records, while the tenant registry is stale, the jobs of a held lease that ended; every other job's lease is left to lapse.</summary>
+        /// <param name="tenantId">The tenant.</param>
+        /// <param name="handler">The jobs' handler.</param>
+        /// <param name="lease">The claim's lease.</param>
+        /// <param name="jobs">The jobs, in claim order.</param>
+        /// <param name="ended">Each job's outcome when it ended; null for one to run again.</param>
+        /// <param name="claimedAt">When the claim's rows arrived.</param>
+        /// <returns>How each job ended.</returns>
+        private async Task<IReadOnlyList<JobSettled>> StaleAsync(
+            int tenantId, JobHandlerRegistration handler, JobLease lease, IReadOnlyList<Job> jobs, JobOutcome?[] ended, long claimedAt)
+        {
+            // --- The outcomes that end a job; the others have nothing to record ---
+            List<JobCompletion> recorded = [];
+            for (int index = 0; index < jobs.Count; index++)
+            {
+                if (ended[index] is JobOutcome outcome)
+                {
+                    recorded.Add(new JobCompletion(jobs[index], outcome));
+                }
+            }
+
+            if (recorded.Count == 0)
+            {
+                return Settled(jobs, JobSettlement.Lapsed);
+            }
+
+            // --- The fenced statement, unless the last-known entry may no longer be used ---
+            try
+            {
+                if (!await _stale.CompleteAsync(lease, Rows(recorded)).ConfigureAwait(false))
+                {
+                    return Settled(jobs, JobSettlement.Lapsed);
+                }
+            }
+            catch (Exception failure) when (failure is not OutOfMemoryException)
+            {
+                return Unsettled(tenantId, handler, lease, jobs, failure);
+            }
+
+            JobsLog.JobsCompletedOnStaleCatalog(_logger, handler.Key, recorded.Count, jobs.Count - recorded.Count);
+            Completed(tenantId, handler, recorded, claimedAt);
+            return [.. jobs.Select((job, index) => new JobSettled(job.Id, ended[index] is null ? JobSettlement.Lapsed : JobSettlement.Completed, ended[index]))];
         }
 
         /// <summary>
@@ -799,7 +917,7 @@ namespace Tellma.Core.Jobs
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                return Unsettled(tenantId, handler, lease, jobs, failure);
+                return await RefusedAsync(tenantId, handler, lease, completions, claimedAt, failure, static outcome => outcome.EndsJob).ConfigureAwait(false);
             }
         }
 
@@ -1131,6 +1249,7 @@ namespace Tellma.Core.Jobs
     /// <param name="Facts">The items' facts, in claim order.</param>
     /// <param name="Thrown">What the handler threw; null when it returned.</param>
     /// <param name="Ending">How the invocation ended, as its outcomes were decided.</param>
+    /// <param name="CarriesWork">Whether the batch carries statements or enlisted writes of the handler.</param>
     internal sealed record JobMainCompletion(
         IServiceProvider Services,
         OpenWriteFrame Frame,
@@ -1140,5 +1259,6 @@ namespace Tellma.Core.Jobs
         List<JobOutcomeList> Bound,
         IReadOnlyList<JobItemFacts> Facts,
         Exception? Thrown,
-        JobEnding Ending);
+        JobEnding Ending,
+        bool CarriesWork);
 }

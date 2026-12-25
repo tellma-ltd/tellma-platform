@@ -16,6 +16,7 @@ import {
   expectCellText,
   gotoGrid,
   gridScroller,
+  liveRegion,
   modelJson,
   rowHeader,
   scrollTopOf,
@@ -428,6 +429,34 @@ test.describe('fill down (§9.5)', () => {
     await expect.poll(async () => (await lineAt(page, 3)).description).toBe(before3);
     expect((await lineAt(page, 2)).description).toBe(before2);
   });
+
+  for (const { locale, notice } of [
+    { locale: 'en', notice: 'Cannot fill down from this cell yet' },
+    { locale: 'ar', notice: 'لا يمكن التعبئة لأسفل من هذه الخلية بعد' },
+  ]) {
+    test(`a fill from a refused text changes nothing, and says why at that cell (${locale})`, async ({
+      page,
+    }) => {
+      await page.getByTestId(`lang-${locale}`).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}`));
+      await activateCell(page, 1, 1);
+      await page.keyboard.press('a');
+      await page.keyboard.type('bc');
+      await page.keyboard.press('Enter');
+      await expect(cell(page, 1, 1)).toHaveAttribute('aria-invalid', 'true');
+      const before = await modelJson<Line[]>(page);
+
+      // From the description beside it, so the refused text is not the active cell.
+      await activateCell(page, 1, 0);
+      await cell(page, 3, 1).click({ modifiers: ['Shift'] });
+      await page.keyboard.press('Control+d');
+
+      await expect(page.locator('[data-tm-status-notice]')).toHaveText(notice);
+      await expect(liveRegion(page)).toHaveText(notice);
+      await expect(cell(page, 1, 1)).toBeFocused();
+      expect(await modelJson<Line[]>(page)).toEqual(before);
+    });
+  }
 });
 
 test.describe('clearHistory (§12)', () => {

@@ -499,7 +499,7 @@ connection string and no secret: a tenant row names a server, a database and a c
 | Piece | What it does |
 |---|---|
 | `CatalogDbContext`, `CatalogMigrations` | The catalog's EF model, in the platform collation with its own conventions (explicit names, `datetimeoffset(3)`, enum columns as `nvarchar(16)` with `CHECK`s, no identity), its sequence `catalog.sq_Tenants` from 1000, and the membership table type. The migrations live in `Tellma.Core.Migrator`; `CatalogMigrations.Latest` names the last, which the web host's startup compares with the catalog's history. |
-| `ITenantRegistry` | The process's snapshot of the tenants with their composed connection strings, probed every `Tellma:Catalog:RefreshInterval` (15 s) and reloaded only when `catalog.CatalogState.Version` differs (`!=`, so a restored older catalog reloads too). Refreshes are single-flight; a forced refresh never joins one already running, so it reads what was committed before it was asked for. Beyond `Tellma:Catalog:MaxStaleness` (5 min) since the last confirmation, or before the first load, every lookup throws `TenantUnavailableException` (`catalog-unavailable`). One use outlasts the bound, through the internal `ILeaseRenewalTenants` alone: for `Tellma:Catalog:LeaseRenewalGrace` (15 min, at most an hour, zero for never) longer, the job worker renews the lease of a job it is already running from the tenant's last-known entry, as long as that entry is `Active` or `ReadOnly` and still names the location the lease was claimed in. A tenant whose state or location this instance wrote is withheld from the renewals, within the bound too, until a reload that began after the write is published (`ILeaseRenewalHold`, which `ITenantCatalog` tells of each such write), so a suspension stops them even when the refresh after it failed. The ages are measured on the monotonic clock, so setting the wall clock moves neither bound. A row whose server is malformed or outside `Tellma:Sql:AllowedServers`, whose database is malformed, or whose profile is not configured stays out of the snapshot, logged at Error. Listeners (`ITenantStateListener`) hear of every descriptor a reload changed. A host that loads no snapshot at startup (the migrator) refreshes only after its own first load, so it never reads a catalog it has yet to create. |
+| `ITenantRegistry` | The process's snapshot of the tenants with their composed connection strings, probed every `Tellma:Catalog:RefreshInterval` (15 s) and reloaded only when `catalog.CatalogState.Version` differs (`!=`, so a restored older catalog reloads too). Refreshes are single-flight; a forced refresh never joins one already running, so it reads what was committed before it was asked for. Beyond `Tellma:Catalog:MaxStaleness` (5 min) since the last confirmation, or before the first load, every lookup throws `TenantUnavailableException` (`catalog-unavailable`). One use outlasts the bound, through the internal `ILeaseRenewalTenants` alone: for `Tellma:Catalog:LeaseRenewalGrace` (15 min, at most an hour, zero for never) longer, the job worker renews the lease of a job it is already running from the tenant's last-known entry, and records there that such a job ended, as long as that entry is `Active` or `ReadOnly` and still names the location the lease was claimed in. A tenant whose state or location this instance wrote is withheld from the renewals, within the bound too, until a reload that began after the write is published (`ILeaseRenewalHold`, which `ITenantCatalog` tells of each such write), so a suspension stops them even when the refresh after it failed. The ages are measured on the monotonic clock, so setting the wall clock moves neither bound. A row whose server is malformed or outside `Tellma:Sql:AllowedServers`, whose database is malformed, or whose profile is not configured stays out of the snapshot, logged at Error. Listeners (`ITenantStateListener`) hear of every descriptor a reload changed. A host that loads no snapshot at startup (the migrator) refreshes only after its own first load, so it never reads a catalog it has yet to create. |
 | The refresh service | Loads the registry at start within 10 seconds: a catalog behind `CatalogMigrations.Latest` fails startup naming the migrator command, as does a missing catalog database in Development (a login the server cuts off before saying why is settled by asking `master` whether the database exists); an unreachable catalog lets the host start not ready while the loop retries. The migrator turns this verification off. |
 | `ITenantConnectionFactory` | A tenant's connection from the snapshot's string, composed with `SqlConnectionStringBuilder` from the profile's fragment, the row's server and database and the deployment id as `Application Name`, with SqlClient's connect retry off (`Connect Retry Count=0`) because the executor owns retry; and the catalog's. No string is cached twice or logged. |
 | `ITenantConnectionProvider` | The data layer's door inside a tenant scope: the snapshot's tenant and a connection to it, for the tenant the scope's request context is bound to and no other. Scoped; it keeps no string of its own, and a tenantless scope gets `InvalidOperationException`. |
@@ -1665,7 +1665,11 @@ composes one guarded round trip:
    `MaxExpandDepth` navigations), restricted to the captured ids. What a collection's rows point at
    is read by one grouped read per collection level and leading navigation, keyed back to the
    visible ids, so each target is read once however many rows point at it, and merged into the
-   related entities, each entity once (`DetailsProjections`, cached per stack and schema).
+   related entities, each entity once (`DetailsProjections`, cached per stack and schema). The users
+   who created and last modified a row are named by the rule a save conflict names them by
+   (`TargetReads.ModifiersToName`): to a caller who may read every user, and to that user. Anyone
+   else gets their ids. An entity whose creator is part of what it says, such as a support request,
+   lists `CreatedBy` in its `[DetailsExpand]`, and then every reader is named them.
 3. **The extras**: the service's `ContributeDetails` when it declares a requested extra, then each
    `IDetailsContributor<T>` given the requested extras it declares. A class that leaves a requested
    extra absent on purpose (its caller may not read what the extra shows) omits it with
@@ -3171,11 +3175,18 @@ declared as its one write, so no caller authority refuses it:
   running job twice. A known suspension or relocation, or the grace's end, lets the lease lapse. A
   tenant whose state or location this instance wrote renews nothing, in a scope or without one, until
   the registry has reloaded: a renewal that falls in the moments between the two fails with
-  `catalog-unavailable` and is sent again. No claim, poll or completion goes the stale way, so a job
-  that ends during the outage records no result, not even that an action it ran committed, and runs
-  again once its lease lapsed and the catalog answers.
-- **The append** writes a fenced checkpoint into a handler's own transaction.
-- **The completion** records each job's outcome under the claim's token.
+  `catalog-unavailable` and is sent again. No claim or poll goes the stale way.
+- **The append** writes a fenced checkpoint into a handler's own transaction. When the chunk's response
+  is lost, the checkpoint is in doubt (`JobSlot.CheckpointInDoubt`): the stored one moved exactly when the
+  chunk did, so neither the completion nor a renewal writes an older one over it.
+- **The completion** records each job's outcome under the claim's token. While the registry is stale
+  beyond its bound, only that a job ended is recorded, the same way as the renewal
+  (`StaleLeaseRenewal.CompleteAsync`, logged as `JobsCompletedOnStaleCatalog`): the statement alone,
+  under the held token, with no notice, no `job.changed` and nothing the handler composed onto the
+  completion. A job with nothing lost records its own outcome, a stop only when its handler returned. When the handler's own writes are lost
+  with the completion, or the refusal itself stopped the handler, the job runs again, unless an action
+  committed while it ran (`WriteFrames.ActionCommitted`): then it fails with
+  `Jobs.CommittedResultLost`. A job to run again records nothing, and its lease lapses.
 
 The append and the completion throw `50422` with `Job.LeaseLost` when a row is no longer leased
 under the token, rolling back whatever their transaction carries.
@@ -3210,9 +3221,15 @@ under the token, rolling back whatever their transaction carries.
   included, whatever cancelled the run: the worker cannot tell whose action committed, and a retry
   could commit it twice. A batch handler therefore catches it around each item's action, marks that
   item failed with the code, and goes on with the rest. The outcome stands through a completion that
-  fails (a failed guard, a refused or unsent batch). Only a completion nothing could record, after a
-  lost lease, a crash or a completion refused for good (as in a long catalog outage), leaves the item,
-  and with it the action, to run again.
+  fails (a failed guard, a refused or unsent batch, a catalog outage within the renewal's grace). Only
+  a completion nothing could record, after a lost lease, a crash or a completion refused for good (as
+  in an outage longer than that), leaves the item, and with it the action, to run again.
+- **A write that may have committed.** A `commit-unknown` that escapes the handler follows the same
+  rule, with the code `Jobs.CommitUnknown`: nothing retries it, even when the host was stopping, and it
+  is logged as `JobWriteUnconfirmed`. Two handlers turn it into an ordinary failure and are retried: a
+  background import, which records no checkpoint of its own then and goes on from the stored one, and the
+  file retention, which reads each page afresh. A batch a handler sends itself surfaces
+  `DataAccessAmbiguousException`, which is the handler's to judge.
 - **An action that committed only part of its work.** A `PartialFailureException` follows the same rule,
   with the action's own code; the platform's `partial-failure` becomes `Jobs.PartialFailure`. The
   arguments are `count`, the rows that failed or were not attempted, `failed`, their ids, and `results`,

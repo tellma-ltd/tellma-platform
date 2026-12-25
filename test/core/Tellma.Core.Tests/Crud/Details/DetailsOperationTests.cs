@@ -63,7 +63,7 @@ namespace Tellma.Core.Tests.Crud.Details
         [Fact]
         public async Task A_read_by_ids_reads_the_visible_ids_the_rows_and_what_their_lines_point_at_in_one_round_trip_in_request_order_hidden_ids_left_out()
         {
-            _rig.Grant((DetailsModel.Orders, AccessActions.Read, "Code != 'hidden'"));
+            _rig.Grant((DetailsModel.Orders, AccessActions.Read, "Code != 'hidden'"), (CoreResources.User, AccessActions.Read, null));
             Script(main: [1, 3], orders: [Order(1, "A"), Order(3, "B")]);
 
             await using AsyncServiceScope scope = _rig.Scope();
@@ -102,7 +102,7 @@ namespace Tellma.Core.Tests.Crud.Details
         [Fact]
         public async Task Each_navigation_of_a_level_is_its_own_grouped_read_so_a_target_is_read_once_however_many_lines_point_at_it()
         {
-            _rig.Grant((DetailsModel.Orders, AccessActions.Read, null));
+            _rig.Grant((DetailsModel.Orders, AccessActions.Read, null), (CoreResources.User, AccessActions.Read, null));
             Script(main: [1], orders: [Order(1, "A")]);
 
             await using AsyncServiceScope scope = _rig.Scope();
@@ -115,6 +115,35 @@ namespace Tellma.Core.Tests.Crud.Details
             Assert.Equal(2, selects.Length);
             Assert.Equal(["ShipTo.", "BillTo."], selects.Select(static select => select[..7]));
             Assert.All(selects, select => Assert.All(select.Split(", "), item => Assert.StartsWith(select[..7], item, StringComparison.Ordinal)));
+            Assert.Equal(1, _rig.Script.RoundTrips);
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("Id > 0", false)]
+        [InlineData("denied", false)]
+        public async Task Who_created_and_last_modified_a_row_is_read_for_a_caller_who_may_read_every_user_and_else_only_where_it_is_the_caller(string? users, bool everyone)
+        {
+            (string, string, string?) orders = (DetailsModel.Orders, AccessActions.Read, null);
+            _rig.Grant(users == "denied" ? [orders] : [orders, (CoreResources.User, AccessActions.Read, users)]);
+            Script(main: [1], orders: [Order(1, "A")]);
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            _ = await Orders(scope).GetByIdAsync(1, new DetailsRequest(), Token);
+
+            // --- The row's own read: the ids for everyone, the names for whoever may read every user ---
+            ScriptedBatch batch = Assert.Single(_rig.Script.Batches);
+            string[] select = Assert.Single(batch.Of(ScriptedKind.Query)).Query<DmOrder>().Select!.Split(", ");
+            Assert.Contains("CreatedById", select);
+            Assert.Contains("ModifiedById", select);
+            Assert.Equal(everyone, select.Contains("CreatedBy.Name1"));
+            Assert.Equal(everyone, select.Contains("ModifiedBy.Name1"));
+
+            // --- The caller's own name: a read per column of the rows that hold the caller, in the same round trip ---
+            QuerySpec[] own = [.. batch.Of(ScriptedKind.Rows).Select(static statement => statement.Spec).Where(static spec => spec.Aggregate && spec.Root.Name == DetailsModel.Orders)];
+            Assert.Equal(everyone ? [] : ["CreatedById = me()", "ModifiedById = me()"], own.Select(static spec => QueryRig.Render(spec.Filter)));
+            Assert.Equal(everyone ? [] : ["CreatedBy", "ModifiedBy"], own.Select(static spec => Assert.Single(spec.Select.Split(", ").Select(static item => item.Split('.')[0]).Distinct())));
+            Assert.All(own, static spec => Assert.Equal("Id", Assert.Single(spec.Restrictions).Path));
             Assert.Equal(1, _rig.Script.RoundTrips);
         }
 
@@ -501,9 +530,10 @@ namespace Tellma.Core.Tests.Crud.Details
         /// <returns>The page.</returns>
         private static RowPage Targets(string select)
         {
-            return select.StartsWith("ShipTo.", StringComparison.Ordinal)
-                ? new RowPage(PathRows(["ShipTo.Id"], [7], [8], [7]), null, null, null)
-                : new RowPage(PathRows(["BillTo.Id"], [9]), null, null, null);
+            // The caller created and changed none of the orders, so the reads of their own name are empty.
+            string navigation = select.Split('.')[0];
+            int?[][] ids = navigation == "ShipTo" ? [[7], [8], [7]] : navigation == "BillTo" ? [[9]] : [];
+            return new RowPage(PathRows([$"{navigation}.Id"], ids), null, null, null);
         }
 
         /// <summary>An order.</summary>

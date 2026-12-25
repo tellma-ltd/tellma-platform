@@ -495,6 +495,22 @@ namespace Tellma.Core.Tests.Jobs
             Assert.Null(stale.Renewable(TenantId, []));
         }
 
+        [Fact]
+        public async Task While_the_registry_is_stale_only_an_outcome_that_ends_its_job_is_sent_and_only_where_the_lease_was_claimed()
+        {
+            TenantLocation home = new("db.example.com", "acme", "default");
+            using JobLease here = _leases.Track(TenantId, home, Handler, Guid.NewGuid(), [Row(1)], Token);
+            using JobLease moved = _leases.Track(TenantId, home with { Database = "acme-old" }, Handler, Guid.NewGuid(), [Row(2)], Token);
+            TenantInfo entry = new(new TenantDescriptor(TenantId, "Acme", null, null, ["en"], TenantCategory.Live, TenantState.Active, null), home, "the entry's string", null, Guid.Empty);
+            StaleLeaseRenewal stale = new(new LastKnown(entry), _harness.Services.GetRequiredService<DataExecutor>(), _harness.Services.GetRequiredService<IServiceScopeFactory>());
+
+            // --- A job to run again is refused before anything is sent ---
+            _ = await Assert.ThrowsAsync<ArgumentException>(() => stale.CompleteAsync(here, [JobOutcome.Succeeded(null).ToRow(1), JobOutcome.Released().ToRow(1)]));
+
+            // --- A lease claimed where the tenant no longer is answers that nothing was sent ---
+            Assert.False(await stale.CompleteAsync(moved, [JobOutcome.Succeeded(null).ToRow(2)]));
+        }
+
         /// <summary>A stale registry that still answers lease renewals with one entry.</summary>
         /// <param name="entry">The entry.</param>
         private sealed class LastKnown(TenantInfo entry) : ILeaseRenewalTenants

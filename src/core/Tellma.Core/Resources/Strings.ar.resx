@@ -1960,6 +1960,9 @@
   <data name="Jobs_PartialFailure" xml:space="preserve">
     <value>أنجز إجراء نُفّذ مع هذه المهمة عمله لبعض السجلات، ولم ينجزه في {count, plural, zero {# سجل} one {سجل واحد} two {سجلين} few {# سجلات} many {# سجلًا} other {# سجل}}. حُفظ ما أُنجز. راجع السجلات قبل تشغيلها مرة أخرى.</value>
   </data>
+  <data name="Jobs_CommitUnknown" xml:space="preserve">
+    <value>انقطع الاتصال أثناء حفظ هذه المهمة، فربما حُفظ تغييرها وربما لم يُحفظ. راجع السجلات قبل تشغيلها مرة أخرى.</value>
+  </data>
   <data name="Jobs_Cancelled" xml:space="preserve">
     <value>أُلغيت المهمة.</value>
   </data>

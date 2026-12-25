@@ -14,6 +14,7 @@ using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Blobs;
 using Tellma.Core.Abstractions.Caching;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Excel;
 using Tellma.Core.Abstractions.Jobs;
@@ -21,6 +22,7 @@ using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
+using Tellma.Core.Data;
 using Tellma.Core.Excel;
 using Tellma.Core.IntegrationTests.Crud;
 using Tellma.Core.IntegrationTests.Data;
@@ -391,6 +393,119 @@ namespace Tellma.Core.IntegrationTests.Excel
             // --- Three chunks across the two attempts, counted once as the import ended; one resume ---
             Assert.Equal(3L, Assert.Single(chunks.GetMeasurementSnapshot()).Value);
             Assert.Equal(1L, Assert.Single(resumes.GetMeasurementSnapshot()).Value);
+        }
+
+        [Theory]
+        [InlineData(CommitVerdict.Unknown)]
+        [InlineData(CommitVerdict.Committed)]
+        public async Task A_chunk_that_committed_as_its_connection_was_lost_is_not_saved_again_and_the_import_goes_on_after_it(CommitVerdict verdict)
+        {
+            fixture.Options.ImportChunkRows = 1;
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Nodes);
+            string parent = plan.Sheets[0].Columns.Single(static column => column.Path == "Parent.Code").Column;
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [Node(-1, "NA", null), Node(-2, "NB", -1L), Node(-3, "NC", -2L)]));
+            StartImportRequest request = new() { ColumnMappings = [new ImportColumnMapping(plan.Sheets[0].Sheet, parent, "Parent.Id")] };
+
+            // --- The second chunk commits, but its response is lost; then, once, the third fails ---
+            bool failed = false;
+            fixture.NodeHook.Validating = nodes =>
+            {
+                if (nodes.Any(static node => node.Code == "NB"))
+                {
+                    fixture.Responses.Arm(new TableName("fixture", "Nodes"), verdict);
+                }
+
+                bool fails = !failed && nodes.Any(static node => node.Code == "NC");
+                failed |= fails;
+                return fails ? throw new InvalidOperationException("The host crashed.") : Task.CompletedTask;
+            };
+            JobAccepted accepted = await StartImportAsync(workbook, request, Nodes);
+            _ = Assert.Single(await fixture.PollAsync());
+
+            // --- The job waits for its retry with the second chunk in its checkpoint, whatever this run knew ---
+            Assert.False(fixture.Responses.Armed);
+            Assert.Equal(verdict == CommitVerdict.Committed, failed);
+            JobRow retried = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal((nameof(JobStatus.Pending), 1, 2), (retried.Status, retried.Attempts, State(retried).NextRow));
+            Assert.Equal(2, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes];"));
+
+            // --- The next attempt saves what is left, each row once ---
+            failed = true;
+            await fixture.DueNowAsync(accepted.JobId);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            Assert.Equal(3, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes];"));
+            Assert.Equal(1, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Nodes] c JOIN [fixture].[Nodes] b ON b.[Id] = c.[ParentId] WHERE c.[Code] = 'NC' AND b.[Code] = 'NB';"));
+            ImportOutcome outcome = Outcome(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")));
+            Assert.Equal(3, outcome.Inserted);
+            Assert.Equal([new RowRange(2, 4)], outcome.CommittedRowRanges);
+        }
+
+        [Fact]
+        public async Task A_chunk_of_updates_that_may_have_committed_does_not_conflict_with_itself_on_the_next_attempt()
+        {
+            await SeedWidgetsAsync(4);
+            byte[] workbook = await ExportForImportAsync(Widgets, [FirstWidget, FirstWidget + 1, FirstWidget + 2, FirstWidget + 3]);
+            // The stored rows differ from the file's under the same stamps, so the import changes each.
+            await SqlServerFixture.ExecuteAsync(fixture.ConnectionString, "UPDATE [fixture].[Widgets] SET [Price] = 9;");
+            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest { Mode = ImportMode.Upsert, RowKey = "Id" });
+
+            // --- The second chunk's rows carry the stamps they were exported with, which its commit moves.
+            // The export lists the newest row first, so that chunk holds the first two widgets ---
+            _ = fixture.Probe.Arm(CodeOf(FirstWidget), new WidgetSaveArm
+            {
+                Validated = run =>
+                {
+                    if (run == 1)
+                    {
+                        fixture.Responses.Arm(new TableName("fixture", "Widgets"), CommitVerdict.Unknown);
+                    }
+
+                    return Task.CompletedTask;
+                },
+            });
+            _ = Assert.Single(await fixture.PollAsync());
+            Assert.False(fixture.Responses.Armed);
+            JobRow retried = await fixture.JobAsync(accepted.JobId);
+            Assert.Equal((nameof(JobStatus.Pending), 1, 4), (retried.Status, retried.Attempts, State(retried).NextRow));
+            Assert.Equal(4, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Price] = 1 AND [ModifiedAt] > [CreatedAt];"));
+
+            await fixture.DueNowAsync(accepted.JobId);
+            Ended(Assert.Single(await fixture.PollAsync()), JobStatus.Succeeded);
+            ImportOutcome outcome = Outcome(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")));
+            Assert.Equal((0, 4), (outcome.Inserted, outcome.Updated));
+            Assert.Equal([new RowRange(2, 5)], outcome.CommittedRowRanges);
+        }
+
+        [Fact]
+        public async Task A_cancel_landing_in_a_chunk_that_may_have_committed_records_that_chunk_too_once_the_next_claim_reads_what_is_stored()
+        {
+            (byte[] template, ImportPlan plan) = await TemplateAsync(Widgets);
+            byte[] workbook = WorkbookEdits.WithRows(template, plan, (plan.Sheets[0].Sheet, [.. Enumerable.Range(1, 6).Select(static index => Widget(null, Invariant($"U-{index}")))]));
+            JobAccepted accepted = await StartImportAsync(workbook, new StartImportRequest());
+
+            // --- The requester cancels while the second chunk validates; the chunk commits and its response is lost ---
+            _ = fixture.Probe.Arm("U-3", new WidgetSaveArm
+            {
+                Validated = async run =>
+                {
+                    if (run == 1)
+                    {
+                        await fixture.SetJobAsync(accepted.JobId, "[CancelRequestedAt] = SYSUTCDATETIME()");
+                        await fixture.RenewAsync();
+                        fixture.Responses.Arm(new TableName("fixture", "Widgets"), CommitVerdict.Unknown);
+                    }
+                },
+            });
+            _ = Assert.Single(await fixture.PollAsync());
+            Assert.Equal(nameof(JobStatus.Pending), (await fixture.JobAsync(accepted.JobId)).Status);
+
+            // --- The next claim, due at once, records the stop with both chunks and saves nothing more ---
+            PolledJob stopped = Assert.Single(await fixture.PollAsync());
+            Assert.Equal((JobStatus.Cancelled, JobErrorCodes.Cancelled), (stopped.Status, stopped.ErrorCode));
+            ImportOutcome outcome = Outcome(await fixture.RowAsync("[core].[Imports]", Invariant($"[Id] = {accepted.ResourceId}")));
+            Assert.Equal((4, true), (outcome.Inserted, outcome.Stopped));
+            Assert.Equal([new RowRange(2, 5)], outcome.CommittedRowRanges);
+            Assert.Equal(4, await fixture.CountAsync("SELECT COUNT(*) FROM [fixture].[Widgets] WHERE [Code] LIKE 'U-%';"));
         }
 
         [Fact]
@@ -1236,13 +1351,22 @@ namespace Tellma.Core.IntegrationTests.Excel
         /// <returns>The template and its plan.</returns>
         private async Task<(byte[] Template, ImportPlan Plan)> TemplateAsync(string resource)
         {
-            object? result = await InvokeAsync(ImporterId, resource, "export-for-import", new ExportForImportRequest { Ids = [] });
+            byte[] template = await ExportForImportAsync(resource, []);
+            ImportPlan plan = Assert.IsType<ImportPlan>(await InvokeAsync(ImporterId, resource, "inspect-import", new InspectImportRequest { FileId = await fixture.StageAsync(ImporterId, template) }));
+            return (template, plan);
+        }
+
+        /// <summary>An editable export of some rows of a stack.</summary>
+        /// <param name="resource">The stack.</param>
+        /// <param name="ids">The rows; none for an empty one.</param>
+        /// <returns>The workbook.</returns>
+        private async Task<byte[]> ExportForImportAsync(string resource, IReadOnlyList<long> ids)
+        {
+            object? result = await InvokeAsync(ImporterId, resource, "export-for-import", new ExportForImportRequest { Ids = [.. ids] });
             await using ExportOutcome outcome = Assert.IsType<ExportOutcome>(result);
             using MemoryStream bytes = new();
             await outcome.Workbook.CopyToAsync(bytes, Token);
-            byte[] template = bytes.ToArray();
-            ImportPlan plan = Assert.IsType<ImportPlan>(await InvokeAsync(ImporterId, resource, "inspect-import", new InspectImportRequest { FileId = await fixture.StageAsync(ImporterId, template) }));
-            return (template, plan);
+            return bytes.ToArray();
         }
 
         /// <summary>Stages a workbook and starts its background import.</summary>

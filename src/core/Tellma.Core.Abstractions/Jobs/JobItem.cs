@@ -18,15 +18,16 @@ namespace Tellma.Core.Abstractions.Jobs
     ///         <see cref="Retry" />, <see cref="Fail" /> and <see cref="FailPartially" /> wins. An item
     ///         left unmarked follows how the handler ended: a normal return succeeds it,
     ///         <see cref="JobFailedException" /> fails it, an action that committed only part of its
-    ///         work or lost its result fails it, a validation failure fails it with its first error, an
+    ///         work or lost its result fails it, as does a write that may have committed with nothing able
+    ///         to tell, a validation failure fails it with its first error, an
     ///         unconfirmed warning leaves it waiting for confirmation,
     ///         <see cref="OperationCanceledException" /> releases it (when the handler never touched it)
     ///         or runs it again at once, with no attempt spent when the host was stopping, and any other
     ///         exception retries it with an internal error. An unmarked item whose
     ///         <see cref="CancellationReason" /> is <see cref="JobCancellationReason.CancelRequested" />
-    ///         ends cancelled however the handler ended, unless an action is known to have committed, and
+    ///         ends cancelled however the handler ended, unless an action committed or may have, and
     ///         when any item of the batch lost its lease, no outcome is kept at all. A handler never marks
-    ///         an item cancelled itself.
+    ///         an item cancelled itself; one that retries such an item leaves the stop to the next claim.
     ///     </para>
     ///     <para>
     ///         Items are safe to mark from the handler's own concurrent work, one item per flow; the

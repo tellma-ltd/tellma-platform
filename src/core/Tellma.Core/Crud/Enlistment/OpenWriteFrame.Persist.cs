@@ -179,6 +179,11 @@ namespace Tellma.Core.Crud.Enlistment
             // --- The commit, which a failure of the work after it no longer undoes: each group's
             // post-commit phase, in the order the batch composed them ---
             _committed = true;
+            if (_descriptor.Kind == WriteHostKind.ApiAction)
+            {
+                _services.Frames.NoteActionCommitted();
+            }
+
             _services.Accessor.Current.ApplyCultures();
             await AfterGroupsCommitAsync(outcome).ConfigureAwait(false);
 

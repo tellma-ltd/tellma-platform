@@ -80,7 +80,7 @@ export class TmGridClipboard<T = unknown> {
     }): TmGridCopyPayload | null;
     readonly copyMarquee: Signal<TmGridMarquee | null>;
     cut(fingerprint: (payload: TmGridCopyPayload) => string): TmGridCopyPayload | null;
-    fillDown(): void;
+    fillDown(): TmRowCol | null;
     paste(source: TmGridPasteSource, sourceFingerprint?: string): TmGridPasteResult;
     readonly pendingCut: Signal<TmGridPendingCut | null>;
     reconcileCut(): void;

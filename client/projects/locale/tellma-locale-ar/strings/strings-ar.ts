@@ -154,6 +154,7 @@ export const TM_LOCALE_AR_STRINGS = {
       copied:
         'تم نسخ {cells, plural, one {خلية واحدة} two {خليتين} few {# خلايا} other {# خلية}}',
       copyRefused: 'يتعذر نسخ تحديد متعدد النطاقات بهذا الشكل',
+      fillRefused: 'لا يمكن التعبئة لأسفل من هذه الخلية بعد',
       copyFailed: `فشل النسخ — {gender, select, female {حددي} other {حدد}} الخلايا و${copyVerb} مرة أخرى`,
       cutCancelled: 'تم إلغاء القص',
       marqueeCleared: 'تم مسح التحديد',
