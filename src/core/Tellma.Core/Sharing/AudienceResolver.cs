@@ -314,12 +314,11 @@ namespace Tellma.Core.Sharing
             GroupRead? throughRead2 = through is null ? null : ComposeGroup(batch, through, batch.Tvp(through.Rows), people, candidates, roleIds, reach, visible);
 
             // --- The members of the roles named, the audience size, and the first users by name when a grant may reach everyone ---
-            SqlIdentifier twin = new(context.ContentLanguageIndex switch
-            {
-                2 => nameof(User.Name2),
-                3 => nameof(User.Name3),
-                _ => nameof(User.Name1),
-            });
+            // The server compiles a batch whole for each text it has not seen, which for this one takes most
+            // of a first read. So every content language sends the same text, and a parameter picks one of
+            // three inserts. An insert that names a batch-local table compiles only when it first runs, and
+            // one per name keeps the first language's read in the order of the users' index on it.
+            int slot = context.ContentLanguageIndex;
             BatchResult<RawResult> common = batch.Sql(
                 $"""
                 SELECT DISTINCT [m].[RoleId], [m].[UserId] FROM [core].[RoleMemberships] AS [m]
@@ -336,10 +335,21 @@ namespace Tellma.Core.Sharing
                   AND (([m].[StartsAt] IS NULL OR [m].[StartsAt] <= SYSUTCDATETIME()) AND ([m].[EndsAt] IS NULL OR [m].[EndsAt] > SYSUTCDATETIME()))
                   AND NOT EXISTS (SELECT 1 FROM {candidates} AS [k] WHERE [k].[Id] = [m].[UserId]);
                 SELECT COUNT(*) AS [Audience] FROM [core].[Users] AS [u] WHERE [u].[IsActive] = 1 AND [u].[Kind] <> 'System';
-                INSERT INTO {listed} ([Id])
-                SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
-                WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
-                ORDER BY COALESCE([u].{twin}, [u].[Name1]), [u].[Id];
+                IF {slot} = 2
+                    INSERT INTO {listed} ([Id])
+                    SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
+                    WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
+                    ORDER BY COALESCE([u].[Name2], [u].[Name1]), [u].[Id];
+                ELSE IF {slot} = 3
+                    INSERT INTO {listed} ([Id])
+                    SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
+                    WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
+                    ORDER BY COALESCE([u].[Name3], [u].[Name1]), [u].[Id];
+                ELSE
+                    INSERT INTO {listed} ([Id])
+                    SELECT TOP ({cap}) [u].[Id] FROM [core].[Users] AS [u]
+                    WHERE {visible} = 1 AND EXISTS (SELECT 1 FROM {reach}) AND [u].[IsActive] = 1 AND [u].[Kind] <> 'System'
+                    ORDER BY [u].[Name1], [u].[Id];
                 SELECT [l].[Id] FROM {listed} AS [l] ORDER BY [l].[Id];
                 INSERT INTO {candidates} ([Id])
                 SELECT [l].[Id] FROM {listed} AS [l] WHERE NOT EXISTS (SELECT 1 FROM {candidates} AS [k] WHERE [k].[Id] = [l].[Id]);

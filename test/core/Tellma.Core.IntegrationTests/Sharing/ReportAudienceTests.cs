@@ -16,7 +16,9 @@ using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Infrastructure;
 using Tellma.Core.Queryex;
+using Tellma.Core.Tenancy;
 
 namespace Tellma.Core.IntegrationTests.Sharing
 {
@@ -26,8 +28,9 @@ namespace Tellma.Core.IntegrationTests.Sharing
     ///     account through a shared role, a public role and a role's stored permission; a deactivated
     ///     grantee; the members hidden from a caller who cannot read the roles; the cap with an exact
     ///     total; a role's stored permission with more holders than a page counted exactly; a filtered
-    ///     permission counted only for the rows that satisfy it; a row seen through; and the
-    ///     instrument. The class has its own databases, so it alone seeds their users, roles and reports.
+    ///     permission counted only for the rows that satisfy it; a row seen through; the
+    ///     members listed by name in each content language, under one statement text; and the instrument.
+    ///     The class has its own databases, so it alone seeds their users, roles and reports.
     /// </summary>
     /// <param name="fixture">The tenant databases and their composition.</param>
     [Trait("Category", "Integration")]
@@ -375,6 +378,46 @@ namespace Tellma.Core.IntegrationTests.Sharing
             {
                 await fixture.ExecuteAsync(ConnectDatabase.TenantA, $"UPDATE [core].[Roles] SET [IsPublic] = 0 WHERE [Id] = {open};");
             }
+        }
+
+        [Fact]
+        public async Task The_members_listed_are_the_first_by_name_in_each_content_language_and_every_language_sends_the_same_text()
+        {
+            // --- Three users ahead of every other by name, a different one first in each language ---
+            (_, string ownerSubject) = await OwnerAsync("Owner twelve");
+            int[] users = await SeedUsersAsync(3, "Named twelve");
+            await fixture.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                $"""
+                UPDATE [u] SET [Name1] = [n].[Name1], [Name2] = [n].[Name2], [Name3] = [n].[Name3]
+                FROM [core].[Users] AS [u] JOIN (VALUES
+                    ({users[0]}, N'000 a', N'000 c', N'000 b'),
+                    ({users[1]}, N'000 b', N'000 a', N'000 c'),
+                    ({users[2]}, N'000 c', N'000 b', N'000 a')) AS [n] ([Id], [Name1], [Name2], [Name3]) ON [n].[Id] = [u].[Id];
+                """);
+            int id = await CreateAsync(ownerSubject);
+            await GrantAsync(id, null, ShareAccess.View);
+
+            // --- One member is listed, so a list read in another language's order would leave it out ---
+            await using ServiceProvider capped = fixture.CreateInstance(static services => services.Configure<SharingOptions>(static options => options.MaxAudienceMembers = 1));
+            List<string> texts = [];
+            foreach ((int language, int first) in new[] { (1, users[0]), (2, users[1]), (3, users[2]) })
+            {
+                await using AsyncServiceScope scope = await fixture.ScopeAsync(ownerSubject, services: capped);
+                IRequestContextHolder holder = scope.ServiceProvider.GetRequiredService<IRequestContextHolder>();
+                holder.Set(holder.Current with { ContentLanguageIndex = language });
+                using SentCommands sent = new();
+                sent.Start();
+
+                ShareAudience audience = await scope.ServiceProvider.GetRequiredService<IAudienceResolver>().ResolveAsync(new AudienceQuery(Resource, id, [RoleRead], null, null), Token);
+
+                Assert.True(audience.Capped);
+                Assert.Equal(first, Assert.Single(audience.Members!).UserId);
+                texts.Add(Assert.Single(sent.Texts, static text => text.Contains("[OwnerIsAudience]", StringComparison.Ordinal)));
+            }
+
+            // --- The server compiles a text it has not seen for seconds under load, so a language adds none ---
+            _ = Assert.Single(texts.Distinct());
         }
 
         // --- Helpers ---

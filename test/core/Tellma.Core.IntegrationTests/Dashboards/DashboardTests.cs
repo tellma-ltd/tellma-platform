@@ -3,10 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -22,6 +20,7 @@ using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Dashboards;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Infrastructure;
 using Tellma.Core.IntegrationTests.Reports;
 using Tellma.Core.Localization;
 
@@ -792,85 +791,10 @@ namespace Tellma.Core.IntegrationTests.Dashboards
         /// <returns>How many.</returns>
         private static async Task<int> CountCommandsAsync(Func<Task> operation)
         {
-            using CommandCounter counter = new();
-            counter.Start();
+            using SentCommands sent = new();
+            sent.Start();
             await operation();
-            return counter.Count;
-        }
-
-        /// <summary>Counts the commands the SQL client sends from the flow that started the count, through the client's diagnostic events.</summary>
-        private sealed class CommandCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
-        {
-            /// <summary>The SQL client's diagnostic listener's name.</summary>
-            private const string ListenerName = "SqlClientDiagnosticListener";
-
-            /// <summary>The event raised before a command is sent.</summary>
-            private const string BeforeCommand = "Microsoft.Data.SqlClient.WriteCommandBefore";
-
-            /// <summary>Marks the flows whose commands are counted.</summary>
-            private static readonly AsyncLocal<CommandCounter?> Current = new();
-
-            /// <summary>The subscriptions, released on disposal.</summary>
-            private readonly List<IDisposable> _subscriptions = [];
-
-            /// <summary>The commands counted.</summary>
-            private int _count;
-
-            /// <summary>The commands counted so far.</summary>
-            public int Count => Volatile.Read(ref _count);
-
-            /// <summary>Starts counting the commands of the current flow.</summary>
-            public void Start()
-            {
-                Current.Value = this;
-                _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
-            }
-
-            /// <inheritdoc />
-            public void OnNext(DiagnosticListener value)
-            {
-                if (value.Name == ListenerName)
-                {
-                    lock (_subscriptions)
-                    {
-                        _subscriptions.Add(value.Subscribe(this));
-                    }
-                }
-            }
-
-            /// <inheritdoc />
-            public void OnNext(KeyValuePair<string, object?> value)
-            {
-                if (value.Key == BeforeCommand && ReferenceEquals(Current.Value, this) && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand)
-                {
-                    _ = Interlocked.Increment(ref _count);
-                }
-            }
-
-            /// <inheritdoc />
-            public void OnCompleted()
-            {
-            }
-
-            /// <inheritdoc />
-            public void OnError(Exception error)
-            {
-            }
-
-            /// <inheritdoc />
-            public void Dispose()
-            {
-                Current.Value = null;
-                lock (_subscriptions)
-                {
-                    foreach (IDisposable subscription in _subscriptions)
-                    {
-                        subscription.Dispose();
-                    }
-
-                    _subscriptions.Clear();
-                }
-            }
+            return sent.Texts.Count;
         }
     }
 }
