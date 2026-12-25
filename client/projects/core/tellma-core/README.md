@@ -791,7 +791,10 @@ everything else from the features: the router and its route table, the startup i
 Core chunk, the string packs of the active language and English, the session and the client
 store's boot step, none of which waits for the API), the title strategy and the URL serializer,
 which serves a path with a trailing slash at its canonical form. After the first render, at idle,
-the HTTP layer loads the Contracts chunk, so the first API call does not wait for it.
+the HTTP layer loads the Contracts chunk, so the first API call does not wait for it. The launch
+page at `/`, which a cold launch shows while the user's memberships are read, is not that render: the
+work that waits for it (the recents, the leader election, the worker's registration with its
+download of the whole app, and the idle loads) starts with the page `/` leads to.
 
 A navigation whose chunk does not load, such as a shell's, asks the service worker for an update
 and shows `client-outdated` or `offline` over the outlet. With no newer version to blame, a

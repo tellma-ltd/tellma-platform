@@ -8,6 +8,7 @@ import { NavigationCancel, NavigationCancellationCode, NavigationEnd, Navigation
 
 import type { TmPageContext } from '../context/tm-page-context';
 import { TmPageContexts } from '../context/tm-page-contexts';
+import { tmUrlPath } from '../urls/tm-url-path';
 import { TmTelemetry } from './tm-telemetry';
 
 // Page visits (spec 0026 §5.1). A visit is one routed page: it starts at the
@@ -26,7 +27,9 @@ import { TmTelemetry } from './tm-telemetry';
 // rendered a route, in a guard or a resolver, is reported as left. Times are
 // `performance.now()` readings, milliseconds since the time origin. The
 // first navigation to settle, ended for good and rendered, is the first
-// page's render, and runs the startup's work that waits for it.
+// page's render, and runs the startup's work that waits for it; but not one
+// that ends at `/`, whose launch page only waits for the user's memberships
+// and then leads on to the first page.
 
 /** One visit while it runs. */
 interface TmVisit {
@@ -78,7 +81,7 @@ export class TmPageVisits {
    *
    * @param firstPage - Runs once, in the render after the first navigation
    *   that ends for good: not one redirected or superseded, whose page has not
-   *   rendered.
+   *   rendered, nor one that ends at the launch page, which leads on.
    */
   ɵstart(firstPage?: () => void): void {
     // What runs once the first page has rendered, until it has run.
@@ -144,13 +147,18 @@ export class TmPageVisits {
       ) {
         // Only the latest navigation settles: an earlier one's render must not let the next visit adopt the page it leaves.
         // The first to settle is the first page's render, which the startup's work after it waits for.
+        // A navigation that ends at `/` shows the launch page, which leads on: work started there, the worker's
+        // install of the whole app among it, would compete with the page the user waits for.
         const { id } = event;
+        const launch = event instanceof NavigationEnd && tmUrlPath(event.urlAfterRedirects) === '/';
         afterNextRender(
           () => {
             if (id === this.#latest) {
               this.#settled.set(true);
-              pending?.();
-              pending = undefined;
+              if (!launch) {
+                pending?.();
+                pending = undefined;
+              }
             }
           },
           { injector: this.#injector },

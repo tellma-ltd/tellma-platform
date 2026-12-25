@@ -30,6 +30,9 @@ import { SHELL_TEXT } from '../support/shell';
 // their fragments across a sign-in, the warm launch, the theme before the
 // first paint, the boot page, and the signed-out page with no request.
 
+/** How long the launch page is watched for a worker it must not install, in milliseconds. */
+const WORKER_WAIT_MS = 2_000;
+
 test.describe('launch', () => {
   // --- Cold launches ---
   test.describe('cold', () => {
@@ -252,6 +255,41 @@ test.describe('launch', () => {
       await expect(sessionEndedDialog(page)).toHaveCount(0);
       expect((await tmBootFacts(page)).state).toBe('run');
     });
+  });
+
+  // Outside the group above, whose tests block the worker.
+  test("a cold launch at / installs the worker only once the tenant's page has rendered", async ({
+    page,
+    cast,
+  }) => {
+    await signInAs(page, cast.user);
+    // The user's memberships, unread until released: the launch page at / waits for them.
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.context().route(
+      (url) => url.pathname === '/bff/user',
+      async (route) => {
+        await released;
+        await route.fallback();
+      },
+    );
+    const registered = (): Promise<boolean> =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistration('/')) !== undefined);
+
+    // The idle work of the launch page itself has run, and the worker's would have by the wait's end.
+    const idle = page.waitForRequest((request) => request.url().endsWith('/api/distribution-info'));
+    await page.goto('/');
+    await expect(page.locator('tm-launch-redirect')).toBeVisible();
+    await idle;
+    await page.waitForTimeout(WORKER_WAIT_MS);
+    expect(await registered()).toBe(false);
+
+    // The memberships arrive; the tenant's page renders, and the worker follows.
+    release();
+    await expect(page).toHaveURL('/1');
+    await expect.poll(registered).toBe(true);
+    // A read released late may still be in the handler; it finishes before the context closes.
+    await page.context().unrouteAll({ behavior: 'wait' });
   });
 
   // --- Warm launches ---

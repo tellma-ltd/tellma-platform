@@ -6,6 +6,8 @@
 import { Injectable } from '@angular/core';
 import { DefaultUrlSerializer, type UrlTree } from '@angular/router';
 
+import { tmUrlPath } from '../urls/tm-url-path';
+
 // The canonical form of the app's paths (spec 0024 §9.1): no trailing slash,
 // so `/17/` routes as `/17` and the address bar shows `/17`. Case is never
 // folded, and the query and fragment are kept as they are.
@@ -20,8 +22,7 @@ export class TmUrlSerializer extends DefaultUrlSerializer {
    * @returns The URL tree of its canonical form, such as `/17?q=jed`.
    */
   override parse(url: string): UrlTree {
-    const end = url.search(/[?#]/);
-    const path = end < 0 ? url : url.slice(0, end);
-    return super.parse((path.replace(/\/+$/, '') || '/') + (end < 0 ? '' : url.slice(end)));
+    const path = tmUrlPath(url);
+    return super.parse((path.replace(/\/+$/, '') || '/') + url.slice(path.length));
   }
 }

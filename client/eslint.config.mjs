@@ -13,6 +13,7 @@ import { TM_LUCIDE_INDEX_MESSAGE, TM_RESTRICT_PLUS_OPERANDS, TM_TEST_CODE_RESTRI
 import tmPrefixExports from './tools/eslint/tm-prefix-exports.mjs';
 import noStateBindingsOnFormField from './tools/eslint/no-state-bindings-on-form-field.mjs';
 import cspOnlyInCspSpecs from './tools/eslint/csp-only-in-csp-specs.mjs';
+import noAngularImportCall from './tools/eslint/no-angular-import-call.mjs';
 import noPlatformSniffing from './tools/eslint/no-platform-sniffing.mjs';
 
 /**
@@ -60,6 +61,7 @@ const tmPlugin = {
     'prefix-exports': tmPrefixExports,
     'no-state-bindings-on-form-field': noStateBindingsOnFormField,
     'csp-only-in-csp-specs': cspOnlyInCspSpecs,
+    'no-angular-import-call': noAngularImportCall,
     'no-platform-sniffing': noPlatformSniffing,
   },
 };
@@ -855,6 +857,18 @@ export default defineConfig(
     plugins: { tm: tmPlugin },
     rules: {
       'tm/no-platform-sniffing': 'error',
+    },
+  },
+
+  // An import() of an Angular module is seldom a lazy load: the main bundle
+  // already reaches most of them, and the bundler then keeps every export of
+  // the module there. Shipped code loads a module of its own instead.
+  {
+    files: ['projects/core/**/*.ts', 'projects/module/**/*.ts'],
+    ignores: ['**/*.spec.ts', 'projects/core/tellma-core-tools/**'],
+    plugins: { tm: tmPlugin },
+    rules: {
+      'tm/no-angular-import-call': 'error',
     },
   },
 

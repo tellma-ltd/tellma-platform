@@ -14,8 +14,8 @@ import { TestBed } from '@angular/core/testing';
 import { TM_BLOB_FETCHER, type TmBlobFetcher } from '@tellma/core-ui/blob-fetcher';
 
 /**
- * The request the default fetcher sent: it goes out once `@angular/common/http`
- * has loaded, a few tasks after the call.
+ * The request the default fetcher sent: it goes out once its code over
+ * `HttpClient` has loaded, a few tasks after the call.
  */
 const sent = (http: HttpTestingController): Promise<TestRequest> =>
   vi.waitFor(() => http.expectOne('/img/1?size=64'));

@@ -14,6 +14,7 @@ import { TmLocalization } from '../l10n/tm-localization';
 import { TmClientMetadataStore, type TmClientMetadata } from '../metadata/tm-client-metadata';
 import { TmTelemetry } from '../observe/tm-telemetry';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
+import { tmUrlPath } from '../urls/tm-url-path';
 import { TmUrls, type TmRouteMatch } from '../urls/tm-urls';
 import { TM_CORE_ENTRIES, TM_SETTINGS_ENTRY } from './tm-core-nav';
 import type { TmNavContext, TmNavEntry, TmNavSection } from './tm-nav-declarations';
@@ -214,7 +215,7 @@ export class TmNavigation {
   resolve(href: string): 'ok' | 'no-access' | 'unavailable' {
     const match = this.#urls.describe(href);
     const state = this.#state();
-    if (match?.tenantId === undefined || state.hidden.has(href.split(/[?#]/, 1)[0]!) || !this.#ownerShown(match)) {
+    if (match?.tenantId === undefined || state.hidden.has(tmUrlPath(href)) || !this.#ownerShown(match)) {
       return 'unavailable';
     }
     return this.#allowed(match) ? 'ok' : 'no-access';

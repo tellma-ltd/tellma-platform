@@ -37,7 +37,7 @@ disabled/readonly/required).
 | `@tellma/core-ui/tooltip` | `tmTooltip` — plain-text tooltips with an always-available description |
 | `@tellma/core-ui/alert` | `tm-alert` — page/section status messaging with live announcement |
 | `@tellma/core-ui/image` | `tm-image` — cached record images with an edit (replace/re-fit/delete) mode, and `placeholderOnError` for a placeholder fallback (an avatar's initials) |
-| `@tellma/core-ui/blob-fetcher` | `TM_BLOB_FETCHER` — the seam `tm-image` fetches every blob through, with its default over `HttpClient`; its own entry point so an app's startup provides it without reaching `tm-image` (`@tellma/core-ui/image` re-exports it) |
+| `@tellma/core-ui/blob-fetcher` | `TM_BLOB_FETCHER` — the seam `tm-image` fetches every blob through, with its default over `HttpClient`, whose code loads at its first fetch; its own entry point so an app's startup provides it without reaching `tm-image` (`@tellma/core-ui/image` re-exports it) |
 | `@tellma/core-ui/files` | `tmFilePicker` + `tm-dropzone` — file selection over one guardrail engine |
 | `@tellma/core-ui/file-preview` | `TmFilePreview` — the modal file viewer (download-only for HTML/unknown) |
 | `@tellma/core-ui/menu` | `tm-menu` + `tmMenuTriggerFor` + `tmContextMenuTrigger` — data-driven menus opened from a menu button, a right-click or code. Entries are items (plain, checkbox or radio; with a description, a detail, a key-cap shortcut, `keepOpen`, `disabledReason`), links, one level of submenus, labelled groups and separators; `ng-template[tmMenuHeader]` adds a header block |

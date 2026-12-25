@@ -18,6 +18,7 @@ import { TmAppVersion } from '../requests/tm-app-version';
 import { TmRequestLog, type TmRequestEnd } from '../requests/tm-request-log';
 import { TmSession } from '../session/tm-session';
 import { TmSessionPaths } from '../session/tm-session-paths';
+import { tmUrlPath } from '../urls/tm-url-path';
 import type {
   TmApi,
   TmBlobDescriptor,
@@ -249,7 +250,7 @@ function downloadReader(onProgress: ((bytes: number) => void) | undefined): TmRe
  * @returns The key.
  */
 function contractKey(method: 'POST' | 'GET', route: string): string {
-  const path = route.split(/[?#]/, 1)[0];
+  const path = tmUrlPath(route);
   return route.startsWith('/') ? `${method} ${path}` : `${method} /{tenantId}/api/web/${path}`;
 }
 
@@ -781,7 +782,7 @@ export class TmHttpApi implements TmApi {
    * @throws Error in development; `TmApiError` `server` (`invalid-url`) in production.
    */
   #local(url: string): string {
-    if (LOCAL_PATH.test(url) && !DOT_SEGMENT.test(url.split(/[?#]/, 1)[0])) {
+    if (LOCAL_PATH.test(url) && !DOT_SEGMENT.test(tmUrlPath(url))) {
       return url;
     }
     if (typeof ngDevMode !== 'undefined' && ngDevMode && this.#host.devMode()) {
