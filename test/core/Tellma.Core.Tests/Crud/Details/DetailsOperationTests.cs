@@ -148,6 +148,22 @@ namespace Tellma.Core.Tests.Crud.Details
         }
 
         [Fact]
+        public async Task A_read_recomposed_for_a_caller_who_lost_the_read_of_users_no_longer_reads_who_created_and_modified_the_row()
+        {
+            _rig.Grant((DetailsModel.Orders, AccessActions.Read, null), (CoreResources.User, AccessActions.Read, null));
+            _rig.GrantOnRecompose((DetailsModel.Orders, AccessActions.Read, null));
+            Script(main: [1], orders: [Order(1, "A")]);
+
+            await using AsyncServiceScope scope = _rig.Scope();
+            _ = await Orders(scope).GetByIdAsync(1, new DetailsRequest(), Token);
+
+            // --- The refused batch was composed for the cached grants, the second for the fresh ones ---
+            Assert.Equal([true, false], _rig.Script.Batches.Select(static batch => batch.IsRefused));
+            Assert.Equal([true, false], _rig.Script.Batches.Select(static batch =>
+                Assert.Single(batch.Of(ScriptedKind.Query)).Query<DmOrder>().Select!.Contains("CreatedBy.Name1", StringComparison.Ordinal)));
+        }
+
+        [Fact]
         public async Task A_read_recomposed_for_a_moved_tag_is_counted_as_one_stale_rerun_by_its_cause()
         {
             using MetricCollector<long> reruns = new(_rig.Services.GetRequiredService<IMeterFactory>(), CrudTelemetryNames.MeterName, CrudTelemetryNames.StaleContextReruns);

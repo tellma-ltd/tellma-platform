@@ -449,7 +449,9 @@ export class TmValue {
   }
 
   /**
-   * One related row: its name, link and avatar.
+   * One related row: its name, link and avatar. A user who reads only some
+   * of the entity's rows gets a link once the row's name is known: its page
+   * would answer "not found" for a row the filter hides.
    *
    * @param entity - The related entity.
    * @param id - The row's id.
@@ -458,11 +460,15 @@ export class TmValue {
    */
   #item(entity: string, id: TmId, row: TmJsonObject | null): TmValueItem {
     const parts = row ? this.#names.parts(entity, row)() : this.#names.labelParts(entity, id)();
-    const href = this.#permissions.allows(entity, 'details')() ? this.#urls.target(entity, id) : null;
+    const descriptor = this.#entities.loaded() ? this.#entities.get(entity) : null;
+    // A row of its key alone is named as an unknown one is: "#7".
+    const key = descriptor?.property(descriptor.key.property)?.json ?? 'id';
+    const hidden =
+      row === null && this.#permissions.filtered(entity, 'Read')() && (parts === null || parts.name === this.#names.parts(entity, { [key]: id })().name);
+    const href = !hidden && this.#permissions.allows(entity, 'details')() ? this.#urls.target(entity, id) : null;
 
     // --- The avatar, for an entity whose related projection carries an image ---
     let avatar: TmValueItem['avatar'] = null;
-    const descriptor = this.#entities.loaded() ? this.#entities.get(entity) : null;
     const image = descriptor?.relatedSelect
       .map((name) => descriptor.property(name))
       .find((property) => property?.blob?.image !== null && property?.blob !== undefined);

@@ -25,11 +25,15 @@ import {
 /** The Entities chunk's path, whatever its hash. */
 const ENTITIES_CHUNK = /^\/tm-metadata\/entities-[^/]+\.json$/;
 
-/** The flow's own data reads: the customers' list and record, and the centers' tree. */
+/**
+ * The flow's own data reads: the customers' list and record, and the centers' tree; and the users the
+ * record's footer names by id, whom the page asks about when the record's read did not name them.
+ */
 const DATA_READS = [
   '/1/api/web/customers/query',
   '/1/api/web/customers/get',
   '/1/api/web/centers/get-by-parent-ids',
+  '/1/api/web/users/query',
 ];
 
 /** The customer page's sales card's run, which a user who may read the invoice lines sees once. */

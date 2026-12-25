@@ -102,14 +102,18 @@ namespace Tellma.Core.IntegrationTests.Crud
         [Fact]
         public async Task An_update_keeps_the_stored_active_flag_and_what_the_server_owns_whatever_the_payload_sends()
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null));
+            (int userId, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null));
 
             await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
             Widget stored = Assert.Single((await WidgetService(scope).GetByIdAsync(4, new DetailsRequest(), Token)).Entities);
             DateTimeOffset createdAt = stored.CreatedAt;
             (stored.Name1, stored.IsActive, stored.CreatedAt, stored.CreatedById) = ("Delta 2", false, createdAt.AddDays(-1), 999);
 
-            Widget committed = Assert.Single((await WidgetService(scope).SaveAsync([stored], new SaveOptions(), Token)).Entities);
+            // --- The read-back names the caller as the modifier, and nobody as the creator, whom they may not read ---
+            EntitiesResult<Widget> saved = await WidgetService(scope).SaveAsync([stored], new SaveOptions(), Token);
+            Widget committed = Assert.Single(saved.Entities);
+            Assert.Equal(userId, committed.ModifiedById);
+            Assert.Equal([userId], saved.Related!.Sets.Values.SelectMany(static set => set.Entities).OfType<User>().Select(static user => user.Id));
 
             Assert.Equal(("Delta 2", true, createdAt, WellKnownIds.SystemUserId), (committed.Name1, committed.IsActive, committed.CreatedAt, committed.CreatedById));
             Assert.True(await fixture.Connect.ScalarAsync<bool>(ConnectDatabase.TenantA, "SELECT [IsActive] FROM [fixture].[Widgets] WHERE [Id] = 4;"));

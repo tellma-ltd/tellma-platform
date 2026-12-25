@@ -159,7 +159,7 @@ stack core.Export
   natural-keys: -
   default-select: Id,Resource,Kind,FileName,FileId,RowCount,ExpiresAt,JobId,CreatedAt,CreatedById,ModifiedAt,ModifiedById
   related-select: Id
-  details-expand: CreatedBy, ModifiedBy, Job, File
+  details-expand: CreatedBy, Job, File
   default-order-by: CreatedAt desc
   display-name: Id group - prefix -
   extras: permissions
@@ -181,7 +181,7 @@ stack core.Import
   natural-keys: -
   default-select: Id,Resource,Mode,FileId,RowCount,ErrorCount,ExpiresAt,JobId,CreatedAt,CreatedById,ModifiedAt,ModifiedById
   related-select: Id
-  details-expand: CreatedBy, ModifiedBy, Job, File
+  details-expand: CreatedBy, Job, File
   default-order-by: CreatedAt desc
   display-name: Id group - prefix -
   extras: permissions
@@ -203,7 +203,7 @@ stack core.SupportRequest
   natural-keys: -
   default-select: Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById
   related-select: Id
-  details-expand: CreatedBy, ModifiedBy, Screenshot
+  details-expand: CreatedBy, Screenshot
   default-order-by: CreatedAt desc, Id desc
   display-name: Id group - prefix -
   extras: permissions

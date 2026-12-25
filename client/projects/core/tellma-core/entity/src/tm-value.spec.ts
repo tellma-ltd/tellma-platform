@@ -10,7 +10,7 @@ import type { TmBadgeTones, TmColumnPlan, TmJson, TmPathResolution, TmPlanRow, T
 import { TmAvatar } from '@tellma/core-ui/avatar';
 import { TmImage } from '@tellma/core-ui/image';
 
-import { tmEntityRig, type TmEntityRig } from '../../src/entity/tm-entity.testing.util';
+import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
 import { tmSettleUntil } from '../../src/routes/tm-app.testing.util';
 import { tmSelectPlan } from './tm-select-plan';
 import { TmValue } from './tm-value';
@@ -53,9 +53,14 @@ interface TmValueTest {
   show(property: TmValueDescriptor | TmPathResolution | TmColumnPlan, value: unknown, surface?: TmValueStyle): Promise<HTMLElement>;
 }
 
-/** Starts the host in a warm tenant with every grant. */
-async function start(): Promise<TmValueTest> {
-  const rig = await tmEntityRig({ access: { isSystem: true }, languages: 2 });
+/**
+ * Starts the host in a warm tenant.
+ *
+ * @param access - The user's grants; every grant when omitted.
+ * @returns The started host.
+ */
+async function start(access: TmEntityRigOptions['access'] = { isSystem: true }): Promise<TmValueTest> {
+  const rig = await tmEntityRig({ access, languages: 2 });
   const fixture = TestBed.createComponent(TmValueHost);
   await fixture.whenStable();
   return {
@@ -142,6 +147,29 @@ describe('tm-value', () => {
     expect(link.textContent?.trim()).toBe('E-01');
     expect(link.getAttribute('href')).toBe('/17/centers/7');
     expect(parent.querySelector('bdi')).not.toBeNull();
+  });
+
+  it('links a row of an entity the user reads only in part once its name is known, and never one that stays hidden', async () => {
+    const { show, rig, fixture } = await start({ securables: [{ resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: false }] });
+    rig.names.remember('core.User', [{ id: 17, name1: 'Farah', name2: null }]);
+    const user = { type: 'integer', nullable: true, target: 'core.User' } as const;
+
+    // Their own row, which the app holds.
+    const own = await show(user, 17);
+    expect([own.querySelector('tm-display-name')?.textContent?.trim(), own.querySelector('a')?.getAttribute('href')]).toEqual(['Farah', '/17/users/17']);
+
+    // Another's, which the filter hides: the read names nobody, so the id stands alone.
+    rig.api.respond('users/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false }], rows: [] } });
+    const other = await show(user, 7);
+    expect(other.querySelector('a')).toBeNull();
+    await tmSettleUntil(() => rig.names.label('core.User', 7)() !== null, 'the hidden user has a fallback');
+    await fixture.whenStable();
+    expect([other.querySelector('tm-display-name')?.textContent?.trim(), other.querySelector('a')]).toEqual(['#7', null]);
+  });
+
+  it('links an unnamed row of an entity the user reads in full', async () => {
+    const { show } = await start();
+    expect((await show({ type: 'integer', nullable: true, target: 'core.User' }, 7)).querySelector('a')?.getAttribute('href')).toBe('/17/users/7');
   });
 
   it('reads an unknown related row’s name in the background', async () => {
