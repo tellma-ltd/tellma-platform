@@ -107,17 +107,16 @@ timer of the first has run.
 whole window; the hold of the tiles' images; the tracked read that brings them in where no line changes; a line that stays keeping its
 images. The outline on the focused cell only: the new browser spec fails on the old build, 121 cells for 1.
 
-**Checks, on the final code.** Unit tests of the pivot and the tiles: 210 passed. `typecheck`, `typecheck:emitted` and `size:check` pass. `api:check`: every report
-of `core` and `core-ui` is ok; the last ones, of the other packages, were still running at the push. ESLint and stylelint pass on the pivot, the tiles and the edited browser
-spec; the whole `lint` was still running at the push (it passed on an earlier version).
+**Checks, on the final code.** Unit tests of the pivot and the tiles: 210 passed. `typecheck`, `typecheck:emitted`, `lint`, `api:check` and
+`size:check` pass.
 
 Showcase browser specs, pivot and tiles, all four projects, without `@perf`: 40 passed, 2 failed.
 
 - `pivot.spec.ts:263` in Firefox: the browser died in `newPage`, before any page of ours opened ("failed mapping default framebuffer").
-- `tiles-touch.spec.ts:17`: **cause not known.** Its message was cut from my output. Run again to read it, it passed five times out of five here
-  and five out of five on 195afa100, at about 15 s each on the loaded machine; the sixth of each was cut by my own time limit.
+- `tiles-touch.spec.ts:17`: **cause not known.** Its message was cut from my output. Run again to read it, it passed four times
+  here and four times on 195afa100, at about 15 to 20 s each on the loaded machine; my own time limit cut the fifth of each.
 
-**Acme's specs in English and Arabic** (pivot, search and report specs, 72 tests) had not finished on the final code at the push. On an earlier version
+**Acme's specs in English and Arabic** (pivot, search and report specs, 72 tests) had started no test on the final code when this was written: the host was still provisioning. On an earlier version
 (the pivot's windows the same, the tiles different) 69 passed and 3 failed: `search-page:41` (English, the list's first read not done after 5 s) and
 `pivot-geometry:61` twice (Arabic, no report on the page after 15 s). Neither the tiles nor the pivot was on the page then. That points to the
 machine's load, and is not proof.
