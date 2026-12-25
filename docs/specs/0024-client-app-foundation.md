@@ -1163,6 +1163,9 @@ interface TmLocaleChange {                                     // a member set t
 
 - **Inputs follow the launch documents** (0025 §3), so a language changed in another tab
   converges here.
+- **Before the tenant's settings arrive,** `languages` is every offered language, and `setCalendar`
+  takes any registered calendar. The tenant's own calendar shows if the tenant does not have the one
+  picked.
 - **Tokens mirror the signals.** `TM_ACTIVE_LOCALE` is `locale`, `TM_CALENDAR` is `calendar`,
   `TM_TIME_ZONE` is `timeZone` and `TM_DEVICE_TIME_ZONE` is `deviceTimeZone` (0010 §D.4).
   Transloco's active language is `language`.
@@ -1171,6 +1174,8 @@ interface TmLocaleChange {                                     // a member set t
 ### 7.2 A language switch
 
 1. **Load.** `setLanguage(code)` refuses a code outside `languages()`, throwing in development.
+   A language picked before the tenant's settings arrive that the tenant does not have is saved, and
+   stands: the server checks only the distribution's languages.
    The language's strings load if absent (a cache read): its string pack, its shared tables and those
    of the features in use (§7.3). Nothing changes until they arrive, so no key flashes. When the
    string pack, the shared tables or the code that reads the features' tables cannot load, the app
@@ -1184,13 +1189,18 @@ interface TmLocaleChange {                                     // a member set t
 `setCalendar` follows the same steps with the calendar's entry point (§7.4). `setLocale` applies
 each member it carries the same way: a time-zone, region or digits change applies as step 2 alone,
 with no load (§7.7). A `language` of `null` applies the tenant's primary language through steps 1–3,
-so `boot.lang` follows it, and a `calendar` of `null` applies the tenant's primary calendar.
+so `boot.lang` follows it, and a `calendar` of `null` applies the tenant's primary calendar. Before
+the settings arrive the primary language is not known: the write goes out at once, the language loads
+and shows when the settings name it, and no other tab is told.
 Telemetry: `tm.l10n.language-changed` and `tm.l10n.calendar-changed`, each `{ from, to }`.
 
 **The locale write.** In a tenant, the three setters queue the members they change, and one
 `TmApi.write('users/me/locale', …)` (spec 0018 §3.5) sends the queue 600 ms after the last change. A
 member set to `null` goes in `reset`.
 
+- **No wait for the settings.** A change made before the tenant's settings arrive is saved at once,
+  and stands over the stored preference they bring. It shows at once too, except a calendar, which
+  shows once the settings say that the tenant has it.
 - **One at a time.** One write is in flight; changes made meanwhile queue behind it.
 - **Adoption.** Each `MeLocaleResult` goes to `TmCacheRefresher.adopt(t, { locale })` (0025 §5.3,
   §9.5).
@@ -1243,20 +1253,22 @@ member set to `null` goes in `reset`.
 - **A language or a calendar that does not load** changes nothing: the app stays whole in the one it
   had, and a launch starts in the device's last language. What follows depends on who asked.
   - **The user picked it here.** Where the recovery reload is allowed (§4.4), the document reloads
-    once and carries the pick (0025 §11). The new document makes the pick over the stored preference
-    and saves it: before its first frame, or once the tenant's settings are in. If the pick fails again
-    there, the message below shows, and nothing reloads by itself.
+    once and carries the pick (0025 §11). The new document makes the pick over the stored preference,
+    before its first frame, and saves it. A calendar shows once the tenant's settings are in. If the
+    pick fails again there, the message below shows, and nothing reloads by itself.
   - **The message.** Where no reload is allowed, a sticky toast names the language or the calendar,
     as in "Couldn't load Arabic", and says why, such as "You're offline. Check your connection, then
     try again." Its Try again loads the files in place. If a module stays lost and a reload would lose
-    nothing, it then reloads the document into the pick.
+    nothing, it then reloads the document into the pick. A change that failed ends, with its message, once the
+    stored preference of its field moves by another hand, and a later reload no longer carries it.
   - **When a pick ends.** Another pick of a language or a calendar replaces it, and so does a switch in
-    another tab. Leaving the tenant ends it. From then on its failure reloads nothing and says nothing.
-    The next document drops a pick of another user or tenant, and one no longer offered. An update's
+    another tab. Neither ends a change of the time zone, region or digits that was carried beside it.
+    Leaving the tenant ends it. From then on its failure reloads nothing and says nothing.
+    The next document drops a pick of another user or tenant, and one known to be no longer offered. An update's
     Reload does not carry it.
   - **The time zone, region and digits.** A change of one leaves the pick standing. One that has not
     applied when the document reloads is carried beside the pick, so it is neither lost nor made
-    twice. If the code that saves it does not load, the same rules apply, and the toast names
+    twice. A later choice of the same one replaces it, and its message goes. If the code that saves it does not load, the same rules apply, and the toast names
     "Language & region".
   - **Nobody picked it here:** a stored language, the tenant's, or another tab's switch. Nothing is
     said, and telemetry records the loss. Each navigation asks for the files again and may ask for the

@@ -1315,7 +1315,9 @@ declare class TmTilesTree<T> {                        // tm-tiles[parentId], in 
   parts; `tmTileContent` costs one more view per tile.
 - **Virtualization.** Lattice lines are windowed by the tiles' own span of a fixed line count, with
   three lines of overscan. The pitch is 70 px in the lattice, and 60 px in the list and in tree mode,
-  which have no gap. The active row is always rendered. `@for` tracks tiles by `rowId`.
+  which have no gap. The active row is always rendered. `@for` tracks tiles by `rowId`. A scroll's own
+  frame binds the lines it brings into view, which show placeholders for their images in that frame.
+  The next render creates the images, and the overscan is bound in the next task.
 - **Activation.** A click or tap anywhere but the checkbox emits `rowActivate`, with `newTab` for a
   Mod-click or a middle click. A modified click on the title link follows the link. A repeat
   within 400 ms is ignored (spec 0010 §C.1).

@@ -776,7 +776,9 @@ interface TmPivotCell { readonly row: number; readonly column: number; readonly 
   | < 300 px | nothing |
 
 - **Cells and windowing.** Cells are 30 px tall, and gutters are stable. Body rows window through
-  `tmComputeAxisWindow` (spec 0004); columns window past 40.
+  `tmComputeAxisWindow` (spec 0004); columns window past 40. A scroll's own frame binds the rows and
+  columns it brings into view, and the overscan follows in the next task, as in the grid. A jump that
+  keeps none of the window binds it whole.
 
 ### 6.3 Styles
 
