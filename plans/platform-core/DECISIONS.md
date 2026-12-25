@@ -394,6 +394,14 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-619 — The run closes: CI clean-up, issues, and the move of plans/ (Ahmad, 2026-12-25)
+
+- **Ahmad's instruction:** post every remaining work item as a GitHub issue, revert the temporary CI changes, move plans/ to tellma-platform-archive, push what is left, bring PR #18's text up to date, and watch its CI.
+- **PC-F289.** ci.yml no longer runs on `pc/**` pushes, and its jobs carry the draft guard alone, as on main. nightly-tier.yml has its schedule back. Its branch guards are gone instead of naming main: a schedule fires only on the default branch, and a dispatch may name any branch, so main's trampoline keeps working until the merge replaces it.
+- **#43 was answered on 2026-12-21** (the guide goes into Acme's README); the report of 2026-12-24 wrongly listed it as waiting for the owner. It is built with this step.
+- **The sweep for unposted work** read the reviews of PC-FB40 to PC-FB78, PC-HT01 to PC-HT03 and PC-ML01, the decisions from D-582 on and the spec round's notes. It gave issues #162 to #178, and comments on #20, #36 and #156. Dropped: what was fixed later, stood in an open issue already, or was accepted by a decision or a spec.
+- **PC-F290.** plans/ is archived as it stands here, and removed from platform-core.
+
 ## D-618 — A last short round (2026-12-24)
 
 PC-FB69 to PC-FB74 landed at 20:16, earlier than D-613 allowed for, so three more batches start: PC-FB76 (#159), PC-FB77 (#160) and PC-FB78 (#161), one agent each. This moves D-613's join from 21:15 to **22:10**. Its landing limit, 23:15, and the report before midnight stay. What is not proven by 21:30 is handed over as a finding in its issue and not merged.
