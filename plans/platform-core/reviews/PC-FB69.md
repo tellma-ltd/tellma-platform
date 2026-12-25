@@ -134,8 +134,8 @@ Not run: the other browser specs, WebKit and Firefox, and any .NET test, as noth
 **After the review's fixes.** Build, `size:check` ("bundle-size gate OK."), the published host with its budgets, `typecheck`,
 `typecheck:emitted` and `api:check`. The `l10n` and hub tests: 260 of 260. ESLint over the whole client found one fault, a rule about the
 new watch's variable; it is settled, and `l10n` was linted again. The browser
-specs have no result yet: the first run's host did not start within its 20 minutes on the busy machine, so no test ran, and the
-second run was still starting as this was pushed.
+specs were not run on these fixes and are left to the joint CI, which runs the same ones. The host of a first run did not start
+within its 20 minutes on the busy machine, and a second run was stopped before any test.
 
 | Taken out | Tests that failed |
 |---|---|
