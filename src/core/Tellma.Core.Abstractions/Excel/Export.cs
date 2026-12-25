@@ -29,7 +29,7 @@ namespace Tellma.Core.Abstractions.Excel
     [Table("Exports", Schema = "core")]
     [TableType]
     [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Delete | StackOperations.Enlist, DefaultOrderBy = "CreatedAt desc")]
-    [DetailsExpand("CreatedBy", "ModifiedBy", "Job", "File")]
+    [DetailsExpand("CreatedBy", "Job", "File")]
     [DefaultSelect("Id,Resource,Kind,FileName,FileId,RowCount,ExpiresAt,JobId,CreatedAt,CreatedById,ModifiedAt,ModifiedById")]
     public sealed class Export : TopLevelEntity, IJobEntity
     {

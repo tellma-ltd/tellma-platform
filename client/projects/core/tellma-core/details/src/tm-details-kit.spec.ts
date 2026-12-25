@@ -838,6 +838,16 @@ describe("the details page's layout kit", () => {
       expect(await cells[3]!.getValueText()).toMatch(/2026/);
     });
 
+    it('shows a user the server does not name by id, without a link, beside one it names', async () => {
+      const rendered = await render(TmTestAuditLayout, { record: { entity: { ...CUSTOMER, createdById: 7 }, related: RELATED, extras: { permissions: [] } } });
+      await (await rendered.loader.getHarness(TmCardHarness)).toggle();
+      const cells = await rendered.loader.getAllHarnesses(TmFieldHarness);
+
+      expect(await cells[0]!.getValueText()).toMatch(/#7$/);
+      expect(await cells[2]!.getValueText()).toMatch(/Admin$/);
+      expect((rendered.fixture.nativeElement as HTMLElement).querySelector('tm-details-card a')).toBeNull();
+    });
+
     it('renders nothing for an entity without audit columns', async () => {
       const rendered = await render(TmTestAuditLayout, { entity: 'acme.CustomerContact', record: { entity: { id: 11, customerId: 5, name: 'Huda' } } });
 

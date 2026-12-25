@@ -37,7 +37,7 @@ namespace Tellma.Core.Abstractions.Support
     [TableType]
     [Stack(Operations = StackOperations.Query | StackOperations.Details | StackOperations.Delete | StackOperations.Enlist, DefaultOrderBy = "CreatedAt desc, Id desc")]
     [ApiResource(Segment = "support-requests", Mcp = McpExposure.Hidden)]
-    [DetailsExpand("CreatedBy", "ModifiedBy", "Screenshot")]
+    [DetailsExpand("CreatedBy", "Screenshot")]
     [DefaultSelect("Id,Message,UiVersion,ServerVersion,RouteTemplate,ScreenshotId,IncludesPageData,ExpiresAt,CreatedAt,CreatedById")]
     public sealed class SupportRequest : TopLevelEntity
     {
