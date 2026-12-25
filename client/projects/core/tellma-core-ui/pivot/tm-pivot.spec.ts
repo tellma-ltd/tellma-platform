@@ -218,6 +218,15 @@ function cellAt(element: HTMLElement, row: number, column: number): HTMLElement 
 }
 
 describe('tm-pivot', () => {
+  it('reports a malformed model in development', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await setup((host) => host.model.set(cube({ rows: [member(1, 9, 'Riyadh')], measures: [] }).model));
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      'tm-pivot: the model is malformed — rows: member 1 names an unknown parent 9; the model has no measures.',
+    );
+    error.mockRestore();
+  });
+
   describe('the compact layout', () => {
     it('shows each parent’s row before its children and the total last', async () => {
       const { fixture, host, pivot } = await setup();
@@ -626,6 +635,75 @@ describe('tm-pivot', () => {
           expect(header.textContent!.trim()).toBe(`Column ${Number(header.dataset['c']) - 1}`);
         }
       }
+    });
+
+    /** The rows and columns of the value cells rendered, each as its first and last index. */
+    function valueSpan(element: HTMLElement): { rows: number[]; columns: number[] } {
+      const cells = [...element.querySelectorAll<HTMLElement>('td.tm-pivot__value')].filter(
+        // The active cell rides along wherever the window is.
+        (cell) => cell.dataset['r'] !== '1' && cell.dataset['c'] !== '1',
+      );
+      const span = (indexes: number[]): number[] => [Math.min(...indexes), Math.max(...indexes)];
+      return {
+        rows: span(cells.map((cell) => Number(cell.dataset['r']))),
+        columns: span(cells.map((cell) => Number(cell.dataset['c']))),
+      };
+    }
+
+    it('renders a scroll in its own frame from the rows and columns it has, and the overscan after it', async () => {
+      const { fixture, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(1000, 'Row'), columns: flat(300, 'Column'), columnLevelLabels: [] })
+            .model,
+        ),
+      );
+      scrollTo(scroller, { top: 500 * 30, left: 100 * 112 });
+      await settle(fixture);
+      const stood = valueSpan(element);
+      const cells = new Set(element.querySelectorAll('td.tm-pivot__value'));
+      for (const { by, axis } of [
+        { by: { top: 510 * 30 }, axis: 'rows' },
+        { by: { left: 107 * 112 }, axis: 'columns' },
+      ] as const) {
+        const moved = axis === 'rows' ? 10 : 7;
+        const other = axis === 'rows' ? 'columns' : 'rows';
+        const before = valueSpan(element);
+        scrollTo(scroller, by);
+        fixture.detectChanges();
+        // The frame moves the window by the overscan less than the scroll did (and the part
+        // item it always has room for), so it covers what shows and nothing past it.
+        const frame = valueSpan(element);
+        const shift = frame[axis][0] - before[axis][0];
+        expect(shift).toBeGreaterThanOrEqual(moved - 5);
+        expect(shift).toBeLessThanOrEqual(moved - 4);
+        expect(frame[axis][1] - before[axis][1]).toBe(shift);
+        expect(frame[other]).toEqual(before[other]);
+        // The next task brings the overscan in, on the elements there are.
+        await fixture.whenStable();
+        const after = valueSpan(element);
+        expect(after[axis]).toEqual(before[axis].map((index) => index + moved));
+        expect([...element.querySelectorAll('td.tm-pivot__value')].every((cell) => cells.has(cell))).toBe(true);
+        expectTrue(element);
+      }
+      expect(valueSpan(element)).toEqual({
+        rows: stood.rows.map((row) => row + 10),
+        columns: stood.columns.map((column) => column + 7),
+      });
+    });
+
+    it('renders the whole window in the frame of a jump that keeps none of it', async () => {
+      const { fixture, element, scroller } = await setup((h) =>
+        h.model.set(
+          cube({ rows: flat(1000, 'Row'), columns: flat(300, 'Column'), columnLevelLabels: [] })
+            .model,
+        ),
+      );
+      scrollTo(scroller, { top: 700 * 30, left: 200 * 112 });
+      fixture.detectChanges();
+      const frame = valueSpan(element);
+      expect(frame.rows[0]).toBeLessThanOrEqual(700 - 3);
+      await settle(fixture);
+      expect(valueSpan(element)).toEqual(frame);
     });
 
     /** Renders a tall, wide cube scrolled to row 500, with focus on the value cell at row 505, column 4. */

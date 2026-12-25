@@ -20,10 +20,10 @@ import {
   inject,
   Injector,
   input,
-  isDevMode,
   linkedSignal,
   model,
   output,
+  PendingTasks,
   signal,
   untracked,
   viewChild,
@@ -33,7 +33,7 @@ import ChevronDown from 'lucide/dist/esm/icons/chevron-down.mjs';
 import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
 
 import { TM_FORM_FIELD_DEFAULTS, TM_UI_TRANSLATE, ɵtmRegisterUiStrings, type TmControlSize } from '@tellma/core-ui';
-import { tmComputeAxisWindow, ɵtmAssignSlots } from '@tellma/core-ui/grid-engine';
+import { ɵtmAssignSlots } from '@tellma/core-ui/grid-engine';
 import { TmIcon } from '@tellma/core-ui/icon';
 import { tmIsApplePlatform, tmKeysMatch } from '@tellma/core-ui/keys';
 import { ɵTmTooltipController } from '@tellma/core-ui/tooltip';
@@ -72,7 +72,7 @@ import {
   ɵtmPivotHeaderPieces,
   ɵtmPivotSegmentKeys,
   ɵtmPivotSegments,
-  ɵtmPivotSpan,
+  ɵtmPivotWindow,
   type ɵTmPivotSegment,
 } from './internal/pivot-window';
 import { TM_PIVOT_STRINGS_EN } from './tm-pivot-strings';
@@ -82,6 +82,14 @@ import type {
   TmPivotModel,
   TmPivotWidths,
 } from './tm-pivot-types';
+
+/**
+ * Angular's development-mode flag. A production build defines it `false`,
+ * which drops the check it guards with its text (`isDevMode()`, a call
+ * into @angular/core, cannot be folded away). Read through `typeof`, so
+ * code running where nothing defines it never throws.
+ */
+declare const ngDevMode: unknown;
 
 /** Data columns past which the columns window as the rows do. */
 const COLUMN_WINDOW_THRESHOLD = 40;
@@ -634,6 +642,8 @@ export class TmPivot {
   private readonly changeDetector = inject(ChangeDetectorRef);
   /** The library's strings in the active language. */
   private readonly translate = inject(TM_UI_TRANSLATE);
+  /** Keeps the application unstable until the overscan a scroll left out renders. */
+  private readonly pendingTasks = inject(PendingTasks);
   /** Speaks toggles and refusals politely. */
   private readonly announcer = inject(LiveAnnouncer);
   /** Registers a refused cell's description. */
@@ -669,6 +679,14 @@ export class TmPivot {
   private readonly viewport = signal({ width: 0, height: 0, available: 0 });
   /** The scroller's offsets; `left` is the logical inline offset, never negative. */
   private readonly scroll = signal({ top: 0, left: 0 });
+  /**
+   * The offsets a scroll started from, for the rest of the task it arrived
+   * in: that scroll's frame renders from the rows and columns it already
+   * has, and the overscan follows in the next task.
+   */
+  private readonly sliceFrom = signal<{ readonly top: number; readonly left: number } | undefined>(
+    undefined,
+  );
   /** The row height in force, from the density's row-height token. */
   private readonly rowHeight = signal(DEFAULT_ROW_HEIGHT);
   /**
@@ -844,24 +862,22 @@ export class TmPivot {
    * The body rows the viewport shows, with overscan, as a window of a fixed
    * length: as many rows as the viewport can show, one more for the part
    * rows at its edges, and the overscan each side, whatever the offset's
-   * alignment. So a scroll re-binds row elements and never creates one.
+   * alignment. So a scroll re-binds row elements and never creates one, and
+   * its own frame re-binds only the rows it brings into view.
    */
   private readonly rowWindow = computed(
     () => {
       const height = this.rowHeight();
       const viewportSize = Math.max(0, this.viewport().height - this.columns().headerRows * height);
-      const count = this.rows().length;
-      const window = tmComputeAxisWindow({
-        scrollOffset: this.scroll().top,
-        viewportSize,
-        itemSize: height,
-        itemCount: count,
-        overscan: OVERSCAN_ROWS,
-      });
-      return ɵtmPivotSpan(
-        window.start,
-        Math.ceil(viewportSize / height) + 1 + 2 * OVERSCAN_ROWS,
-        count,
+      return ɵtmPivotWindow(
+        {
+          scrollOffset: this.scroll().top,
+          viewportSize,
+          itemSize: height,
+          itemCount: this.rows().length,
+          overscan: OVERSCAN_ROWS,
+        },
+        this.sliceFrom()?.top,
       );
     },
     { equal: sameSpan },
@@ -872,7 +888,8 @@ export class TmPivot {
    * a window over data columns. Past the threshold it windows whole column
    * groups, as many as the room beside the sticky block can show, one more
    * for the part groups at its edges, and the overscan each side, so a
-   * sideways scroll re-binds cell elements and never creates one.
+   * sideways scroll re-binds cell elements and never creates one. Its own
+   * frame re-binds only the groups it brings into view, as with the rows.
    */
   private readonly columnWindow = computed(
     () => {
@@ -885,22 +902,20 @@ export class TmPivot {
       const measures = columns.measureCount;
       const width = Math.max(1, plan.slotWidth);
       const overscan = Math.max(1, Math.ceil(OVERSCAN_COLUMNS / measures));
-      const left = this.scroll().left;
-      const from = Math.max(0, left + plan.stickyWidth - plan.corner);
-      const to = left + this.viewport().width - plan.corner;
-      const groups = tmComputeAxisWindow({
-        scrollOffset: from,
-        viewportSize: Math.max(0, to - from),
-        itemSize: width,
-        itemCount: columns.slots.length,
-        overscan,
-      });
-      // The room beside the sticky block, the most the data ever shows.
-      const room = Math.max(0, this.viewport().width - plan.stickyWidth);
-      const span = ɵtmPivotSpan(
-        groups.start,
-        Math.ceil(room / width) + 1 + 2 * overscan,
-        columns.slots.length,
+      /** Where the data under the sticky block's end begins, at an inline offset. */
+      const dataFrom = (offset: number): number =>
+        Math.max(0, offset + plan.stickyWidth - plan.corner);
+      const slice = this.sliceFrom();
+      const span = ɵtmPivotWindow(
+        {
+          scrollOffset: dataFrom(this.scroll().left),
+          // The room beside the sticky block, the most the data ever shows.
+          viewportSize: Math.max(0, this.viewport().width - plan.stickyWidth),
+          itemSize: width,
+          itemCount: columns.slots.length,
+          overscan,
+        },
+        slice && dataFrom(slice.left),
       );
       return { start: span.start * measures, end: span.end * measures };
     },
@@ -1214,18 +1229,20 @@ export class TmPivot {
     ɵtmRegisterUiStrings('pivot', TM_PIVOT_STRINGS_EN);
 
     // Section: development-mode shape checks, once per model.
-    effect(() => {
-      const problems = [
-        ...this.rowAxis().problems.map((problem) => `rows: ${problem}`),
-        ...this.columnAxis().problems.map((problem) => `columns: ${problem}`),
-      ];
-      if (this.model().measures.length === 0) {
-        problems.push('the model has no measures');
-      }
-      if (isDevMode() && problems.length > 0) {
-        untracked(() => console.error(`tm-pivot: the model is malformed — ${problems.join('; ')}.`));
-      }
-    });
+    if (typeof ngDevMode !== 'undefined' && ngDevMode) {
+      effect(() => {
+        const problems = [
+          ...this.rowAxis().problems.map((problem) => `rows: ${problem}`),
+          ...this.columnAxis().problems.map((problem) => `columns: ${problem}`),
+        ];
+        if (this.model().measures.length === 0) {
+          problems.push('the model has no measures');
+        }
+        if (problems.length > 0) {
+          untracked(() => console.error(`tm-pivot: the model is malformed — ${problems.join('; ')}.`));
+        }
+      });
+    }
 
     // Section: the row height from the token, re-read when the density changes.
     afterRenderEffect(() => {
@@ -1354,13 +1371,26 @@ export class TmPivot {
 
   // ---- events ----
 
-  /** Records the scroll offsets the windows follow. */
+  /**
+   * Records the scroll offsets the windows follow. The first scroll of a
+   * task also marks where it started from, until the next task: the frame
+   * re-binds what the scroll brought into view, and the overscan renders
+   * after it, so a jump splits into two shorter tasks.
+   */
   protected onScroll(): void {
     const scroller = this.scroller().nativeElement;
     const top = scroller.scrollTop;
     const left = Math.abs(scroller.scrollLeft);
     const current = this.scroll();
     if (current.top !== top || current.left !== left) {
+      if (this.sliceFrom() === undefined) {
+        this.sliceFrom.set(current);
+        const done = this.pendingTasks.add();
+        setTimeout(() => {
+          this.sliceFrom.set(undefined);
+          done();
+        });
+      }
       this.scroll.set({ top, left });
     }
   }

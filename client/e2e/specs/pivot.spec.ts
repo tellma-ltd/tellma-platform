@@ -14,8 +14,8 @@ import { storyUrl } from '../support/story-map';
  * Browser battery for tm-pivot: the axe floor in both themes and
  * directions; the five looks and their rules as computed in light, dark
  * and right-to-left; the keyboard, activation and the refusal; the real
- * clipboard; the sticky set at host widths; and the large cube's text
- * calls, which only rendered cells make.
+ * clipboard; the sticky set at host widths; the focused cell under forced
+ * colors; and the large cube's text calls, which only rendered cells make.
  */
 
 /** The styles story's pivot. */
@@ -171,6 +171,41 @@ test.describe('the looks', () => {
     await valueCell(page, 'Olaya', 0).hover();
     expect(await lookOf(valueCell(page, 'Olaya', 0))).not.toMatchObject({ color: link });
     expect(await lookOf(valueCell(page, 'Olaya', 0))).toMatchObject({ background: card });
+  });
+});
+
+test.describe('forced colors', () => {
+  test('only the focused cell has the outline that stands in for the focus ring', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await open(page, 'pivot');
+    const outline = (cell: Locator) =>
+      cell.evaluate((element) => {
+        const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(element);
+        return { outlineStyle, outlineWidth, outlineColor };
+      });
+    const highlight = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'Highlight';
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    });
+    const cells = pivot(page).locator('.tm-pivot__cell');
+    await rowHeader(page, 'Riyadh').click();
+    await page.keyboard.press('ArrowDown');
+    const focused = pivot(page).locator('.tm-pivot__cell:focus-visible');
+    await expect(focused).toHaveCount(1);
+    expect(await outline(focused)).toEqual({
+      outlineStyle: 'solid',
+      outlineWidth: '2px',
+      outlineColor: highlight,
+    });
+    // Forced colors repaint a transparent outline too, so no other cell has one.
+    const outlined = await cells.evaluateAll(
+      (all) => all.filter((cell) => getComputedStyle(cell).outlineStyle !== 'none').length,
+    );
+    expect(outlined).toBe(1);
   });
 });
 
@@ -365,7 +400,8 @@ test.describe('the large cube', () => {
   // so a run that passes still says how close it came.
   //
   // A wheel step's frame is the pivot re-binding the row and cell elements of the rows and
-  // columns it brings in (it creates none), then the style, layout and paint of what they show.
+  // columns it brings into view (it creates none), then the style, layout and paint of what they
+  // show; the overscan follows in a task of its own.
   // A plain cell is neither positioned nor a scroll container, so those cells bring no layers of
   // their own to that work.
   //

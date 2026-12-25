@@ -1005,6 +1005,68 @@ describe('tm-tiles', () => {
       expect([...images().keys()].every((tile) => before.has(tile))).toBe(true);
     });
 
+    it('creates no image in the frame of a scroll, and every one in the next task', async () => {
+      const { fixture, host, element, scroller } = await setup((h) => {
+        h.rows.set(products(10_000));
+        h.photos.set(true);
+      });
+      /** Waits out the scroll settle, so held images load. */
+      const settle = async (): Promise<void> => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        await fixture.whenStable();
+      };
+      /** Each rendered tile's image element and the row it is for. */
+      const images = (): Map<Element, { readonly image: Element | null; readonly id: number }> =>
+        new Map(
+          renderedTiles(element).map((tile) => [
+            tile,
+            {
+              image: tile.querySelector('tm-image'),
+              id: host.rows()[Number(tile.dataset['index'])].id,
+            },
+          ]),
+        );
+      /** A scroll to a line, and the frame that renders it. */
+      const scrollFrame = (line: number): void => {
+        scroller.scrollTop = line * 70;
+        scroller.dispatchEvent(new Event('scroll'));
+        fixture.detectChanges();
+      };
+      // Every line from 0 to 18 shows its photos once scrolling settles.
+      await scrollTo(fixture, scroller, 3 * 70);
+      await settle();
+      await scrollTo(fixture, scroller, 9 * 70);
+      await settle();
+
+      // Back up, over rows whose photos showed before.
+      const before = images();
+      scrollFrame(3);
+      expect(lineIndexes(element)).toEqual(range(3, 13));
+      let rebound = 0;
+      for (const [tile, { image, id }] of images()) {
+        const earlier = before.get(tile)!;
+        // A tile still on its row keeps its photo; the others show the placeholder.
+        expect(image).toBe(earlier.id === id ? earlier.image : null);
+        expect(tile.querySelector('.tm-tiles__image > .tm-tiles__placeholder') === null).toBe(
+          earlier.id === id,
+        );
+        rebound += earlier.id === id ? 0 : 1;
+      }
+      expect(rebound).toBeGreaterThan(0);
+
+      // A second scroll within the same line before the overscan rendered: its
+      // frame brings the overscan's lines in, again without their photos.
+      await new Promise((resolve) => setTimeout(resolve));
+      scrollFrame(3);
+      expect(lineIndexes(element)).toEqual(range(0, 13));
+      expect([...images().values()].some(({ image }) => image === null)).toBe(true);
+
+      // The next task creates them, on the same lines and before scrolling settles.
+      await fixture.whenStable();
+      expect(lineIndexes(element)).toEqual(range(0, 13));
+      expect([...images().values()].every(({ image }) => image !== null)).toBe(true);
+    });
+
     it('never re-binds a custom body to another row', async () => {
       const { fixture, element, scroller } = await setup((h) => {
         h.rows.set(products(10_000));

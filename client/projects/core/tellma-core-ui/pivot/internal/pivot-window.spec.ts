@@ -11,6 +11,7 @@ import {
   ɵtmPivotSegmentKeys,
   ɵtmPivotSegments,
   ɵtmPivotSpan,
+  ɵtmPivotWindow,
 } from './pivot-window';
 
 /** A segment list as a compact string: `3` for an item, `[3,7)` for a gap. */
@@ -92,6 +93,49 @@ describe('ɵtmPivotSegmentKeys', () => {
       'gm',
       'r109',
     ]);
+  });
+});
+
+describe('ɵtmPivotWindow', () => {
+  /**
+   * The window over 300 items of 10 px at an offset, ten of them in view: its 19 items hold those,
+   * a part item and four more each side.
+   */
+  const start = (scrollOffset: number, from?: number): number => {
+    const axis = { scrollOffset, viewportSize: 100, itemSize: 10, itemCount: 300, overscan: 4 };
+    const window = ɵtmPivotWindow(axis, from);
+    expect(window.end - window.start).toBe(19);
+    return window.start;
+  };
+
+  it('has the overscan on both sides at rest, as far as the axis goes', () => {
+    expect(start(500)).toBe(46);
+    expect(start(20)).toBe(0);
+    expect(start(2900)).toBe(281);
+  });
+
+  it('moves in a scroll’s own frame only as far as the visible items need', () => {
+    // It stood at 46–64. Items 58–67 show: three more after it than it had.
+    expect(start(580, 500)).toBe(49);
+    // Items 42–51 show: four more before it.
+    expect(start(420, 500)).toBe(42);
+    // A part item shows at each edge: 57 and 67.
+    expect(start(575, 500)).toBe(49);
+  });
+
+  it('stays where it stood while it covers the visible items', () => {
+    expect(start(530, 500)).toBe(46);
+    expect(start(470, 500)).toBe(46);
+    expect(start(0, 20)).toBe(0);
+    expect(start(50, 0)).toBe(0);
+    expect(start(2850, 2900)).toBe(281);
+  });
+
+  it('takes the whole window at once when a jump keeps none of it', () => {
+    expect(start(2000, 500)).toBe(196);
+    expect(start(0, 500)).toBe(0);
+    // One item short of that, it still moves only as far as it must.
+    expect(start(680, 500)).toBe(59);
   });
 });
 
