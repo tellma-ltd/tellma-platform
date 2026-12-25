@@ -153,7 +153,10 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-FB72 | pc-1 | pc/PC-FB72 | landed | PC-F402 to PC-F404 (#30, #32, #45); from 195afa10 (platform-core); dispatched 14:39 on 2026-12-24; D-613; landed on 2026-12-24 (15d381fd, CI 51719579420) | | 2026-12-24 |
 | PC-FB73 | pc-f6 | pc/PC-FB73 | landed | PC-F405, PC-F406 (#149); from 195afa10 (platform-core); by the coordinator; D-614. CI 51687646347 green (c59c206f); landed on 2026-12-24 (15d381fd, CI 51719579420) | | 2026-12-24 |
 | PC-FB74 | pc-f5 | pc/PC-FB74 | landed | PC-F407, PC-F408 (#150); from 195afa10 (platform-core); by the coordinator, since all four agents are busy; D-614; landed on 2026-12-24 (15d381fd, CI 51719579420) | | 2026-12-24 |
-| PC-FB75 | pc-f5 | pc/PC-FB75 | integrating | PC-F409; from 15d381fd; by the coordinator; D-617 | | 2026-12-24 |
+| PC-FB75 | pc-f5 | pc/PC-FB75 | landed | PC-F409; from 15d381fd; by the coordinator; D-617; landed on 2026-12-24 (e53303ad, CI 51723188601) | | 2026-12-24 |
+| PC-FB76 | pc-1 | pc/PC-FB76 | implementing | PC-F410 (#159); from b95e54ca; dispatched 20:22; D-618 | | 2026-12-24 |
+| PC-FB77 | pc-3 | pc/PC-FB77 | implementing | PC-F411 (#160); from b95e54ca; dispatched 20:22; D-618 | | 2026-12-24 |
+| PC-FB78 | pc-4 | pc/PC-FB78 | implementing | PC-F412 (#161); from b95e54ca; dispatched 20:22; D-618 | | 2026-12-24 |
 | PC-FB51 | pc-3 | pc/PC-FB51 | landed | PC-F319 and PC-F320 (#121, #65); from c2804a81 (PC-FB50), dispatched 19:05; impl 3c289b7f; Review 1 on fable, as PROCESS §3 has for the security-bound identity checkpoints: 0/1/3, all fixed in 9f7e6d41, read by the orchestrator; pushed at 04:25 on 2026-12-23 as 3fd04404 with PC-FB50, PC-FB52, PC-FB53 and PC-FB55 (D-605), CI 51331440246 red (D-606); fixed and pushed at 06:20 as 027dc589, CI 51354248512; landed on 2026-12-23 | | 2026-12-22 |
 | PC-F329 | pc-2 | pc/PC-F329 | landed | 6c612ed0 (with PC-F330; #147 closed; by the orchestrator, R1 0/2/3 all fixed, the later reads 0/0/0 and 0/0/1); CI 51135596159 green, 10:52 on 2026-12-22 | | 2026-12-22 |
 | PC-F126 | Expression editor in WebKit: when a drop runs into a name, the editor re-spaces it with execCommand('insertText'), and the first undo then leaves mangled text ('Codet' and '= 1' instead of 'CodeCreditLimit' and '= 1'), 3 of 3 runs in Playwright's Windows WebKit; Chromium and Firefox give the two exact undo steps. Root-cause it (D-011) and give WebKit the same two undo steps; then un-fixme the WebKit case of the Acme drag test. Check Linux WebKit (nightly) too | done (PC-FB13: impl 3945c3d6, fix1 f7431c89, landed fe080e0d; CI 49838833324 green; D-534; one undo step in all engines; Linux WebKit skipped) | | | from PC-168 fix1 |
@@ -570,7 +573,10 @@ Cost units are price-weighted (tools/usage_window.py). ρ = weekly points per M 
 | PC-F406 | GitHub #149 | done (PC-FB73; 15d381fd; CI 51719579420 green) |  |  | A job whose write may have committed is not retried |
 | PC-F407 | GitHub #150 | done (PC-FB74; 15d381fd; CI 51719579420 green) |  |  | A fill from a refused or pending cell is refused |
 | PC-F408 | GitHub #150 | done (PC-FB74; 15d381fd; CI 51719579420 green) |  |  | The details footer hides who changed the record from who may not read users |
-| PC-F409 | PC-FB70's lint:test run | in batch PC-FB75 (D-617) |  |  | The icon test walks temporary folders that other tests delete |
+| PC-F409 | PC-FB70's lint:test run | done (PC-FB75; e53303ad; CI 51723188601 green) |  |  | The icon test walks temporary folders that other tests delete |
+| PC-F410 | GitHub #159 | in batch PC-FB76 (D-618) |  |  | A second tab misses the first toast when the device's clock runs ahead |
+| PC-F411 | GitHub #160 | in batch PC-FB77 (D-618) |  |  | The details read answers the footer's names under the caller's filter |
+| PC-F412 | GitHub #161 | in batch PC-FB78 (D-618) |  |  | The first read of a share's audience is slow |
 
 ## Batch reviews (one per phase)
 
