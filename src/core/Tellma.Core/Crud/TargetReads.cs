@@ -178,10 +178,10 @@ namespace Tellma.Core.Crud
             }
         }
 
-        // Spec 0015 §8: a name is display data a conflict may leave out, so a caller who may not read
-        // users is answered without it rather than refused or asked to step up; the id stays. The read
-        // must be unrestricted: whether a filter admits the modifier's own row is a query the conflict
-        // does not make, and every member reads their own row with no permission at all (spec 0018
+        // Spec 0015 §5.3 and §8: a name is display data a conflict or a record's audit columns may leave
+        // out, so a caller who may not read users is answered without it rather than refused or asked to
+        // step up; the id stays. The read must be unrestricted: whether a filter admits the modifier's
+        // own row is a query neither makes, and every member reads their own row with no permission at all (spec 0018
         // §3.2), which says nothing of anybody else's name.
         /// <summary>
         ///     The modifiers a conflict may name to the caller: everyone to a caller who may read every
@@ -199,11 +199,28 @@ namespace Tellma.Core.Crud
             }
 
             // --- The grant, from the set the scope holds: the batch that found the conflict validated it ---
-            if (evaluator.HeldAccess() is not UserAccess access)
-            {
-                return default;
-            }
+            return evaluator.HeldAccess() is UserAccess access ? ModifiersToName(context, access) : default;
+        }
 
+        /// <summary>
+        ///     The creators and modifiers a read under a connected user may name: the same users a
+        ///     conflict may.
+        /// </summary>
+        /// <param name="user">The connected user.</param>
+        /// <returns>The users.</returns>
+        public NamedModifiers ModifiersToName(ConnectedUser user)
+        {
+            ArgumentNullException.ThrowIfNull(user);
+            RequestContext context = accessor.Current;
+            return context.IsSystem ? NamedModifiers.All : ModifiersToName(context, user.Access);
+        }
+
+        /// <summary>The rule of both: everyone under an unrestricted read of users whose bar the session meets, else the caller alone.</summary>
+        /// <param name="context">The scope's request context, which is not the platform's own.</param>
+        /// <param name="access">The caller's set.</param>
+        /// <returns>The users.</returns>
+        private NamedModifiers ModifiersToName(RequestContext context, UserAccess access)
+        {
             DateTimeOffset now = time.GetUtcNow();
             return securables.Find(CoreResources.User, AccessActions.Read) is SecurableDescriptor read
                 && evaluator.DecideFrom(access, read, now).Outcome == AccessOutcome.Unrestricted

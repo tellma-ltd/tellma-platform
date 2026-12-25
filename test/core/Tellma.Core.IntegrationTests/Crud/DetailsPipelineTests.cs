@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 using Microsoft.Extensions.DependencyInjection;
+using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Caching;
@@ -118,6 +119,41 @@ namespace Tellma.Core.IntegrationTests.Crud
             RelatedEntitySet nodes = Assert.Single(node.Related!.Sets.Values, static set => set.EntityType == typeof(Node));
             Assert.Equal([2, 5], nodes.Entities.Cast<Node>().Select(static related => related.Id).Order());
             Assert.Equal(["N11", "N12"], nodes.Entities.Cast<Node>().Select(static related => related.Code).Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task Who_created_and_last_modified_a_row_is_named_to_a_caller_who_may_read_every_user_and_to_that_user_alone()
+        {
+            (string Resource, string Action, string? Filter) widgets = (Widgets, AccessActions.Read, null);
+            (int ownId, string own) = await fixture.SeedCallerAsync(widgets);
+            (_, string filtered) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, "Id > 0"));
+            (_, string reader) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, null));
+
+            // --- A widget the first caller changed last and the system user created ---
+            const int id = 77;
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA,
+                [
+                    DataQueryDatabase.Stamped("fixture.Widgets", "[Id], [Code], [Kind], [Name1], [Subject], [Price]", $"({id}, 'W77', 'Plain', N'Own', N's77', 1)"),
+                    string.Create(CultureInfo.InvariantCulture, $"UPDATE [fixture].[Widgets] SET [ModifiedById] = {ownId} WHERE [Id] = {id};"),
+                ]);
+
+            // --- Unrestricted: both. Filtered, or not at all: none but the caller's own. The ids stay for everyone ---
+            Assert.Equal([WellKnownIds.SystemUserId, ownId], await NamedAsync(reader));
+            Assert.Equal([], await NamedAsync(filtered));
+            Assert.Equal([ownId], await NamedAsync(own));
+
+            // The users the details read names, by id, once each has a name.
+            async Task<IEnumerable<int>> NamedAsync(string subject)
+            {
+                await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
+                EntitiesResult<Widget> read = await WidgetService(scope).GetByIdAsync(id, new DetailsRequest(), Token);
+                Widget widget = Assert.Single(read.Entities);
+                Assert.Equal((WellKnownIds.SystemUserId, ownId), (widget.CreatedById, widget.ModifiedById));
+                User[] users = [.. read.Related!.Sets.Values.Where(static set => typeof(User).IsAssignableFrom(set.EntityType)).SelectMany(static set => set.Entities).Cast<User>()];
+                Assert.All(users, static user => Assert.False(string.IsNullOrEmpty(user.Name1)));
+                return users.Select(static user => user.Id).Order();
+            }
         }
 
         // --- The rows of a tree by parent ---

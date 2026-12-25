@@ -779,6 +779,12 @@ one — the async pipeline of §9.4; (4) only definitive failures — parse erro
 a resolver `notFound`/`ambiguous` — become invalid inputs (§10). So `parse` is the cheap
 synchronous path and the resolver is the server-backed fallback; a column may carry both.
 
+**Fill down.** `Mod+D` copies the active range's top row into the rows below it, and for a single cell the
+cell above, as one undo op; readonly cells and the placeholder row are skipped. A cell to copy whose text
+was refused (§10) or is still being looked up (§9.4) has no value yet, and copying that would clear the
+cells below. Such a fill is refused whole: nothing is written, that cell becomes the active one, and the
+reason is announced and shown in the status bar.
+
 ### 9.4 Async label→value resolution (entity/enum paste)
 
 Pasting foreign text into an entity column means mapping labels ("Adam Brown") back to ids —

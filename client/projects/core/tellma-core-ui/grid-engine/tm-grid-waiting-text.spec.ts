@@ -6,6 +6,7 @@
 import { TM_PARSE_ERROR } from '@tellma/core-ui/contracts';
 
 import type { TmGridResolutionRequest } from './tm-grid-clipboard';
+import type { TmRowCol } from './tm-grid-types';
 import { makeEngine, type TestHarness } from './tm-grid-testing.util';
 
 // A cell whose text is still being looked up holds the column's cleared value
@@ -69,6 +70,25 @@ describe('a text still being looked up', () => {
       // The source has its value; the copy still waits for its own.
       expect(h.engine.annotations.pendingLabel(2, 'r')).toBe('Zed');
       answer(h, pasted.resolutions[0]!, 'Z-ID');
+      expect(h.rows().map((row) => row['r'])).toEqual(['Z-ID', 'Z-ID']);
+    });
+  });
+
+  describe('filled down', () => {
+    it('fills nothing until the text has its value, then fills that', () => {
+      const h = setup();
+      const request = type(h, 'Zed');
+      const fill = (): TmRowCol | null => {
+        h.engine.clickCell({ row: 0, col: 0 });
+        h.engine.selection.extendActiveTo({ row: 1, col: 0 });
+        return h.engine.clipboard.fillDown();
+      };
+      expect(fill()).toEqual({ row: 0, col: 0 });
+      expect(h.rows()[1]!['r']).toBe('B');
+      expect(h.engine.annotations.pendingLabel(1, 'r')).toBe('Zed');
+
+      answer(h, request, 'Z-ID');
+      expect(fill()).toBeNull();
       expect(h.rows().map((row) => row['r'])).toEqual(['Z-ID', 'Z-ID']);
     });
   });

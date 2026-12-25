@@ -5,11 +5,11 @@
 
 namespace Tellma.Core.Crud
 {
-    /// <summary>The users a conflict may name as the last modifier of a row; the default names nobody.</summary>
+    /// <summary>The users an answer may name as the creator or the last modifier of a row; the default names nobody.</summary>
     internal readonly record struct NamedModifiers
     {
         /// <summary>Whether every user may be named.</summary>
-        private bool Everyone { get; init; }
+        public bool Everyone { get; private init; }
 
         /// <summary>The one user who may be named; null for nobody when not everyone may.</summary>
         private int? UserId { get; init; }

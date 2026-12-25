@@ -1665,7 +1665,11 @@ composes one guarded round trip:
    `MaxExpandDepth` navigations), restricted to the captured ids. What a collection's rows point at
    is read by one grouped read per collection level and leading navigation, keyed back to the
    visible ids, so each target is read once however many rows point at it, and merged into the
-   related entities, each entity once (`DetailsProjections`, cached per stack and schema).
+   related entities, each entity once (`DetailsProjections`, cached per stack and schema). The users
+   who created and last modified a row are named by the rule a save conflict names them by
+   (`TargetReads.ModifiersToName`): to a caller who may read every user, and to that user. Anyone
+   else gets their ids. An entity whose creator is part of what it says, such as a support request,
+   lists `CreatedBy` in its `[DetailsExpand]`, and then every reader is named them.
 3. **The extras**: the service's `ContributeDetails` when it declares a requested extra, then each
    `IDetailsContributor<T>` given the requested extras it declares. A class that leaves a requested
    extra absent on purpose (its caller may not read what the extra shows) omits it with

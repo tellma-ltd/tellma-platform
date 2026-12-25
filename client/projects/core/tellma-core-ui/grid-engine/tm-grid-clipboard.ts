@@ -542,25 +542,29 @@ export class TmGridClipboard<T = unknown> {
 
   /**
    * Fill down: copies the active range's top row into the rows below it; a
-   * single-cell selection copies the cell above instead. Model values are
-   * copied (never invalid-input raw texts); readonly cells and the
-   * placeholder row are skipped. One undo entry.
+   * single-cell selection copies the cell above instead. Readonly cells and
+   * the placeholder row are skipped. One undo entry. A cell to copy whose text
+   * was refused, or is still being looked up, has no value yet, and copying
+   * that would clear the cells below: nothing is filled then.
+   *
+   * @returns The cell that held the fill back; null when none did.
    */
-  fillDown(): void {
+  fillDown(): TmRowCol | null {
     if (!untracked(() => this.options.editable())) {
-      return;
+      return null;
     }
     const model = this.options.model;
     const rect = this.options.selection.activeRect();
     if (rect === null) {
-      return;
+      return null;
     }
     const single = rect.top === rect.bottom && rect.left === rect.right;
     const sourceRow = single ? rect.top - 1 : rect.top;
-    const firstTarget = single ? rect.top : rect.top + 1;
-    if (sourceRow < 0 || model.isPlaceholder(sourceRow) || model.rowAt(sourceRow) === null) {
-      return;
+    const source = model.rowAt(sourceRow);
+    if (source === null) {
+      return null;
     }
+    const { annotations } = this.options;
     const writes: TmGridCellWrite[] = [];
     for (let col = rect.left; col <= rect.right; col++) {
       const column = model.columnAt(col);
@@ -568,13 +572,17 @@ export class TmGridClipboard<T = unknown> {
         continue;
       }
       const value = model.cellValue({ row: sourceRow, col });
-      for (let row = firstTarget; row <= rect.bottom; row++) {
-        if (model.isPlaceholder(row) || !model.isCellEditable({ row, col })) {
+      for (let row = sourceRow + 1; row <= rect.bottom; row++) {
+        const view = model.rowAt(row);
+        if (view === null || !model.isCellEditable({ row, col })) {
           continue;
         }
-        const view = model.rowAt(row);
-        if (view === null) {
-          continue;
+        // Asked only once a cell would be written: a source that fills nothing refuses nothing.
+        if (
+          annotations.invalidInput(source.id, column.id) ||
+          annotations.isPending(source.id, column.id)
+        ) {
+          return { row: sourceRow, col };
         }
         writes.push({
           rowId: view.id,
@@ -582,12 +590,13 @@ export class TmGridClipboard<T = unknown> {
           columnKey: column.key,
           before: column.getValue(view.row),
           after: value,
-          invalidBefore: this.options.annotations.invalidInput(view.id, column.id) ?? null,
+          invalidBefore: annotations.invalidInput(view.id, column.id) ?? null,
           invalidAfter: null,
         });
       }
     }
     this.options.history.runCellWrites('fillDown', writes);
+    return null;
   }
 
   /**

@@ -163,6 +163,7 @@ export const TM_UI_STRINGS_EN: {
             readonly selectionAll: "All cells selected";
             readonly copied: "{cells, plural, one {1 cell} other {# cells}} copied";
             readonly copyRefused: "Cannot copy a multi-range selection of this shape";
+            readonly fillRefused: "Cannot fill down from this cell yet";
             readonly copyFailed: "Copy failed — select the cells and copy again";
             readonly cutCancelled: "Cut cancelled";
             readonly marqueeCleared: "Marquee cleared";

@@ -121,10 +121,7 @@ async function sweepIndexedDb(deletes: TmSweepPredicate): Promise<void> {
           // queued in the browser and completes once the blocker closes.
           new Promise<void>((resolve) => {
             const request = indexedDB.deleteDatabase(name);
-            const settle = (): void => resolve();
-            request.onsuccess = settle;
-            request.onerror = settle;
-            request.onblocked = settle;
+            request.onsuccess = request.onerror = request.onblocked = () => resolve();
           }),
       ),
   );

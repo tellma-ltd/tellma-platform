@@ -71,23 +71,59 @@ describe('TmGridClipboard fillDown', () => {
     expect(h.rows()[1]['a']).toBe('a1');
   });
 
-  it('copies the cleared model value of an invalid-input source, never its raw text', () => {
+  describe('from a cell whose text was refused', () => {
+    /** A grid of four rows whose cell (0, b) holds a refused text, over an undo stack with that one edit. */
+    function refused(opts?: Parameters<typeof makeEngine>[1]): ReturnType<typeof makeEngine> {
+      const h = makeEngine(makeRows(4), opts);
+      h.engine.clickCell({ row: 0, col: 1 });
+      h.engine.edit.openEdit({ row: 0, col: 1 }, 'edit');
+      h.engine.edit.commitText('BAD');
+      expect(h.engine.annotations.invalidInput(1, 'b')).toBeDefined();
+      return h;
+    }
+
+    it('fills nothing, in any column, and answers with that cell', () => {
+      const h = refused();
+      const before = structuredClone(h.rows());
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.selection.extendActiveTo({ row: 2, col: 2 });
+
+      expect(h.engine.clipboard.fillDown()).toEqual({ row: 0, col: 1 });
+      expect(h.rows()).toEqual(before);
+      expect(h.engine.annotations.invalidInput(1, 'b')).toMatchObject({ rawText: 'BAD' });
+
+      // The only undo step is the refused edit's own.
+      expect(h.engine.history.undo()).toBe(true);
+      expect(h.engine.history.canUndo()).toBe(false);
+    });
+
+    it('is refused for a single cell below it too', () => {
+      const h = refused();
+      h.engine.clickCell({ row: 1, col: 1 });
+
+      expect(h.engine.clipboard.fillDown()).toEqual({ row: 0, col: 1 });
+      expect(h.rows()[1]['b']).toBe('b2');
+    });
+
+    it('still fills the other columns when every cell below it is readonly', () => {
+      const h = refused({
+        columns: [{ key: 'a' }, { key: 'b', cellReadonly: (row) => row.id !== 1 }, { key: 'c' }],
+      });
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.selection.extendActiveTo({ row: 1, col: 1 });
+
+      expect(h.engine.clipboard.fillDown()).toBeNull();
+      expect(h.rows()[1]).toMatchObject({ a: 'a1', b: 'b2' });
+    });
+  });
+
+  it('copies a cell that is truly blank', () => {
     const h = makeEngine(makeRows(2));
     h.engine.clickCell({ row: 0, col: 0 });
-    h.engine.edit.openEdit({ row: 0, col: 0 }, 'edit');
-    h.engine.edit.commitText('BAD');
-    expect(h.engine.annotations.invalidInput(1, 'a')).toBeDefined();
-    h.engine.clickCell({ row: 0, col: 0 });
+    h.engine.clearSelection();
     h.engine.selection.extendActiveTo({ row: 1, col: 0 });
-    h.engine.clipboard.fillDown();
+    expect(h.engine.clipboard.fillDown()).toBeNull();
     expect(h.rows()[1]['a']).toBeNull();
-    expect(h.engine.annotations.invalidInput(2, 'a')).toBeUndefined();
-    expect(h.engine.displayText({ row: 1, col: 0 })).toBe('');
-    // The source keeps its own invalid input.
-    expect(h.engine.annotations.invalidInput(1, 'a')).toMatchObject({
-      rawText: 'BAD',
-      reason: 'parse',
-    });
   });
 
   it('is a no-op on a readonly grid', () => {
