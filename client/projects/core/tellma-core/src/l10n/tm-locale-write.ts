@@ -36,9 +36,10 @@ import { TM_LOCALE_FIELDS } from './tm-locale-resolution';
 // that member is queued or in flight, and after that for as long as the
 // stored value is the one this tab's own writes left. An earlier write that
 // lands therefore never undoes a later change, and a refused or offline
-// later write leaves the latest choice applied. The localization service
-// loads the writer with the first change it saves, so the first frame never
-// carries it.
+// later write leaves the latest choice applied. A choice made before the
+// tenant's stored preferences arrive stands over whatever they bring. The
+// localization service loads the writer with the first change it saves, so
+// the first frame never carries it.
 
 /** A member of the locale write. */
 export type TmLocaleMember = 'language' | 'calendar' | 'timeZone' | 'region' | 'digits';
@@ -56,8 +57,13 @@ export type TmLocaleStored = Readonly<Partial<Record<TmLocaleMember, string>>>;
 interface TmLocaleChoice {
   /** The member's new value; `null` for the tenant's default. */
   readonly value: string | null;
-  /** The stored value the choice stands over. */
-  readonly base: string | undefined;
+  /** The stored value the choice stands over: `undefined` for none, and `null` while the stored members have not arrived. */
+  readonly base: string | null | undefined;
+}
+
+/** Whether a choice whose write has ended still stands, over the member's stored value now. */
+function stands({ base }: TmLocaleChoice, stored: string | undefined): boolean {
+  return base === null || base === stored;
 }
 
 /** A tenant's refused write: the members it carried that no later change replaced, and the refusal. */
@@ -209,9 +215,9 @@ export class TmLocaleWrite {
    *
    * @param tenantId - The tenant whose user row the members change.
    * @param members - The members: a value, or `null` to return one to the tenant's default.
-   * @param stored - The tenant's stored members now, which the choices stand over.
+   * @param stored - The tenant's stored members now, which the choices stand over; `undefined` before they arrive.
    */
-  queue(tenantId: number, members: TmLocaleQueue, stored: TmLocaleStored): void {
+  queue(tenantId: number, members: TmLocaleQueue, stored: TmLocaleStored | undefined): void {
     this.#fireOthers(tenantId);
     this.#forget(tenantId, members);
     const entry = this.#entry(tenantId);
@@ -221,7 +227,7 @@ export class TmLocaleWrite {
     this.#unstall(tenantId);
     const choices: Partial<Record<TmLocaleMember, TmLocaleChoice>> = { ...untracked(this.#choices).get(tenantId) };
     for (const [member, value] of Object.entries(members) as [TmLocaleMember, string | null][]) {
-      choices[member] = { value, base: stored[member] };
+      choices[member] = { value, base: stored ? stored[member] : null };
     }
     this.#choices.update((all) => new Map(all).set(tenantId, choices));
     this.#publish();
@@ -233,22 +239,22 @@ export class TmLocaleWrite {
   /**
    * A tenant's stored members under the latest choices that stand: a
    * choice stands while a write of its member is queued or in flight, and
-   * after that while the stored value is the one it stands over. Reads
-   * signals, so a computed that calls it follows both.
+   * after that while the stored value is the one it stands over, or not
+   * known yet. Reads signals, so a computed that calls it follows both.
    *
    * @param tenantId - The tenant.
-   * @param stored - The tenant's stored members.
+   * @param stored - The tenant's stored members; `undefined` before they arrive.
    * @returns The members in effect; a member returned to the tenant's default is absent.
    */
-  overlay(tenantId: number, stored: TmLocaleStored): TmLocaleStored {
+  overlay(tenantId: number, stored: TmLocaleStored | undefined): TmLocaleStored {
     const choices = this.#choices().get(tenantId);
     if (choices === undefined) {
-      return stored;
+      return stored ?? {};
     }
     const pending = this.#pending().get(tenantId);
     const effective: Partial<Record<TmLocaleMember, string>> = { ...stored };
     for (const [member, choice] of Object.entries(choices) as [TmLocaleMember, TmLocaleChoice][]) {
-      if (pending?.has(member) || choice.base === stored[member]) {
+      if (!stored || pending?.has(member) || stands(choice, stored[member])) {
         if (choice.value === null) {
           delete effective[member];
         } else {
@@ -262,7 +268,8 @@ export class TmLocaleWrite {
   /**
    * Forgets the choices that no longer stand, because the stored value moved
    * from under them through another tab's or device's change, so a later
-   * move back never revives them.
+   * move back never revives them. A choice made before the stored members
+   * arrived stands over these.
    *
    * @param tenantId - The tenant.
    * @param stored - The tenant's stored members.
@@ -273,10 +280,11 @@ export class TmLocaleWrite {
       return;
     }
     const pending = untracked(this.#pending).get(tenantId);
-    const kept = (Object.entries(choices) as [TmLocaleMember, TmLocaleChoice][]).filter(
-      ([member, choice]) => pending?.has(member) || choice.base === stored[member],
-    );
-    if (kept.length === Object.keys(choices).length) {
+    const made = Object.entries(choices) as [TmLocaleMember, TmLocaleChoice][];
+    const kept = made
+      .filter(([member, choice]) => pending?.has(member) || stands(choice, stored[member]))
+      .map(([member, { value, base }]) => [member, { value, base: base === null ? stored[member] : base }]);
+    if (kept.length === made.length && made.every(([, { base }]) => base !== null)) {
       return;
     }
     this.#choices.update((all) => {

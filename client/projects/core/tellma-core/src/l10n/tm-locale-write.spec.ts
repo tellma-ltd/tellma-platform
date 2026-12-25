@@ -410,6 +410,24 @@ describe('TmLocaleWrite', () => {
     expect(effective({ language: 'ar' })).toBe('ar');
   });
 
+  it('keeps a choice made before the stored members arrive, whatever they are and though its write is refused, until they move', async () => {
+    const { write, api } = rig();
+    const held = hold(api);
+    write.queue(17, { language: 'ar' }, undefined);
+    expect(write.overlay(17, undefined)).toEqual({ language: 'ar' });
+    await later();
+    held[0].fail(new TmApiError({ kind: 'validation' }));
+    await settle();
+    expect(write.overlay(17, undefined)).toEqual({ language: 'ar' });
+
+    // The stored members arrive: the choice stands over theirs from now on.
+    expect(write.overlay(17, { language: 'en' })).toEqual({ language: 'ar' });
+    write.release(17, { language: 'en' });
+    expect(write.overlay(17, { language: 'en' })).toEqual({ language: 'ar' });
+    // Another device's change moves the stored value.
+    expect(write.overlay(17, { language: 'fr' })).toEqual({ language: 'fr' });
+  });
+
   it('sends each queue to its own tenant when the page hides, and then shows nothing saving', async () => {
     const { write, api } = rig();
     write.queue(18, { language: 'ar' }, {});

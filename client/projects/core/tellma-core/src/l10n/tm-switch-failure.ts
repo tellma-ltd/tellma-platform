@@ -79,15 +79,14 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
     // --- Nobody picked it: one reload at most, and never a word ---
     const mark = tmReadRecoveryMark(host.sessionStorage);
     if (lost && !(mark && tmReloadedBy(mark))) {
-      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && !l10n.ɵpick()?.wanted() });
+      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && !l10n.ɵopen().some((pick) => pick.wanted()) });
     }
     return;
   }
   const { change } = cause;
 
   // --- The first press: the update check, then the recovery reload where the rules allow it ---
-  const again = change === retried;
-  const outdated = lost && !again && (await tmChunkFailure(injector, error, 'lazy', cause)) === 'client-outdated';
+  const outdated = lost && change !== retried && (await tmChunkFailure(injector, error, 'lazy', cause)) === 'client-outdated';
   const updates = outdated && (await injector.get(TM_UPDATES_LOAD)());
   // The user may have picked something else, or left the tenant, while the check ran.
   if (outdated || !cause.wanted()) {
@@ -100,7 +99,7 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
 
   // --- Try again: the load in place has just failed, so only a new document can have the file ---
   const safe = tmReloadSafety(injector) === 'safe';
-  if (lost && again && navigator.onLine && safe) {
+  if (lost && change === retried && navigator.onLine && safe) {
     cause.keep();
     host.location.reload();
     return;

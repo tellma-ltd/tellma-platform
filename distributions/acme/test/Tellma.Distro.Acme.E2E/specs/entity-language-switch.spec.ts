@@ -19,7 +19,7 @@ import {
 } from '../support/entity';
 import { salesCardSettled } from '../support/details';
 import { chooseLanguage, switchLanguage } from '../support/reports';
-import { restoreLanguage, sessionButton, storedLanguage } from '../support/shell';
+import { restoreLanguage, sessionButton, SHELL_TEXT, storedLanguage } from '../support/shell';
 
 // A language switch needs no request (spec 0029 §6.2, §18; spec 0030 §5.4):
 // the entity model and its labels are on the device, and the grid's plan
@@ -38,6 +38,15 @@ import { restoreLanguage, sessionButton, storedLanguage } from '../support/shell
 
 /** The Name column's label in each language. */
 const NAME_COLUMN: Readonly<Record<AcmeLanguage, string>> = { en: 'Name', ar: 'الاسم' };
+
+/** Each language by its own name, as the session menu lists it. */
+const NATIVE_NAMES: Readonly<Record<AcmeLanguage, string>> = { en: 'English', ar: 'العربية' };
+
+/** The session button's name while the shell does not know the tenant's: the user alone. */
+const ACCOUNT_ALONE: Readonly<Record<AcmeLanguage, RegExp>> = {
+  en: /^Account: [^,]+$/,
+  ar: /^الحساب: [^،]+$/,
+};
 
 /** How many times a flow reads the stored language after its page ended, half a second apart. */
 const AFTER_READS = 6;
@@ -162,6 +171,55 @@ test.describe('entity language switch', () => {
     await switchLanguage(page, lang, other);
     await expect(title).toHaveText(`C-001 - ${FIRST_CUSTOMER[other].name}`);
     expect(await readsBeforeBarrier(page, reads), 'the switch read nothing').toEqual([]);
+  });
+
+  // --- A first visit on a slow server ---
+  // The shell shows its menus before the tenant's settings and the user's stored preferences are in, so a language can
+  // be picked first. It shows at once and is saved, and the older stored language that then arrives does not undo it.
+  test.describe("a language picked before the tenant's settings arrive", () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('shows at once, is saved, and stands once they do', async ({ page, lang }) => {
+      const other: AcmeLanguage = lang === 'en' ? 'ar' : 'en';
+      let arrive!: () => void;
+      const arrival = new Promise<void>((resolve) => (arrive = resolve));
+      await page.route(
+        (url) => url.pathname === '/1/api/web/client/sync',
+        async (route) => {
+          const response = await route.fetch();
+          const answer = (await response.json()) as {
+            me?: { user: { preferredLanguage?: string } };
+          };
+          if (answer.me) {
+            answer.me.user.preferredLanguage = lang;
+          }
+          await arrival;
+          await route.fulfill({ response, json: answer });
+        },
+      );
+      await page.goto('/1');
+      // The tenant is not named yet either.
+      await page.getByRole('button', { name: ACCOUNT_ALONE[lang] }).click();
+      const menu = page.getByRole('menu', { name: SHELL_TEXT[lang].menu });
+      await menu
+        .getByRole('menuitem', { name: new RegExp(`^${SHELL_TEXT[lang].language}`) })
+        .click();
+      await page.getByRole('menuitemradio', { name: NATIVE_NAMES[other] }).click();
+      const html = page.locator('html');
+      await expect(html).toHaveAttribute('lang', other);
+      await expect
+        .poll(() => held.filter(isLocaleWrite).map((route) => route.request().postDataJSON()), {
+          message: 'the locale write, held',
+        })
+        .toEqual([{ language: other }]);
+
+      // The page's title waits for the settings, so it shows once they have been applied.
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0);
+      arrive();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 });
+      await expect(sessionButton(page, other)).toBeVisible();
+      await expect(html).toHaveAttribute('lang', other);
+    });
   });
 
   // --- A page that ends in the middle of its locale write ---

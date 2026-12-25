@@ -2149,15 +2149,17 @@ The app stays whole in its previous language, at a launch the device's last one.
 - **The user picked it here.** The document loads again once, as for any press, when that may
   recover the files and loses nothing. In the turn of that reload the pick goes to the tab's session storage
   (`tm.switch`), and nothing else ever writes it there. The next document takes it out as it starts, makes it
-  before its first frame, or once the tenant's settings are in, over the user's stored language, and saves it. A failure there never loads the
-  document again by itself, and a pick no longer offered, or made by another user or in another tenant, is dropped.
+  before its first frame, over the user's stored language, and saves it. A failure there never loads the
+  document again by itself, and a pick that is known to be no longer offered, or was made by another user or in another
+  tenant, is dropped.
   Where no reload may come, a sticky toast names the language and says why: offline, or a reload that could lose
   unsaved work. Its Try again loads the files in place first, which is enough for a string pack and in a browser that
   fetches a lost module again. When the module stays lost and nothing would be lost, it loads the document again.
 - **The pick is no longer wanted**, since the user picked another language or calendar, another tab switched, or the user left
-  the tenant: its failure ends in silence, with no reload and no toast, and a toast that stands goes. A time zone, region or digits
-  picked after it leave it standing. Such a change is saved by itself or, if the document reloads before it has applied, crosses
-  the reload beside the pick, so it is made once.
+  the tenant: its failure ends in silence, with no reload and no toast, and a toast that stands goes, so its Try again
+  never puts an older choice back. A time zone, region or digits picked after it leave it standing, and outlive it when
+  another pick or another tab's switch replaces it. Such a change is saved by itself or, if the document reloads before it
+  has applied, crosses the reload beside the pick, so it is made once.
 - **Nobody pressed for it here**: the user's stored language, the tenant's, or another tab's switch. No
   message shows, and telemetry records the loss (`tm.l10n.strings`). Each navigation asks for the files
   again, and may load the document again once under the same rule: never after a press or a key since the files were
@@ -2168,10 +2170,16 @@ The message is a chunk of its own, `src/l10n/tm-switch-failure.ts`, with its Ara
 every page has. When that chunk is lost too, the press gets the toast of any other press, from the
 first bundle, whose Try again loads the document in the language it is in; so does the update's toast, after which
 the user picks again. A calendar the user picks follows the same rules, and the toast names it. So does a time zone, region or digits
-whose saving code is lost, under the name of the settings' section.
+whose saving code is lost, under the name of the settings' section; a later choice of the same one replaces it.
 
-`TmLocalization` keeps the user's latest pick until it applies (`ɵpick`) and counts those that failed (`ɵfailures`). A
-field that shows a choice before it applies reads the count, and goes back to what is in force as it moves.
+`TmLocalization` keeps every change of the user's in one list, `ɵopen`, from the press until it applies or a later one
+of the same field replaces it; the language and the calendar count as one field. A reload carries the list, and the next
+document starts with it. `ɵfailures` counts the changes that failed. A field that shows a choice before it applies reads
+the count, and goes back to what is in force as it moves.
+
+A change does not wait for the tenant's settings, which a slow server may leave out for a while: it shows and is saved at
+once, and stands over the older choice the settings may bring. Until they name the tenant's calendars, any may be
+picked, and the tenant's own shows if it has no such calendar.
 
 ## Dashboards and the home page
 
