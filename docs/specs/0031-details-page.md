@@ -857,8 +857,8 @@ error.
 `<tm-details-audit />`, one line in the layout, renders the collapsed "Audit info" card. It shows
 Created by (a link), Created at, Modified by and Modified at, with instants in the display zone and
 spec 0029 §12.2's zone label. A user the server does not name (spec 0015 §5.3) shows by id, "#7", with
-no link; when the caller's filter on users admits that user, the page reads the name and shows it, with
-the link. It renders nothing on entities without audit columns, and nothing in
+no link. The record's own read names a user the caller's filter on users admits, and lists the others in
+`unnamedUsers`, so the page sends no read of users for the card. It renders nothing on entities without audit columns, and nothing in
 create mode, before the record has them.
 
 ## 7. Validation

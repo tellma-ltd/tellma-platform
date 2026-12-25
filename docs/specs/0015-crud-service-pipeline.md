@@ -843,6 +843,7 @@ public sealed class EntitiesResult<TEntity>
     public IReadOnlyList<long> Ids { get; set; }
     public IReadOnlyList<TEntity> Entities { get; set; }
     public RelatedEntities? Related { get; set; }
+    public IReadOnlyList<int>? UnnamedUsers { get; set; }   // creators and last modifiers the caller may not read (§5.3); null when none
     public IReadOnlyDictionary<string, JsonElement>? Extras { get; set; }
 }
 
@@ -1150,8 +1151,10 @@ in statement order:
    who may read a row may read what it points at; a partially visible document does not exist).
    The root's `CreatedBy` and `ModifiedBy` are the exception, unless the entity's own `[DetailsExpand]`
    lists them: `RelatedEntities` names those two users as §8 names a conflict's modifier, to a caller
-   whose read of `core.User` is unrestricted and meets its bar, and to the user themself. Everyone else
-   gets the ids alone. An entity lists its creator when that is part of what it says, as `SupportRequest`,
+   whose read of `core.User` admits them and meets its bar, and to the user themself. A caller's filter on
+   users is applied in the same batch. Everyone else gets the ids alone, and the result's `UnnamedUsers`
+   lists them, so that no reader asks for them again. It is null for a caller below the bar, whom a
+   step-up may still let read them. An entity lists its creator when that is part of what it says, as `SupportRequest`,
    `Import` and `Export` do.
    Ten thousand lines pointing at one center carry one center. The related entities of children and
    collections load from the foreign keys the batch captured: one statement per target and expand level,
@@ -1881,9 +1884,10 @@ public interface IConfirmations
   - otherwise → `ConcurrencyException("concurrency-conflict", conflicts)`, with `IsMissing` per id
     and, for existing rows, `ModifiedAt`, `ModifiedById` and `ModifiedByName`. The name is
     resolved for the reader by spec 0013 §7.5's slot rule, falling back to slot 1 when the reader's slot
-    is null; the wire carries one string. `ModifiedByName` is null when the caller's read of `core.User` is
-    not unrestricted, or is sensitive and the caller's assurance is below its bar; `ModifiedById` stays. A
-    caller is always named to themselves, and the platform's own work sees every name.
+    is null; the wire carries one string. `ModifiedByName` is null when the caller's read of `core.User`
+    does not admit the modifier, or is sensitive and the caller's assurance is below its bar; `ModifiedById`
+    stays. A conflict found by the persist costs a filtered caller one read more, for the names their filter
+    admits. A caller is always named to themselves, and the platform's own work sees every name.
 - **`Override`** skips the comparison only: missing rows still conflict, permissions still apply,
   U locks are still taken. Overrides are metered (`tellma.crud.concurrency.overrides`).
 - **`Check` with no stamp.** A default `ModifiedAt` on an update is `Concurrency.StampRequired`
@@ -3164,8 +3168,8 @@ runs them.
   with ids alone; and `commit-unknown` on an update-only batch.
 - **Sensitive reads:** a save with update rows, and one that returns entities, refused below `Read`'s
   assurance before any round trip, and a delete and an entity action likewise; a create that returns none
-  admitted; `ModifiedByName` null below `core.User` × `Read`'s or under a filtered read of users, and given
-  for the caller's own change.
+  admitted; `ModifiedByName` null below `core.User` × `Read`'s or for a modifier the caller's filter on users
+  leaves out, and given for one it admits and for the caller's own change.
 - **Validation:** validation rounds beyond the limit; a distribution `THROW 50650` surfacing as
   `ValidationException` with the code.
 - **Enlisted writes** of §13.3 from `WidgetService` into `Shipment`: one transaction; a reference

@@ -900,7 +900,8 @@ public sealed record InboxSummary(
     IReadOnlyList<InboxRunningJob> Running,             // at most SummaryLatestCount rows, newest first
     RelatedEntities Related,                            // spec 0012's related set: the core.User rows of Latest's actors (§5.3)
     long Version,                                       // the caller's InboxVersion (§5.1)
-    DateTimeOffset? SeenAt);                            // the caller's InboxSeenAt
+    DateTimeOffset? SeenAt,                             // the caller's InboxSeenAt
+    DateTimeOffset AsOf);                               // the database's clock when the summary was read, the clock that stamps CreatedAt
 
 public sealed record InboxVerbResult(int Count, long Version);   // Version: InboxVersion after the verb (§5.1)
 
@@ -941,12 +942,12 @@ and ids in `Read` that are already read, are ignored — the predicate is the au
 
 ```sql
 -- inbox/summary (Read; @tb{b}_p0 = SummaryCountCap, @tb{b}_p1 = SummaryLatestCount; ResultSets = 3; @tb{b}_actors feeds the actors' Query<User>)
-DECLARE @tb{b}_seenAt datetimeoffset(3), @tb{b}_version bigint;
+DECLARE @tb{b}_seenAt datetimeoffset(3), @tb{b}_version bigint, @tb{b}_asOf datetimeoffset(3) = SYSUTCDATETIME();
 SELECT @tb{b}_seenAt = [InboxSeenAt], @tb{b}_version = [InboxVersion] FROM [core].[UserStamps] WHERE [UserId] = @tm_UserId;   -- first: §5.1
 SELECT [a].[Unseen], [a].[MaxUnseenSeverity],
   (SELECT COUNT(*) FROM (SELECT TOP (@tb{b}_p0) 1 AS [x] FROM [core].[Notifications]
                          WHERE [UserId] = @tm_UserId AND [ReadAt] IS NULL) AS [b]) AS [Unread],
-  @tb{b}_version AS [Version], @tb{b}_seenAt AS [SeenAt]
+  @tb{b}_version AS [Version], @tb{b}_seenAt AS [SeenAt], @tb{b}_asOf AS [AsOf]
 FROM (SELECT COUNT(*) AS [Unseen],
              MAX(CASE [Severity] WHEN 'Error' THEN 3 WHEN 'Warning' THEN 2 WHEN 'Success' THEN 1 ELSE 0 END) AS [MaxUnseenSeverity]
       FROM (SELECT TOP (@tb{b}_p0) [Severity] FROM [core].[Notifications]

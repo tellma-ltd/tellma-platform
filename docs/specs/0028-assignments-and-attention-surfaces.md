@@ -499,13 +499,15 @@ public sealed record AssignmentsSummary(
     DateTimeOffset? SeenAt,                          // the caller's AssignmentsSeenAt
     IReadOnlyList<Assignment> Latest,                // ≤ SummaryLatestCount open rows assigned to the caller, newest first
     IReadOnlyList<Assignment> LatestByMe,            // ≤ SummaryLatestCount open rows the caller assigned to others, newest first
-    RelatedEntities Related);                        // core.User: the assigners of Latest, the assignees of LatestByMe
+    RelatedEntities Related,                         // core.User: the assigners of Latest, the assignees of LatestByMe
+    DateTimeOffset AsOf);                            // the database's clock when the summary was read, the clock that stamps AssignedAt
 ```
 
 The summary is one `Read` batch through spec 0014 §7's `IGuardedBatchRunner.Run(Read, …)`. Its
 statement has `ResultSets = 2`, `@tb{b}_p0 = SummaryCountCap` and `@tb{b}_p1 = SummaryLatestCount`:
 
 ```sql
+DECLARE @tb{b}_asOf datetimeoffset(3) = SYSUTCDATETIME();
 DECLARE @tb{b}_seenAt datetimeoffset(3) = (SELECT [AssignmentsSeenAt] FROM [core].[UserStamps] WHERE [UserId] = @tm_UserId);
 SELECT
   (SELECT COUNT(*) FROM (SELECT TOP (@tb{b}_p0) 1 AS [x] FROM [core].[Assignments]
@@ -515,7 +517,7 @@ SELECT
        AND ([AssignedById] IS NULL OR [AssignedById] <> @tm_UserId)) AS [n]) AS [New],
   (SELECT COUNT(*) FROM (SELECT TOP (@tb{b}_p0) 1 AS [x] FROM [core].[Assignments]
      WHERE [AssignedById] = @tm_UserId AND [AssignedById] IS NOT NULL AND [State] = 'Open' AND [AssigneeId] <> @tm_UserId) AS [b]) AS [OpenByMe],
-  @tb{b}_seenAt AS [SeenAt];
+  @tb{b}_seenAt AS [SeenAt], @tb{b}_asOf AS [AsOf];
 DECLARE @tb{b}_rows TABLE ([List] tinyint NOT NULL, [Id] int NOT NULL PRIMARY KEY, [UserId] int NULL);
 INSERT INTO @tb{b}_rows SELECT TOP (@tb{b}_p1) 0, [Id], [AssignedById] FROM [core].[Assignments]
   WHERE [AssigneeId] = @tm_UserId AND [State] = 'Open' ORDER BY [AssignedAt] DESC, [Id] DESC;
@@ -543,7 +545,7 @@ INSERT INTO @tb{b}_users SELECT DISTINCT [UserId] FROM @tb{b}_rows WHERE [UserId
 **Example —** Farah's summary on the wire (nulls omitted):
 
 ```json
-{ "open": 4, "new": 1, "openByMe": 2, "seenAt": "2026-10-20T07:58:01.120+00:00", "latestByMe": [ … ],
+{ "open": 4, "new": 1, "openByMe": 2, "seenAt": "2026-10-20T07:58:01.120+00:00", "asOf": "2026-10-20T08:15:30.412+00:00", "latestByMe": [ … ],
   "latest": [ { "id": 1874, "resource": "acme.SalesInvoice", "targetId": "23", "state": "Open", "assigneeId": 42, "assignedById": 7,
                 "assignedAt": "2026-10-20T08:12:44.501+00:00", "isReturn": false, "comment": "For your kind approval", "captionJson": "{\"code\":\"23\"}" } ],
   "related": { "core.User": [ { "id": 7, "name1": "Sara Ahmed", "name2": "سارة أحمد", "imageId": 812 } ] } }
@@ -616,9 +618,9 @@ it is a `TmDecimal` string (spec 0024 §10.4).
 ```ts
 // @tellma/core (primary)
 const TM_ATTENTION_DOCUMENTS: readonly TmLeaderDocument[] = [
-  { name: 'inbox', route: 'inbox/summary', events: ['inbox.changed', 'job.changed'], formatVersion: 1,
+  { name: 'inbox', route: 'inbox/summary', events: ['inbox.changed', 'job.changed'], formatVersion: 3,
     pollWhile: (d) => (d as TmInboxSummary).running.some((j) => j.status === 'Pending' || j.status === 'Running') },   // a lost job event never strands the ring
-  { name: 'assignments', route: 'assignments/summary', events: ['assignments.changed'], formatVersion: 1 },
+  { name: 'assignments', route: 'assignments/summary', events: ['assignments.changed'], formatVersion: 3 },
 ];   // formatVersion bumps when a stored shape changes; it is part of the stored name (spec 0025 §2.4)
 ```
 
@@ -644,13 +646,13 @@ interface TmInboxSummary {                                    // the inbox docum
   readonly latest: readonly TmEntityType<'core.Notification'>[]; readonly running: readonly TmInboxRunningJob[];
   readonly related: Readonly<Record<string, readonly TmJson[]>>;
   readonly version: TmDecimal;                                // InboxVersion, a long: compare with TmDecimals.compare
-  readonly seenAt?: string;
+  readonly seenAt?: string; readonly asOf: string;
 }
 interface TmInboxVerbResult { readonly count: number; readonly version: TmDecimal }   // spec 0021's InboxVerbResult
 interface TmAssignmentsSummary {                              // the assignments document: §4.3's AssignmentsSummary
   readonly open: number; readonly new: number; readonly openByMe: number; readonly seenAt?: string;
   readonly latest: readonly TmEntityType<'core.Assignment'>[]; readonly latestByMe: readonly TmEntityType<'core.Assignment'>[];
-  readonly related: Readonly<Record<string, readonly TmJson[]>>;
+  readonly related: Readonly<Record<string, readonly TmJson[]>>; readonly asOf: string;
 }
 ```
 
@@ -986,7 +988,10 @@ and `tenant` documents through the store mirror, and applies one rule in three p
    observes silently becomes the previous copy, whatever its `savedAt`. When that copy was saved
    before the entry, the next copy's arrivals are only its newer rows that were created or assigned
    at or after the entry. So old rows stay quiet, while a follower tab's first refresh still
-   announces real arrivals.
+   announces real arrivals. The device stamps the entry and the database stamps the rows, so the entry
+   is first placed on the database's clock, by the `asOf` and `savedAt` of the new copy and of the
+   previous one. A device clock that stays off by the same amount then neither hides an arrival nor
+   replays old rows, except within about one read's duration of the entry.
 2. **Arrival.** In each later copy, the arrivals are the `latest` rows newer than the previous
    copy's newest:
    - a notification, compared by `createdAt`, that is unread and of a `Toast = true` type;

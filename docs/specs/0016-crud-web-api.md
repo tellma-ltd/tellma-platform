@@ -788,6 +788,8 @@ cache-update path and an agent sees one shape in `tellma_get` and `tellma_save`:
   and the shape is identical for `int` and `long` keys. The `RelatedEntities` members this spec's
   converter reads are `Sets: map<string, RelatedEntitySet>` and `RelatedEntitySet(EntityType,
   Entities, Projection)` (spec 0012).
+- **`unnamedUsers`** lists, by id, the creators and last modifiers whom the caller may not read
+  (spec 0015 §5.3), which `related` therefore leaves out; absent when there are none.
 - **`extras`** is the per-service open bag (`StackDescriptor.Extras`, spec 0015 §2.2)
   selected by `include`; an unknown name is 400 `bad-request`; at most `StackLimits.MaxExtras`
   names per request. Every stack with a write or an action offers the platform extra `permissions`
