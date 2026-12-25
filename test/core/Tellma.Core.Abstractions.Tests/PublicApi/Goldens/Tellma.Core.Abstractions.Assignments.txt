@@ -105,12 +105,13 @@ public sealed record AssignmentsSeenResult : IEquatable<AssignmentsSeenResult>
     public void Deconstruct(out DateTimeOffset SeenAt)
 
 public sealed record AssignmentsSummary : IEquatable<AssignmentsSummary>
+    public DateTimeOffset AsOf { get; init; }
     public DateTimeOffset? SeenAt { get; init; }
     public IReadOnlyList<Assignment> Latest { get; init; }
     public IReadOnlyList<Assignment> LatestByMe { get; init; }
     public RelatedEntities Related { get; init; }
     public bool Equals(AssignmentsSummary? other)
-    public ctor(int Open, int New, int OpenByMe, DateTimeOffset? SeenAt, IReadOnlyList<Assignment> Latest, IReadOnlyList<Assignment> LatestByMe, RelatedEntities Related)
+    public ctor(int Open, int New, int OpenByMe, DateTimeOffset? SeenAt, IReadOnlyList<Assignment> Latest, IReadOnlyList<Assignment> LatestByMe, RelatedEntities Related, DateTimeOffset AsOf)
     public int New { get; init; }
     public int Open { get; init; }
     public int OpenByMe { get; init; }
@@ -119,7 +120,7 @@ public sealed record AssignmentsSummary : IEquatable<AssignmentsSummary>
     public override string ToString()
     public static bool op_Equality(AssignmentsSummary? left, AssignmentsSummary? right)
     public static bool op_Inequality(AssignmentsSummary? left, AssignmentsSummary? right)
-    public void Deconstruct(out int Open, out int New, out int OpenByMe, out DateTimeOffset? SeenAt, out IReadOnlyList<Assignment> Latest, out IReadOnlyList<Assignment> LatestByMe, out RelatedEntities Related)
+    public void Deconstruct(out int Open, out int New, out int OpenByMe, out DateTimeOffset? SeenAt, out IReadOnlyList<Assignment> Latest, out IReadOnlyList<Assignment> LatestByMe, out RelatedEntities Related, out DateTimeOffset AsOf)
 
 public static class AssignmentsTelemetryNames
     public const string AssignOperation = "assign"

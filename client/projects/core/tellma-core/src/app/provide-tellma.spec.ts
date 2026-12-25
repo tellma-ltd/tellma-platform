@@ -204,6 +204,18 @@ describe('the startup sequence', () => {
     await router.navigateByUrl('/first');
   }
 
+  /**
+   * Makes the browser idle one task after it is asked, for a case whose work
+   * waits for idle. A machine busy with other suites may not be idle for
+   * seconds, and how soon it is says nothing of the app.
+   */
+  function idleAtOnce(): void {
+    const idle = vi.spyOn(window, 'requestIdleCallback').mockImplementation((callback) => {
+      return window.setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 0);
+    });
+    onTestFinished(() => idle.mockRestore());
+  }
+
   it.each(['core', 'strings'])('shows the boot page load-failed when the %s load rejects', async (chunk) => {
     const boot = bootResult();
     const failure = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch'));
@@ -503,6 +515,7 @@ describe('the startup sequence', () => {
   });
 
   it('loads the Contracts chunk after the first render, at idle', async () => {
+    idleAtOnce();
     const contracts = vi.fn(loaders.contracts);
     await start({ ...loaders, contracts }, [{ provide: TmApi, useExisting: TmHttpApi }]);
     expect(contracts).not.toHaveBeenCalled();
@@ -513,6 +526,7 @@ describe('the startup sequence', () => {
   });
 
   it("waits for the first page's render, past a redirect and a page chunk still loading, before the work after the first render", async () => {
+    idleAtOnce();
     electionsCreated = 0;
     recentsCreated = 0;
     const leader = vi.fn(() => Promise.resolve<TmLeaderModule>({ ɵTmLeaderElection: TmCountedElection }));
@@ -555,6 +569,7 @@ describe('the startup sequence', () => {
   });
 
   it("sweeps the user's other sessions at idle after the first page's render, and not on later navigations", async () => {
+    idleAtOnce();
     await start(loaders);
     const sweep = vi.spyOn(TestBed.inject(TmClientStore), 'ɵsweepOthers');
     expect(sweep).not.toHaveBeenCalled();
@@ -577,6 +592,7 @@ describe('the startup sequence', () => {
     ['a guard cancels', { canActivate: [() => false], component: TmBlankPage }],
     ['fails to load its page', { loadComponent: () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')) }],
   ])("sweeps the user's other sessions once, after its render, when the first navigation %s", async (_, route) => {
+    idleAtOnce();
     await start(loaders);
     const sweep = vi.spyOn(TestBed.inject(TmClientStore), 'ɵsweepOthers');
     const router = TestBed.inject(Router);

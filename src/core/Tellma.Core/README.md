@@ -1667,8 +1667,9 @@ composes one guarded round trip:
    visible ids, so each target is read once however many rows point at it, and merged into the
    related entities, each entity once (`DetailsProjections`, cached per stack and schema). The users
    who created and last modified a row are named by the rule a save conflict names them by
-   (`TargetReads.ModifiersToName`): to a caller who may read every user, and to that user. Anyone
-   else gets their ids. An entity whose creator is part of what it says, such as a support request,
+   (`TargetReads.ModifiersToName`): to a caller who may read that user, by their own filter on users
+   in the same batch, and to that user. Anyone else gets their ids, which the result's `UnnamedUsers`
+   lists so that no reader asks for them again. An entity whose creator is part of what it says, such as a support request,
    lists `CreatedBy` in its `[DetailsExpand]`, and then every reader is named them.
 3. **The extras**: the service's `ContributeDetails` when it declares a requested extra, then each
    `IDetailsContributor<T>` given the requested extras it declares. A class that leaves a requested
@@ -1864,8 +1865,8 @@ failure and exhausted retries translate as the query's do.
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
    (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out,
-   unless the modifier is the caller, for a caller whose `Read` of `core.User` is not unrestricted
-   or who is below the step-up it asks for); the before images
+   unless the modifier is the caller, for a caller whose `Read` of `core.User` does not admit the
+   modifier or who is below the step-up it asks for, and when that read fails); the before images
    are matched to the payload (an omitted collection is untouched, a present one matches its
    children by id and deletes the rest) and primed into the loader; server-owned values are
    restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
@@ -1928,8 +1929,9 @@ failure and exhausted retries translate as the query's do.
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
     name each modifier in the content language, falling back to the primary name; a caller whose
-    `Read` of `core.User` is filtered or denied, or who is below the step-up it asks for, is told
-    no name but their own, and the platform's own work is told every one
+    `Read` of `core.User` is denied, or who is below the step-up it asks for, is told no name but
+    their own, a filtered one also those their filter admits, by one more read (`ModifierNames`;
+    a conflict in an open frame's own batch does without), and the platform's own work every one
     (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
     `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
     found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the

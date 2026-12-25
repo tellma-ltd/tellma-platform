@@ -9,7 +9,6 @@ using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
-using Tellma.Core.Data;
 using Tellma.Core.Data.Queries;
 using Tellma.Core.Queryex;
 using Tellma.Core.Users;
@@ -34,25 +33,25 @@ namespace Tellma.Core.Crud
         /// <summary>Loads the names of users.</summary>
         /// <param name="runner">The runner the read goes through.</param>
         /// <param name="accessor">The scope's request context, whose content language the names are in.</param>
-        /// <param name="named">Whom the caller may be named.</param>
+        /// <param name="reads">Decides whom the caller may be named, from the permission set a batch is composed under.</param>
         /// <param name="map">The tenant schema's map.</param>
         /// <param name="userIds">The users' ids.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>
         ///     The name, in the reader's language, of each user the caller may be told of; empty when the
-        ///     tenant's schema holds no users.
+        ///     tenant's schema holds no users, or when the read fails.
         /// </returns>
         public static async Task<IReadOnlyDictionary<int, string?>> ReadAsync(
-            IGuardedBatchRunner runner, IRequestContextAccessor accessor, NamedModifiers named, QueryexSchemaMap map, int[] userIds, CancellationToken cancellationToken)
+            IGuardedBatchRunner runner, IRequestContextAccessor accessor, TargetReads reads, QueryexSchemaMap map, int[] userIds, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(runner);
             ArgumentNullException.ThrowIfNull(accessor);
+            ArgumentNullException.ThrowIfNull(reads);
             ArgumentNullException.ThrowIfNull(map);
             ArgumentNullException.ThrowIfNull(userIds);
 
-            // --- Without a filter whom to name is known here, and nobody to name is nothing to read ---
-            int[] told = named.Filter is null ? [.. userIds.Where(id => named.Include(id))] : userIds;
-            if (told.Length == 0)
+            // --- Nobody to name under the set the scope holds is nothing to read ---
+            if (Told(reads.ModifiersToName(), userIds).Length == 0)
             {
                 return new Dictionary<int, string?>();
             }
@@ -70,29 +69,41 @@ namespace Tellma.Core.Crud
             }
 
             // --- One read of the users: unfiltered when the caller may be told every name it asks for,
-            // else of the caller and whoever their filter admits ---
-            FilterTree? admitted = named.Filter is FilterTree filter ? FilterTree.Or([FilterTree.Leaf(UserAccessCriteria.OwnRowFilter), filter]) : null;
+            // else of the caller and whoever their filter admits. The set decides inside the batch, since
+            // the runner composes a second one under a fresh set when a grant was taken away meanwhile ---
             BatchResult<RowPage>? page = null;
-            QueryRowSet rows = await runner.RunAsync(
-                BatchPurpose.Validate,
-                (_, batch) =>
-                {
-                    batch.Limits = QueryexProfiles.PipelineLimits;
-                    string key = users.Key.Name;
-                    page = batch.Rows(
-                        new QuerySpec
-                        {
-                            Root = users,
-                            Select = $"{key},{string.Join(',', columns)}",
-                            Filter = admitted,
-                            Restrictions = [new KeySetRestriction(key, KeyTables.Bind(batch, told).Name)],
-                        },
-                        arguments: null,
-                        options: null);
-                    return ValueTask.CompletedTask;
-                },
-                (_, _) => page!.Value.Rows,
-                cancellationToken).ConfigureAwait(false);
+            QueryRowSet rows;
+            try
+            {
+                rows = await runner.RunAsync(
+                    BatchPurpose.Validate,
+                    (user, batch) =>
+                    {
+                        NamedModifiers named = reads.ModifiersToName(user);
+                        batch.Limits = QueryexProfiles.PipelineLimits;
+                        string key = users.Key.Name;
+                        page = batch.Rows(
+                            new QuerySpec
+                            {
+                                Root = users,
+                                Select = $"{key},{string.Join(',', columns)}",
+                                Filter = named.Filter is FilterTree filter ? FilterTree.Or([FilterTree.Leaf(UserAccessCriteria.OwnRowFilter), filter]) : null,
+                                Restrictions = [new KeySetRestriction(key, KeyTables.Bind(batch, Told(named, userIds)).Name)],
+                            },
+                            arguments: null,
+                            options: null);
+                        return ValueTask.CompletedTask;
+                    },
+                    (_, _) => page!.Value.Rows,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception failure) when (failure is not (OperationCanceledException or TenantNotFoundException))
+            {
+                // The names are display data: the conflict is the answer, with the ids alone. Only a
+                // caller who is no longer a member is told nothing more.
+                return new Dictionary<int, string?>();
+            }
+
             RequestContext current = accessor.Current;
             current.ApplyCultures();
             int language = current.ContentLanguageIndex;
@@ -119,15 +130,16 @@ namespace Tellma.Core.Crud
         /// <param name="failure">What the persist's failure was translated to.</param>
         /// <param name="runner">The runner the read goes through.</param>
         /// <param name="accessor">The scope's request context.</param>
-        /// <param name="named">Whom the caller may be named.</param>
+        /// <param name="reads">Decides whom the caller may be named, from the permission set a batch is composed under.</param>
         /// <param name="map">The tenant schema's map.</param>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>The conflict with the names; the failure itself when it is no conflict or no name is missing that the filter may admit.</returns>
         public static async Task<Exception> CompleteAsync(
-            Exception failure, IGuardedBatchRunner runner, IRequestContextAccessor accessor, NamedModifiers named, QueryexSchemaMap map, CancellationToken cancellationToken)
+            Exception failure, IGuardedBatchRunner runner, IRequestContextAccessor accessor, TargetReads reads, QueryexSchemaMap map, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(failure);
-            if (named.Filter is null || failure is not ConcurrencyException conflict)
+            ArgumentNullException.ThrowIfNull(reads);
+            if (failure is not ConcurrencyException conflict || reads.ModifiersToName().Filter is null)
             {
                 return failure;
             }
@@ -142,20 +154,19 @@ namespace Tellma.Core.Crud
                 return failure;
             }
 
-            IReadOnlyDictionary<int, string?> names;
-            try
-            {
-                names = await ReadAsync(runner, accessor, named, map, unnamed, cancellationToken).ConfigureAwait(false);
-            }
-            catch (DataAccessException)
-            {
-                // The names are display data: the conflict is the answer, with the ids alone.
-                return failure;
-            }
-
+            IReadOnlyDictionary<int, string?> names = await ReadAsync(runner, accessor, reads, map, unnamed, cancellationToken).ConfigureAwait(false);
             return new ConcurrencyException(
                 conflict.Code,
                 [.. conflict.Conflicts.Select(row => row is { IsMissing: false, ModifiedByName: null, ModifiedById: int id } ? row with { ModifiedByName = names.GetValueOrDefault(id) } : row)]);
+        }
+
+        /// <summary>The users a read asks for: all of them under a filter, which then decides, else those known to be nameable.</summary>
+        /// <param name="named">Whom the caller may be named.</param>
+        /// <param name="userIds">The users' ids.</param>
+        /// <returns>The ids to read.</returns>
+        private static int[] Told(NamedModifiers named, int[] userIds)
+        {
+            return named.Filter is null ? [.. userIds.Where(id => named.Include(id))] : userIds;
         }
 
         /// <summary>A text cell of a loaded row set.</summary>

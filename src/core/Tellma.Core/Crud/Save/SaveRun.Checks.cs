@@ -229,7 +229,7 @@ namespace Tellma.Core.Crud.Save
             // --- The conflict, counted, with each modifier's name ---
             _operation.Metrics.CountConflicts(CrudMetrics.StampConflict, conflicts.Count);
             IReadOnlyDictionary<int, string?> names = await ModifierNames.ReadAsync(
-                _operation.Runner, _operation.Accessor, _operation.Reads.ModifiersToName(), _map, [.. conflicts.Select(static conflict => conflict.ModifiedById).Distinct()], _cancellationToken).ConfigureAwait(false);
+                _operation.Runner, _operation.Accessor, _operation.Reads, _map, [.. conflicts.Select(static conflict => conflict.ModifiedById).Distinct()], _cancellationToken).ConfigureAwait(false);
             throw new ConcurrencyException(
                 ConflictCode,
                 [.. conflicts.Select(conflict => new ConcurrencyConflict(

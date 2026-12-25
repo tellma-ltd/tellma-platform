@@ -159,6 +159,40 @@ namespace Tellma.Core.Tests.Crud.Save
             }
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_grant_on_users_taken_away_before_the_names_are_read_names_nobody_on_either_path(bool early)
+        {
+            Store(5);
+            (string Resource, string Action, string? Filter)[] others = [.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)];
+            _rig.Grant([.. others, (CoreResources.User, AccessActions.Read, "IsActive = true")]);
+
+            // --- The first batch that reads users finds the grant gone, so the runner composes another without it ---
+            bool taken = false;
+            ConcurrencyConflictException moved = new([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1);
+            _ = _rig.Script.OnExecute((batch, _) =>
+            {
+                if (!taken && (batch.Purpose == BatchPurpose.Persist || early))
+                {
+                    taken = true;
+                    _rig.GrantOnRecompose(others);
+                }
+
+                return batch.Purpose == BatchPurpose.Persist ? Task.FromException(moved) : Task.CompletedTask;
+            });
+
+            PsDocument update = Update(5, "A");
+            if (early)
+            {
+                update.ModifiedAt = Stamp.AddDays(-1);
+            }
+
+            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), update));
+
+            Assert.Equal((Modifier, null), (Assert.Single(conflict.Conflicts).ModifiedById, conflict.Conflicts[0].ModifiedByName));
+        }
+
         [Fact]
         public async Task A_conflict_whose_modifiers_name_cannot_be_read_is_still_the_answer_by_id()
         {

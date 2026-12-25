@@ -1887,7 +1887,8 @@ public interface IConfirmations
     is null; the wire carries one string. `ModifiedByName` is null when the caller's read of `core.User`
     does not admit the modifier, or is sensitive and the caller's assurance is below its bar; `ModifiedById`
     stays. A conflict found by the persist costs a filtered caller one read more, for the names their filter
-    admits. A caller is always named to themselves, and the platform's own work sees every name.
+    admits; when that read fails, the conflict carries the ids alone, as does one found in an open
+    frame's own batch, the caller's own name aside. A caller is always named to themselves, and the platform's own work sees every name.
 - **`Override`** skips the comparison only: missing rows still conflict, permissions still apply,
   U locks are still taken. Overrides are metered (`tellma.crud.concurrency.overrides`).
 - **`Check` with no stamp.** A default `ModifiedAt` on an update is `Concurrency.StampRequired`

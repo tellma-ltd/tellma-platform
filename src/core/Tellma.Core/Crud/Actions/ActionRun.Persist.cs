@@ -152,7 +152,7 @@ namespace Tellma.Core.Crud.Actions
         /// <returns>The exception to raise.</returns>
         private Task<Exception> WithModifierNamesAsync(Exception failure)
         {
-            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads.ModifiersToName(), _map, _cancellation?.Token ?? _cancellationToken);
+            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads, _map, _cancellation?.Token ?? _cancellationToken);
         }
 
         /// <summary>Notes in the scope that the action committed, unless it changes no data.</summary>

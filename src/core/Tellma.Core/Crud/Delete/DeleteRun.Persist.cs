@@ -231,7 +231,7 @@ namespace Tellma.Core.Crud.Delete
         /// <returns>The exception to raise.</returns>
         private Task<Exception> WithModifierNamesAsync(Exception failure)
         {
-            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads.ModifiersToName(), _map, _cancellationToken);
+            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads, _map, _cancellationToken);
         }
 
         // Spec 0015 §10: the fixed prefix and suffix are the executor's; between them the delete

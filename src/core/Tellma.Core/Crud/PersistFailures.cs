@@ -394,8 +394,9 @@ namespace Tellma.Core.Crud
         public IReadOnlyList<DroppedRows> Drops { get; init; } = [];
 
         /// <summary>
-        ///     The modifiers a conflict may name to the caller: everyone by default, and the caller alone
-        ///     when they may not read every user.
+        ///     The modifiers a conflict may name to the caller without a query: everyone by default, and
+        ///     the caller alone when they may not read every user. The names the caller's filter on users
+        ///     admits are read afterwards.
         /// </summary>
         public NamedModifiers Modifiers { get; init; } = NamedModifiers.All;
 

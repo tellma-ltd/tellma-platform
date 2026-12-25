@@ -126,7 +126,7 @@ namespace Tellma.Core.Crud.Save
         /// <returns>The exception to raise.</returns>
         private Task<Exception> WithModifierNamesAsync(Exception failure)
         {
-            return ModifierNames.CompleteAsync(failure, _operation.Runner, _operation.Accessor, _operation.Reads.ModifiersToName(), _map, _cancellationToken);
+            return ModifierNames.CompleteAsync(failure, _operation.Runner, _operation.Accessor, _operation.Reads, _map, _cancellationToken);
         }
 
         // Spec 0015 §6.7: the fixed prefix and suffix are the executor's; between them the pipeline
