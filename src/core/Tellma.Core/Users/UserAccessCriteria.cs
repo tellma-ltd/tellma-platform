@@ -19,9 +19,12 @@ namespace Tellma.Core.Users
         /// <summary>The reason key the criterion answers "why" with.</summary>
         public const string SelfReason = "self";
 
+        /// <summary>The criterion's filter: the caller's own row.</summary>
+        internal const string OwnRowFilter = "Id = me()";
+
         /// <summary>The one criterion, built once: it depends on the caller only through <c>me()</c>.</summary>
         private static readonly IReadOnlyList<AccessCriterion> OwnRow =
-            [new AccessCriterion(AccessActions.Read, FilterTree.Leaf("Id = me()"), SelfReason)];
+            [new AccessCriterion(AccessActions.Read, FilterTree.Leaf(OwnRowFilter), SelfReason)];
 
         /// <inheritdoc />
         public string Resource => CoreResources.User;

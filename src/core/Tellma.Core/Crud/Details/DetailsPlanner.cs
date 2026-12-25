@@ -126,11 +126,15 @@ namespace Tellma.Core.Crud.Details
 
             // --- Steps 1 and 2: the main ids, the rows, their collections and what they point at ---
             DetailsProjection projection = projections.For(stack, map.Schema, map.Declared(entity));
-            if (!reads.ModifiersToName(user).Everyone)
+            NamedModifiers named = reads.ModifiersToName(user);
+            IReadOnlyList<ReferenceMetadata> audited = [];
+            if (!named.Everyone)
             {
-                // The creator and the last modifier stay as ids, as a save conflict leaves them, but
-                // where the caller is that user, and where another navigation of the record names them.
-                projection = projection with { RootSelect = projection.UnnamedSelect, Targets = [.. projection.Targets, .. projection.OwnNames] };
+                // The creator and the last modifier stay as ids, as a save conflict leaves them, but where
+                // the caller is that user or may read them, and where another navigation of the record names
+                // them. The result says who stayed unnamed, so its reader does not ask for them again.
+                audited = named.IsFinal ? [.. projection.Audit.Select(static audit => audit.Reference)] : [];
+                projection = projection with { RootSelect = projection.UnnamedSelect, Targets = [.. projection.Targets, .. projection.Audit.Select(audit => audit.For(named))] };
             }
 
             // The producers decide what their extras show from the same set and at the same instant.
@@ -143,6 +147,7 @@ namespace Tellma.Core.Crud.Details
                 read.Filter,
                 idsSource,
                 projection,
+                audited,
                 new DetailsMaterials(map, root, materializer, metadata),
                 (resource, action) => Decide(user, resource, action, now));
 

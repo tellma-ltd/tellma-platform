@@ -18,8 +18,8 @@ namespace Tellma.Core.Abstractions.Api
     ///     <see cref="Ids" /> is in input order for a save and in request order for a get by ids, an
     ///     absent or hidden id omitted; <see cref="Entities" /> is parallel to it, or empty when the
     ///     caller asked for ids alone. Ids are written in the stack's key type: a JSON number for an
-    ///     <see cref="int" /> key, a string for a <see cref="long" /> key; <see cref="Related" /> and
-    ///     <see cref="Extras" /> are absent when null. The result is written to JSON only, and only
+    ///     <see cref="int" /> key, a string for a <see cref="long" /> key; <see cref="Related" />,
+    ///     <see cref="UnnamedUsers" /> and <see cref="Extras" /> are absent when null. The result is written to JSON only, and only
     ///     over an entity type, whose key type it needs.
     /// </remarks>
     /// <typeparam name="TEntity">The stack's entity type.</typeparam>
@@ -44,6 +44,13 @@ namespace Tellma.Core.Abstractions.Api
 
         /// <summary>The rows the entities point at, each restricted to its own entity's related projection; null when none.</summary>
         public RelatedEntities? Related { get; init; }
+
+        /// <summary>
+        ///     The ids of the users who created or last modified the rows and whom <see cref="Related" />
+        ///     leaves out because the caller may not read them, ascending; null when none. A reader shows
+        ///     each by its id and need not ask for its name.
+        /// </summary>
+        public IReadOnlyList<int>? UnnamedUsers { get; init; }
 
         /// <summary>The details extras the request included, by name; null when none.</summary>
         public IReadOnlyDictionary<string, JsonElement>? Extras { get; init; }

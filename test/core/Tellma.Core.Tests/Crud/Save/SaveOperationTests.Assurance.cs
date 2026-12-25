@@ -6,11 +6,13 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
+using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Data;
 using Tellma.Core.Tests.Crud.Query;
+using Tellma.Core.Tests.Crud.Scripted;
 
 namespace Tellma.Core.Tests.Crud.Save
 {
@@ -110,9 +112,10 @@ namespace Tellma.Core.Tests.Crud.Save
         [InlineData(true, true, "every", "Bea")]
         [InlineData(false, false, "every", "Bea")]
         [InlineData(false, true, "none", null)]
-        [InlineData(false, true, "Id = me()", null)]
-        [InlineData(false, true, "IsActive = true", null)]
-        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_every_user_on_either_path(bool sensitive, bool assured, string users, string? named)
+        [InlineData(false, true, "IsActive = true", "Bea")]
+        [InlineData(true, false, "IsActive = true", null)]
+        [InlineData(false, true, AdmitsNobody, null)]
+        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_that_user_on_either_path(bool sensitive, bool assured, string users, string? named)
         {
             Store(5);
             if (users != "every")
@@ -130,17 +133,46 @@ namespace Tellma.Core.Tests.Crud.Save
 
             _rig.Assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, QueryRig.Now, QueryRig.Now) : null;
 
-            // --- Found on round trip 1, whose names a read of their own loads: not sent when they are withheld ---
+            // --- Found on round trip 1, whose names a read of their own loads: not sent when it is known whom
+            // they are withheld from, and under the caller's filter on users when they have one ---
+            bool met = assured || !sensitive;
+            bool filtered = met && users is not ("every" or "none");
             PsDocument outdated = Update(5, "A");
             outdated.ModifiedAt = Stamp.AddDays(-1);
             ConcurrencyException early = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated));
             Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(early.Conflicts));
-            Assert.Equal(named is null ? 1 : 2, _rig.Script.RoundTrips);
+            Assert.Equal(filtered || named is not null ? 2 : 1, _rig.Script.RoundTrips);
+            Assert.Equal(filtered ? [$"or(Id = me() | neutral(or({users} | Id = me())))"] : [], Filters());
 
-            // --- Found by the persist, whose failure brings the names ---
+            // --- Found by the persist, whose failure brings the names: only a filter asks for them again ---
             FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1));
             ConcurrencyException late = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
             Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(late.Conflicts));
+            Assert.Equal(filtered ? 2 : 0, Filters().Length);
+
+            // The filters of the reads of users sent so far, those of an unfiltered read aside.
+            string[] Filters()
+            {
+                return [.. _rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows))
+                    .Where(static statement => statement.Spec.Root.Name == CoreResources.User && statement.Spec.Filter is not null)
+                    .Select(static statement => QueryRig.Render(statement.Spec.Filter))];
+            }
+        }
+
+        [Fact]
+        public async Task A_conflict_whose_modifiers_name_cannot_be_read_is_still_the_answer_by_id()
+        {
+            Store(5);
+            _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User), (CoreResources.User, AccessActions.Read, "IsActive = true")]);
+            DataAccessRetryExhaustedException lost = new(new IOException("The connection was lost."), attempts: 3);
+            ConcurrencyConflictException moved = new([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1);
+            _ = _rig.Script.OnExecute((batch, _) => batch.Purpose == BatchPurpose.Persist ? Task.FromException(moved)
+                : batch.Of(ScriptedKind.Rows).Any(static statement => statement.Spec.Root.Name == CoreResources.User) ? Task.FromException(lost)
+                : Task.CompletedTask);
+
+            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
+
+            Assert.Equal((Modifier, null), (Assert.Single(conflict.Conflicts).ModifiedById, conflict.Conflicts[0].ModifiedByName));
         }
 
         [Fact]

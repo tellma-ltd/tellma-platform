@@ -125,12 +125,12 @@ namespace Tellma.Core.Crud.Actions
                         throw;
                     }
 
-                    throw grouped;
+                    throw await WithModifierNamesAsync(grouped).ConfigureAwait(false);
                 }
 
                 if (PersistFailures.Translate(failure, FailureContext(), Services.Metrics) is Exception translated)
                 {
-                    throw translated;
+                    throw await WithModifierNamesAsync(translated).ConfigureAwait(false);
                 }
 
                 throw;
@@ -145,6 +145,14 @@ namespace Tellma.Core.Crud.Actions
             RaiseAfterCommit(failed);
             _partial?.Throw();
             return OwnResult ? _result : _readBack?.Complete() ?? IdsOnly();
+        }
+
+        /// <summary>Adds to a conflict the persist found the names of the modifiers the caller's filter on users admits.</summary>
+        /// <param name="failure">What the persist's failure was translated to.</param>
+        /// <returns>The exception to raise.</returns>
+        private Task<Exception> WithModifierNamesAsync(Exception failure)
+        {
+            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads.ModifiersToName(), _map, _cancellation?.Token ?? _cancellationToken);
         }
 
         /// <summary>Notes in the scope that the action committed, unless it changes no data.</summary>

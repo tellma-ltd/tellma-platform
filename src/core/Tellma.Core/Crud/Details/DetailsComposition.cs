@@ -69,6 +69,9 @@ namespace Tellma.Core.Crud.Details
         /// <summary>What turns rows read into related entities.</summary>
         private readonly DetailsMaterials _materials;
 
+        /// <summary>The root's references to users the caller may not all be named; empty when the rows name everyone.</summary>
+        private readonly IReadOnlyList<ReferenceMetadata> _audited;
+
         /// <summary>The record permissions' abilities and their reads; null when the extra is not requested.</summary>
         private List<(RecordAbility Ability, BatchResult<RowPage>? Reach)>? _abilities;
 
@@ -81,6 +84,7 @@ namespace Tellma.Core.Crud.Details
         /// <param name="readFilter">The caller's row filter on the stack's read; null when unrestricted.</param>
         /// <param name="idsSource">The table of the ids already visible, as a save's read-back passes; null to read them under the filter.</param>
         /// <param name="projection">What the read selects.</param>
+        /// <param name="audited">The root's references to users whom the result lists as unnamed when no read of the plan names them.</param>
         /// <param name="materials">What turns rows read into related entities.</param>
         /// <param name="decide">Decides a securable from the permission set the batch is composed under, for the producers.</param>
         public DetailsComposition(
@@ -92,6 +96,7 @@ namespace Tellma.Core.Crud.Details
             FilterTree? readFilter,
             SqlIdentifier? idsSource,
             DetailsProjection projection,
+            IReadOnlyList<ReferenceMetadata> audited,
             DetailsMaterials materials,
             Func<string, string, AccessDecision> decide)
         {
@@ -101,6 +106,7 @@ namespace Tellma.Core.Crud.Details
             _request = request;
             _requested = new HashSet<string>(request.Include, StringComparer.Ordinal);
             _ids = ids;
+            _audited = audited;
             _materials = materials;
             string key = root.Key.Name;
 
@@ -228,8 +234,33 @@ namespace Tellma.Core.Crud.Details
                 Ids = [.. visible.Select(static entity => long.CreateChecked(entity.Id))],
                 Entities = visible,
                 Related = related,
+                UnnamedUsers = Unnamed(visible, related),
                 Extras = _request.Include.Count == 0 ? null : extras,
             };
+        }
+
+        /// <summary>The users the visible rows' audit columns hold whom the related entities do not name.</summary>
+        /// <param name="visible">The visible rows.</param>
+        /// <param name="related">The related entities.</param>
+        /// <returns>The users' ids, ascending; null when there is none.</returns>
+        private int[]? Unnamed(List<TEntity> visible, RelatedEntities related)
+        {
+            SortedSet<int> unnamed = [];
+            foreach (ReferenceMetadata reference in _audited)
+            {
+                HashSet<object> held = related.Sets.TryGetValue(reference.Target.Name, out RelatedEntitySet? set)
+                    ? [.. set.Entities.Select(user => reference.Target.Key.Getter(user)!)]
+                    : [];
+                foreach (TEntity row in visible)
+                {
+                    if (reference.ForeignKey.Getter(row) is int id && !held.Contains(id))
+                    {
+                        _ = unnamed.Add(id);
+                    }
+                }
+            }
+
+            return unnamed.Count == 0 ? null : [.. unnamed];
         }
 
         /// <summary>The keys of a row set's first column.</summary>

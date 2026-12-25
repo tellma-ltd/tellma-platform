@@ -9,6 +9,7 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
 using Tellma.Core.Queryex;
 using Tellma.Core.Tenancy;
+using Tellma.Core.Users;
 
 namespace Tellma.Core.Crud
 {
@@ -180,13 +181,13 @@ namespace Tellma.Core.Crud
 
         // Spec 0015 §5.3 and §8: a name is display data a conflict or a record's audit columns may leave
         // out, so a caller who may not read users is answered without it rather than refused or asked to
-        // step up; the id stays. The read must be unrestricted: whether a filter admits the modifier's
-        // own row is a query neither makes, and every member reads their own row with no permission at all (spec 0018
-        // §3.2), which says nothing of anybody else's name.
+        // step up; the id stays. Whether a filter admits a user is a question for a query: an answer that
+        // reads the users anyway asks it, and one that does not names the caller alone. Every member
+        // reads their own row with no permission at all (spec 0018 §3.2), so most callers are filtered.
         /// <summary>
         ///     The modifiers a conflict may name to the caller: everyone to a caller who may read every
         ///     user and whose session meets the assurance that read asks for, and to the platform's own
-        ///     work; else the caller alone.
+        ///     work; else the caller, and whoever the caller's filter on users admits.
         /// </summary>
         /// <returns>The modifiers; nobody for a caller the scope has not connected.</returns>
         public NamedModifiers ModifiersToName()
@@ -215,18 +216,36 @@ namespace Tellma.Core.Crud
             return context.IsSystem ? NamedModifiers.All : ModifiersToName(context, user.Access);
         }
 
-        /// <summary>The rule of both: everyone under an unrestricted read of users whose bar the session meets, else the caller alone.</summary>
+        /// <summary>
+        ///     The rule of both: everyone under an unrestricted read of users, the caller and whoever the
+        ///     filter admits under a filtered one, and the caller alone without a read or below its bar.
+        /// </summary>
         /// <param name="context">The scope's request context, which is not the platform's own.</param>
         /// <param name="access">The caller's set.</param>
         /// <returns>The users.</returns>
         private NamedModifiers ModifiersToName(RequestContext context, UserAccess access)
         {
             DateTimeOffset now = time.GetUtcNow();
-            return securables.Find(CoreResources.User, AccessActions.Read) is SecurableDescriptor read
-                && evaluator.DecideFrom(access, read, now).Outcome == AccessOutcome.Unrestricted
-                && (!read.IsSensitive || AssuranceCheck.IsMet(context, stepUp.Requirement, now))
-                    ? NamedModifiers.All
-                    : NamedModifiers.Only(access.UserId);
+            AccessDecision? decision = null;
+            bool met = true;
+            if (securables.Find(CoreResources.User, AccessActions.Read) is SecurableDescriptor read)
+            {
+                decision = evaluator.DecideFrom(access, read, now);
+                met = !read.IsSensitive || AssuranceCheck.IsMet(context, stepUp.Requirement, now);
+            }
+
+            return decision switch
+            {
+                { Outcome: AccessOutcome.Unrestricted } when met => NamedModifiers.All,
+
+                // Below the bar the caller reads no user yet, themself aside, and may after a step-up.
+                { Outcome: not AccessOutcome.Denied } when !met => NamedModifiers.Only(access.UserId, filter: null, isFinal: false),
+
+                // The filter every member holds admits their own row alone, which needs no asking.
+                { Outcome: AccessOutcome.Filtered } when !decision.Grants.All(static grant => grant is BespokeAccessGrant { Filter: UserAccessCriteria.OwnRowFilter })
+                    => NamedModifiers.Only(access.UserId, decision.Filter, isFinal: true),
+                _ => NamedModifiers.Only(access.UserId, filter: null, isFinal: true),
+            };
         }
 
         /// <summary>Maps every child entity to the entity whose collection holds it.</summary>

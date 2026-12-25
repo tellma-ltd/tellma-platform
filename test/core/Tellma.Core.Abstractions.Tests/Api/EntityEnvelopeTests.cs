@@ -79,6 +79,15 @@ namespace Tellma.Core.Abstractions.Tests.Api
         }
 
         [Fact]
+        public void The_users_a_result_leaves_unnamed_are_written_as_numbers_and_absent_when_there_is_none()
+        {
+            EntitiesResult<Center> result = new() { Ids = [5], Entities = [], Related = new RelatedEntities(), UnnamedUsers = [3, 7] };
+
+            Assert.Equal(/*lang=json,strict*/ """{"ids":[5],"entities":[],"related":{},"unnamedUsers":[3,7]}""", Write(result));
+            Assert.DoesNotContain("unnamedUsers", Write(new EntitiesResult<Center> { Ids = [5], Entities = [] }), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void A_related_projection_keeps_the_members_json_names_and_converters_and_leaves_out_members_never_on_the_wire()
         {
             RelatedEntities related = new();

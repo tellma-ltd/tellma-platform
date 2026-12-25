@@ -1172,7 +1172,9 @@ describe("the details page's record actions", () => {
     it('runs the promoted action in its generated dialog and takes the read-back as the record', async () => {
       await start();
       const page = await openCustomer(5);
-      rig.api.respond('customers/set-credit-limit', customer(5, { creditLimit: '250000' }));
+      // The read-back leaves a user unnamed, whom the display names then never ask for.
+      rig.api.respond('customers/set-credit-limit', { ...customer(5, { creditLimit: '250000' }), unnamedUsers: [7] });
+      const remembered = vi.spyOn(rig.names, 'rememberRelated');
 
       await (await page.getActionButton(SET_CREDIT_LIMIT))!.click();
       await tmSettleUntil(() => modals().length === 1 && modals()[0]!.querySelector('input') !== null, 'the dialog opens');
@@ -1188,6 +1190,7 @@ describe("the details page's record actions", () => {
       const [call] = calls('customers/set-credit-limit');
       expect(call!.body).toEqual({ ids: [5], returnEntities: true, include: ['permissions'], arguments: { creditLimit: '250000' } });
       expect(calls('customers/get')).toHaveLength(1);
+      expect(remembered.mock.calls).toEqual([[{}, [7]]]);
       expect(telemetry('tm.details.action')).toEqual([{ action: SET_CREDIT_LIMIT, outcome: 'ok' }]);
     });
 

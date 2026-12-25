@@ -92,6 +92,7 @@ export interface TmEntitiesResult<T = TmJsonObject> {
     readonly extras?: Readonly<Record<string, TmJson>>;
     readonly ids: readonly TmId[];
     readonly related?: Readonly<Record<string, readonly TmJsonObject[]>>;
+    readonly unnamedUsers?: readonly number[];
 }
 
 // @public
