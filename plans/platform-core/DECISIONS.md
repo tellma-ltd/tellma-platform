@@ -394,6 +394,43 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 - Found while reading: online, a bell or tray panel whose code is lost closes again without a word and never opens in that document, since these buttons do not go through the recovery. PC-F366, for PC-FB60.
 - `/details` was 0.07 KB over its limit on the merged tree. Cancel's "Discard changes?" moved to the editor's dialogs' chunk, which now loads as an edit starts, so a dropped network still finds the question; if it could not load, the edit stays and the error presenter says why. The Arabic pack keeps the same words under `tm.detailsDialogs.discard`. No limit raised.
 
+## D-617 — The last six batches land together (2026-12-24)
+
+- **PC-FB69 to PC-FB74 land at 15d381fd**, CI 51719579420 green on every job. An early joint run (51715635447, 19:17) found two faults hours ahead: a race in PC-FB71's new forced-colors test, and `entities-load.spec` counting PC-FB74's background read of users.
+- **PC-FB70's second change is withdrawn.** Timed as on a production host it brings no gain, and the first figures came from a faulty starting build. What stays is 5.7 KB off the main bundle and a lint rule.
+- **PC-FB71 does not meet the 50 ms rule.** The early nightly (51715725738, EPYC 7763, slower than the earlier runners) still shows long tasks: pivot 19, median 59, longest 63 ms; tiles 32, 58 and 75. The change stays for its local gain, and #156 stays open.
+- **PC-FB74's cost.** The footer asks once, in the background, for a user the server did not name. A follow-up issue proposes answering it in the page's own read.
+- **admin-feedback:29** failed once and passed on its retry in that nightly (the first popup came a frame late). It was PC-F275 before; a second sighting gets an issue.
+- **PC-FB75 (PC-F409)** is one test line, on its own CI, since it came after the joint head.
+
+## D-616 — A checkpoint in doubt is the append's rule, and a stop gets one more claim (2026-12-24)
+
+- **PC-FB73, Review 2.** Keeping the stored checkpoint after a chunk whose response was lost is now a rule of `IJobProgress.Append`, for every handler, not a line of the import (D-615's first point).
+- **A requested stop left to the next claim** (`Retry` on a cancelled item) gets one attempt more than `MaxAttempts`, and stands when the completion fails. The next claim only records the stop.
+- **A stop during a catalog outage** is recorded at once only when the handler returned; one that threw is left to the next claim.
+- **PC-FB70, Review 1.** The cold-launch figures were taken on localhost, where Angular's worker behaves differently. The second change (the launch page) stays only if a run on a production-like host shows a gain; otherwise it is taken out.
+
+## D-615 — How the import goes on after an unknown commit, and three smaller choices (2026-12-24)
+
+- **PC-FB73, Review 1's blocking finding.** The import no longer writes its own checkpoint after a chunk whose commit is unknown: the stored one moved exactly when the rows did, so the retry reads that. The same fault existed before this batch for a chunk whose commit only the probe proved (`JobItemProgress.Append` never made its checkpoint current); it is fixed in the same commit, though no issue named it, since it could save a chunk's rows twice.
+- **PC-FB74 was built by the coordinator too**, since no agent slot was free (D-614 said an agent would). An agent reviews it.
+- **PC-FB74, the footer.** `SupportRequest`, `Import` and `Export` keep naming who sent or ran them to everyone who may read them, since they list `CreatedBy` themselves. Lists and reports that ask for `CreatedBy.Name` are unchanged. Both go in the final report.
+- **PC-FB74, the fill.** Four bundles went over by 10 to 40 bytes. The refusal is returned to the grid instead of sent as a notice, and both texts are shorter; no budget moves.
+- **Proof on 195afa10:** the platform-core CI (51679078522) and the nightly (51679076660) are both green.
+
+## D-614 — Issues #149 and #150 are answered as recommended and built tonight (2026-12-24)
+
+- The owner's words, at 14:44: "Build both".
+- **#149, A and A.** A job that ends while the tenant catalog is out of reach records that it ended, within the renewal's grace and under the held lease. A job whose write may have committed fails with a code of its own and is not retried. PC-FB73 (PC-F405, PC-F406), built by the coordinator, since the four agents were busy, and reviewed by an agent.
+- **What A leaves open, decided here.** (a) When the handler's own writes are lost with the completion, "finished" would be false, so the job runs again, unless an action committed while it ran: then it fails with `Jobs.CommittedResultLost`, whose text already says so. (b) No notice and no `job.changed` goes with that record: it is the one statement. (c) A background import is not failed by an unknown commit: its checkpoint commits with each chunk, so it goes on safely.
+- **#150.** Items 1 (a fill from a refused or pending cell is refused) and 3 (the details footer hides the name from someone who may not read users) are built in PC-FB74 (PC-F407, PC-F408) by the first agent slot that frees. Items 2 and 4 stay as they are and are only stated in the specs.
+
+## D-613 — The window runs to midnight, so four more batches start (2026-12-24)
+
+- D-609's cut-offs (16:00 and 19:00) were the coordinator's own and too early: the owner pointed out at 14:36 that the deadline is the end of the 24th. They are replaced.
+- **New cut-offs.** Implementations are in by 18:30. A batch whose review is not answered by 21:00 stays out, with its branch pushed and its issue saying so. The join starts by 21:15, with CI and a nightly on the joined branch at the same time. Nothing lands after 23:15.
+- **The batches**, all open issues that need neither an answer of the owner's nor a future event: PC-FB69 (#157, #158), PC-FB70 (#58 and #20: less code in the main bundle and at the start, the parts of #58 that need no decision), PC-FB71 (#156 step 2: the tiles' and the pivot's long tasks, seen on every nightly so far; the baselines still wait for a week of nightlies) and PC-FB72 (#30 and #32, each with the second sighting it waited for, and #45's tests that wait on wall time).
+
 ## D-612 — One more item for the window: #153 (2026-12-24)
 
 - The last group landed at 06:51 on the 24th as 2eedbaad (CI 51604192307). PC-FB68 (PC-F397) takes #153, the only open issue that needs

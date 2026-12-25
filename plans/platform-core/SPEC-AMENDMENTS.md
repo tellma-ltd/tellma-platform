@@ -503,6 +503,28 @@ From PC-FB68 (a language that does not load, #153):
 - [x] 0025 §11: session storage also holds `tm.switch`, only while the document reloads for the pick: the pick, with every other change of the locale that has not applied yet.
 - [x] 0032 §8.3: a choice whose files do not load is taken back in the fields.
 
+From PC-FB73 (jobs, #149; D-614, D-615, D-616), applied in the batch:
+
+- [x] 0011 §3.4, §3.5: a held lease's one statement is its renewal, or the completion that records that its job ended.
+- [x] 0020 §3.3, §3.4, §3.6, §5.2, §5.4, §5.5: a checkpoint in doubt; an unknown commit fails the job with `Jobs.CommitUnknown`; a job that ends in a catalog outage; the retry that leaves a stop to the next claim.
+
+From PC-FB74 (fill down and the footer, #150; D-614, D-615), applied in the batch:
+
+- [x] 0004 §9.3: a fill from a cell without a value yet is refused.
+- [x] 0015 §5.3, 0031 §6.8: who created and last modified a row is named only to who may read every user, and to that user. 0031 §3.4: Cancel asks while a picked file uploads.
+
+From PC-FB69 (a change made before the settings, and one carried beside another, #157 and #158), applied at the joint landing:
+
+- [x] 0024 §7.1, §7.2, §7.3: a change does not wait for the tenant's settings; `languages` and `setCalendar` before them; when a failed change ends; what a reload carries.
+
+From PC-FB71 (long tasks while scrolling, #156 step 2), applied at the joint landing:
+
+- [x] 0034 §6.2, 0023 §8.5: a scroll's own frame binds only what it brings into view.
+
+From PC-FB70 (less code in the main bundle, #58), applied at the joint landing:
+
+- [x] 0005 §7.1: the default blob fetcher's code loads at the first fetch.
+
 ## Swept from decisions before 2026-12-17 (D-551)
 
 | Spec § | Amendment | Source | Built by |
