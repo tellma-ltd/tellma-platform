@@ -202,16 +202,16 @@ test.describe('forced colors', () => {
     await rowHeader(page, 'Riyadh').click();
     await page.keyboard.press('ArrowDown');
     const focused = pivot(page).locator('.tm-pivot__cell:focus-visible');
-    await expect(focused).toHaveCount(1);
-    expect(await outline(focused)).toEqual(ring);
-    expect(await outlined()).toBe(1);
+    // The key shows the ring on the clicked cell first, then moves the focus.
+    await expect.poll(() => outline(focused)).toEqual(ring);
+    await expect.poll(outlined).toBe(1);
 
     // A hovered cell that drills has one as well, in place of its hover fill; a refused one has none.
     await valueCell(page, 'Malaz', 0).hover();
-    expect(await outline(valueCell(page, 'Malaz', 0))).toEqual(ring);
-    expect(await outlined()).toBe(2);
+    await expect.poll(() => outline(valueCell(page, 'Malaz', 0))).toEqual(ring);
+    await expect.poll(outlined).toBe(2);
     await valueCell(page, 'Olaya', 0).hover();
-    expect(await outlined()).toBe(1);
+    await expect.poll(outlined).toBe(1);
   });
 });
 
