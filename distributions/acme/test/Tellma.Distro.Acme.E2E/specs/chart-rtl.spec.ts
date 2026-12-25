@@ -6,7 +6,7 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   clientHeader,
   deleteReports,
@@ -83,6 +83,9 @@ async function takeDrawn(page: Page): Promise<Drawn[]> {
 }
 
 test.describe('chart rtl', () => {
+  // The report's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   let client = '';
   let saved: number[] = [];
 

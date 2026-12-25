@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { deleteDashboards, saveDashboard, tile, tilesSettled } from '../support/dashboards';
 import {
   SALES_BY_CENTER,
@@ -115,6 +115,10 @@ async function openNarrow(page: Page): Promise<Locator> {
 }
 
 test.describe('pivot rtl', () => {
+  // The report's and the dashboard's chunks load on their first visit, which the worker's install
+  // would hold.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.admin);
   });

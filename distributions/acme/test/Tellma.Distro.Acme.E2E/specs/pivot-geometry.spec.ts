@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   SALES_BY_CENTER,
   clientHeader,
@@ -57,6 +57,9 @@ function headerBoxes(page: Page): Promise<Readonly<Record<string, Box>>> {
 }
 
 test.describe('pivot geometry', () => {
+  // The report's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     test(`expand and collapse keep every width; a refresh with wider values only widens the measures, ${name}`, async ({
       page,

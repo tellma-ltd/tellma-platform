@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import { type TmAxeViolation, signInAs, tmAxeViolations } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   DASHBOARD,
   type StoredDashboard,
@@ -76,6 +76,8 @@ for (const theme of ['light', 'dark'] as const) {
     { tag: theme === 'dark' ? '@nightly' : [] },
     () => {
       test.use({ colorScheme: theme });
+      // Each page's chunks load on its first visit, which the worker's install would hold.
+      blockServiceWorker();
 
       /** The dashboard a flow saved, deleted when it ends. */
       let saved: StoredDashboard | null = null;

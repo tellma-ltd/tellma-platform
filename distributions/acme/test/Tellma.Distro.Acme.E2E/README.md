@@ -543,8 +543,8 @@ the development host on `ACME_WEB` or with another worktree.
   reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
   (`openStudio`, whose failure names the step that was late, `switchKind`, `focusField`,
   `addThroughMenu`, `chooseMenuItem`, `dragField`) and the language switch through the session
-  menu (`switchLanguage`). A flow that opens the studio or a report on its first page blocks the
-  service worker, unless it warms the app up first. A report flow that switches the
+  menu (`switchLanguage`). A flow that opens the studio, a report or a dashboard blocks the
+  service worker, unless it warms the app up first, as `openTenant` in `support/details.ts` does. A report flow that switches the
   shared administrator's language reads its stored language first (`storedLanguage`, in
   `support/shell.ts`) and, once its page is gone, writes it back and reads it back
   (`restoreLanguage`), so a locale write that got past the held routes as the page left cannot

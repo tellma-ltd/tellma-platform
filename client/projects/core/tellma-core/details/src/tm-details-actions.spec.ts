@@ -336,6 +336,46 @@ async function clickRow(text: string): Promise<void> {
   await tmSettle();
 }
 
+/**
+ * Makes a press that closes its own trigger, and checks that the overlay's
+ * scrim shows at once, with no clock to measure it by: it waits on no timer,
+ * the page is never blocked without it, and it is there one task after the
+ * write is sent, before a load or a request started by then could end.
+ *
+ * @param rig - The app, whose answer to the write waits for the caller.
+ * @param route - The write's route.
+ * @param press - The press.
+ * @returns Answers the write.
+ */
+async function expectScrimAtOnce(rig: TmEntityRig, route: string, press: () => Promise<void>): Promise<(value: unknown) => void> {
+  // --- The write: held, and the scrim read in the task after it is sent ---
+  let answer: ((value: unknown) => void) | undefined;
+  let shown: boolean | undefined;
+  rig.api.respond(route, () => {
+    // A timer with no wait, which the held timers let run.
+    setTimeout(() => {
+      TestBed.tick();
+      shown = scrim();
+    });
+    return new Promise((resolve) => (answer = resolve));
+  });
+
+  // --- The page: the overlay's host carries both of its states as classes, set in one render ---
+  let bare = false;
+  const watch = new MutationObserver(() => {
+    bare ||= document.querySelector('.tm-busy-overlay--active:not(.tm-busy-overlay--scrim)') !== null;
+  });
+  watch.observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] });
+  onTestFinished(() => watch.disconnect());
+
+  tmHoldTimers();
+  await press();
+  await tmSettleUntil(() => shown !== undefined, 'the write is sent');
+  expect(shown, 'the scrim shows as the write is sent').toBe(true);
+  expect(bare, 'the page was blocked with no scrim').toBe(false);
+  return answer!;
+}
+
 describe("the details page's record actions", () => {
   let rig: TmEntityRig;
   /** The viewport before the test widened it, restored after it. */
@@ -793,8 +833,6 @@ describe("the details page's record actions", () => {
       const stale = vi.spyOn(state, 'markStale');
       const forget = vi.spyOn(state, 'forget');
       const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
-      const answers: ((value: unknown) => void)[] = [];
-      rig.api.respond('customers/delete', () => new Promise((resolve) => answers.push(resolve)));
 
       await (await page.openActions()).clickItem('Delete');
       const confirm = await confirmation();
@@ -802,15 +840,11 @@ describe("the details page's record actions", () => {
       expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Delete']);
 
       await manualChangeDetection(async () => {
-        // A scrim that waited out its delay would never show: the delay is held.
-        tmHoldTimers(SCRIM_DELAY_MS);
-        await choose('Delete');
-        // The question has closed, so the overlay's scrim shows at once.
-        await tmSettleUntil(() => scrim(), 'the scrim shows');
-        await tmSettleUntil(() => answers.length === 1, 'the delete is sent under the scrim');
+        // The question has closed, so nothing else on screen shows the work.
+        const answer = await expectScrimAtOnce(rig, 'customers/delete', () => choose('Delete'));
         expect(calls('customers/delete').map((call) => call.body)).toEqual([{ ids: [5] }]);
 
-        answers[0]!(null);
+        answer(null);
         await tmSettleUntil(() => TestBed.inject(Router).url === '/17/customers', 'the list replaces the page');
       });
       expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
@@ -992,18 +1026,12 @@ describe("the details page's record actions", () => {
       await start();
       const page = await openCustomer(5);
       const stale = vi.spyOn(TestBed.inject(TmPageState), 'markStale');
-      const answers: ((value: unknown) => void)[] = [];
-      rig.api.respond('customers/deactivate', () => new Promise((resolve) => answers.push(resolve)));
 
       await page.openActions();
       await manualChangeDetection(async () => {
-        // A scrim that waited out its delay would never show: the delay is held.
-        tmHoldTimers(SCRIM_DELAY_MS);
-        await clickRow('Deactivate');
-        // The menu has closed, so the overlay's scrim shows at once.
-        await tmSettleUntil(() => scrim(), 'the scrim shows');
-        await tmSettleUntil(() => answers.length === 1, 'the write is sent under the scrim');
-        answers[0]!(customer(5, { isActive: false }));
+        // The menu has closed, so nothing else on screen shows the work.
+        const answer = await expectScrimAtOnce(rig, 'customers/deactivate', () => clickRow('Deactivate'));
+        answer(customer(5, { isActive: false }));
         await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['isActive'] === false, 'the read-back lands');
       });
 
@@ -1182,8 +1210,6 @@ describe("the details page's record actions", () => {
     it('asks the default question before a destructive action with no declaration, then runs it under the overlay at once', async () => {
       await start();
       const page = await openCustomer(5);
-      const answers: ((value: unknown) => void)[] = [];
-      rig.api.respond('customers/archive', () => new Promise((resolve) => answers.push(resolve)));
 
       await (await page.openActions()).clickItem('Archive');
       const confirm = await confirmation();
@@ -1191,12 +1217,8 @@ describe("the details page's record actions", () => {
       expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Archive']);
 
       await manualChangeDetection(async () => {
-        // A scrim that waited out its delay would never show: the delay is held.
-        tmHoldTimers(SCRIM_DELAY_MS);
-        await choose('Archive');
-        await tmSettleUntil(() => scrim(), 'the scrim shows');
-        await tmSettleUntil(() => answers.length === 1, 'the action is sent under the scrim');
-        answers[0]!(null);
+        const answer = await expectScrimAtOnce(rig, 'customers/archive', () => choose('Archive'));
+        answer(null);
         await tmSettleUntil(() => calls('customers/get').length === 2, 'the record is read again');
       });
       expect(calls('customers/archive')[0]!.body).toEqual({ ids: [5] });

@@ -438,19 +438,21 @@ export interface TmHeldTimers {
  * spec says its time has passed, however long a busy machine takes over a
  * step, and never before. Every other timer stays the browser's, so the
  * harnesses, the settling helpers and the app's rendering run as they do
- * unheld, which whole-page fake timers would stop.
+ * unheld, which whole-page fake timers would stop. With no length it holds
+ * every timer that waits at all, so a spec can show that a state waits on
+ * none; the helpers' and the rendering's timers have no wait, so they run.
  *
- * @param length - The length that tells the timers to hold, in milliseconds.
+ * @param length - The length that tells the timers to hold, in milliseconds; any above zero when omitted.
  * @returns The held timers.
  */
-export function tmHoldTimers(length: number): TmHeldTimers {
+export function tmHoldTimers(length?: number): TmHeldTimers {
   const held = new Map<number, { readonly due: number; readonly run: () => void }>();
   const { setTimeout: start, clearTimeout: stop } = globalThis;
   let now = 0;
   // Ids below zero, which no timer of the browser has.
   let last = 0;
-  const starts = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-    if (ms !== length) {
+  const starts = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+    if (length === undefined ? ms <= 0 : ms !== length) {
       return start(run, ms, ...args);
     }
     held.set(--last, { due: now + ms, run: () => run(...args) });
