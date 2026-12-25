@@ -930,6 +930,34 @@ namespace Tellma.Core.Tests.Crud.Writes
             Assert.Equal(!told, ended.IsCommitUnknown);
         }
 
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData(CommitVerdict.Committed, true)]
+        [InlineData(CommitVerdict.Unknown, false)]
+        public async Task An_action_that_changes_data_is_noted_in_its_scope_once_its_commit_is_known_and_a_delete_is_not(CommitVerdict? verdict, bool noted)
+        {
+            _hooks.Close = static context =>
+            {
+                context.Update(new Dictionary<string, object?> { [nameof(PwTicket.Name)] = "closed" });
+                return Task.CompletedTask;
+            };
+
+            // --- A delete commits too, but is no action ---
+            await using AsyncServiceScope scope = _rig.Scope();
+            PwTicketService tickets = scope.ServiceProvider.GetRequiredService<PwTicketService>();
+            WriteFrames frames = scope.ServiceProvider.GetRequiredService<WriteFrames>();
+            _ = await tickets.DeleteByIdsAsync([2], null, Token);
+            Assert.False(frames.ActionCommitted);
+
+            if (verdict is CommitVerdict lost)
+            {
+                FailPersist(new DataAccessAmbiguousException(new TimeoutException("The connection dropped."), lost));
+            }
+
+            _ = await Record.ExceptionAsync(() => tickets.ExecuteActionAsync(PipelineWriteModel.Close, [1], null, new ActionOptions(), Token));
+            Assert.Equal(noted, frames.ActionCommitted);
+        }
+
         // --- A visible load of an entity no securable guards ---
 
         [Fact]

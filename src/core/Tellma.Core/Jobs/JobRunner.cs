@@ -563,6 +563,10 @@ namespace Tellma.Core.Jobs
             {
                 JobsLog.JobActionPartiallyFailed(_logger, thrown, handler.Key);
             }
+            else if (thrown is DependencyUnavailableException { IsCommitUnknown: true })
+            {
+                JobsLog.JobWriteUnconfirmed(_logger, thrown, handler.Key);
+            }
 
             List<JobItemFacts> facts = [.. items.Select((item, index) => new JobItemFacts(
                 item.Job.Attempts, item.Job.Interruptions, partition.Rows[index].ConfirmedKeys, item.CancellationReason, item.Mark, slots[index].Observed, item.StateJson))];
@@ -694,7 +698,7 @@ namespace Tellma.Core.Jobs
                 Completed(partition.TenantId, handler, completions, partition.ClaimedAt);
                 return (Settled(completions), null);
             }
-            catch (TenantUnavailableException unavailable) when (IsCatalogUnavailable(unavailable))
+            catch (TenantUnavailableException unavailable) when (JobOutcomeRules.IsCatalogUnavailable(unavailable))
             {
                 // §5.2: the registry went stale beyond its bound while the handler ran, so no scope and
                 // no connection carries the handler's work; only that a job ended may still be recorded.
@@ -770,14 +774,6 @@ namespace Tellma.Core.Jobs
             }
         }
 
-        /// <summary>Whether a refusal is the tenant registry's, whose snapshot is stale beyond its bound.</summary>
-        /// <param name="failure">The failure.</param>
-        /// <returns>True when it is.</returns>
-        private static bool IsCatalogUnavailable(Exception failure)
-        {
-            return failure is TenantUnavailableException { Code: TenantProblemCodes.CatalogUnavailable };
-        }
-
         /// <summary>
         ///     The end of a completion of the outcomes alone that failed: when the stale registry refused
         ///     it, the outcomes that end their job are still recorded on the held lease; otherwise nothing is.
@@ -793,7 +789,7 @@ namespace Tellma.Core.Jobs
             int tenantId, JobHandlerRegistration handler, JobLease? lease, IReadOnlyList<JobCompletion> completions, long claimedAt, Exception failure)
         {
             Job[] jobs = [.. completions.Select(static completion => completion.Job)];
-            if (lease is null || !IsCatalogUnavailable(failure))
+            if (lease is null || !JobOutcomeRules.IsCatalogUnavailable(failure))
             {
                 return Unsettled(tenantId, handler, lease, jobs, failure);
             }

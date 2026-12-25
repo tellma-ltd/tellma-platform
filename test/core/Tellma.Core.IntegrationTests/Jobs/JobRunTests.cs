@@ -23,6 +23,8 @@ using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Caching;
 using Tellma.Core.Crud.Validation;
+using Tellma.Core.Data;
+using Tellma.Core.Data.Batches;
 using Tellma.Core.Jobs;
 using Tellma.Testing.Entities;
 using static Tellma.Core.IntegrationTests.Jobs.JobRunDatabase;
@@ -291,6 +293,85 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal([acts ? "stored+forwarded" : "stored"], await PayloadsAsync());
         }
 
+        [Fact]
+        public async Task A_job_the_outage_stops_right_after_its_action_committed_fails_rather_than_run_the_action_again()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, runAs: WellKnownIds.SystemUserId);
+            await fixture.InsertShipmentAsync(FirstShipment, await fixture.InsertJobAsync(JobRunKeys.Inbox, dueSecondsAgo: -3600), "stored");
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                EntityService<Shipment, long> shipments = context.Services.GetRequiredService<EntityService<Shipment, long>>();
+                _ = await shipments.ExecuteActionAsync(RunShipmentService.Forward, [FirstShipment], null, new ActionOptions(), Token);
+
+                // --- The outage outlasts the staleness bound, and the handler's next call is refused ---
+                fixture.Tenant.CatalogUnavailable = true;
+                _ = await shipments.ExecuteActionAsync(RunShipmentService.Forward, [FirstShipment], null, new ActionOptions(), Token);
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, PolledJobEnd.Completed, JobStatus.Failed, JobErrorCodes.CommittedResultLost), polled);
+            Assert.Equal(nameof(JobStatus.Failed), (await fixture.JobAsync(id)).Status);
+            Assert.Empty(await PollAsync(JobRunKeys.Probe));
+            Assert.Equal(["stored+forwarded"], await PayloadsAsync());
+        }
+
+        [Fact]
+        public async Task A_job_stopped_while_the_catalog_is_unavailable_is_left_to_the_next_claim_when_what_it_wrote_of_the_stop_is_lost()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                await fixture.SetJobAsync(id, "[CancelRequestedAt] = SYSUTCDATETIME()");
+                await context.Services.GetRequiredService<IJobRenewal>().RenewAsync(FixtureTenantId, Token);
+                Note(batch.Batch, id, "stopped");
+                fixture.Tenant.CatalogUnavailable = true;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+
+            Assert.Equal(new PolledJob(id, JobRunKeys.Probe, PolledJobEnd.Lapsed, null, null), polled);
+            Assert.Equal(nameof(JobStatus.Running), (await fixture.JobAsync(id)).Status);
+
+            // --- The next claim records the stop, and runs no handler for it ---
+            await fixture.SetJobAsync(id, "[LeaseExpiresAt] = DATEADD(second, -1, SYSUTCDATETIME())");
+            fixture.Script.Probe = static (_, _) => throw new InvalidOperationException("A stopped job is not run again.");
+            Assert.Equal((id, JobStatus.Cancelled), Assert.Single((await PollAsync(JobRunKeys.Probe)).Select(static job => (job.JobId, job.Status))));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task The_record_that_a_job_ended_during_an_outage_is_sent_once_more_when_its_own_response_is_lost(bool committed)
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe);
+            fixture.Script.Probe = (_, _) =>
+            {
+                fixture.Tenant.CatalogUnavailable = true;
+                if (committed)
+                {
+                    fixture.Audit.LoseResponse(JobStatements.Jobs, CommitVerdict.Unknown);
+                }
+                else
+                {
+                    // The composed completion begins first, and the registry refuses it a connection.
+                    fixture.Audit.LoseSend(batchesAhead: 1);
+                }
+
+                return Task.CompletedTask;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+            fixture.Tenant.CatalogUnavailable = false;
+
+            // --- Recorded either way; the second send of one that had committed finds the lease gone ---
+            Assert.Equal(1, fixture.Audit.ResponsesLost);
+            Assert.Equal(nameof(JobStatus.Succeeded), (await fixture.JobAsync(id)).Status);
+            Assert.Equal(committed ? PolledJobEnd.LostLease : PolledJobEnd.Completed, polled.End);
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -357,6 +438,10 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal(1, (await fixture.JobAsync(id)).Attempts);
             Assert.Equal(JobNotices.FailedType, Assert.Single(fixture.Notices.Raised).Type);
             Assert.Empty(await PollAsync(JobRunKeys.Probe));
+
+            // --- What the write threw is logged, for whoever follows the job's trace ---
+            FakeLogRecord logged = Assert.Single(fixture.Log.GetSnapshot(), static record => record.Id.Name == "JobWriteUnconfirmed");
+            Assert.True(Assert.IsType<DependencyUnavailableException>(logged.Exception).IsCommitUnknown);
         }
 
         [Theory]
@@ -1257,6 +1342,29 @@ namespace Tellma.Core.IntegrationTests.Jobs
             Assert.Equal(/*lang=json,strict*/ """{"page":2}""", (await fixture.JobAsync(id)).StateJson);
             Assert.Equal(["chunk-1"], await fixture.RunLogAsync());
             Assert.Equal([id, id], ChangedJobs());
+        }
+
+        [Fact]
+        public async Task A_checkpoint_whose_commit_only_the_probe_proved_is_the_items_and_the_completion_keeps_it()
+        {
+            int id = await fixture.InsertJobAsync(JobRunKeys.Probe, stateJson: /*lang=json,strict*/ """{"page":1}""");
+            int? page = null;
+            fixture.Script.Probe = async (batch, context) =>
+            {
+                JobItem<Job> item = batch.Single;
+                IDataBatch chunk = context.Services.GetRequiredService<ITenantDatabase>().CreateBatch(BatchPurpose.Persist);
+                Note(chunk, id, "chunk-1");
+                item.Progress.Append(chunk, 50, null, new Checkpoint(2));
+                fixture.Audit.LoseResponse(batchesAhead: 0);
+                _ = await Assert.ThrowsAsync<DataAccessAmbiguousException>(() => chunk.ExecuteAsync(Token));
+                Assert.IsAssignableFrom<IBatchProvenCommit>(chunk).RunProvenCommitCallbacks(static (_, failure) => throw failure);
+                page = item.State<Checkpoint>()?.Page;
+            };
+
+            PolledJob polled = Assert.Single(await PollAsync(JobRunKeys.Probe));
+
+            Assert.Equal((JobStatus.Succeeded, 2, 1), (polled.Status, page, fixture.Audit.ResponsesLost));
+            Assert.Equal(/*lang=json,strict*/ """{"page":2}""", (await fixture.JobAsync(id)).StateJson);
         }
 
         [Fact]

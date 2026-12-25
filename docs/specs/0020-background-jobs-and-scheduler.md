@@ -478,7 +478,7 @@ public sealed class JobFailedException(JobError Error) : Exception;         // f
 | `JobItem.CancellationToken` | Linked to the batch token; also cancelled alone when a renewal reports this row's `CancelRequestedAt` (§5.2). For a batch of one, item and batch tokens coincide. |
 | `JobItem.CancellationReason` | `None` until the item's token is cancelled; then `CancelRequested`, `LeaseLost` or `HostStopping`, the reason §3.4 maps the item under; once set it changes only to `LeaseLost`. |
 | `JobItem.Arguments<TArgs>` | Deserializes `ArgumentsJson` with `TellmaJson.Options` (spec 0016 §3.1): unknown members ignored, missing members defaulted; `null` when the column is null and `TArgs` is nullable, else a fresh default instance. |
-| `JobItem.State<TState>` | The checkpoint the claim returned or the handler last wrote through `Report` or `Flush`, or through an `Append` whose batch committed; `null` when none. An `Append`'s state becomes current only when its batch commits: `Append` registers an `IDataBatch.OnCommitted` callback that sets it, so it is current when the chunk's save returns. Until then the previous value stands, and the completion binds that value (§5.4). |
+| `JobItem.State<TState>` | The checkpoint the claim returned or the handler last wrote through `Report` or `Flush`, or through an `Append` whose batch committed; `null` when none. An `Append`'s state becomes current only when its batch commits: `Append` registers an `IDataBatch.OnCommitted` callback that sets it, and the same for a commit only the probe proved, so it is current when the chunk's save returns. Until then the previous value stands, and the completion binds that value (§5.4). |
 | `JobItem.Succeed` / `Retry` / `Fail` / `FailPartially` | Explicit per-item outcomes; the last call wins; unmarked items follow §3.4. A handler never marks an item `Cancelled`: it leaves the item unmarked and §3.4 maps it from its reason. |
 | `JobItem.Retry(after)` | `after` null ⇒ the backoff of §5.5; a supplied delay is used verbatim (capped at 30 days). |
 | `JobItem.FailPartially` | Fails the item for good because an action it ran committed only part of its work. The error is the one §3.4 rule 3 records. A handler whose `BatchSize` is over 1 catches the exception around each item's action and marks that item; one that escapes fails every unmarked item. |
@@ -510,9 +510,14 @@ Evaluated by the worker per item after `Execute` returns or throws, in this orde
      were not attempted, their ids, and the results of the others. What does not fit the column is
      left out: first `failed`, else `results`, else both.
    - An unknown commit records `Jobs.CommitUnknown`, whose text asks the reader to check the records
-     before running the job again. A background import (spec 0019) is not failed by one: its checkpoint
-     commits with each chunk, and only a chunk that inserts nothing can end this way, so it retries and
-     goes on from its checkpoint.
+     before running the job again. The worker logs the exception as `JobWriteUnconfirmed`. A batch the
+     handler sends itself surfaces the data layer's own exception (spec 0012 §6.5), which this rule does
+     not read: what a repeat does is the handler's to know.
+   - Two platform handlers are not failed by an unknown commit, since a repeat does no harm. A background
+     import (spec 0019) commits its checkpoint with each chunk: it is retried, records no checkpoint of
+     its own with that retry, and goes on from the stored one, which says whether the chunk committed. When a
+     cancel was requested meanwhile, the retry is due at once and only records the stop. The file
+     retention reads every page afresh, so it is retried as after any database failure.
 4. An unmarked item whose reason is `CancelRequested` is `Cancelled` (`Jobs.Cancelled`), however
    `Execute` ended.
 5. Every other unmarked item follows how `Execute` ended:
@@ -841,10 +846,16 @@ WHERE [j].[Status] = 'Running';
   composed. It records only outcomes that end a job:
   - Nothing of the handler is lost with the completion: the item's `Succeeded`, `Failed` or `Cancelled`.
   - The handler appended statements or enlisted writes, which are lost: an item whose action committed
-    or may have (§3.4 rule 3) keeps its failure, and a requested cancel is recorded. Any other item runs
-    again, unless an action that changes data committed during the invocation. Then an item that succeeded
-    is `Failed` with `Jobs.CommittedResultLost`, and one that failed keeps its error.
+    or may have (§3.4 rule 3) keeps its failure. Any other item runs again, unless an action that changes
+    data committed during the invocation. Then an item that succeeded is `Failed` with
+    `Jobs.CommittedResultLost`, and one that failed keeps its error. A requested cancel is left to the next
+    claim, which records it with what the handler has to say of the stop (§5.1) and repeats no action.
+  - This same refusal is what stopped the handler, after such an action: an unmarked item is `Failed` with
+    `Jobs.CommittedResultLost`.
+  - An action counts once its pipeline persisted: an entity action's own persist, or that of an API
+    action's frame. A batch an action sends itself does not.
   - An item to run again records nothing, and its lease lapses.
+  - The statement is sent once more when its own response is lost: its token makes that safe.
 - A row whose `CancelRequestedAt` is not null cancels that item's token with reason
   `CancelRequested`.
 - Progress rows that were carried are cleared from the buffer; `job.changed { jobId }` is published
@@ -990,8 +1001,9 @@ Failure handling:
   arguments; anything else is `Retry` with `Jobs.Internal`, under the backoff of §5.5. An item whose
   action committed, or may have, keeps its failure here too (§3.4 rule 3). Should that batch fail too, the
   lease is left to lapse.
-- A completion refused because the registry is stale beyond its bound takes the path of §5.2, the fresh
-  batch of either case above included.
+- A completion refused because the registry is stale beyond its bound takes the path of §5.2. The fresh
+  batch of either case above records there the outcomes that end a job; the others were to run again
+  whatever the registry answered.
 
 ## 6. The worker
 
@@ -1674,7 +1686,9 @@ built-in's handler is `RunsWhenReadOnly` (§3.1).
     `JobProgress` (`Debug`: the percent and the rendered message), `JobCompleted` (outcome,
     duration, and the rendered error of a `Failed` or `Retry` outcome), `JobHandlerFailed` (`Error`:
     the exception `Execute` threw, §3.4), `JobActionPartiallyFailed` (`Error`: the partial failure an
-    escaped `PartialFailureException` reports, §3.4), `JobCompletionFailed` (`Error`: the completion's
+    escaped `PartialFailureException` reports, §3.4), `JobWriteUnconfirmed` (`Error`: the write that may
+    have committed, §3.4), `JobLeasesRenewedOnStaleCatalog` and `JobsCompletedOnStaleCatalog` (`Warning`,
+    §5.2), `JobCompletionFailed` (`Error`: the completion's
     failure, §5.6), `JobBatchFailed`, `JobLeaseLost`, `JobRenewalFailed`, `JobHandlerAbandoned`,
     `JobScopeUnavailable` and `JobNoticeRecipientsFailed`.
   - **The worker:** `JobPollFailed`, `JobPollNoticesFailed`, `JobPollerRetired`,

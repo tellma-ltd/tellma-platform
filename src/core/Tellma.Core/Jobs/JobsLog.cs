@@ -100,6 +100,20 @@ namespace Tellma.Core.Jobs
         public static partial void JobActionPartiallyFailed(ILogger logger, Exception exception, string handlerKey);
 
         /// <summary>
+        ///     The connection was lost while a write a handler ran was committing and the handler let that
+        ///     escape: nothing tells whether it committed, so its unmarked jobs fail and do not run again.
+        ///     The recorded trace id is this event's.
+        /// </summary>
+        /// <param name="logger">The logger.</param>
+        /// <param name="exception">What the write threw.</param>
+        /// <param name="handlerKey">The handler key.</param>
+        [LoggerMessage(
+            EventName = "JobWriteUnconfirmed",
+            Level = LogLevel.Error,
+            Message = "A write the handler of {HandlerKey} ran may or may not have committed; its unmarked jobs fail and do not run again.")]
+        public static partial void JobWriteUnconfirmed(ILogger logger, Exception exception, string handlerKey);
+
+        /// <summary>
         ///     A completion failed: its handler statements and enlisted writes are discarded and a
         ///     completion carrying the outcomes alone follows, or its lease is left to lapse.
         /// </summary>

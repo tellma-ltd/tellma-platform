@@ -171,15 +171,11 @@ namespace Tellma.Core.Jobs
             // and the buffer drops what the append wrote unless something was reported since ---
             long stateVersion = _slot.StateVersion;
             long bufferVersion = _slot.BufferVersion;
-            data.OnCommitted(_ =>
-            {
-                if (stateJson is not null && _slot.StateVersion == stateVersion)
-                {
-                    _setState(stateJson);
-                }
+            data.OnCommitted(_ => Commit());
 
-                _slot.Clear(bufferVersion, percent is not null, message is not null, stateJson is not null);
-            });
+            // A commit only the probe proved runs no callback of the above. The checkpoint is stored all
+            // the same, and an item that kept the older one would write it back over it at the end.
+            data.OnCommitProven(Commit);
 
             // --- The requester learns of the checkpoint with the commit ---
             if (_slot.RequestedById is int requester)
@@ -188,6 +184,16 @@ namespace Tellma.Core.Jobs
             }
 
             Log(percent, message);
+
+            void Commit()
+            {
+                if (stateJson is not null && _slot.StateVersion == stateVersion)
+                {
+                    _setState(stateJson);
+                }
+
+                _slot.Clear(bufferVersion, percent is not null, message is not null, stateJson is not null);
+            }
         }
 
         /// <summary>Runs the renewal a jump asked for; its failure is logged, and the next renewal carries the report.</summary>

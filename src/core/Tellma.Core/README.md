@@ -3178,7 +3178,8 @@ declared as its one write, so no caller authority refuses it:
   (`StaleLeaseRenewal.CompleteAsync`, logged as `JobsCompletedOnStaleCatalog`): the statement alone,
   under the held token, with no notice, no `job.changed` and nothing the handler composed onto the
   completion. A job with nothing lost records its own outcome. When the handler's own writes are lost
-  with the completion, the job runs again, unless an action committed while it ran: then it fails with
+  with the completion, or the refusal itself stopped the handler, the job runs again, unless an action
+  committed while it ran (`WriteFrames.ActionCommitted`): then it fails with
   `Jobs.CommittedResultLost`. A job to run again records nothing, and its lease lapses.
 
 The append and the completion throw `50422` with `Job.LeaseLost` when a row is no longer leased
@@ -3218,9 +3219,11 @@ under the token, rolling back whatever their transaction carries.
   a completion nothing could record, after a lost lease, a crash or a completion refused for good (as
   in an outage longer than that), leaves the item, and with it the action, to run again.
 - **A write that may have committed.** A `commit-unknown` that escapes the handler follows the same
-  rule, with the code `Jobs.CommitUnknown`: nothing retries it, even when the host was stopping. A
-  background import alone goes on, since its checkpoint commits with each chunk and only a chunk that
-  inserts nothing can end this way.
+  rule, with the code `Jobs.CommitUnknown`: nothing retries it, even when the host was stopping, and it
+  is logged as `JobWriteUnconfirmed`. Two handlers turn it into an ordinary failure and are retried: a
+  background import, which records no checkpoint of its own then and goes on from the stored one, and the
+  file retention, which reads each page afresh. A batch a handler sends itself surfaces
+  `DataAccessAmbiguousException`, which is the handler's to judge.
 - **An action that committed only part of its work.** A `PartialFailureException` follows the same rule,
   with the action's own code; the platform's `partial-failure` becomes `Jobs.PartialFailure`. The
   arguments are `count`, the rows that failed or were not attempted, `failed`, their ids, and `results`,

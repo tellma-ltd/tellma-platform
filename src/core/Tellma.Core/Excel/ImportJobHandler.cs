@@ -226,19 +226,28 @@ namespace Tellma.Core.Excel
                 metrics.ImportChunks(entity.Name, chunks);
                 ExcelLog.ImportCompleted(_logger, entity.Name, mode, outcome.Inserted, outcome.Updated, (long)elapsed.TotalMilliseconds);
             }
+            catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
+            {
+                // Spec 0020 §3.4 fails a job whose write may have committed. An import goes on instead: the
+                // chunk's checkpoint is stored exactly when its rows are, so the next attempt learns from it
+                // whether to save the chunk again. This run no longer knows where the import stands, so it
+                // drops its own checkpoint, and the completion then keeps the stored one.
+                item.StateJson = null;
+                if (item.CancellationReason == JobCancellationReason.CancelRequested)
+                {
+                    // The stop's outcome says which rows were saved: the next claim records it, at once,
+                    // from the stored checkpoint, and runs no chunk.
+                    item.Retry(TimeSpan.Zero);
+                }
+
+                throw new DependencyUnavailableException(unknown.Dependency, retryAfter: null, unknown);
+            }
             catch (Exception failure) when (item.CancellationReason == JobCancellationReason.CancelRequested && Refusal(failure) is null)
             {
                 // A requested stop that cancelled the file's copy or its parse, or that landed while
                 // a chunk ran which then asked for confirmation or threw: the chunk rolled back, so the
                 // stop records the last committed checkpoint instead of retrying or waiting.
                 await StopAsync(item, session, entity.Name, counted ? chunks : null).ConfigureAwait(false);
-            }
-            catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
-            {
-                // Spec 0020 §3.4 fails a job whose write may have committed. An import goes on instead: only
-                // a chunk that inserts nothing can end this way, and saving its rows once more stores
-                // the same values, so the attempt ends as one the database interrupted and is retried.
-                throw new DependencyUnavailableException(unknown.Dependency, retryAfter: null, unknown);
             }
             catch (Exception failure) when (Refusal(failure) is ImportException refused)
             {

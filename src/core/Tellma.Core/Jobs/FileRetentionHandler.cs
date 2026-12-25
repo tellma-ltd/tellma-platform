@@ -90,7 +90,7 @@ namespace Tellma.Core.Jobs
 
             try
             {
-                return (ids.Count, await pages.DeleteAsync(target, ids, cancellationToken).ConfigureAwait(false));
+                return (ids.Count, await DeleteAsync(target, ids, cancellationToken).ConfigureAwait(false));
             }
             catch (Exception refused) when (refused is ValidationException or NotFoundException)
             {
@@ -101,7 +101,27 @@ namespace Tellma.Core.Jobs
             ids = await pages.ReadAsync(target, cancellationToken).ConfigureAwait(false);
             return ids.Count == 0
                 ? (0, 0)
-                : (ids.Count, await pages.DeleteAsync(target, ids, cancellationToken).ConfigureAwait(false));
+                : (ids.Count, await DeleteAsync(target, ids, cancellationToken).ConfigureAwait(false));
+        }
+
+        // Spec 0020 §3.4 fails a job whose write may have committed, since a new run could repeat it.
+        // Here a repeat is harmless: the next attempt reads each page afresh, and finds only the rows
+        // that are still there.
+        /// <summary>Deletes one page, a delete that may have committed ending the attempt as an ordinary failure of the database, which is retried.</summary>
+        /// <param name="target">The table.</param>
+        /// <param name="ids">The page's ids.</param>
+        /// <param name="cancellationToken">Cancels the delete's rounds.</param>
+        /// <returns>How many rows were deleted.</returns>
+        private async Task<int> DeleteAsync(FileRetentionTarget target, IReadOnlyList<int> ids, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await pages.DeleteAsync(target, ids, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DependencyUnavailableException unknown) when (unknown.IsCommitUnknown)
+            {
+                throw new DependencyUnavailableException(unknown.Dependency, retryAfter: null, unknown);
+            }
         }
 
         /// <summary>Reports the run's counts so far.</summary>

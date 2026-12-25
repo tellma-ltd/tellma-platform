@@ -6,6 +6,7 @@
 using System.Globalization;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Tenancy;
 
 namespace Tellma.Core.Jobs
 {
@@ -164,7 +165,10 @@ namespace Tellma.Core.Jobs
         // completion batch is a business write, so it is lost, and a mark that rests on it no longer
         // stands: such an item runs again, unless an action already committed in the invocation, which
         // a new run would repeat. Then it fails with the code of a result that was lost, whose text
-        // sends the reader to the records. An item to run again has nothing to record: its lease lapses.
+        // sends the reader to the records. So does an item whose handler the outage itself stopped
+        // after such an action. An item to run again has nothing to record: its lease lapses. Neither
+        // does a stop whose record on the owning row is lost: the next claim records both, and runs
+        // no action.
         /// <summary>
         ///     The outcome a completion may still record on one item while the tenant registry is too
         ///     stale to carry any other write: only one that ends the job.
@@ -182,19 +186,32 @@ namespace Tellma.Core.Jobs
             ArgumentNullException.ThrowIfNull(ending);
             ArgumentNullException.ThrowIfNull(decided);
 
+            // --- The outage stopped the handler after its action committed: a new run would repeat it ---
+            var lost = JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, traceId), item.StateJson);
+            if (actionCommitted && item.Mark is null && !decided.EndsJob && IsCatalogUnavailable(ending.Exception))
+            {
+                return lost;
+            }
+
             // --- Nothing is lost with the completion: the outcome stands when it ends the job ---
             if (!workLost)
             {
                 return decided.EndsJob ? decided : null;
             }
 
-            // --- The handler's writes are lost: a commit known before, a stop, then a commit that a new run would repeat ---
+            // --- The handler's writes are lost: a commit known before, then one that a new run would repeat ---
             return Committed(item, ending, traceId)
-                ?? (decided.Kind == JobOutcomeKind.Cancelled || (actionCommitted && decided.Kind == JobOutcomeKind.Failed)
-                    ? decided
-                    : actionCommitted && decided.Kind == JobOutcomeKind.Succeeded
-                        ? JobOutcome.Failed(new JobOutcomeError(JobErrorCodes.CommittedResultLost, null, traceId), item.StateJson)
-                        : null);
+                ?? (!actionCommitted
+                    ? null
+                    : decided.Kind == JobOutcomeKind.Failed ? decided : decided.Kind == JobOutcomeKind.Succeeded ? lost : null);
+        }
+
+        /// <summary>Whether a refusal is the tenant registry's, whose snapshot is stale beyond its bound.</summary>
+        /// <param name="failure">The failure; null when there is none.</param>
+        /// <returns>True when it is.</returns>
+        public static bool IsCatalogUnavailable(Exception? failure)
+        {
+            return failure is TenantUnavailableException { Code: TenantProblemCodes.CatalogUnavailable };
         }
 
         // The completion's failure discards what the handler composed onto the batch, never what an

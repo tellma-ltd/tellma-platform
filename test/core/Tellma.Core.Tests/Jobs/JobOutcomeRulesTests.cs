@@ -5,6 +5,7 @@
 
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Jobs;
+using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.Jobs;
 
@@ -189,10 +190,13 @@ namespace Tellma.Core.Tests.Jobs
             var cancelled = JobOutcome.Cancelled(new JobOutcomeError(JobErrorCodes.Cancelled, null, TraceId), State);
             var retry = JobOutcome.Retry(60, null, State);
 
-            // --- No action committed: the marks rest on writes that are gone, and only a stop is recorded ---
+            // --- No action committed: the marks rest on writes that are gone ---
             Assert.Null(Lose(succeeded, actionCommitted: false));
             Assert.Null(Lose(failed, actionCommitted: false));
-            Assert.Equal(cancelled, Lose(cancelled, actionCommitted: false));
+
+            // --- A stop is recorded with what the handler wrote of it or not at all: the next claim records both ---
+            Assert.Null(Lose(cancelled, actionCommitted: false));
+            Assert.Null(Lose(cancelled, actionCommitted: true));
 
             // --- An action committed: a new run would repeat it, unless the handler itself asked for one ---
             Assert.Equal(Lost, Lose(succeeded, actionCommitted: true));
@@ -207,6 +211,25 @@ namespace Tellma.Core.Tests.Jobs
             {
                 return JobOutcomeRules.WhileStale(Item(), JobEnding.Returned, decided, workLost: true, actionCommitted, TraceId);
             }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_handler_the_stale_registry_itself_stopped_after_its_action_committed_does_not_run_again(bool workLost)
+        {
+            var refused = JobEnding.Of(new TenantUnavailableException(1, null, TenantProblemCodes.CatalogUnavailable, retryAfter: null), cancelled: false, hostStopping: false);
+            var stopping = JobEnding.Of(refused.Exception, cancelled: false, hostStopping: true);
+            var broken = JobEnding.Of(new TimeoutException(), cancelled: false, hostStopping: false);
+            var retry = JobOutcome.Retry(60, new JobOutcomeError(JobErrorCodes.Internal, null, TraceId), State);
+
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: true, TraceId));
+            Assert.Equal(Lost, JobOutcomeRules.WhileStale(Item(), stopping, JobOutcome.Interrupted(0, State, TraceId), workLost, actionCommitted: true, TraceId));
+
+            // --- With no action committed, by the handler's own wish, or for a reason of its own, it does ---
+            Assert.Null(JobOutcomeRules.WhileStale(Item(), refused, retry, workLost, actionCommitted: false, TraceId));
+            Assert.Null(JobOutcomeRules.WhileStale(Item(mark: new JobItemMark(JobItemMarkKind.Retry, null, null, null)), refused, retry, workLost, actionCommitted: true, TraceId));
+            Assert.Null(JobOutcomeRules.WhileStale(Item(), broken, retry, workLost, actionCommitted: true, TraceId));
         }
 
         [Theory]

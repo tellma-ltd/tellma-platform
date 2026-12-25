@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Jobs;
 using Tellma.Core.Abstractions.TableTypes;
+using Tellma.Core.Data;
 using Tellma.Core.Data.Batches;
 using Tellma.Core.Tenancy;
 
@@ -75,7 +76,9 @@ namespace Tellma.Core.Jobs
         }
 
         // The completion statement is fenced by the lease's token as the renewal is, and its whole
-        // batch rolls back when a row is no longer leased under it.
+        // batch rolls back when a row is no longer leased under it. That makes a second send safe when
+        // the first one's response was lost: it finds the rows as they were, or reads as a lost lease
+        // because the first recorded them.
         /// <summary>Records on jobs of a held lease that they ended, on a connection of its own, and nothing else.</summary>
         /// <param name="lease">The lease the jobs are held under.</param>
         /// <param name="outcomes">The outcomes, one row per job, each of which ends its job.</param>
@@ -85,17 +88,32 @@ namespace Tellma.Core.Jobs
         {
             ArgumentNullException.ThrowIfNull(lease);
             ArgumentNullException.ThrowIfNull(outcomes);
-            return outcomes.Any(static outcome => outcome.Status is not (JobStatus.Succeeded or JobStatus.Failed or JobStatus.Cancelled))
-                ? throw new ArgumentException("Only an outcome that ends its job is recorded while the tenant registry is stale.", nameof(outcomes))
-                : Renewable(lease.TenantId, [lease]) is (TenantInfo tenant, _)
-                && await RunAsync(
-                    tenant,
-                    async batch =>
-                    {
-                        _ = JobStatements.Complete(batch, lease.Token, outcomes);
-                        _ = await batch.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
-                        return true;
-                    }).ConfigureAwait(false);
+            if (outcomes.Any(static outcome => outcome.Status is not (JobStatus.Succeeded or JobStatus.Failed or JobStatus.Cancelled)))
+            {
+                throw new ArgumentException("Only an outcome that ends its job is recorded while the tenant registry is stale.", nameof(outcomes));
+            }
+
+            try
+            {
+                return await SendAsync().ConfigureAwait(false);
+            }
+            catch (DataAccessAmbiguousException)
+            {
+                return await SendAsync().ConfigureAwait(false);
+            }
+
+            async Task<bool> SendAsync()
+            {
+                return Renewable(lease.TenantId, [lease]) is (TenantInfo tenant, _)
+                    && await RunAsync(
+                        tenant,
+                        async batch =>
+                        {
+                            _ = JobStatements.Complete(batch, lease.Token, outcomes);
+                            _ = await batch.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+                            return true;
+                        }).ConfigureAwait(false);
+            }
         }
 
         /// <summary>Runs one batch against the tenant's database, on a connection of its own.</summary>

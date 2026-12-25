@@ -17,7 +17,7 @@ grace, the same location check, and a suspension, a move or a tenant this instan
 - **The handler composed statements or enlisted writes onto the completion:** they are business writes, so they are
   lost, and "finished" would be false. The job runs again, unless an action committed while the handler ran. Then it
   fails with `Jobs.CommittedResultLost`, whose text already says that an action was saved, that the job may not have
-  done its work, and to check first. A requested cancel is recorded either way.
+  done its work, and to check first. A requested cancel is recorded, or left to the next claim when work was lost.
 - An ending that says an action committed (lost result, partial failure, unknown commit) keeps its code.
 
 `WriteFrames.ActionCommitted` is the new note of a commit in the job's scope: set by an entity action that changes data
@@ -33,9 +33,7 @@ Rows no handler ran have no lease on record and wait for the next claim, as befo
 the host's stop, which would have run it again. It follows the rule of a lost result: it outlives a failed guard, a
 refused completion and a cancel. `HasCommitted` is now `MayHaveCommitted`.
 
-A background import goes on instead: it turns the error into the ordinary "database unavailable", so the attempt is
-retried. Its checkpoint commits with each chunk. Only a chunk that inserts nothing can end this way, since an insert can
-be proven, and saving its rows again stores the same values.
+A background import and the file retention go on instead (Review 1 changed how; see the responses).
 
 ### Deviations
 
@@ -68,6 +66,126 @@ None left: this commit edits 0011 §3.4 and 0020 §2.1, §3.4, §5.2, §5.6 and 
 coordinator may edit the specs. Please review them with the code.
 
 ## Review 1
+
+### Findings
+
+Reviewed by reading only; nothing was run. One blocking, three major, six minor.
+
+**R1-1 (blocking). The import's exception rests on a false claim, and its retry can save committed rows twice.**
+`src/core/Tellma.Core/Excel/ImportJobHandler.cs:236-242`; the same claim in 0020 §3.4 rule 3 (lines 512-515), `README.md:3220-3223` and the notes.
+
+- "Only a chunk that inserts nothing can end this way" is not so. `DataExecutor.ProbeOnceAsync` answers `CommitVerdict.Unknown` whenever the probe itself fails, and `RunAsync` then throws `DataAccessAmbiguousException(Unknown)`, inserts or not. 0012 §6.5 says so under "The probe's own failures". The probe gives up after 3 re-runs with waits of about 50, 200 and 800 ms, or at once on a final failure, so a database failover of a few seconds is enough.
+- Failure: chunk 2 or later inserts rows and commits with its checkpoint, the response is lost, and the probe fails. The append's `OnCommitted` never ran, so `item.StateJson` is still the checkpoint before that chunk. The handler turns the error into a retry; the database is back; the completion writes `Retry` with that older state, and `JobStatements.Complete` stores it over the newer one (`COALESCE([o].[StateJson], [j].[StateJson])`, `JobStatements.cs:403`). The next attempt inserts the chunk again: duplicates where no unique key stops it, otherwise a failed import that blames its own rows.
+- "Saving its rows again stores the same values" is not safe for an update-only chunk either. A file exported for import carries sheet stamps (`ImportParser.cs:87`), and a row with a sheet stamp is not retryable (`ExcelImports.cs:450`). The committed chunk moved the stamps, so the second save fails the import with `Excel.Import.ConcurrencyConflict`, says that someone changed the rows, and leaves the chunk out of `CommittedRowRanges`.
+- Only the first chunk is safe, because its in-memory state is null and the stored one is kept.
+- The retry with the older state is older than this batch, but the ruling (D-614 c) exempts the import because "it goes on safely", and it does not.
+- The new test case cannot see this: it throws from `Validating`, before anything is sent, so no checkpoint is ever ahead of memory.
+
+Fix: never write the in-memory state after an unknown commit. Either record that retry with a null `StateJson`, which the statement's `COALESCE` turns into "keep what is stored", or read the stored checkpoint back under the lease before the attempt ends. Correct the three texts. Test with a second chunk that commits and then answers `CommitUnknown` (for example from a wrapper around the runner), once with inserts and once with sheet stamps, and assert that no row is saved twice.
+
+**R1-2 (major). A handler that the outage itself makes throw, after its action committed, still runs the action again.**
+`src/core/Tellma.Core/Jobs/JobOutcomeRules.cs:178-198`; `JobRunner.cs:697-706`.
+
+- `WhileStale` consults `actionCommitted` only for a decided `Succeeded` or `Failed`. An unmarked item of a handler that threw is decided `Retry`, so it answers null, with work lost or not.
+- Failure: the handler runs an action, which commits; the bound passes; its next database call (a second action, a read, a checkpoint) is refused with `catalog-unavailable` and escapes. The ending is `Threw`, the outcome `Retry`, nothing is recorded, the lease lapses, and the action runs twice. A handler touches the database again more often than it returns right after its last action, so this is the likelier form of the issue's case 1. D-614 (a) says "the job runs again, unless an action committed while it ran: then it fails with `Jobs.CommittedResultLost`".
+- The comment "unless the handler itself asked for one" describes a `Retry` mark, not a throw. The unit tests pin the null for both, and 0020 §5.2 names only items that succeeded or failed, so the case is not stated anywhere.
+
+Fix: when an action committed and the item is unmarked, and the ending's exception is the registry's own refusal, record `Jobs.CommittedResultLost`. An explicit `Retry` mark can keep running again, and so can a throw for the handler's own reasons, which 0020 §3.6 already covers. State it in §5.2, and add an integration case: act, set `CatalogUnavailable`, then make a second call.
+
+**R1-3 (major). A requested cancel is recorded though the handler's record of the stop is lost.**
+`src/core/Tellma.Core/Jobs/JobOutcomeRules.cs:191-193`.
+
+- Failure: a user cancels a background import after some chunks committed. `StopAsync` enlists the Import row's outcome (`Stopped`, the counts, the committed row ranges) on the completion batch. The outage refuses the batch; `WhileStale` records `Cancelled` alone. The Import row keeps a null `ResultJson` for good, so nothing says that rows were saved. 0019 §12.6 requires that outcome and lists the only cases with a null one; this is not among them.
+- Leaving the lease to lapse is safe here and gives the right result. With `CancelRequestedAt` set, the next claim runs a `CommitsInSteps` handler only to record its stop (`JobRunner.cs:306-317`, 0020 §5.1) and completes any other row as `Cancelled` without running it. No action is repeated either way.
+- D-614 (a) does not make an exception for a cancel; the notes add it.
+
+Fix: with work lost, answer null for a decided `Cancelled`. Change §5.2 and the unit test, and add an import case.
+
+**R1-4 (major). An unknown commit is no longer logged, and the public text says it is.**
+`src/core/Tellma.Core/Jobs/JobRunner.cs:560-568`; `src/core/Tellma.Core.Abstractions/Jobs/JobErrorCodes.cs:52-56`.
+
+- The runner logs what the handler threw only for `JobEndingKind.Threw` and for a `PartialFailureException`. `CommitUnknown` is now a `Failed` ending, so its exception is dropped. Before this batch `JobHandlerFailed` logged it. Unlike a lost result, which `CrudLog.CommittedResultLost` logs, nothing below logs it: for an update-only batch the executor only counts a metric.
+- An administrator told to "check the records" has a trace id that finds no exception, though the doc says "its trace id finds the logged exception".
+
+Fix: log it at Error, with an event of its own or a reworded one (`JobHandlerFailed` says the jobs retry), and assert the record in `A_job_whose_write_may_have_committed_fails_at_once_and_is_not_retried`. Add the event to 0020's list of log events.
+
+**R1-5 (minor). The file retention now fails on an unknown commit that is harmless to repeat.**
+`src/core/Tellma.Core/Jobs/FileRetentionHandler.cs:89-107`, through `FileRetentionPages.DeleteAsync`.
+
+- It deletes through the stacks' `DeleteByIdsAsync`. A delete can never be probed, so a connection lost at its commit always answers `commit-unknown`. The job used to be retried. Now it ends at once, the tables after that page wait for the next day's run, and the administrators are told to check records that no one needs to check. Every page is read afresh, so a repeat is safe.
+- It is the only other platform handler I found that can let a `commit-unknown` escape. Exports turn a staging failure into a plain "unavailable" (`BlobStager.cs:354-359`), and the notification, outbox, job-retention and blob handlers send batches of their own (see R1-7).
+
+Fix: treat it like a page to read again, or rethrow it as unavailable, and name it in §3.4 beside the import.
+
+**R1-6 (minor). The fresh completion's stale path ignores a committed action.**
+`src/core/Tellma.Core/Jobs/JobRunner.cs:792-805`.
+
+- `RefusedAsync` keeps only outcomes that end a job. When the composed batch failed for another reason first (a failed guard, a lost connection) and the registry passes its bound before the fresh batch, the items are already `Interrupted` or `Retry`, so nothing is recorded, though an action committed. 0020 §5.6 now says the fresh batch takes "the path of §5.2", whose rule is that such a job does not run again.
+- The window is narrow, and without the outage those items would run again too.
+
+Fix: pass the original outcomes, facts and the action's note to the fresh path and use `WhileStale` there, or limit the sentence in §5.6 to what the code does.
+
+**R1-7 (minor). A write the handler sends on its own batch is still retried when its commit is unknown, or even proven.**
+`src/core/Tellma.Core/Jobs/JobEnding.cs:78-91`.
+
+- Only the translated `DependencyUnavailableException` is mapped. A handler that uses `ITenantDatabase` or `IGuardedBatchRunner` directly gets the public `DataAccessAmbiguousException`, which falls to `Threw` and is retried, with the verdict `Committed` as well. D-614 speaks of "a job whose write may have committed", and the summary of `Jobs.CommitUnknown` of "a write the handler ran".
+- Mapping it for every handler would stop the platform's own maintenance jobs from retrying safely, so the present rule may be right, but no text says so.
+
+Fix: say in the code's remarks and in §3.4 that a handler's own batch is its own to judge, or map it and exempt the idempotent handlers.
+
+**R1-8 (minor). The stale completion gets one try when its own response is lost.**
+`src/core/Tellma.Core/Jobs/JobRunner.cs:836-846`; `StaleLeaseRenewal.cs:87-101`.
+
+- The batch writes, is not idempotent and has no probe, so a connection lost after the send is `Unknown` at once and the job is left to lapse. If it did not commit, the action runs again, within the grace and with the lease still held. The network trouble behind a catalog outage makes this likelier than usual.
+- The fence makes a second send safe: the row is either still leased under the token, or it answers `Job.LeaseLost`, which after an unknown first try means that it was recorded or taken over.
+
+Fix: send it once more after an unknown outcome.
+
+**R1-9 (minor). Most of `ActionCommitted` has no test, and an API action that commits its own batch is not noted.**
+`src/core/Tellma.Core/Crud/Enlistment/OpenWriteFrame.Persist.cs:182-185`; `Crud/Actions/ActionRun.Persist.cs:106,140,151-157`.
+
+- No test names `ActionCommitted`. The integration theory covers an entity action's ordinary commit alone. Removing the note of an API action's frame, or of a proven commit, fails nothing; nor does noting a plain save or an import's chunk, which the notes promise never happens.
+- An API action that sends its own persist through the guarded runner instead of the frame, as `AssignmentService.SeenAsync` does, commits without the note. 0020 §5.2 says "an action that changes data committed", without that limit.
+
+Fix: unit tests of the flag for an entity action, a proven commit, an API action's frame, an action that changes no data, a save and a delete; and state the limit in §5.2.
+
+**R1-10 (minor). 0020's list of log events lacks the new one.**
+`docs/specs/0020-background-jobs-and-scheduler.md:1670-1679` does not name `JobsCompletedOnStaleCatalog`. `JobLeasesRenewedOnStaleCatalog` was already missing. Fix: add both.
+
+**Checked, no finding.**
+- `CarriesWork`: the count is taken after the worker's own statements and before the handler runs; enlisted groups count through `AppendedToCompletion`; a recording batch cannot reach the completion batch unseen; a broken completion never reaches `WhileStale` with a success.
+- The administrators' read catches every failure, so it cannot refuse a completion. The inactive-user path ends its jobs with a final outcome.
+- What the stale route may write: the withheld, suspended and moved cases, the grace's end, the token's fence, the row count of a partial lease and the refusal of a requeueing outcome all hold.
+- `WriteFrames` is scoped, and each partition opens its own scope.
+- The fixture: `Get` refuses only while `CatalogUnavailable` is set, which the job suites alone set; the state and location cases behave as before.
+- 0011 §3.4 agrees with the code.
+
+### Responses
+
+All ten applied.
+
+- **R1-1:** the import no longer writes its own checkpoint after an unknown commit. It clears it, so the completion keeps
+  the stored one, which moved exactly when the rows did. A cancel requested meanwhile makes the retry due at once, and the
+  next claim records the stop from the stored checkpoint. Looking for the same fault elsewhere found an older one: a chunk
+  whose commit only the probe proved never made its checkpoint current (`Progress.Append` registered `OnCommitted` alone),
+  so a later failure of the same run wrote the older one back. `Append` now registers both. Tests drop the response of a
+  chunk that did commit, with inserts, with sheet stamps, under a cancel, and proven.
+- **R1-2:** an unmarked item whose handler the registry's own refusal stopped, after an action committed, fails with
+  `Jobs.CommittedResultLost`, with or without lost work.
+- **R1-3:** with work lost, a decided cancel records nothing; the next claim records both.
+- **R1-4:** `JobWriteUnconfirmed` (`Error`) logs what the write threw.
+- **R1-5:** the file retention turns an unknown commit into an ordinary failure.
+- **R1-6:** 0020 §5.6 now says what the fresh batch records there.
+- **R1-7:** `JobEnding`, the code's remarks, 0020 §3.4 and the README say that a handler's own batch is its own to judge.
+- **R1-8:** the stale completion is sent once more after an ambiguous outcome.
+- **R1-9:** unit tests of the note for an entity action, a delete, an API action's frame, a proven and an unknown commit;
+  §5.2 states the limit.
+- **R1-10:** both events are in the list, with the new one.
+
+Seen failing without the fix: with the import's cleared checkpoint and the proven registration switched off, six of the
+twelve new cases. The sixth, a chunk of updates, first armed the wrong chunk and passed either way; it now checks the checkpoint.
+
+## Review 2
 
 ### Findings
 

@@ -68,7 +68,9 @@ namespace Tellma.Core.Jobs
         // verdict stands even then, and so does an action's proven commit whose result was lost, to a
         // cancellation too, or which did only part of its work, and a write that may have committed:
         // the items fail rather than run again what committed. That covers every item the handler left
-        // unmarked, since nothing says whose action it was.
+        // unmarked, since nothing says whose action it was. A write the platform sent for the handler
+        // says so by its translated error. A batch the handler sends itself surfaces the data layer's
+        // own exception and is the handler's to judge: the maintenance jobs repeat theirs safely.
         /// <summary>Classifies what an invocation threw.</summary>
         /// <param name="exception">What the handler threw; null when it returned.</param>
         /// <param name="cancelled">Whether a token the worker handed the invocation was cancelled: an item's, the batch's or the scope's.</param>

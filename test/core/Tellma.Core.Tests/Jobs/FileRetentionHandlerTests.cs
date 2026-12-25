@@ -254,6 +254,18 @@ namespace Tellma.Core.Tests.Jobs
         }
 
         [Fact]
+        public async Task A_delete_that_may_have_committed_ends_the_run_as_an_ordinary_failure_which_is_retried()
+        {
+            _pages.Reads[FileRetentionTarget.Exports].Enqueue(Ids(1, 2));
+            _pages.Deletes.Enqueue(static _ => throw DependencyUnavailableException.CommitUnknown("database", new TimeoutException()));
+
+            DependencyUnavailableException failed = await Assert.ThrowsAsync<DependencyUnavailableException>(() => Handler().ExecuteAsync(Batch()));
+
+            Assert.Equal(("database", false), (failed.Dependency, failed.IsCommitUnknown));
+            Assert.Equal(["read Exports", "delete Exports 2"], _pages.Calls);
+        }
+
+        [Fact]
         public async Task Any_other_failure_of_a_delete_fails_the_run_without_reading_the_page_again()
         {
             _pages.Reads[FileRetentionTarget.Exports].Enqueue(Ids(1, 2));
