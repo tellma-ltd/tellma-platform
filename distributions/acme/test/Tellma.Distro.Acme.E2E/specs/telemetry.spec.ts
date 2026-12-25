@@ -6,7 +6,7 @@
 import { type Request, type Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { gridRows } from '../support/entity';
 import { SHELL_TEXT } from '../support/shell';
 import {
@@ -27,6 +27,9 @@ import {
 // aborts the upload.
 
 test.describe('telemetry and support never block', () => {
+  // Each page's and dialog's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test('a relay that never answers changes nothing on screen', async ({ page, lang, cast }) => {
     // --- Every relay call is held open, unanswered, for the whole flow ---
     const held: Route[] = [];

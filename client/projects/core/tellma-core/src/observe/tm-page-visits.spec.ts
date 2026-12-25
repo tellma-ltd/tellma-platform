@@ -5,7 +5,7 @@
 
 import { ApplicationRef, signal, type Type, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NavigationCancel, NavigationCancellationCode, NavigationEnd, NavigationError, NavigationStart, Router, type Event as RouterEvent } from '@angular/router';
+import { NavigationCancel, NavigationCancellationCode, NavigationEnd, NavigationStart, Router, type Event as RouterEvent } from '@angular/router';
 import { TmFakeTelemetry, type TmFakeApiCall } from '@tellma/core-testing';
 import { Subject } from 'rxjs';
 
@@ -22,7 +22,7 @@ import { TmTelemetry } from './tm-telemetry';
 // painted and when its data arrived, or that it was left first. A page's
 // data is held until the spec releases it, so the stamps are checked against
 // the release. The startup's work after the first page runs once, past a
-// redirect and past the launch page.
+// redirect.
 
 /** How long a held page's data stays held once its chrome has painted, in milliseconds. */
 const DATA_MS = 150;
@@ -340,36 +340,6 @@ describe('TmPageVisits', () => {
       // Later navigations run it no more.
       events.next(new NavigationStart(3, '/17/centers'));
       events.next(new NavigationEnd(3, '/17/centers', '/17/centers'));
-      TestBed.tick();
-      expect(firstPage).toHaveBeenCalledTimes(1);
-    });
-
-    it.each(['/', '/?from=mail', '/#top'])('holds the first page\'s work while the launch page at %s reads the memberships', (url) => {
-      const { events } = scripted();
-      const firstPage = vi.fn();
-      TestBed.inject(TmPageVisits).ɵstart(firstPage);
-
-      // The launch page is routed and rendered; it has yet to lead on.
-      events.next(new NavigationStart(1, url));
-      events.next(new NavigationEnd(1, url, url));
-      TestBed.tick();
-      expect(firstPage).not.toHaveBeenCalled();
-      // The page it leads to renders.
-      events.next(new NavigationStart(2, '/17'));
-      events.next(new NavigationEnd(2, '/17', '/17'));
-      TestBed.tick();
-      expect(firstPage).toHaveBeenCalledTimes(1);
-    });
-
-    it("runs the first page's work when the launch page fails to lead on", () => {
-      const { events } = scripted();
-      const firstPage = vi.fn();
-      TestBed.inject(TmPageVisits).ɵstart(firstPage);
-
-      events.next(new NavigationStart(1, '/'));
-      events.next(new NavigationEnd(1, '/', '/'));
-      events.next(new NavigationStart(2, '/17'));
-      events.next(new NavigationError(2, '/17', new Error('lost')));
       TestBed.tick();
       expect(firstPage).toHaveBeenCalledTimes(1);
     });

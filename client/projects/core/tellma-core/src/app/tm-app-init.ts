@@ -201,9 +201,9 @@ export function tmStartup(config: TmAppConfig): EnvironmentProviders[] {
       inject(DestroyRef).onDestroy(() => (alive = false));
       // The page visits know when a navigation has ended for good and its
       // page has rendered, which is the first page's render: not the app's
-      // frame before the router has placed a page, nor a redirect's, nor the
-      // launch page's at `/`, nor a page still loading its chunk (spec 0024
-      // §14: no server request before it). The work below runs then, once.
+      // frame before the router has placed a page, nor a redirect's, nor a
+      // page still loading its chunk (spec 0024 §14: no server request
+      // before it). The work below runs then, once.
       inject(TmPageVisits).ɵstart(() => {
         // Recent pages count visits from the first page on (spec 0025 §13),
         // and the election revalidates a warm launch and connects the hub
