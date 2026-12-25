@@ -525,6 +525,14 @@ From PC-FB70 (less code in the main bundle, #58), applied at the joint landing:
 
 - [x] 0005 §7.1: the default blob fetcher's code loads at the first fetch.
 
+From PC-FB76 (the first toast in a second tab, #159; D-618), applied at the joint landing:
+
+- [x] 0021 §5.2, §5.3; 0028 §4.3, §5.1, §8.2: both summaries carry the database's clock, and the entry is placed on it.
+
+From PC-FB77 (the footer's names in the record's own read, #160; D-618), applied at the joint landing:
+
+- [x] 0015 §4.2, §5.3, §8, §15; 0016 §3.6; 0031 §6.8: a caller's filter on users decides whom a record and a conflict name; `unnamedUsers` lists the others.
+
 ## Swept from decisions before 2026-12-17 (D-551)
 
 | Spec § | Amendment | Source | Built by |

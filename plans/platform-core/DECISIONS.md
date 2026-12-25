@@ -398,6 +398,10 @@ Addendum (2026-12-04, PC-208 R1): one spec conflict goes to Ahmad and does not b
 
 PC-FB69 to PC-FB74 landed at 20:16, earlier than D-613 allowed for, so three more batches start: PC-FB76 (#159), PC-FB77 (#160) and PC-FB78 (#161), one agent each. This moves D-613's join from 21:15 to **22:10**. Its landing limit, 23:15, and the report before midnight stay. What is not proven by 21:30 is handed over as a finding in its issue and not merged.
 
+- **The join was late.** An early run on the three batches (51735937658) failed three jobs for two reasons: the public surface's golden without the new `AsOf` (PC-FB76), and a start-up test that waited one second for a busy Windows runner to become idle. The joint head was pushed at 22:30 instead of 22:10. The landing limit of 23:15 stayed.
+- **PC-FB77's major finding was about security**: the read of a conflict's names kept the old filter when a grant was taken away in between. The coordinator fixed it and had the fix read by a reviewer of its own, which PROCESS does not ask for.
+- **#161 stays open** for the first read of each form of the query, which is as slow as before.
+
 ## D-617 — The last six batches land together (2026-12-24)
 
 - **PC-FB69 to PC-FB74 land at 15d381fd**, CI 51719579420 green on every job. An early joint run (51715635447, 19:17) found two faults hours ahead: a race in PC-FB71's new forced-colors test, and `entities-load.spec` counting PC-FB74's background read of users.
