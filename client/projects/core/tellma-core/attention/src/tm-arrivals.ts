@@ -172,19 +172,23 @@ export class TmArrivals {
    * tab's entry into the tenant, on the clock that stamps the rows. After a
    * previous copy saved since the entry, every newer row counts.
    */
-  #since(copy: TmStoredDoc<{ readonly asOf: string }>, previous: TmStoredDoc<unknown>, start: number): number {
+  #since(copy: TmStoredDoc<{ readonly asOf: string }>, previous: TmStoredDoc<{ readonly asOf: string }>, start: number): number {
     if (previous.savedAt >= start) {
       return -Infinity;
     }
     // The server read the copy between the device sending the read and now,
     // so its clock is ahead of the device's by at least `asOf - now` and at
-    // most `asOf - savedAt`. Of that range the offset nearest zero is taken:
-    // clocks that agree leave the entry as it is, however slow the read was,
-    // and clocks that differ move it by their difference, within the read's
-    // own time. So a clock running ahead hides no arrival behind an entry in
-    // the server's future, and one running behind replays no old one.
+    // most `asOf - savedAt`. The previous copy gives a most of its own, which
+    // is the closer one when this read was retried for long. Of that range
+    // the offset nearest zero is taken: clocks that agree leave the entry as
+    // it is, however slow the read was, and clocks that differ move it by
+    // their difference, within a read's own time. So a clock running ahead
+    // hides no arrival behind an entry in the server's future, and one
+    // running behind replays no old one. The least wins over the previous
+    // copy's most, which a clock set since then has made stale.
     const asOf = Date.parse(copy.data.asOf);
-    return start + Math.max(asOf - this.#now(), Math.min(0, asOf - copy.savedAt));
+    const most = Math.min(asOf - copy.savedAt, Date.parse(previous.data.asOf) - previous.savedAt);
+    return start + Math.max(asOf - this.#now(), Math.min(0, most));
   }
 
   /** Whether this tab shows toasts: it is visible and focused. */

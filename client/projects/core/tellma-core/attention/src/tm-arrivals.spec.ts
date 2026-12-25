@@ -215,14 +215,27 @@ describe('TmArrivals', () => {
         });
       }
 
-      it(`toasts from the ${name} a row made right after the entry that a slow read brings, with clocks that agree`, async () => {
+      it(`toasts from the ${name} a row made right after the entry that a slow read brings, and none made right before it, with clocks that agree`, async () => {
         let passed = 0;
         const now = (): number => Date.now() + passed;
         const rig = await setUp({}, now);
         await rig.put(name, copyOf(), now() - 60_000);
-        // Five seconds on: a row made in the first of them, in a read the server took three seconds to reach.
+        // Five seconds on: a row made in the first of them, and one made half a second before them, in a read the server took three seconds to reach.
         passed = 5_000;
-        await rig.put(name, { ...copyOf([1, now() - 4_500]), asOf: new Date(now() - 1_000).toISOString() }, now() - 4_000);
+        await rig.put(name, { ...copyOf([1, now() - 4_500], [2, now() - 5_500]), asOf: new Date(now() - 1_000).toISOString() }, now() - 4_000);
+        expect((await toasted(rig, 1)).map((toast) => toast.key)).toEqual([`${prefix}:1`]);
+      });
+
+      it(`toasts from the ${name} a row made while a read was retried for long, with the device's clock ten minutes ahead`, async () => {
+        let passed = 0;
+        const server = (): number => Date.now() + passed;
+        const device = (): number => server() + 600_000;
+        const rig = await setUp({}, device);
+        // The stored copy came from a prompt read, so it tells the clocks' difference well.
+        await rig.put(name, { ...copyOf(), asOf: new Date(server() - 60_000).toISOString() }, device() - 60_000);
+        // Forty seconds on: a row made in the first five, in a read that reached the server 37 seconds after it was asked for.
+        passed = 40_000;
+        await rig.put(name, { ...copyOf([1, server() - 35_000]), asOf: new Date(server() - 1_000).toISOString() }, device() - 38_000);
         expect((await toasted(rig, 1)).map((toast) => toast.key)).toEqual([`${prefix}:1`]);
       });
     }
