@@ -92,10 +92,81 @@ None.
 
 ## GitHub comment
 
-The cause is SQL Server compiling the query, not running it: the audience query holds about 30 statements, which take about a second to compile
-on a development machine (up to 3 s under load) and about 50 ms to run. The reader's language was written into the query's text, as the
-name column to sort by, so each language compiled the whole query again.
+Partly fixed on `platform-core`. The cause is SQL Server compiling the query, not running it: the audience query holds about 30 statements, which take about a second to compile on a development machine (up to 3 s under load) and about 50 ms to run.
 
-The language is now a parameter. The first read in a second or third language takes as long as any later read. The answers are the same, compared
-over 360 reads. The very first read on a server still compiles the query once; making that faster needs fewer statements, and is not part of
-this change.
+**Fixed.** The reader's language was written into the query's text, so each language compiled the whole query again. It is now a parameter. Once someone has read an audience in one language, the first read in another took about as long as a repeated read, in one noisy round of measurements. The answers are the same, compared over 360 reads.
+
+**Not fixed.** The first read of each form of the query, in each tenant's database, still compiles it, and does so again after a server start or once SQL Server drops the plan. That read is as slow as before: a median of about 1.9 s under load, and up to 6.6 s at worst. The `dashboard-axe` test can still meet it, once per run instead of once per language. Making it faster needs fewer statements in the query, or a new table type and so a migration.
+
+A report's dialog also runs a small query first whose text still follows the language. Its cost was not measured.
+
+## Review 1
+
+### Findings
+
+Read only; nothing was run. No blocking finding, one major, two minor.
+
+**R1-1 (major): the GitHub comment claims more than was measured, and does not say that the issue's second "done when" is unmet.**
+`plans/platform-core/reviews/PC-FB78.md`, "## GitHub comment", and "What it does not fix" above it.
+
+- "The very first read on a server still compiles the query once" is wrong. SQL Server's plan cache key includes the database, and
+  each tenant has its own (ARCHITECTURE.md:553). So the first read in every tenant database pays the full compile. Within one tenant,
+  so does every other text: a report or a dashboard, with or without rows seen through, each number of data securables not open to
+  everyone (`AudienceResolver.cs:361-393`), and the caller's filter. The notes name the last two; the comment names none, and
+  neither names the tenant. Someone on a server with many tenants would still meet the second-long read often, after being told it
+  happens once.
+- "The first read in a second or third language takes as long as any later read" rests on one round per cell, on a machine two to three
+  times slower than the "before" run. In two of the four cells the first read is faster than the warm median, so the noise is larger than
+  the effect left. It also holds only once the same text was read in that database in another language.
+- The issue asks that "the first read takes about as long as other first reads". By the notes' own figures it does not (2,007 ms before,
+  1,900 after), and `dashboard-axe`, the test the issue is about, can still meet it. The notes say so; the comment says neither.
+
+Fix: say in the comment that each tenant database's first read of each form of the query still takes one to three seconds; that
+`dashboard-axe` can still meet it once per run; and that the language result comes from one round. Then either keep #161 open for the
+first read or name the issue that takes it over. Correct "The very first read of a server" in the notes too.
+
+**R1-2 (minor): a report's audience request still sends one text per language, in a statement nobody measured.**
+`src/core/Tellma.Core/Dashboards/DashboardReadThrough.cs:80-83,149`, called by `ReportService.AudienceAsync`
+(`src/core/Tellma.Core/Reports/ReportService.cs:148`).
+
+Before it asks the resolver, the report's `audience` route calls `DashboardsUsing`, whose query selects `Title1`, or `Title1, Title2`, or
+`Title1, Title3`, by the reader's language. For a tenant with two or three languages, that batch compiles again for each. The table in the
+notes times the resolver's first command only, so the row "Report seen through three dashboards" does not include it, and "as long as any
+later read" is not shown for the report's dialog. The batch is small, so the cost is probably a fraction of the resolver's; only a run can
+say. The dashboard's own route does not call it. The titles are not used by this route at all: `AudienceAsync` keeps the ids alone.
+
+Fix: select every title column the tenant's shape admits, whatever the language, and pick the title in `Read`, which already does so by
+column. Or leave it, and limit the comment's sentence to the audience query, naming this one as what remains.
+
+**R1-3 (minor): the shared recorder leaves an identical private copy behind.**
+`test/core/Tellma.Core.IntegrationTests/Sharing/ReportSharingTests.cs:844-942` (`CommandCapture`).
+
+`SentCommands` was made so that the suites share one recorder, but `CommandCapture`, in the folder of the new test, already records the
+texts through the same event, filter and `AsyncLocal`, and stays. If the client renames the event or its payload, one copy can be fixed
+and the other missed. `CapturedAsync` would then return no texts.
+Fix: have `CapturedAsync` use `SentCommands` and delete `CommandCapture`.
+
+**Checked, nothing found**
+
+- **The three inserts.** Same filter, cap, visibility and reach test as before; only the sort column differs. For the first language,
+  `COALESCE([Name1], [Name1])` became `[Name1]`, the same order. A missing second or third name still falls back to the first. Ties still
+  break on the id in all three. A tenant with one or two languages is as before: the columns always exist, and the old code did not look at the
+  tenant's languages either. An index outside 1 to 3 cannot be set (`RequestContext.ContentLanguageIndex` throws), and `ELSE` would read it
+  as the first, as the old default did.
+- **Other holes.** Nothing else in the resolver's batch follows the language: the projections depend on the tenant's shape, every order is
+  by id, and a permission's filter may not name a localized field (`LanguageNeutral`).
+- **Sniffing.** The language is a plain scalar parameter used only by the two `IF`s. Each insert keeps a plan of its own, compiled at its
+  first run with that call's cap and visibility, as each language's text did before. The other statements never depended on the language, so
+  sharing their plans adds no new risk.
+- **The test.** It fails on a text per language. It also fails on a wrong sort column, since with a cap of one the right user would never be listed,
+  and on a lost fallback, since the users without a second name would sort first as `NULL`.
+- **`SentCommands`.** Same event, flow and `SqlCommand` check as `CommandCounter`, so `DashboardTests` counts the same commands.
+- **AGENTS.md and PLAN.md §7.1.** Every declaration is documented, and no id, `plans/` path or spec number is in XML docs, messages or test names.
+
+### Responses
+
+Written by the coordinator.
+
+- **R1-1:** fixed. The comment names what stays slow (each form, each tenant's database, after a start), the test that can still meet it, and that the language figure comes from one round. #161 stays open for the first read. Where the notes above say "the very first read of a server", read "of each form of the query in each tenant's database".
+- **R1-2:** left, and named in the comment. The query is small and its cost is not known.
+- **R1-3:** fixed. `ReportSharingTests` uses `SentCommands`; its private copy is gone.

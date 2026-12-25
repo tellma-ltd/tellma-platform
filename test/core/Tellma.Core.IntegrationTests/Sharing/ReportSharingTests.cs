@@ -6,7 +6,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Tellma.Core.Abstractions.Access;
@@ -20,6 +19,7 @@ using Tellma.Core.Abstractions.Reports;
 using Tellma.Core.Abstractions.Sharing;
 using Tellma.Core.Abstractions.Validation;
 using Tellma.Core.IntegrationTests.Access;
+using Tellma.Core.IntegrationTests.Infrastructure;
 using Tellma.Core.Localization;
 using Tellma.Core.Queryex;
 
@@ -843,102 +843,10 @@ namespace Tellma.Core.IntegrationTests.Sharing
         /// <returns>The texts.</returns>
         private static async Task<IReadOnlyList<string>> CapturedAsync(Func<Task> operation)
         {
-            using CommandCapture capture = new();
+            using SentCommands capture = new();
             capture.Start();
             await operation();
             return [.. capture.Texts.Where(static text => text.Contains("[core].[Reports]", StringComparison.Ordinal))];
-        }
-
-        /// <summary>
-        ///     Captures the text of each command the SQL client sends from the flow that started the
-        ///     capture, through the client's diagnostic events.
-        /// </summary>
-        private sealed class CommandCapture : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
-        {
-            /// <summary>The SQL client's diagnostic listener's name.</summary>
-            private const string ListenerName = "SqlClientDiagnosticListener";
-
-            /// <summary>The event raised before a command is sent.</summary>
-            private const string BeforeCommand = "Microsoft.Data.SqlClient.WriteCommandBefore";
-
-            /// <summary>Marks the flows whose commands are captured.</summary>
-            private static readonly AsyncLocal<CommandCapture?> Current = new();
-
-            /// <summary>The subscriptions, released on disposal.</summary>
-            private readonly List<IDisposable> _subscriptions = [];
-
-            /// <summary>The texts captured.</summary>
-            private readonly List<string> _texts = [];
-
-            /// <summary>The texts captured, in order.</summary>
-            public IReadOnlyList<string> Texts
-            {
-                get
-                {
-                    lock (_texts)
-                    {
-                        return [.. _texts];
-                    }
-                }
-            }
-
-            /// <summary>Starts capturing the commands of the current flow.</summary>
-            public void Start()
-            {
-                Current.Value = this;
-                _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
-            }
-
-            /// <inheritdoc />
-            public void OnNext(DiagnosticListener value)
-            {
-                if (value.Name == ListenerName)
-                {
-                    lock (_subscriptions)
-                    {
-                        _subscriptions.Add(value.Subscribe(this));
-                    }
-                }
-            }
-
-            /// <inheritdoc />
-            public void OnNext(KeyValuePair<string, object?> value)
-            {
-                if (value.Key == BeforeCommand
-                    && ReferenceEquals(Current.Value, this)
-                    && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand command)
-                {
-                    lock (_texts)
-                    {
-                        _texts.Add(command.CommandText);
-                    }
-                }
-            }
-
-            /// <inheritdoc />
-            public void OnCompleted()
-            {
-            }
-
-            /// <inheritdoc />
-            public void OnError(Exception error)
-            {
-            }
-
-            /// <inheritdoc />
-            public void Dispose()
-            {
-                Current.Value = null;
-                lock (_subscriptions)
-                {
-                    foreach (IDisposable subscription in _subscriptions)
-                    {
-                        subscription.Dispose();
-                    }
-
-                    _subscriptions.Clear();
-                }
-            }
         }
     }
 }
