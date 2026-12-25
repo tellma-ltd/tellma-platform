@@ -6,7 +6,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { gridRows } from '../support/entity';
 import { searchField } from '../support/search';
 import { sessionButton, SHELL_TEXT } from '../support/shell';
@@ -61,6 +61,9 @@ async function pressUntilFocused(page: Page, key: string, text: string): Promise
 }
 
 test.describe('keyboard and support', () => {
+  // The worker's install would hold the lazy chunks these flows open. None of them is about the worker.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
   });

@@ -609,7 +609,7 @@ interface TmImageFit {              // normalized to the ORIGINAL image, all 0..
 The component talks to the network through a `TM_BLOB_FETCHER` token, in its own entry point
 `@tellma/core-ui/blob-fetcher` so other code can fetch blobs without the image component (default
 implementation: `HttpClient` with the app's interceptors — so auth headers, and later BFF cookies, apply
-without any component knowledge). The consumer sends `TmImageEdit` to the server (multipart, §8.3); the
+without any component knowledge; its code loads at the first fetch). The consumer sends `TmImageEdit` to the server (multipart, §8.3); the
 backend standardizes format, crops to `rect`, and generates renditions. **Re-fitting an existing
 image emits `blob: null`** — what the component holds for display is a rendition (already
 cropped/downscaled), so re-emitting it would silently downgrade the stored original; the server
