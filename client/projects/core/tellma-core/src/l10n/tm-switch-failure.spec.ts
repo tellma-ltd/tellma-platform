@@ -1022,6 +1022,73 @@ describe('a language that did not load', () => {
     await vi.waitFor(() => expect(tab.saved()).toEqual([{ digits: 'Latin', timeZone: 'Asia/Aden' }]));
   });
 
+  describe('whose message shows for a time zone', () => {
+    let l10n: TmLocalization;
+
+    beforeEach(async () => {
+      tab.umalqura = tmUmalquraCalendar();
+      tab.saverLost = true;
+      tab.spend();
+      l10n = await tab.start('/17');
+      l10n.setLocale({ timeZone: 'Asia/Dubai' });
+      await tmSettle();
+      expect(toasts()).toEqual([expect.stringContaining("Couldn't load Language & region")]);
+      tab.saverLost = false;
+    });
+
+    it('keeps it while the calendar and the language change, as the time zone is still to be made', async () => {
+      const message = toasts();
+      l10n.setCalendar('uq');
+      await tmSettleUntil(() => l10n.calendarCode() === 'uq');
+      await pick(l10n, 'fr');
+      await vi.waitFor(() => expect(l10n.localeSave()).toBe('saved'));
+      expect([l10n.language(), toasts()]).toEqual(['fr', message]);
+    });
+
+    /** What sets another time zone past this service: another tab or device, and the prompt of the device's zone here. */
+    const elsewhere: Readonly<Record<string, () => Promise<void>>> = {
+      'another tab or device': () => tab.saveElsewhere({ timeZone: 'Asia/Aden' }),
+      "the prompt of the device's zone": async () => {
+        const locale = { preferredLanguage: 'en', preferredTimeZone: 'Asia/Aden', modifiedAt: '2026-11-03T00:00:00.0000000+00:00', preferencesTag: 'P9' };
+        TestBed.inject(TmCacheRefresher).adopt(17, { locale });
+        await tmSettle();
+      },
+    };
+
+    for (const [who, save] of Object.entries(elsewhere)) {
+      it(`takes it away once ${who} has set another`, async () => {
+        await save();
+        await tmSettleUntil(() => l10n.timeZone() === 'Asia/Aden');
+        await tmSettle();
+        expect(toasts()).toEqual([]);
+      });
+
+      it(`carries the time zone into no later document once ${who} has set another, though the user closed the message`, async () => {
+        await press('.tm-toast__close');
+        await save();
+        await tmSettleUntil(() => l10n.timeZone() === 'Asia/Aden');
+        await tmSettle();
+        tab.forgive();
+        tab.arabic.error = LOST;
+        await pick(l10n, 'ar');
+        expect([tab.host.reloads, tab.kept()]).toEqual([1, [{ language: 'ar' }]]);
+      });
+    }
+  });
+
+  it('keeps the message of a language while the save of the one picked just before it lands', async () => {
+    tab.spend();
+    const l10n = await tab.start('/17');
+    tab.arabic.error = LOST;
+    await pick(l10n, 'fr');
+    await pick(l10n, 'ar');
+    const message = toasts();
+    expect(message).toEqual([expect.stringContaining("Couldn't load Arabic")]);
+    await vi.waitFor(() => expect(stored()).toEqual({ language: 'fr' }));
+    await vi.waitFor(() => expect(l10n.localeSave()).toBe('saved'));
+    expect(toasts()).toEqual(message);
+  });
+
   it('carries only the latest change of each field into the next document', async () => {
     tab.saverLost = true;
     tab.spend();
@@ -1278,7 +1345,43 @@ describe("a change made before the tenant's settings arrive", () => {
     await vi.waitFor(() => expect(l10n.localeSave()).toBe('saved'));
     TestBed.inject(TmFakeTabBus).receive({ type: 'l10n.switched', lang: 'fr' });
     await tab.saveElsewhere({ language: 'fr' });
-    await vi.waitFor(() => expect(l10n.language()).toBe('fr'));
+    await arrive(settings);
+    // The sync that brings it comes 2 s after the first one.
+    await vi.waitFor(() => expect(stored()).toEqual({ language: 'fr' }), { timeout: 10_000 });
+    await tmSettle();
+    expect([l10n.language(), tab.saved()]).toEqual(['fr', [{ language: 'ar' }]]);
+  });
+
+  it('keeps the message of a time zone that failed when the settings bring another calendar', async () => {
+    tab.umalqura = tmUmalquraCalendar();
+    tab.calendars = ['uq', 'gc'];
+    tab.saverLost = true;
+    tab.spend();
+    const l10n = await enter();
+    l10n.setLocale({ timeZone: 'Asia/Dubai' });
+    await tmSettle();
+    const message = toasts();
+    expect(message).toEqual([expect.stringContaining("Couldn't load Language & region")]);
+    await arrive(settings);
+    await tmSettleUntil(() => l10n.calendarCode() === 'uq');
+    await tmSettle();
+    expect(toasts()).toEqual(message);
+  });
+
+  it('keeps the message of a language that failed when the settings bring another one, and drops it when they bring that one', async () => {
+    for (const [brought, messages] of [['fr', 1], ['ar', 0]] as const) {
+      tab.stored = brought;
+      tab.spend();
+      tab.arabic.error = LOST;
+      const l10n = await enter();
+      await pick(l10n, 'ar');
+      expect(toasts()).toHaveLength(1);
+      tab.arabic.error = null;
+      await arrive(settings);
+      await tmSettleUntil(() => l10n.language() === brought);
+      await tmSettle();
+      expect(toasts()).toHaveLength(messages);
+    }
   });
 
   it('stands when the server refuses to save it, whatever the settings bring', async () => {
@@ -1297,7 +1400,8 @@ describe("a change made before the tenant's settings arrive", () => {
     l10n.setCalendar('uq');
     l10n.setLocale({ timeZone: 'Asia/Dubai', region: 'SA', digits: 'Native' });
     await tmSettle();
-    expect([l10n.timeZone(), l10n.region(), l10n.digits()]).toEqual(['Asia/Dubai', 'SA', 'Native']);
+    // Which calendars the tenant has is not known yet, so the one picked shows only once it is.
+    expect([l10n.calendarCode(), l10n.timeZone(), l10n.region(), l10n.digits()]).toEqual(['gc', 'Asia/Dubai', 'SA', 'Native']);
     await arrive(settings);
     expect([l10n.calendarCode(), l10n.timeZone(), l10n.region(), l10n.digits()]).toEqual(['uq', 'Asia/Dubai', 'SA', 'Native']);
     await vi.waitFor(() => expect(tab.saved()).toEqual([{ calendar: 'uq', timeZone: 'Asia/Dubai', region: 'SA', digits: 'Native' }]));

@@ -2170,16 +2170,20 @@ The message is a chunk of its own, `src/l10n/tm-switch-failure.ts`, with its Ara
 every page has. When that chunk is lost too, the press gets the toast of any other press, from the
 first bundle, whose Try again loads the document in the language it is in; so does the update's toast, after which
 the user picks again. A calendar the user picks follows the same rules, and the toast names it. So does a time zone, region or digits
-whose saving code is lost, under the name of the settings' section; a later choice of the same one replaces it.
+whose saving code is lost, under the name of the settings' section; a later choice of the same one replaces it. A change that
+failed also ends, message and all, once the stored preference of its field moves, as another tab, another device or the
+time-zone prompt moves it, so neither Try again nor a later reload puts it over the newer value.
 
 `TmLocalization` keeps every change of the user's in one list, `ɵopen`, from the press until it applies or a later one
 of the same field replaces it; the language and the calendar count as one field. A reload carries the list, and the next
 document starts with it. `ɵfailures` counts the changes that failed. A field that shows a choice before it applies reads
 the count, and goes back to what is in force as it moves.
 
-A change does not wait for the tenant's settings, which a slow server may leave out for a while: it shows and is saved at
-once, and stands over the older choice the settings may bring. Until they name the tenant's calendars, any may be
-picked, and the tenant's own shows if it has no such calendar.
+A change does not wait for the tenant's settings, which a slow server may leave out for a while: it is saved at once, and
+stands over the older choice the settings may bring. It shows at once too, but for a calendar and for a return to the
+tenant's own language or calendar, which only the settings can tell. Until they arrive, any offered language and any
+calendar may be picked. A language the tenant does not have stays the user's, and the tenant's own calendar shows if it
+does not have the one picked.
 
 ## Dashboards and the home page
 

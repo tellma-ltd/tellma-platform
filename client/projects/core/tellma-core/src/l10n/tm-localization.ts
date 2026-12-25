@@ -81,11 +81,11 @@ import { tmUseStringsLoader } from './tm-with-strings';
 // again once where that may help and loses nothing, and else the user is told,
 // if the user picked the language here. Every change the user makes here is
 // open from the press until it applies, another of the same field takes its
-// place, or the app ends; one that failed stays open. Only an open change
-// reloads the document or has a message. The changes are in the tab's session
-// storage only while the document reloads for one of them. The next document
-// starts with them open and makes each a last time as it starts, which never
-// reloads by itself.
+// place, or the app ends; one that failed stays open until its field's stored
+// value moves. Only an open change reloads the document or has a message. The
+// changes are in the tab's session storage only while the document reloads
+// for one of them. The next document starts with them open and makes each a
+// last time as it starts, which never reloads by itself.
 
 /**
  * A change of the user's language and regional formats, as the Language &
@@ -243,7 +243,8 @@ export class TmLocalization {
 
   /**
    * The open changes: those the user made that have not applied, in order, and that no later one of the same field has
-   * replaced. One that failed stays open. Internal: tm-switch-failure.ts reads them.
+   * replaced. One that failed stays open until the stored value of its field moves or the user leaves its place, which
+   * tm-switch-failure.ts watches. Internal: that file reads and ends them.
    */
   readonly ɵopen = signal<readonly TmLocalePick[]>(this.#left.slice());
 
@@ -517,6 +518,10 @@ export class TmLocalization {
    * applies. When what it needs cannot load, nothing switches: the document
    * loads again once, into the change, where that may help and loses
    * nothing, and otherwise a toast says so and offers Try again.
+   *
+   * Several members are one change. While it has not applied, a later change
+   * of any of them takes the place of the whole, so members that do not
+   * belong together go in calls of their own.
    *
    * @param change - The members to change.
    * @throws Error in development when the language or the calendar is not offered here.
