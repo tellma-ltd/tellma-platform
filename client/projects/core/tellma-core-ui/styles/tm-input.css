@@ -15,8 +15,8 @@
      bare input with no field around it falls back to the default step. */
   font-size: var(--tm-field-font-size, var(--field-font-size));
   color: var(--field-text);
-  /* Inherit the container's alignment: a bare field follows its dir="auto"
-     base direction (start), while a grid cell editor picks up the column's
+  /* Inherit the container's alignment: a bare field reads from the start
+     edge of the app's direction, while a grid cell editor picks up the column's
      alignment — so a number editor is right-aligned like its committed value,
      not left while editing then right after commit. */
   text-align: inherit;
@@ -31,17 +31,78 @@
 }
 
 /* Inside the field box the input dissolves into the chrome: the box owns
-   border + focus ring (:focus-within). */
+   border + focus ring (:focus-within). Its line height is a number rather
+   than the UA's `normal`: under `normal` a glyph from a fallback font (an
+   Arabic figure in a Latin-first font stack) makes the text's line taller
+   than the input, which re-centres it inside the input's box as the value
+   fills or clears, a layout shift though nothing visible moves. */
 .tm-input--in-field {
   flex: 1;
   min-inline-size: 0;
   padding: 0;
   border: none;
   background: transparent;
+  line-height: var(--leading-snug);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list --
      The enclosing .tm-form-field__box:focus-within ring is the equally-visible
      substitute (§6); a second UA outline inside the box would double up. */
   outline: none;
+}
+
+/* An input that draws the field's box itself, for one inside a control that
+   stands for several (a labelled group), whose form field therefore draws no
+   box around it. The sizes are the enclosing field's, when there is one. */
+.tm-input--boxed {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: var(--tm-field-block-size, var(--field-height));
+  padding-block: 0;
+  padding-inline: var(--tm-field-padding-x, var(--field-padding-x));
+  border: var(--border-width) solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  line-height: var(--leading-snug);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+textarea.tm-input--boxed {
+  display: block;
+  block-size: auto;
+  padding-block: var(--field-padding-y);
+}
+
+.tm-input--boxed:hover {
+  border-color: var(--field-border-hover);
+}
+
+.tm-input--boxed[aria-invalid='true'] {
+  border-color: var(--field-border-invalid);
+}
+
+/* The field box's own focus treatment: its border and glow, over a transparent
+   outline that forced colors repaint. */
+.tm-input--boxed:focus {
+  border-color: var(--field-border-focus);
+  outline: var(--focus-ring-width) solid transparent;
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--field-focus-halo);
+}
+
+.tm-input--boxed[aria-invalid='true']:focus {
+  border-color: var(--field-border-invalid);
+  box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--error-bg);
+}
+
+.tm-input--boxed:disabled {
+  background: var(--field-bg-disabled);
+}
+
+.tm-input--boxed:read-only:not(:disabled) {
+  border-color: var(--border-subtle);
+  background: var(--field-bg-filled);
 }
 
 /* Textarea host: height comes from the authored rows and the size-stability

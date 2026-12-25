@@ -49,6 +49,15 @@ namespace Tellma.Core.Queryex.Binding
         /// <summary>A resolved function call.</summary>
         Call,
 
+        /// <summary>One leaf of a composed filter, at the place in the tree it was written.</summary>
+        FilterLeaf,
+
+        /// <summary>A filter criterion rebased onto the row a navigation path reaches.</summary>
+        Via,
+
+        /// <summary>A semi-join over the rows of another entity that point at this one.</summary>
+        Exists,
+
         /// <summary>A node that failed to bind.</summary>
         Error,
     }
@@ -77,6 +86,9 @@ namespace Tellma.Core.Queryex.Binding
 
         /// <summary>This subtree contains a node that failed to bind.</summary>
         ContainsError = 1 << 4,
+
+        /// <summary>This subtree reads at least one localized field.</summary>
+        ContainsLocalized = 1 << 5,
     }
 
     /// <summary>One resolved logical connective.</summary>
@@ -216,6 +228,9 @@ namespace Tellma.Core.Queryex.Binding
 
         /// <summary>Whether this subtree contains a node that failed to bind.</summary>
         internal bool ContainsError => (Flags & TypedExprFlags.ContainsError) != 0;
+
+        /// <summary>Whether any node in this subtree reads a localized field.</summary>
+        internal bool ContainsLocalized => (Flags & TypedExprFlags.ContainsLocalized) != 0;
 
         /// <summary>Whether this node costs nothing to emit twice.</summary>
         internal bool IsAtomic => (Flags & TypedExprFlags.Atomic) != 0;
@@ -370,7 +385,9 @@ namespace Tellma.Core.Queryex.Binding
                 TypedExprKind.Path,
                 BoundTypes.FromPublic(property.Type),
                 span,
-                TypedExprFlags.Atomic | TypedExprFlags.ContainsPath,
+                TypedExprFlags.Atomic
+                    | TypedExprFlags.ContainsPath
+                    | (property.IsLocalized ? TypedExprFlags.ContainsLocalized : TypedExprFlags.None),
                 HashPath(navigations, property))
         {
             Navigations = navigations;
@@ -752,9 +769,14 @@ namespace Tellma.Core.Queryex.Binding
                 hash.Add(selector, StringComparer.OrdinalIgnoreCase);
             }
 
-            foreach (TypedExpr argument in arguments)
+            // A selector argument was hashed above by the value it resolved to, which ignores case
+            // as equivalence does; the literal it was written as would not.
+            for (int index = 0; index < arguments.Length; index++)
             {
-                hash.Add(argument.StructuralHash);
+                if (index >= selectors.Length || selectors[index] is null)
+                {
+                    hash.Add(arguments[index].StructuralHash);
+                }
             }
 
             return hash.ToHashCode();
@@ -794,7 +816,11 @@ namespace Tellma.Core.Queryex.Binding
     /// </summary>
     /// <param name="Items">The items, in source order.</param>
     /// <param name="Nullity">Each node's nullity, kept beside the tree rather than on it.</param>
-    /// <param name="NodeCount">The bound nodes across every item.</param>
+    /// <param name="NodeCount">
+    ///     What the list counts for against the ceiling on bound nodes: the bound nodes across every
+    ///     item, with each absent value that stands where an omitted parameter was written counted
+    ///     as the one node the parameter would have been.
+    /// </param>
     /// <param name="Diagnostics">Whatever problems binding reported, without a location.</param>
     internal sealed record BoundExpression(
         ImmutableArray<BoundItem> Items,

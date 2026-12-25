@@ -1,0 +1,175 @@
+{
+  "assignments": {
+    "format": 3,
+    "shape": [
+      ".asOf: string",
+      ".latestByMe[]: TmJsonObject",
+      ".latest[]: TmJsonObject",
+      ".new: number",
+      ".open: number",
+      ".openByMe: number",
+      ".related{}[].name1?: string",
+      ".related{}[].name2?: string",
+      ".related{}[].name3?: string",
+      ".related{}[]: TmJson",
+      ".seenAt?: string"
+    ]
+  },
+  "distribution": {
+    "format": 1,
+    "shape": [
+      ".adminVersions[]: number",
+      ".deploymentId: string",
+      ".displayName: string",
+      ".distributionVersion: string",
+      ".identity.accountUrl: string",
+      ".identity.authority: string",
+      ".identity.mode: \"InProc\" | \"Standalone\"",
+      ".links.privacy?: string",
+      ".links.terms?: string",
+      ".login: string",
+      ".platformVersion: string",
+      ".session.idleDays: number",
+      ".slug: string",
+      ".support.enabled: false | true",
+      ".support.providerAccess: false | true",
+      ".surfaces{}: null | string",
+      ".telemetry.enabled: false | true",
+      ".telemetry.sampleRate: number"
+    ]
+  },
+  "entity:": {
+    "format": 2,
+    "serverFormat": 2,
+    "shape": [
+      "[].name1?: string",
+      "[].name2?: string",
+      "[].name3?: string"
+    ]
+  },
+  "inbox": {
+    "format": 3,
+    "shape": [
+      ".asOf: string",
+      ".latest[]: TmJsonObject",
+      ".maxUnseenSeverity?: \"Error\" | \"Info\" | \"Success\" | \"Warning\"",
+      ".related{}[].name1?: string",
+      ".related{}[].name2?: string",
+      ".related{}[].name3?: string",
+      ".related{}[]: TmJson",
+      ".running[].cancelRequestedAt?: string",
+      ".running[].createdAt: string",
+      ".running[].handlerKey: string",
+      ".running[].id: number",
+      ".running[].labelArgumentsJson?: string",
+      ".running[].labelKey?: string",
+      ".running[].progressArgumentsJson?: string",
+      ".running[].progressKey?: string",
+      ".running[].progressPercent?: number",
+      ".running[].startedAt?: string",
+      ".running[].status: \"Held\" | \"Pending\" | \"PendingConfirmation\" | \"Running\"",
+      ".seenAt?: string",
+      ".unread: number",
+      ".unseen: number",
+      ".version: string & { readonly [tmDecimalBrand]: true; }"
+    ]
+  },
+  "me": {
+    "format": 3,
+    "serverFormat": 3,
+    "shape": [
+      ".access.formatVersion: number",
+      ".access.isSystem: false | true",
+      ".access.problems[].action: string",
+      ".access.problems[].code: string",
+      ".access.problems[].diagnostics[]: TmJson",
+      ".access.problems[].permissionId: number",
+      ".access.problems[].resource: string",
+      ".access.problems[].roleId: number",
+      ".access.securables[].action: string",
+      ".access.securables[].hasDirectGrant: false | true",
+      ".access.securables[].hasFilter: false | true",
+      ".access.securables[].resource: string",
+      ".access.tag: string",
+      ".access.validUntil?: string",
+      ".preferencesTag: string",
+      ".preferences{}: string",
+      ".tags{}: string",
+      ".user.contactEmail?: string",
+      ".user.contactMobile?: string",
+      ".user.email?: string",
+      ".user.gender?: \"Female\" | \"Male\"",
+      ".user.id: number",
+      ".user.imageId?: number",
+      ".user.kind: \"Individual\" | \"Service\" | \"System\"",
+      ".user.modifiedAt: string",
+      ".user.name1: string",
+      ".user.name2?: string",
+      ".user.name3?: string",
+      ".user.preferredCalendar?: string",
+      ".user.preferredDigits?: \"Latin\" | \"Native\"",
+      ".user.preferredLanguage?: string",
+      ".user.preferredRegion?: string",
+      ".user.preferredTimeZone?: string",
+      ".user.signatureId?: number",
+      ".user.state: \"Invited\" | \"Joined\" | \"New\""
+    ]
+  },
+  "settings": {
+    "format": 1,
+    "serverFormat": 1,
+    "shape": [
+      ".calendars[]: string",
+      ".digits?: \"Latin\" | \"Native\"",
+      ".entries{}: TmJson",
+      ".languages[].code: string",
+      ".languages[].isRightToLeft: false | true",
+      ".languages[].nativeName: string",
+      ".languages[].symbol: string",
+      ".names[]: null | string",
+      ".region?: string",
+      ".tenantId: number",
+      ".timeZone: string"
+    ]
+  },
+  "sync": {
+    "format": 1,
+    "shape": [
+      ".at: number",
+      ".entities: null | string",
+      ".entityTags{}: string"
+    ]
+  },
+  "tenant": {
+    "format": 1,
+    "shape": [
+      ".category: \"Live\" | \"Sandbox\"",
+      ".id: number",
+      ".liveTenantId?: number",
+      ".realtime: false | true",
+      ".state: \"Active\" | \"Frozen\" | \"ReadOnly\""
+    ]
+  },
+  "tenants": {
+    "format": 2,
+    "shape": [
+      "[].category: \"Live\" | \"Sandbox\"",
+      "[].id: number",
+      "[].isActive: false | true",
+      "[].languages[]: string",
+      "[].liveTenantId: null | number",
+      "[].name1: string",
+      "[].name2: null | string",
+      "[].name3: null | string",
+      "[].state: \"Active\" | \"Frozen\" | \"Provisioning\" | \"ReadOnly\" | \"Retired\" | \"Suspended\""
+    ]
+  },
+  "zone": {
+    "format": 1,
+    "shape": [
+      ".users{}.at: number",
+      ".users{}.auto: false | true",
+      ".users{}.seen{}: string"
+    ]
+  }
+}

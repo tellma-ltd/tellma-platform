@@ -19,6 +19,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--checkbox-gap);
+  /* Never wider than the host: a host its container narrows (a flex item)
+     narrows its label too, which then wraps or ellipsizes its content. */
+  max-inline-size: 100%;
   /* Pads the hit box past 24px while the visible box stays 18px (§6). */
   padding-block: var(--space-1);
   cursor: pointer;
@@ -64,15 +67,12 @@
   pointer-events: none;
 }
 
-/* The mark is inset inside the box rather than filling it: a Lucide check
-   spans nearly its whole viewBox, so drawn edge to edge it would touch the
-   box's own border. */
+/* The mark (a tm-icon) is inset inside the box rather than filling it: a
+   Lucide check spans nearly its whole viewBox, so drawn edge to edge it
+   would touch the box's own border. Present but transparent while
+   unchecked, so checking paints a glyph that was always laid out. */
 .tm-checkbox__glyph {
-  inline-size: var(--checkbox-glyph-size);
-  block-size: var(--checkbox-glyph-size);
-}
-
-.tm-checkbox__mark {
+  --icon-size: var(--checkbox-glyph-size);
   opacity: 0;
 }
 
@@ -82,8 +82,8 @@
   border-color: var(--color-primary);
 }
 
-:host(.tm-checkbox--checked) .tm-checkbox__mark,
-:host(.tm-checkbox--indeterminate) .tm-checkbox__mark {
+:host(.tm-checkbox--checked) .tm-checkbox__glyph,
+:host(.tm-checkbox--indeterminate) .tm-checkbox__glyph {
   opacity: 1;
 }
 
@@ -132,6 +132,7 @@
 }
 
 .tm-checkbox__label {
+  min-inline-size: 0;
   font-family: var(--font-ui);
   font-size: var(--checkbox-label-font-size);
   line-height: var(--leading-snug);

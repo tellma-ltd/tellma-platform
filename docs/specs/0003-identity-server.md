@@ -3,8 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 30 June 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## 1. Overview
 
@@ -16,8 +15,10 @@ stable subject identifier (`sub`) the server issues. Distributions are plain OID
 the authority is swappable.
 
 **The server is deliberately tenant-agnostic.** It stores a global directory of users and a registry
-of OAuth clients. It does **not** map users or service accounts to tenants or distributions; those
-associations live in each distribution's own database.
+of OAuth clients. It does **not** map users to tenants or distributions; those associations live in each
+distribution's own database. A service account that a distribution creates for a tenant records that
+distribution's origin and the tenant's id, and the record serves one purpose: scoping who may manage the
+account (§11.4). The server resolves no membership from it.
 
 OpenIddict provides the OAuth 2.0 / OpenID Connect protocol engine; ASP.NET Core Identity provides the
 user store, credential storage, passkeys, MFA, external logins, and the sign-in cookie. The remainder
@@ -102,7 +103,7 @@ back-channel fan-out (§7.3); none of this revokes already-issued access tokens 
 | # | Use case | User | Client | Client type | Resource / audience | Flow |
 |---|---|---|---|---|---|---|
 | 1 | Distribution SPA → its API | End user | Distribution backend acting as **BFF** | Confidential | Distribution API (`aud` = distribution origin) | Authorization Code + PKCE; code exchanged server-side; rotating refresh held server-side |
-| 2a | CLI, browser available | End user | Tellma CLI | Public | Distribution API / server management | Authorization Code + PKCE, loopback `http://127.0.0.1:{ephemeral-port}` redirect |
+| 2a | CLI, browser available | End user | Tellma CLI | Public | Distribution API | Authorization Code + PKCE, loopback `http://127.0.0.1:{ephemeral-port}` redirect |
 | 2b | CLI, headless / SSH | End user | Tellma CLI | Public | Distribution API | Device Authorization Grant |
 | 3 | Job / integration script | None (machine) | Service account | Confidential | Distribution API / server management | Client Credentials (no refresh token) |
 | 4 | Distribution backend → trusted service | None (machine) | Distribution backend | Confidential | Server management API (`tellma_identity`) | Client Credentials; Token Exchange to down-scope its own token |
@@ -189,6 +190,19 @@ must be a subset of the subject token's, and the subject token must be the calli
 token. A token issued to a user is refused — a backend calls other services under its own identity, so
 no client can act on a user's behalf, and a leaked user token is never an impersonation capability.
 
+**A moved origin is retired.** When a distribution moves to a new origin and no other distribution uses
+the old one, the old origin is retired. From then on, every stored grant (an authorization code, a device
+code or a refresh token) for that origin, or for a tenant resource under it, is refused with
+`invalid_grant`, whether or not the request names a resource. No grant is ever moved to the new origin:
+the user authorizes again, and remembered consent for the old origin lapses. Access tokens already
+issued expire on their own.
+
+The server tells an old grant by a number. The `tellma_api` scope records each retired origin with its
+retirement's number, and every interactive grant carries the last number given out before it was made;
+a refresh token inherits it. A grant is refused when one of its resources belongs to an origin that is
+no longer in use, or that was retired after the grant. A device code counts from its request, not from
+its approval.
+
 ### 6.3 Lifetimes
 
 | Token | Lifetime | Notes |
@@ -226,6 +240,9 @@ server-side refresh token are still valid (§6.3).
 The distribution session is independently persistent, so returning to a distribution within 7 days is
 silent even without "remember me" at the authority.
 
+The server SSO cookie's path is `/` in standalone mode. In in-proc mode it is the identity server's path
+base (`/id`), so a browser never sends it to the distribution's own endpoints.
+
 ### 7.3 Single logout
 
 Two scopes: **local** (end only the current distribution's session) and **global** (end the SSO session
@@ -234,11 +251,27 @@ and every distribution session). **Global is the default.** OpenIddict provides 
 distributions with active sessions for a user, and a back-channel emitter POSTs a signed `logout_token`
 (OIDC Back-Channel Logout 1.0) to each distribution's `backchannel_logout_uri`, which validates the
 token's signature and `sid` and kills its session. `UpdateSecurityStampAsync` and short cookie
-re-validation provide defense-in-depth; immediate server-side termination of the SSO cookie via an
-`ITicketStore` is deferred (§17). These stop token renewal but do not revoke already-issued
+re-validation provide defense-in-depth. These stop token renewal but do not revoke already-issued
 access tokens, which expire within their short lifetime; immediate access removal is the distribution's
 tenant-level control (§12). The `sid` registry is backed by SQL initially behind an interface, so
 substituting a distributed cache later is a configuration change (§12).
+
+**The registry governs the SSO cookie.** The identity server checks the cookie against the registry every
+time it authenticates it. A cookie whose session has ended or been pruned, or that names no session, is
+refused and deleted, so ending a session takes effect on the cookie's next use. A registry that cannot
+answer fails the request (500) instead of trusting the cookie.
+
+**Activity keeps a session alive.** Redeeming a refresh token marks its session as seen, as using the
+cookie does. A session is marked at most once a minute, across every instance. The mark is best effort: one
+that fails is logged and the renewal goes on, and no mark revives a session that has ended. In in-proc mode an
+ordinary API request marks nothing, because it never carries the cookie (§7.2).
+
+**Only a proven request signs out at once.** An end-session request ends the session at once when its
+`id_token_hint` names the signed-in session. Any other request, such as one with no hint, shows a
+confirmation page, so a bare GET cannot sign the user out. A request the server refuses (an unregistered
+post-logout redirect, an unknown client, an invalid hint) never signs anyone out. A global logout finds
+its session by the server's own cookie, so one that arrives from a browser that no longer holds the
+cookie ends nothing at the authority.
 
 ### 7.4 Real-time connections (SignalR)
 
@@ -573,12 +606,15 @@ onboard.
 
 ### 10.2 Service accounts
 
-A tenant admin creates a service account in the distribution; the distribution backend calls the
-server's create-service-account API, which registers a confidential client and returns `client_id` and
-a strong secret **once**. The server does not tag the client with a tenant; the distribution records the
-association. If the secret is lost: delete and recreate. Secrets do not
-expire and are **not** force-rotated — rotation is at the tenant's discretion (§13). Clients that want
-rotation-free strong authentication may use `private_key_jwt` or mTLS instead of a shared secret.
+A tenant admin creates a service account in the distribution; the distribution backend calls the server's
+create-service-account API with the tenant's id. The API registers a confidential client, records the
+distribution's origin and the tenant id on it, and returns `client_id` and a strong secret **once**. The three
+calls for service accounts carry the tenant's id: `tenantId` in the body on create, and in the query on get
+and delete. The recorded pair scopes the account's management and nothing else (§11.4): the server resolves no
+membership from it, and the distribution keeps its own record of the association. If the secret is lost:
+delete and recreate. Secrets do not expire and are **not** force-rotated — rotation is at the tenant's
+discretion (§13). Clients that want rotation-free strong authentication may use `private_key_jwt` or mTLS
+instead of a shared secret.
 
 ### 10.3 Recovery
 
@@ -702,16 +738,21 @@ button, the one-time code — are isolated individually so they keep their order
 
 The server exposes management as APIs; there is no standalone admin SPA.
 
-- **Distribution-facing (called by the distribution backend, M2M):** **invite users** (bulk),
-  **read invitation delivery status** (bulk, scoped to the invitations that client raised), and
-  **create / get / delete service account** — get and delete are ownership-scoped, finding only the
-  accounts the calling distribution created. These are the only server APIs a tenant admin's workflows
-  need. A caller that also holds the control-plane scope reads and deletes every service account,
-  which is the only way to reach one whose owning distribution is gone, or one recorded before
-  ownership was; it cannot *create* one, since a service account's audiences are derived from its
-  creator's own origin and the control plane has none. The server does not list users or service accounts by tenant and does not reset user passwords
-  for a distribution admin — user and service-account listings are served from the distribution's own
-  tables, and password reset is self-service (§10.3).
+- **Distribution-facing (called by the distribution backend, M2M):** **invite users** (bulk), **read
+  invitation delivery status** (bulk, scoped to the invitations that client raised), and **create /
+  get / delete service account** — all three take the tenant id (§10.2), and a distribution that omits
+  it gets `400`. Get and delete are ownership-scoped: they find an account only when both the calling
+  distribution and the tenant match its record. Anything else answers 404, as an unknown id does, and
+  a mismatched get or delete is also logged as a Warning and audited as `ServiceAccountRefused`. While
+  a distribution's own origin is off the list of origins in use, as during a move (§6.2), its creates
+  answer `503`, and so does a get or delete that does not find its account. These are the only server
+  APIs a tenant admin's workflows need. A caller that also holds the control-plane scope reads and
+  deletes every service account, which is the only way to reach one whose owning distribution is gone,
+  or one with no recorded tenant. It may leave the tenant out; one it names must match. It cannot
+  *create* an account, since a service account's audiences are derived from its creator's own origin
+  and the control plane has none. The server does not list users or service accounts by tenant and
+  does not reset user passwords for a distribution admin — user and service-account listings are
+  served from the distribution's own tables, and password reset is self-service (§10.3).
 - **Operator-facing (control plane, restricted):** global user lookup and **Temporary Access Pass**
   issuance (§10.3). Absent in in-proc mode. The rest of the operator surface is deferred (§17).
 
@@ -723,7 +764,10 @@ single global directory at 100,000s of users).
 
 The hot path stays off the database: **signed JWT access tokens are validated offline** against the
 cached JWKS, so resource servers make no per-request database call; the server's database is touched
-only at login, issuance, and refresh. Access tokens are self-contained JWTs, not reference tokens (which
+only at login, issuance, and refresh, and by one indexed session-registry read each time an identity
+endpoint authenticates the SSO cookie (§7.3) — in the standalone host, every request that carries the
+cookie except those for static assets. A distribution API request makes no identity-registry read,
+in-proc included. Access tokens are self-contained JWTs, not reference tokens (which
 would force a database read per validation). OpenIddict still writes a lightweight metadata entry per
 issued token — this, not the access-token payload, is what backs refresh-token rotation and reuse
 detection — so token storage stays on and the entries are pruned by the Quartz job below; disabling it
@@ -826,7 +870,9 @@ Telemetry uses OpenTelemetry across three signals:
 An **immutable audit event** is emitted for every security-relevant action — login success/failure,
 email codes, credential enrollment and removal, step-up, token issuance/refresh/revocation (including
 refresh reuse), session creation and termination, back-channel logout delivery, invitation,
-service-account and client changes, temporary access passes, and bootstrap events — carrying `sub`,
+service-account and client changes, a service-account call refused because the account belongs to
+another distribution or tenant (`ServiceAccountRefused`), a stored grant refused because its origin was
+retired (`RetiredGrantRefused`), temporary access passes, and bootstrap events — carrying `sub`,
 `client_id`, and the correlation/trace id. Security alerts cover credential-stuffing patterns,
 refresh-token reuse, and key/certificate expiry.
 
@@ -852,10 +898,15 @@ APIs against real SQL via `WebApplicationFactory`), `Tellma.Identity.E2E` (UI vi
   method stops renewal), Token Exchange (down-scope only), revocation (audited), userinfo
   (scope-gated claims), and back-channel logout — plus discovery parity across the standalone and
   in-proc compositions, seeding idempotency (including grant carry-over on re-seed), migrations, and
-  the invitation and service-account APIs.
+  the invitation and service-account APIs. The SSO cookie: an ended or pruned session's cookie is refused
+  and deleted, an unanswering registry fails the request, and an in-proc API request makes no registry
+  read. A session whose refresh tokens are still being redeemed survives the prune.
 - **Security / negative:** front-channel authorization without PAR, PKCE downgrade, redirect-URI
   mismatch, foreign `resource` requests, invalid client secrets, and scope-widening at exchange are all
-  rejected; JWKS publishes only asymmetric keys; the invite response never carries the link.
+  rejected; JWKS publishes only asymmetric keys; the invite response never carries the link. A stored
+  grant for a retired origin is refused with `invalid_grant`, with and without a named resource. A
+  service account asked for under another tenant or another distribution answers 404. An end-session
+  request without `id_token_hint` signs nobody out until the user confirms.
 - **UI (Playwright):** passkey registration and sign-in via the CDP virtual authenticator — on both
   the standalone and in-proc (path-base) compositions, asserting the enrolled credential is
   classified device-bound — driven through email-code sign-in and sign-out with an in-process
@@ -876,8 +927,8 @@ enable in-page passkey step-up in standalone mode (§9.3), gated on browser supp
 and with it the TOTP second-factor challenge, recovery-code redemption, and the breached-password check
 (§8.2 — the enable flag already gates the reset flows); the operator surface beyond user lookup and
 Temporary Access Pass issuance — user disable/enable/purge, last-resort credential reset,
-client-registration/scope/key administration APIs, audit query, and consented impersonation (§11.4); an
-`ITicketStore`-backed SSO cookie for immediate server-side session termination (§7.3); per-tenant login
+client-registration/scope/key administration APIs, audit query, and consented impersonation (§11.4);
+per-tenant login
 branding (the `BrandingResolver` seam, §11.1); enterprise Entra federation as a social provider; a
 distributed-cache (Redis) backing for the `sid` registry and rate-limit counters (§12), gated on the
 SQL-I/O telemetry (§15); adopting OpenIddict's native back-channel logout when it ships.

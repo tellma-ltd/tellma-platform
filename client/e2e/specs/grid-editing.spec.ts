@@ -13,8 +13,10 @@ import {
   editor,
   editorCaret,
   editorInput,
+  expectCellText,
   gotoGrid,
   gridScroller,
+  liveRegion,
   modelJson,
   rowHeader,
   scrollTopOf,
@@ -203,7 +205,7 @@ test.describe('type-to-edit and commit paths', () => {
     await page.keyboard.press('5');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await lineAt(page, 0)).quantity).toBe(5);
-    expect(await cellText(page, 0, 1)).toBe('5');
+    await expectCellText(page, 0, 1, '5');
     await expect(cell(page, 0, 1)).not.toHaveClass(/tm-grid__cell--error/);
   });
 
@@ -263,7 +265,7 @@ test.describe('enum cells (built-in tm-select editor)', () => {
     await expect(editor(page)).toHaveCount(0);
     await expect.poll(async () => (await lineAt(page, 0)).category).toBe('freight');
     await expect(cell(page, 0, 5)).toBeFocused();
-    expect(await cellText(page, 0, 5)).toBe('Freight');
+    await expectCellText(page, 0, 5, 'Freight');
   });
 
   test('two-stage Esc: the first closes the panel, the second cancels the session', async ({
@@ -427,6 +429,34 @@ test.describe('fill down (§9.5)', () => {
     await expect.poll(async () => (await lineAt(page, 3)).description).toBe(before3);
     expect((await lineAt(page, 2)).description).toBe(before2);
   });
+
+  for (const { locale, notice } of [
+    { locale: 'en', notice: 'Cannot fill down from this cell yet' },
+    { locale: 'ar', notice: 'لا يمكن التعبئة لأسفل من هذه الخلية بعد' },
+  ]) {
+    test(`a fill from a refused text changes nothing, and says why at that cell (${locale})`, async ({
+      page,
+    }) => {
+      await page.getByTestId(`lang-${locale}`).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${locale}`));
+      await activateCell(page, 1, 1);
+      await page.keyboard.press('a');
+      await page.keyboard.type('bc');
+      await page.keyboard.press('Enter');
+      await expect(cell(page, 1, 1)).toHaveAttribute('aria-invalid', 'true');
+      const before = await modelJson<Line[]>(page);
+
+      // From the description beside it, so the refused text is not the active cell.
+      await activateCell(page, 1, 0);
+      await cell(page, 3, 1).click({ modifiers: ['Shift'] });
+      await page.keyboard.press('Control+d');
+
+      await expect(page.locator('[data-tm-status-notice]')).toHaveText(notice);
+      await expect(liveRegion(page)).toHaveText(notice);
+      await expect(cell(page, 1, 1)).toBeFocused();
+      expect(await modelJson<Line[]>(page)).toEqual(before);
+    });
+  }
 });
 
 test.describe('clearHistory (§12)', () => {
@@ -453,7 +483,7 @@ test.describe('clearHistory (§12)', () => {
     // reach, so the first edit stands.
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await lineAt(page, 0)).description).toBe('X');
-    expect(await cellText(page, 0, 0)).toBe('X');
+    await expectCellText(page, 0, 0, 'X');
   });
 });
 
@@ -480,6 +510,6 @@ test.describe('custom editor story (grid-custom-editor)', () => {
     await expect
       .poll(async () => (await modelJson<Review[]>(page))[0].rating)
       .toBe(4);
-    expect(await cellText(page, 0, 1)).toBe('4');
+    await expectCellText(page, 0, 1, '4');
   });
 });

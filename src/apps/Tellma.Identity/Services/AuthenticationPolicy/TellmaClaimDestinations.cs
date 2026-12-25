@@ -11,8 +11,8 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
 {
     /// <summary>
     ///     Decides which tokens each claim is serialized into. Claims without a destination are
-    ///     dropped by OpenIddict — private engine state (the allow-list snapshot, the security
-    ///     stamp) rides the server-side principal only and never reaches a token.
+    ///     dropped by OpenIddict — private engine state (the allow-list snapshot, the origin
+    ///     sequence, the security stamp) rides the server-side principal only and never reaches a token.
     /// </summary>
     public static class TellmaClaimDestinations
     {
@@ -28,9 +28,18 @@ namespace Tellma.Identity.Services.AuthenticationPolicy
 
             // Server-side state: never serialized into any token.
             if (claim.Type is TellmaClaims.AllowedMethods
+                or TellmaClaims.OriginSequence
                 or SecurityStampClaimType
                 or SignInClaims.PasskeyDeviceBound
                 or SignInClaims.PasskeyAuthTime)
+            {
+                yield break;
+            }
+
+            // The principal kind is never carried over from a principal: the sign-in pipeline
+            // writes it into each access token from the grant type, and strips it from
+            // everything else.
+            if (claim.Type is TellmaClaims.Kind)
             {
                 yield break;
             }

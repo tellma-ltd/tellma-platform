@@ -1,0 +1,62 @@
+diff --git a/dist/client.js b/dist/client.js
+index 878fd43d4bf50fad208314a059d3f666b8ecac24..7b253ee244b89ac10d8bd2e9fd8b09ffc5f55d05 100644
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -419,7 +419,11 @@ async resolveManualMock(url) {
+ 		deserialize: parse,
+ 		timeout: -1
+ 	});
+-	let openPromise;
++	// Backport of vitest-dev/vitest#12304: every waiter is kept until a socket opens, whichever
++	// socket that is. Before it, each reconnect replaced one cached open promise, so a waiter that
++	// had taken the first socket's promise was never resolved by a later socket and failed after
++	// the timeout ("Cannot connect to the server in 60 seconds"), stranding the tester's file.
++	const pendingConnections = new Map();
+ 	function reconnect(reset = false) {
+ 		if (reset) {
+ 			tries = reconnectTries;
+@@ -428,19 +432,13 @@ function reconnect(reset = false) {
+ 		registerWS();
+ 	}
+ 	function registerWS() {
+-		openPromise = new Promise((resolve, reject) => {
+-			const timeout = setTimeout(() => {
+-				reject(new Error(`Cannot connect to the server in ${connectTimeout / 1e3} seconds`));
+-			}, connectTimeout);
+-			if (ctx.ws.OPEN === ctx.ws.readyState) {
+-				resolve();
+-			}
+-			// still have a listener even if it's already open to update tries
+-			ctx.ws.addEventListener("open", () => {
+-				tries = reconnectTries;
+-				resolve();
++		ctx.ws.addEventListener("open", () => {
++			tries = reconnectTries;
++			pendingConnections.forEach((timeout, resolve) => {
+ 				clearTimeout(timeout);
++				resolve();
+ 			});
++			pendingConnections.clear();
+ 		});
+ 		ctx.ws.addEventListener("message", (v) => {
+ 			onMessage(v.data);
+@@ -453,8 +451,18 @@ function registerWS() {
+ 		});
+ 	}
+ 	registerWS();
++	// checks the current socket on every call: a cached promise would be stale
+ 	function waitForConnection() {
+-		return openPromise;
++		if (ctx.ws.readyState === WebSocket.OPEN) {
++			return Promise.resolve();
++		}
++		return new Promise((resolve, reject) => {
++			const timeout = setTimeout(() => {
++				pendingConnections.delete(resolve);
++				reject(new Error(`Cannot connect to the server in ${connectTimeout / 1e3} seconds`));
++			}, connectTimeout);
++			pendingConnections.set(resolve, timeout);
++		});
+ 	}
+ 	return ctx;
+ }

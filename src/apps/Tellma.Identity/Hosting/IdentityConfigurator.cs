@@ -7,10 +7,13 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.StaticAssets;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using Tellma.Identity.Data;
+using Tellma.Identity.Infrastructure;
 using Tellma.Identity.Options;
 using Tellma.Identity.Services.AuthenticationPolicy;
 using Tellma.Identity.Services.Sessions;
@@ -37,12 +40,66 @@ namespace Tellma.Identity.Hosting
             SignInClaims.PasskeyAuthTime,
         ];
 
+        /// <summary>The request item that marks a sign-in cookie refused for its ended session.</summary>
+        private static readonly object EndedSessionRefusedKey = new();
+
+        /// <summary>
+        ///     Refuses a cookie whose session has ended: a sign-out, a "sign out everywhere" or the
+        ///     prune sweep ended it in the registry, but a browser that kept the cookie (another
+        ///     device, a restored tab, a copied cookie) still presents it. The security stamp alone
+        ///     catches that only at its next validation, minutes later, and only when the stamp moved;
+        ///     until then the cookie would reach the authorization endpoint, which refuses the grant
+        ///     of an ended session, so the user could neither use the session nor sign in again.
+        ///     Refusing the cookie here signs the browser out instead, and the next request asks for
+        ///     a sign-in.
+        ///     <para>
+        ///         A cookie without a session identifier is refused the same way: the engine never
+        ///         issues one, and no sign-out could reach it. A static asset is served without the
+        ///         check, as it reads nothing of the user. A store that cannot answer fails the
+        ///         request: the check never admits a session it could not read.
+        ///     </para>
+        /// </summary>
+        /// <param name="validation">The cookie validation in progress, whose principal the stamp validator kept.</param>
+        /// <returns>True when the cookie may stand; false when it was refused and its sign-out begun.</returns>
+        private static async Task<bool> EnsureSessionActiveAsync(CookieValidatePrincipalContext validation)
+        {
+            HttpContext httpContext = validation.HttpContext;
+            if (httpContext.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null)
+            {
+                return true;
+            }
+
+            // --- A session the registry holds as active keeps its cookie; no catch here, so a failed read fails the request ---
+            string? sid = validation.Principal?.FindFirst(TellmaClaims.Sid)?.Value;
+            if (!string.IsNullOrEmpty(sid)
+                && await httpContext.RequestServices.GetRequiredService<ISessionRegistry>().IsActiveAsync(sid, httpContext.RequestAborted))
+            {
+                return true;
+            }
+
+            // --- The session has ended, or the cookie names none: no principal for this request, and the cookie goes ---
+            validation.RejectPrincipal();
+            await httpContext.SignOutAsync(validation.Scheme.Name);
+            httpContext.Items[EndedSessionRefusedKey] = true;
+            ILogger logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator));
+            SessionCookieLog.EndedSessionRefused(logger, sid ?? "(none)");
+            return false;
+        }
+
+        /// <summary>Whether a request refused its sign-in cookie because the session had ended.</summary>
+        /// <param name="httpContext">The request.</param>
+        /// <returns>True when this request's cookie was refused.</returns>
+        internal static bool RefusedEndedSession(HttpContext httpContext)
+        {
+            return httpContext.Items.ContainsKey(EndedSessionRefusedKey);
+        }
+
         /// <summary>
         ///     Marks the session behind a still-valid cookie as seen, so the prune sweep measures
         ///     idleness against the same activity the cookie's sliding expiry does.
         ///     <para>
         ///         Without this the registry only learns of a session at sign-in and when a client
-        ///         obtains tokens under it. A user who visits nothing but the account pages for a
+        ///         obtains or renews tokens under it. A user who visits nothing but the account pages for a
         ///         whole cookie lifetime would look idle, and the sweep would retire a session
         ///         they are still signed into — quietly removing it from their devices list and
         ///         from the reach of "sign out everywhere".
@@ -65,21 +122,11 @@ namespace Tellma.Identity.Hosting
             }
 
             HttpContext httpContext = validation.HttpContext;
-            try
-            {
-                ISessionRegistry registry = httpContext.RequestServices.GetRequiredService<ISessionRegistry>();
-                await registry.TouchAsync(sid, httpContext.RequestAborted);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // Bookkeeping, on the authentication path: a store that cannot take the write must
-                // not cost the user their request. The cost of losing one is that the session
-                // looks slightly staler than it is, bounded by the next successful touch.
-                SessionActivityLog.TouchFailed(
-                    httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator)),
-                    exception,
-                    sid);
-            }
+            await SessionActivity.MarkSeenAsync(
+                httpContext.RequestServices.GetRequiredService<ISessionRegistry>(),
+                httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IdentityConfigurator)),
+                sid,
+                httpContext.RequestAborted);
         }
 
         /// <summary>Registers Identity and its cookie/passkey configuration.</summary>
@@ -120,7 +167,21 @@ namespace Tellma.Identity.Hosting
             string prefix = options.PathBase;
             services.ConfigureApplicationCookie(cookie =>
             {
-                cookie.Cookie.Name = TellmaIdentityConstants.SsoCookieName;
+                if (options.Mode == TellmaIdentityDeploymentMode.InProc)
+                {
+                    // The engine shares the distribution's origin, and this scheme is the default one
+                    // (AddIdentity's choice), so the host authenticates it on every request. The cookie
+                    // is sent to the engine's path base alone, and read there alone, so a request to the
+                    // distribution's own API reads neither the user nor the session from the store.
+                    cookie.Cookie.Name = TellmaIdentityConstants.InProcSsoCookieName;
+                    cookie.Cookie.Path = prefix;
+                    cookie.CookieManager = new PathBoundCookieManager(prefix);
+                }
+                else
+                {
+                    cookie.Cookie.Name = TellmaIdentityConstants.SsoCookieName;
+                }
+
                 cookie.Cookie.HttpOnly = true;
                 cookie.Cookie.SameSite = SameSiteMode.Lax;
                 cookie.Cookie.SecurePolicy = options.Development.AllowInsecureHttp
@@ -133,11 +194,38 @@ namespace Tellma.Identity.Hosting
                 cookie.SlidingExpiration = true;
 
                 // Assigning the event replaces Identity's default handler, so the stamp validation
-                // it wires up is reinstated by hand before the addition.
+                // it wires up is reinstated by hand before the additions: the session check on every
+                // use of the cookie, then the activity mark. A cookie either check refuses is signed
+                // out, and the rest are skipped.
                 cookie.Events.OnValidatePrincipal = async validation =>
                 {
                     await SecurityStampValidator.ValidatePrincipalAsync(validation);
+                    if (validation.Principal is null || !await EnsureSessionActiveAsync(validation))
+                    {
+                        return;
+                    }
+
                     await TouchSessionAsync(validation);
+                };
+
+                // The redirect to the sign-in page keeps the language the challenged request
+                // asked for (spec 0010 §A.9). The request itself travels inside the return
+                // address, where the sign-in page does not read it, so the language is repeated
+                // as a value of the sign-in URL's own. The handler in place does the redirecting.
+                Func<RedirectContext<CookieAuthenticationOptions>, Task> redirectToLogin = cookie.Events.OnRedirectToLogin;
+                cookie.Events.OnRedirectToLogin = challenge =>
+                {
+                    if (CarriedQuery.Read(challenge.Request).UiLocales is { } uiLocales)
+                    {
+                        challenge.RedirectUri = QueryHelpers.AddQueryString(
+                            challenge.RedirectUri, CarriedQuery.UiLocalesName, uiLocales);
+                    }
+
+                    // Whether this address challenges depends on who asks, so the challenge is
+                    // never what a cache hands the same browser once it has signed in.
+                    challenge.Response.Headers.CacheControl = "no-store";
+
+                    return redirectToLogin(challenge);
                 };
             });
 
@@ -220,14 +308,13 @@ namespace Tellma.Identity.Hosting
         }
     }
 
-    /// <summary>Source-generated log messages for the SSO cookie's session bookkeeping.</summary>
-    internal static partial class SessionActivityLog
+    /// <summary>Source-generated log messages for the SSO cookie's session check.</summary>
+    internal static partial class SessionCookieLog
     {
-        /// <summary>Recording a session as seen failed, and was swallowed.</summary>
+        /// <summary>A sign-in cookie named a session that has ended or is gone, or named none, and was refused.</summary>
         /// <param name="logger">The logger.</param>
-        /// <param name="exception">The store failure.</param>
-        /// <param name="sid">The session that could not be marked.</param>
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record activity for session {Sid}.")]
-        public static partial void TouchFailed(ILogger logger, Exception exception, string sid);
+        /// <param name="sid">The session the cookie named, or "(none)".</param>
+        [LoggerMessage(Level = LogLevel.Information, Message = "Refused a sign-in cookie of session {Sid}: the session has ended, or the cookie names none.")]
+        public static partial void EndedSessionRefused(ILogger logger, string sid);
     }
 }

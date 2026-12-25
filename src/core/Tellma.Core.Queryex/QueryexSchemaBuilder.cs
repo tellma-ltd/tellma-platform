@@ -27,6 +27,9 @@ namespace Tellma.Core.Queryex
         private readonly Dictionary<string, EntityBuilder> _entitiesByName =
             new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>The calendar maps, in the order they were declared.</summary>
+        private readonly List<(string Calendar, string Source)> _calendarMaps = [];
+
         /// <summary>Whether <see cref="Build" /> has already run.</summary>
         private bool _built;
 
@@ -62,17 +65,64 @@ namespace Tellma.Core.Queryex
             return builder;
         }
 
+        /// <summary>Names the table a table calendar reads its months from.</summary>
+        /// <param name="calendar">The calendar's code; <c>uq</c>, Umm al-Qura, is the one table calendar.</param>
+        /// <param name="source">
+        ///     The month table: a bracket-quoted table or view name, optionally schema- and
+        ///     database-qualified, such as <c>[core].[CalendarMonths]</c>.
+        /// </param>
+        /// <returns>This builder.</returns>
+        /// <remarks>
+        ///     <para>
+        ///         Until a schema maps it, <c>uq</c> is refused like any unknown calendar code. The
+        ///         table has the columns <c>[Calendar]</c> (<c>varchar</c>), <c>[Year]</c> and
+        ///         <c>[Month]</c> (<c>int</c>), and <c>[StartDate]</c> and <c>[EndDate]</c>
+        ///         (<c>date</c>, the end exclusive), one row per month.
+        ///     </para>
+        ///     <para>
+        ///         The engine trusts the host's word on the table, as it does on uniqueness: per
+        ///         calendar the months are contiguous and never overlap, and unique indexes cover
+        ///         (<c>Calendar</c>, <c>StartDate</c>) and (<c>Calendar</c>, <c>Year</c>,
+        ///         <c>Month</c>). A date outside the table's months has no value in the calendar.
+        ///     </para>
+        ///     <para>
+        ///         The calendar is checked by <see cref="Build" />, which refuses a code other than
+        ///         <c>uq</c> — the other calendars are arithmetic and read no table — and a second
+        ///         map for one calendar.
+        ///     </para>
+        /// </remarks>
+        /// <exception cref="ArgumentException">The source is empty or malformed.</exception>
+        /// <exception cref="InvalidOperationException">The schema has already been built.</exception>
+        public QueryexSchemaBuilder CalendarMap(string calendar, string source)
+        {
+            ThrowIfBuilt();
+            ArgumentException.ThrowIfNullOrWhiteSpace(calendar);
+            ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+            // The month table reaches emitted SQL verbatim, exactly as an entity's source does, so
+            // it is held to the same shape.
+            ValidateSource(source);
+
+            _calendarMaps.Add((calendar, source));
+            return this;
+        }
+
         /// <summary>Links every declared name to its descriptor, validates, and freezes the schema.</summary>
         /// <returns>The immutable schema.</returns>
         /// <exception cref="InvalidOperationException">
         ///     The declared model is not coherent: an entity has no key, a navigation names an
         ///     entity or a foreign key that does not exist, a foreign key does not agree in type
-        ///     with the key it references, or a hierarchy node is not a hierarchy-node column.
+        ///     with the key it references, a hierarchy node is not a hierarchy-node column, a
+        ///     localized field has no slot, shares its name with another member or names slots that
+        ///     are not text of one collation, or a calendar map names a calendar that reads no table
+        ///     or one already mapped.
         /// </exception>
         public QueryexSchema Build()
         {
             ThrowIfBuilt();
             _built = true;
+
+            Dictionary<string, string> calendarSources = LinkCalendarMaps();
 
             foreach (EntityBuilder entity in _entities)
             {
@@ -93,7 +143,34 @@ namespace Tellma.Core.Queryex
                 descriptors.Add(entity.Descriptor);
             }
 
-            return new QueryexSchema(descriptors);
+            return new QueryexSchema(descriptors, calendarSources);
+        }
+
+        /// <summary>Checks the calendar maps and indexes them by calendar.</summary>
+        /// <returns>The month table of each mapped calendar, keyed by its canonical code.</returns>
+        /// <exception cref="InvalidOperationException">
+        ///     A map names a calendar that reads no table, or a calendar already mapped.
+        /// </exception>
+        private Dictionary<string, string> LinkCalendarMaps()
+        {
+            Dictionary<string, string> sources = new(StringComparer.Ordinal);
+            foreach ((string calendar, string source) in _calendarMaps)
+            {
+                // Matched as a calendar argument is, ignoring case, and kept under the canonical
+                // spelling the engine compares and binds.
+                string code = Functions.CalendarCodes.Tabular.FirstOrDefault(
+                    tabular => string.Equals(tabular, calendar, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException(
+                        Invariant($"The calendar '{calendar}' cannot be mapped to a month table; only 'uq' reads its months from one, and the other calendars are computed."));
+
+                if (!sources.TryAdd(code, source))
+                {
+                    throw new InvalidOperationException(
+                        Invariant($"The calendar '{code}' is mapped to a month table more than once."));
+                }
+            }
+
+            return sources;
         }
 
         /// <summary>Formats a message with the invariant culture.</summary>
@@ -250,6 +327,9 @@ namespace Tellma.Core.Queryex
             /// <summary>The declared properties, in declaration order.</summary>
             private readonly List<PropertyDescriptor> _properties = [];
 
+            /// <summary>The declared localized fields, paired with the names of the slots they choose from.</summary>
+            private readonly List<(string Name, IReadOnlyList<string> Slots)> _localized = [];
+
             /// <summary>Every logical member name declared so far, properties and navigations alike.</summary>
             private readonly HashSet<string> _memberNames = new(StringComparer.OrdinalIgnoreCase);
 
@@ -316,10 +396,15 @@ namespace Tellma.Core.Queryex
             /// <param name="isNotNull">Whether the column cannot hold an absent value.</param>
             /// <param name="isUnique">Whether the column is backed by a unique constraint or index.</param>
             /// <param name="storeType">The physical column type, or null for the default mapping.</param>
+            /// <param name="collation">
+            ///     The collation the column declares for itself, such as <c>Latin1_General_100_BIN2</c>;
+            ///     null when it takes the database's. Only a text property may declare one.
+            /// </param>
             /// <returns>This builder, for chaining.</returns>
             /// <exception cref="ArgumentException">
-            ///     A name is empty or malformed, a name or column is already taken, or the store type
-            ///     does not belong to <paramref name="type" />.
+            ///     A name is empty or malformed, a name or column is already taken, the store type
+            ///     does not belong to <paramref name="type" />, or the collation is not a bare
+            ///     collation name or is declared on a property that is not text.
             /// </exception>
             public EntityBuilder Property(
                 string name,
@@ -327,7 +412,8 @@ namespace Tellma.Core.Queryex
                 string column,
                 bool isNotNull = false,
                 bool isUnique = false,
-                QueryexStoreType? storeType = null)
+                QueryexStoreType? storeType = null,
+                string? collation = null)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(name);
                 ArgumentException.ThrowIfNullOrWhiteSpace(column);
@@ -343,7 +429,56 @@ namespace Tellma.Core.Queryex
                         nameof(storeType));
                 }
 
-                _properties.Add(new PropertyDescriptor(name, column, type, isNotNull, isUnique, storeType));
+                // The collation reaches emitted SQL as written, so it is held to a collation name's
+                // form: letters, digits and underscores, nothing that could end the clause.
+                if (collation is not null)
+                {
+                    if (type != QueryexType.QxString)
+                    {
+                        throw new ArgumentException(
+                            Invariant($"Property '{Descriptor.Name}.{name}' is {type}, so it cannot declare a collation."),
+                            nameof(collation));
+                    }
+
+                    if (collation.Length is 0 or > 128 || !collation.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_'))
+                    {
+                        throw new ArgumentException(
+                            Invariant($"Property '{Descriptor.Name}.{name}' declares the collation '{collation}', which is not a collation name."),
+                            nameof(collation));
+                    }
+                }
+
+                _properties.Add(new PropertyDescriptor(name, column, type, isNotNull, isUnique, storeType, collation));
+                return this;
+            }
+
+            /// <summary>Declares a field that reads whichever of its slots holds the reader's language.</summary>
+            /// <param name="name">The logical field name, unique among the entity's members.</param>
+            /// <param name="slots">
+            ///     The logical names of one to three text properties, declared separately, slot 1 first.
+            /// </param>
+            /// <returns>This builder, for chaining.</returns>
+            /// <remarks>
+            ///     <para>
+            ///         The field stands wherever a scalar path does. For a reader of a later slot
+            ///         (<see cref="QueryCompilationOptions.ContentSlot" />) it is that slot, or slot 1
+            ///         where that one is absent; for any other reader it is slot 1 alone. It takes its
+            ///         nullability, store type and collation from slot 1, and is never unique, since two
+            ///         rows may share a text in one language and not in another.
+            ///     </para>
+            ///     <para>
+            ///         The name and the slots are checked by <see cref="Build" />, when every property is
+            ///         known.
+            ///     </para>
+            /// </remarks>
+            /// <exception cref="ArgumentException">The name is empty or malformed.</exception>
+            public EntityBuilder Localized(string name, params IReadOnlyList<string> slots)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(name);
+                ArgumentNullException.ThrowIfNull(slots);
+                ValidateLogicalName(name, nameof(name));
+
+                _localized.Add((name, [.. slots]));
                 return this;
             }
 
@@ -373,9 +508,14 @@ namespace Tellma.Core.Queryex
             ///     The logical name of the foreign-key property on this entity. It must be declared
             ///     separately, like any other property, and must agree in type with the target's key.
             /// </param>
+            /// <param name="isOptional">
+            ///     Whether the target row may be missing although the foreign key holds a value, such
+            ///     as a one-to-one extension table keyed by this entity's own key. An optional step is
+            ///     joined as an outer join and makes every path through it nullable.
+            /// </param>
             /// <returns>This builder, for chaining.</returns>
             /// <exception cref="ArgumentException">A name is empty, malformed, or already taken.</exception>
-            public EntityBuilder Navigation(string name, string target, string foreignKey)
+            public EntityBuilder Navigation(string name, string target, string foreignKey, bool isOptional = false)
             {
                 ArgumentException.ThrowIfNullOrWhiteSpace(name);
                 ArgumentException.ThrowIfNullOrWhiteSpace(target);
@@ -383,7 +523,7 @@ namespace Tellma.Core.Queryex
                 ValidateLogicalName(name, nameof(name));
                 AddMemberName(name, nameof(name));
 
-                _navigations.Add(new PendingNavigation(new NavigationDescriptor(name), target, foreignKey));
+                _navigations.Add(new PendingNavigation(new NavigationDescriptor(name, isOptional), target, foreignKey));
                 return this;
             }
 
@@ -401,6 +541,7 @@ namespace Tellma.Core.Queryex
                         Invariant($"Entity '{Descriptor.Name}' declares no key. Every entity needs one: it anchors join conditions and the paging tiebreaker."));
                 }
 
+                LinkLocalized();
                 Descriptor.Properties = _properties;
                 Descriptor.Navigations = [.. _navigations.Select(static pending => pending.Descriptor)];
                 Descriptor.BuildLookups();
@@ -429,6 +570,53 @@ namespace Tellma.Core.Queryex
                     }
 
                     Descriptor.TreeNode = node;
+                }
+            }
+
+            /// <summary>Gives every localized field its columns and slot 1's facets.</summary>
+            private void LinkLocalized()
+            {
+                var declared =
+                    _properties.ToDictionary(static property => property.Name, StringComparer.OrdinalIgnoreCase);
+
+                foreach ((string name, IReadOnlyList<string> slots) in _localized)
+                {
+                    if (!_memberNames.Add(name))
+                    {
+                        throw new InvalidOperationException(
+                            Invariant($"The localized field '{Descriptor.Name}.{name}' shares its name with another member."));
+                    }
+
+                    if (slots.Count is < 1 or > QueryCompilationOptions.MaxContentSlot)
+                    {
+                        throw new InvalidOperationException(
+                            Invariant($"The localized field '{Descriptor.Name}.{name}' has {slots.Count} slots; it takes one to {QueryCompilationOptions.MaxContentSlot}."));
+                    }
+
+                    string[] columns = new string[slots.Count];
+                    for (int index = 0; index < columns.Length; index++)
+                    {
+                        // The slots stand in for one another, so what can be done with the field must
+                        // hold for each: text, compared under one collation.
+                        columns[index] = declared.TryGetValue(slots[index], out PropertyDescriptor? slot)
+                            && slot.Type == QueryexType.QxString
+                            && string.Equals(slot.Collation, declared[slots[0]].Collation, StringComparison.Ordinal)
+                            && !columns.Contains(slot.Column)
+                                ? slot.Column
+                                : throw new InvalidOperationException(
+                                    Invariant($"The slot '{slots[index]}' of the localized field '{Descriptor.Name}.{name}' is not a text property of its own, declared on the entity with the first slot's collation."));
+                    }
+
+                    PropertyDescriptor first = declared[slots[0]];
+                    _properties.Add(new PropertyDescriptor(
+                        name,
+                        first.Column,
+                        first.Type,
+                        first.IsNotNull,
+                        isUnique: false,
+                        first.StoreType,
+                        first.Collation,
+                        columns));
                 }
             }
 

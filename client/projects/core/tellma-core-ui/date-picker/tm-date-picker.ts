@@ -3,10 +3,13 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
 import {
   booleanAttribute,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -18,8 +21,11 @@ import {
   viewChild,
   type Signal,
 } from '@angular/core';
+import { Directionality } from '@angular/cdk/bidi';
 import { CdkConnectedOverlay, OverlayModule } from '@angular/cdk/overlay';
 import { transformedValue, type ParseResult, type ValidationError } from '@angular/forms/signals';
+import Calendar from 'lucide/dist/esm/icons/calendar.mjs';
+import CircleAlert from 'lucide/dist/esm/icons/circle-alert.mjs';
 
 import {
   TM_PARSE_ERROR,
@@ -33,26 +39,24 @@ import {
   TM_UI_TRANSLATE,
   TmL10n,
   tmResolveFieldErrors,
+  ɵtmRegisterUiStrings,
 } from '@tellma/core-ui';
 import { TM_FORM_FIELD_CONTROL, TmFormField } from '@tellma/core-ui/form-field';
-import {
-  tmDatePlaceholder,
-  tmFormatDate,
-  tmParseDate,
-  type TmCalendar,
-  type TmDateStyle,
-} from '@tellma/core-ui/l10n';
+import { TmIcon } from '@tellma/core-ui/icon';
+import { tmFormatDate, type TmCalendar, type TmDateStyle } from '@tellma/core-ui/l10n';
+import { tmDatePlaceholder, tmParseDate } from '@tellma/core-ui/l10n-input';
 import {
   tmCreateAnchoredOverlay,
   tmLogicalPositions,
   type TmOverlaySide,
-} from '@tellma/core-ui/private';
+} from '@tellma/core-ui/overlay';
 
+import { TM_DATE_POPUP_STRINGS_EN } from './date-popup-strings';
 import { ɵTmDatePopup } from './internal/tm-date-popup';
 
 let nextUniqueId = 0;
 
-/** Air kept between the popup and the window edge when choosing a side. */
+/** Air kept between the popup and the window edge, when choosing a side and when sliding it inside. */
 const POPUP_VIEWPORT_MARGIN = 8;
 
 /**
@@ -89,7 +93,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
  */
 @Component({
   selector: 'tm-date-picker',
-  imports: [OverlayModule, ɵTmDatePopup],
+  imports: [OverlayModule, TmIcon, ɵTmDatePopup],
   providers: [{ provide: TM_FORM_FIELD_CONTROL, useExisting: TmDatePicker }],
   template: `
     <input
@@ -120,20 +124,7 @@ const POPUP_VIEWPORT_MARGIN = 8;
          control it would sit past the button below and shove it sideways
          every time an error came and went. -->
     @if (showsInvalid()) {
-      <svg
-        class="tm-form-field__error-icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.75"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="10" />
-        <line x1="12" x2="12" y1="8" y2="12" />
-        <line x1="12" x2="12.01" y1="16" y2="16" />
-      </svg>
+      <tm-icon class="tm-form-field__error-icon" [svg]="glyphs.error" />
     }
     <button
       type="button"
@@ -141,22 +132,9 @@ const POPUP_VIEWPORT_MARGIN = 8;
       tabindex="-1"
       [disabled]="disabled() || readonly()"
       [attr.aria-label]="toggleLabel()"
-      (click)="onToggleClick()"
+      (click)="onToggleClick($event)"
     >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.75"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M8 2v4" />
-        <path d="M16 2v4" />
-        <rect width="18" height="18" x="3" y="4" rx="2" />
-        <path d="M3 10h18" />
-      </svg>
+      <tm-icon [svg]="glyphs.calendar" />
     </button>
 
     <ng-template
@@ -178,6 +156,27 @@ const POPUP_VIEWPORT_MARGIN = 8;
           (cancelled)="closePopup(true)"
           (rendered)="anchored.reanchor()"
         />
+      } @placeholder {
+        <!-- The popup while the calendar's code loads: the same dialog at the same size, so the
+             key that opened it is answered in its frame and nothing resizes when the calendar
+             draws. Focus stays in the input, or on the button that opened it, until then. -->
+        <div
+          class="tm-date-picker__shell"
+          role="dialog"
+          aria-busy="true"
+          [id]="popupId"
+          [attr.aria-label]="dialogLabel()"
+        ></div>
+      } @error {
+        <!-- The code did not load, and a deferred block never asks again: typing still works -->
+        <div
+          class="tm-date-picker__shell"
+          role="dialog"
+          [id]="popupId"
+          [attr.aria-label]="dialogLabel()"
+        >
+          <p class="tm-date-picker__failed" role="alert">{{ failedText() }}</p>
+        </div>
       }
     </ng-template>
   `,
@@ -186,6 +185,8 @@ const POPUP_VIEWPORT_MARGIN = 8;
     class: 'tm-date-picker',
     '[class.tm-date-picker--disabled]': 'disabled()',
     '[class.tm-date-picker--invalid]': 'showsInvalid()',
+    '(keydown)': 'onKeydown($event)',
+    '(focusout)': 'onFocusOut($event)',
   },
 })
 export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | null> {
@@ -258,11 +259,17 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   readonly controlId = signal(`tm-date-picker-${nextUniqueId++}`).asReadonly();
   /** The popup's element id — the combobox's aria-controls target. */
   protected readonly popupId = `${this.controlId()}-popup`;
+  /** The control's glyph data: the invalid mark and the calendar button's glyph. */
+  protected readonly glyphs = { error: CircleAlert, calendar: Calendar } as const;
 
   /** The display calendar in effect: the instance input, else the ambient one. */
   protected readonly activeCalendar = computed(() => this.calendar() ?? this.l10n.calendar());
   /** The localized calendar-button label. */
   protected readonly toggleLabel = computed(() => this.translate('datePicker.chooseDate')());
+  /** The popup's accessible name before its calendar arrives, which then names itself the same. */
+  protected readonly dialogLabel = computed(() => this.translate('datePicker.dialogLabel')());
+  /** What the popup says when its calendar did not load. */
+  protected readonly failedText = computed(() => this.translate('datePopup.failed')());
   /** The placeholder in effect: the input, else the locale's field-order hint. */
   protected readonly effectivePlaceholder = computed(
     () =>
@@ -297,6 +304,11 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     // opens under the text it edits — a right-aligned grid column gets a
     // right-aligned popup instead of one hanging off the far side.
     positions: () => [tmLogicalPositions(this.popupSide(), this.popupAlign())[0]],
+    // A field near the window's inline end (a filter popover at the page's
+    // edge) would hang the calendar past it: it slides back inside, keeping
+    // the same air from the edge as the side's choice.
+    keepOnScreen: true,
+    viewportMargin: POPUP_VIEWPORT_MARGIN,
     remeasure: 'macrotask',
   });
 
@@ -404,7 +416,18 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
           }),
   });
 
+  /**
+   * The parse errors of the typed text (the `parse` kind), whether or not
+   * the picker is bound: a composite that hosts the picker (a date range, a
+   * date-time field) reads them to report them as its own, and a host that
+   * reads only the value reads them to tell unreadable text from none.
+   * @internal Read by the library's own composites and the platform's own hosts only.
+   */
+  readonly ɵparseErrors: Signal<readonly ValidationError.WithoutFieldTree[]> =
+    this.rawText.parseErrors;
+
   constructor() {
+    ɵtmRegisterUiStrings('datePopup', TM_DATE_POPUP_STRINGS_EN);
     this.cellHost?.register(this);
 
     // A control that goes disabled/readonly while its calendar is open
@@ -469,6 +492,23 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
         }
       });
     });
+
+    // A live flip of the document's direction mirrors an open popup in
+    // place. The CDK stamps the pane's `dir` only when it attaches, so the
+    // pane is re-stamped (its layout, paging chevrons and arrow keys then
+    // agree with the page again) and re-anchored at the text edge the date
+    // now sits against. Handing the CDK the live Directionality itself,
+    // rather than its value, keeps the next open following the page too.
+    const directionality = inject(Directionality);
+    const directionChange = directionality.change.subscribe(() => {
+      if (!untracked(this.popupOpen)) {
+        return;
+      }
+      this.overlay()?.overlayRef.setDirection(directionality);
+      this.popupAlign.set(this.alignOfOrigin());
+      this.anchored.reanchor();
+    });
+    inject(DestroyRef).onDestroy(() => directionChange.unsubscribe());
   }
 
   /**
@@ -634,6 +674,27 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.focused.set(true);
   }
 
+  /**
+   * Focus leaving the control, the input or the calendar button. While the
+   * calendar's code loads, or once it has failed to, focus is still in one of
+   * them. Once it moves on to another control the popup closes, or the
+   * calendar would arrive and take focus away from there. A press on the
+   * button is not such a move, even in a browser that focuses no button on a
+   * press and gives focus to what the control sits in, such as the page's
+   * main region.
+   */
+  protected onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (
+      next instanceof Element &&
+      !this.hostElement.contains(next) &&
+      !next.contains(this.hostElement) &&
+      next.closest(`#${this.popupId}`) === null
+    ) {
+      this.closePopup(false);
+    }
+  }
+
   /** Blur commit: canonical reformat, only when the text actually changed. */
   protected onBlur(): void {
     if (this.cellHost === null && this.elementOrThrow.value !== this.textAtFocus) {
@@ -644,10 +705,20 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
     this.touch.emit();
   }
 
+  /** Escape closes the popup from the input and from the calendar button alike; an open calendar handles its own. */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && untracked(this.popupOpen)) {
+      // Stage-1 Esc: close the popup only; a grid's second Esc cancels the
+      // session (its handler acts only on keys the editor left alone).
+      event.preventDefault();
+      this.closePopup(true);
+    }
+  }
+
   /**
-   * Keyboard: Enter commits typed text (standalone; a grid owns Enter);
-   * `Alt+ArrowDown` — and plain `ArrowDown` standalone — opens the popup;
-   * `Alt+ArrowUp` and `Esc` close it.
+   * The input's keys: Enter commits typed text (standalone; a grid owns
+   * Enter); `Alt+ArrowDown` — and plain `ArrowDown` standalone — opens the
+   * popup; `Alt+ArrowUp` closes it.
    */
   protected onInputKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter' && this.cellHost === null) {
@@ -665,13 +736,6 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
       } else {
         this.closePopup(true);
       }
-      return;
-    }
-    if (event.key === 'Escape' && untracked(this.popupOpen)) {
-      // Stage-1 Esc: close the popup only; a grid's second Esc cancels the
-      // session (its handler acts only on keys the editor left alone).
-      event.preventDefault();
-      this.closePopup(true);
     }
   }
 
@@ -741,10 +805,13 @@ export class TmDatePicker implements TmFormFieldControl, TmCellEditor<string | n
   }
 
   /** The calendar button: toggles the popup (pointer/AT path; never a tab stop). */
-  protected onToggleClick(): void {
+  protected onToggleClick(event: Event): void {
     if (untracked(this.popupOpen)) {
       this.closePopup(true);
     } else {
+      // Not every browser focuses a pressed button, which would leave Escape and the next Tab unheard
+      // until the calendar arrives. The input is not focused instead: that raises a touch keyboard.
+      (event.currentTarget as HTMLElement).focus({ preventScroll: true });
       this.openPopup();
     }
   }

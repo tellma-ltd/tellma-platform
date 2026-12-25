@@ -100,6 +100,31 @@ describe('TmGridHistory', () => {
     });
   });
 
+  describe('an entry still waiting for a lookup', () => {
+    it('is not redone once undone: its lookup is withdrawn, and a redo would write the cleared value alone', () => {
+      const h = makeEngine(makeRows(2));
+      const history = h.engine.history;
+      const waiting = history.beginCompound('cellEdit');
+      waiting.applyWrites([write(1, 'a', 'a1', null)]);
+      expect(history.undo()).toBe(true);
+      expect(h.rows()[0]['a']).toBe('a1');
+      expect([history.canRedo(), history.redo()]).toEqual([false, false]);
+      expect(h.rows()[0]['a']).toBe('a1');
+    });
+
+    it('is redone as any other once its lookup has settled', () => {
+      const h = makeEngine(makeRows(1));
+      const history = h.engine.history;
+      const settled = history.beginCompound('cellEdit');
+      settled.applyWrites([write(1, 'a', 'a1', null)]);
+      settled.applyWrites([write(1, 'a', null, 'X')]);
+      settled.finalize();
+      history.undo();
+      expect(history.redo()).toBe(true);
+      expect(h.rows()[0]['a']).toBe('X');
+    });
+  });
+
   describe('capacity', () => {
     it('evicts the oldest entry beyond the cap', () => {
       const h = makeEngine(makeRows(1), { historyCapacity: 3 });
@@ -169,7 +194,7 @@ describe('TmGridHistory', () => {
       h.engine.clickCell({ row: 1, col: 0 });
       h.engine.deleteSelectedRows();
       expect(h.rows().map((row) => row.id)).toEqual([1, 3]);
-      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 1 });
+      expect(h.notices).toContainEqual({ kind: 'rowsDeleted', count: 1, kept: 0 });
       h.engine.history.undo();
       expect(h.rows()[0]).toBe(first);
       expect(h.rows()[1]).toBe(second);
@@ -344,6 +369,50 @@ describe('TmGridHistory', () => {
       expect(h.rows().map((row) => row.id)).toEqual([1, 2]);
       expect(h.rows()[0]['a']).toBe('a1');
       expect(history.canUndo()).toBe(false);
+    });
+  });
+
+  describe('dependentEdits', () => {
+    it('writes the edits that follow a cell write in its undo step, from the row before it, and does not follow them', () => {
+      const asked: string[] = [];
+      const h = makeEngine(makeRows(2), {
+        dependentEdits: (edit, row) => {
+          asked.push(`${edit.key}=${String(edit.value)}`);
+          return edit.key === 'a' ? [{ rowId: edit.rowId, key: 'b', value: `${String(row['a'])}>${String(edit.value)}` }] : [];
+        },
+      });
+      h.engine.history.runCellWrites('cellEdit', [write(1, 'a', 'a1', 'X')]);
+      expect(h.rows()[0]).toMatchObject({ a: 'X', b: 'a1>X' });
+      expect(asked).toEqual(['a=X']); // the follow-up write is not passed back
+
+      expect(h.engine.history.undo()).toBe(true);
+      expect(h.rows()[0]).toMatchObject({ a: 'a1', b: 'b1' });
+      expect(h.engine.history.canUndo()).toBe(false); // one step
+      h.engine.history.redo();
+      expect(h.rows()[0]).toMatchObject({ a: 'X', b: 'a1>X' });
+      expect(asked).toEqual(['a=X']); // redo replays the entry; it asks nothing
+    });
+
+    it('lets a later write of the same batch win, and undoes both', () => {
+      const h = makeEngine(makeRows(1), {
+        dependentEdits: (edit) => (edit.key === 'a' ? [{ rowId: edit.rowId, key: 'b', value: null }] : []),
+      });
+      h.engine.history.runCellWrites('paste', [write(1, 'a', 'a1', 'X'), write(1, 'b', 'b1', 'Y')]);
+      expect(h.rows()[0]).toMatchObject({ a: 'X', b: 'Y' });
+      h.engine.history.undo();
+      expect(h.rows()[0]).toMatchObject({ a: 'a1', b: 'b1' });
+    });
+
+    it('follows a fill down and a transaction, not only an editor', () => {
+      const h = makeEngine(makeRows(3), {
+        dependentEdits: (edit) => (edit.key === 'a' ? [{ rowId: edit.rowId, key: 'c', value: null }] : []),
+      });
+      h.engine.clickCell({ row: 0, col: 0 });
+      h.engine.selection.extendActiveTo({ row: 1, col: 0 });
+      h.engine.clipboard.fillDown();
+      expect(h.rows()[1]).toMatchObject({ a: 'a1', c: null });
+      h.engine.applyTransaction([{ rowId: 3, key: 'a', value: 'Z' }]);
+      expect(h.rows()[2]).toMatchObject({ a: 'Z', c: null });
     });
   });
 });

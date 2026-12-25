@@ -50,6 +50,18 @@ import { TmContextMenuTrigger, TmMenu, type TmMenuEntry } from '@tellma/core-ui/
       max-inline-size: 420px;
       justify-items: start;
     }
+    /* Token colors on the native control: under a dark color-scheme WebKit
+       paints its own button dark but still reports a light grey background,
+       which the axe contrast check then reads behind the white label. */
+    button {
+      font: inherit;
+      color: var(--text-body);
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding-block: 2px;
+      padding-inline: 6px;
+    }
     .context-area {
       inline-size: 100%;
       padding: 32px 16px;

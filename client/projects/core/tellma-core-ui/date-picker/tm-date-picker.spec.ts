@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { Component, signal } from '@angular/core';
-import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import {
+  DeferBlockBehavior,
+  DeferBlockState,
+  TestBed,
+  type ComponentFixture,
+  type DeferBlockFixture,
+} from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { TranslocoService } from '@jsverse/transloco';
 import { form, FormField, required } from '@angular/forms/signals';
@@ -156,6 +162,41 @@ describe('tm-date-picker', () => {
     // 2020-01-01 is 6 Jumada I 1441 AH; the message must not read 2020.
     expect(error.textContent).toContain('1441');
     expect(error.textContent).not.toContain('2020');
+  });
+
+  it("names an Umm al-Qura day, month and year by the calendar's own table, where ICU's differs", async () => {
+    // 1979-11-20 is 1 Muharram 1400 in the table; ICU's Umm al-Qura dates it
+    // 30 Dhu al-Hijjah 1399, so every label the popup builds must come from
+    // the calendar, not from Intl's own conversion.
+    const { fixture, host, input } = await setup();
+    host.calendar.set(tmUmalquraCalendar());
+    await fixture.whenStable();
+    await type(fixture, input, '1979-11-20');
+    await blur(fixture, input);
+    (fixture.nativeElement.querySelector('.tm-date-picker__toggle') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const popup = document.querySelector('.tm-date-popup') as HTMLElement;
+    const viewSwitch = popup.querySelector('.tm-date-popup__view-switch') as HTMLButtonElement;
+
+    // The day view: the selected cell's accessible name and the header.
+    const selected = popup.querySelector('.tm-date-popup__day--selected') as HTMLElement;
+    expect(selected.getAttribute('data-tm-day')).toBe('1');
+    expect(selected.getAttribute('aria-label')).toBe('Muharram 1, 1400');
+    expect(viewSwitch.textContent?.trim()).toBe('Muharram 1400');
+
+    // The month view: month 1 carries Muharram's name, read off a mid-month day.
+    viewSwitch.click();
+    await fixture.whenStable();
+    const muharram = new Intl.DateTimeFormat('en-US', { month: 'short', calendar: 'islamic-umalqura', timeZone: 'UTC' }).format(
+      Date.UTC(1979, 11, 4, 12),
+    );
+    expect(popup.querySelector('[data-tm-month="1"]')?.textContent?.trim()).toBe(muharram);
+    expect(viewSwitch.textContent?.trim()).toBe('1400');
+
+    // The year view: 1400 is labelled 1400.
+    viewSwitch.click();
+    await fixture.whenStable();
+    expect(popup.querySelector('[data-tm-year="1400"]')?.textContent?.trim()).toBe('1400');
   });
 
   it('hard bounds are parse errors: year 0000 never becomes a value', async () => {
@@ -474,6 +515,152 @@ describe('tm-date-picker', () => {
       expect(input.value).toBe('3/5/2026');
       expect(editor.text()).toBe('3/5/2026');
     });
+  });
+});
+
+describe('tm-date-picker while its calendar loads', () => {
+  /** The popup's parts, over a page whose deferred calendar loads when a test says so. */
+  interface Loading {
+    /** The page. */
+    readonly fixture: ComponentFixture<Host>;
+    /** The control's input. */
+    readonly input: HTMLInputElement;
+    /** Renders a state of the popup's deferred block. */
+    readonly render: (state: DeferBlockState) => Promise<void>;
+  }
+
+  /** Renders the page and opens the popup by the keyboard or by its button, its calendar not loaded. */
+  async function openLoading(by: 'key' | 'button' = 'key'): Promise<Loading> {
+    TestBed.configureTestingModule({
+      providers: [provideTellmaUi({ availableLangs: ['en', 'ar'] })],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    const fixture = TestBed.createComponent(Host);
+    await fixture.whenStable();
+    const input = fixture.nativeElement.querySelector('.tm-date-picker__input') as HTMLInputElement;
+    if (by === 'key') {
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    } else {
+      // A scripted click moves no focus, as a press does not in a browser that focuses no button.
+      toggle(input).click();
+    }
+    fixture.detectChanges();
+    const render = async (state: DeferBlockState): Promise<void> => {
+      const [block] = (await fixture.getDeferBlocks()) as [DeferBlockFixture];
+      await block.render(state);
+      await fixture.whenStable();
+    };
+    return { fixture, input, render };
+  }
+
+  /** The control's calendar button. */
+  const toggle = (input: HTMLInputElement): HTMLButtonElement =>
+    input.parentElement!.querySelector<HTMLButtonElement>('.tm-date-picker__toggle')!;
+
+  /** The popup's element, whichever state it is in. */
+  const popup = (input: HTMLInputElement): HTMLElement | null =>
+    document.getElementById(input.getAttribute('aria-controls')!);
+
+  it("shows the popup in the key's own turn, named and busy, focus still in the input", async () => {
+    const { input } = await openLoading();
+    const shell = popup(input)!;
+    expect(shell.getAttribute('role')).toBe('dialog');
+    expect(shell.getAttribute('aria-busy')).toBe('true');
+    expect(shell.getAttribute('aria-label')).toBe('Choose date');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('gives way to the calendar when it arrives, which then takes focus', async () => {
+    const { input, render } = await openLoading();
+    await render(DeferBlockState.Complete);
+    const calendar = popup(input)!;
+    expect(calendar.classList).toContain('tm-date-popup-host');
+    expect(calendar.contains(document.activeElement)).toBe(true);
+  });
+
+  it('Escape closes it, and the next open shows it again', async () => {
+    const { fixture, input } = await openLoading();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(input);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+    await fixture.whenStable();
+    expect(popup(input)!.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('closes when focus moves on to another control, so a late calendar takes no focus', async () => {
+    const { fixture, input } = await openLoading();
+    const next = document.body.appendChild(document.createElement('button'));
+    next.focus();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(document.activeElement).toBe(next);
+    next.remove();
+  });
+
+  for (const state of ['loading', 'failed'] as const) {
+    it(`opened by its button and ${state}, it closes on Escape, which goes no further`, async () => {
+      const { fixture, input, render } = await openLoading('button');
+      if (state === 'failed') {
+        await render(DeferBlockState.Error);
+      }
+      expect(document.activeElement).toBe(toggle(input));
+      const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(escape);
+      await fixture.whenStable();
+      expect([popup(input), escape.defaultPrevented]).toEqual([null, true]);
+      expect(document.activeElement).toBe(input);
+    });
+  }
+
+  it('opened by its button, it closes when focus moves on, so a late calendar takes no focus', async () => {
+    const { fixture, input } = await openLoading('button');
+    // The input is part of the same control.
+    input.focus();
+    await fixture.whenStable();
+    expect(popup(input)).not.toBeNull();
+    toggle(input).focus();
+    const next = document.body.appendChild(document.createElement('button'));
+    next.focus();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+    expect(document.activeElement).toBe(next);
+    next.remove();
+  });
+
+  it('opened by its button, it stays while focus goes to what the control sits in, so a second press closes it', async () => {
+    const { fixture, input } = await openLoading('button');
+    const region = input.closest('tm-date-picker')!.parentElement!;
+    region.tabIndex = -1;
+    region.focus();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(region);
+    expect(popup(input)).not.toBeNull();
+    toggle(input).click();
+    await fixture.whenStable();
+    expect(popup(input)).toBeNull();
+  });
+
+  it('opened by its button, it still gives way to the calendar, which takes focus', async () => {
+    const { input, render } = await openLoading('button');
+    await render(DeferBlockState.Complete);
+    expect(popup(input)!.contains(document.activeElement)).toBe(true);
+  });
+
+  it('says so when the calendar does not load, and typing still works', async () => {
+    const { fixture, input, render } = await openLoading();
+    await render(DeferBlockState.Error);
+    const failed = popup(input)!;
+    expect(failed.querySelector('[role=alert]')!.textContent).toBe(
+      'The calendar didn’t load. Type the date instead.',
+    );
+    expect(failed.hasAttribute('aria-busy')).toBe(false);
+    await type(fixture, input, '3/5/2026');
+    expect(fixture.componentInstance.model().due).toBe('2026-03-05');
   });
 });
 

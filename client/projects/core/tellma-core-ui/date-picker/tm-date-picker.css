@@ -35,6 +35,8 @@
   background: transparent;
   color: var(--field-icon);
   cursor: pointer;
+  /* The calendar glyph inside is a tm-icon. */
+  --icon-size: var(--space-4);
 }
 
 /* The picker owns its trailing glyph, so an invalid one tints that as well
@@ -54,24 +56,45 @@
   color: var(--field-text-disabled);
 }
 
-.tm-date-picker__toggle > svg {
-  inline-size: var(--space-4);
-  block-size: var(--space-4);
-}
-
 /* The invalid glyph this control draws for the enclosing field (see the
    template). The class is the field's, so the look stays identical; the
    rule has to live here because the element does. */
 .tm-form-field__error-icon {
-  flex: none;
-  inline-size: var(--field-error-icon-size);
-  block-size: var(--field-error-icon-size);
+  /* A tm-icon, at the field's error-icon size. */
+  --icon-size: var(--field-error-icon-size);
   color: var(--error);
   /* Transparent to the pointer, so a press on the glyph lands on the chrome
      beneath it and focuses the control — which is what shows the message.
      Reaching for the mark of the problem and having nothing happen is the
      one thing a reader will certainly try. */
   pointer-events: none;
+}
+
+/* The popup before its calendar arrives: the calendar's own box, so the swap
+   moves nothing. Its height adds up what the calendar stacks: a header and a
+   footer slot, the day grid's seven rows and six gaps, the padding, the two
+   column gaps, the footer rule's margin, padding and line, and the border. */
+.tm-date-picker__shell {
+  box-sizing: border-box;
+  inline-size: var(--date-picker-popup-width);
+  block-size: calc(
+    2 * var(--date-picker-slot-height) + 7 * var(--date-picker-cell-height) + 6 *
+      var(--date-picker-cell-gap) + 2 * var(--date-picker-popup-padding) + 4 * var(--space-1) + 3 *
+      var(--border-width)
+  );
+  margin-block: var(--space-1);
+  padding: var(--date-picker-popup-padding);
+  background: var(--surface-card);
+  border: var(--border-width) solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.tm-date-picker__failed {
+  margin: 0;
+  color: var(--error);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
 }
 
 @media (forced-colors: active) {

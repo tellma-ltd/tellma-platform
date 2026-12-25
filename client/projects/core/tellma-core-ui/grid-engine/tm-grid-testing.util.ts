@@ -8,7 +8,7 @@
 
 import { signal, type WritableSignal } from '@angular/core';
 
-import { TM_PARSE_ERROR, type TmRowId } from '@tellma/core-ui/contracts';
+import { TM_PARSE_ERROR, type TmCellEdit, type TmRowId } from '@tellma/core-ui/contracts';
 
 import { TmGridEngine } from './tm-grid-engine';
 import type {
@@ -142,6 +142,10 @@ export interface TestHarness {
   readonly writer: FakeWriter;
   /** Reconciles after an EXTERNAL rows change (the component-layer effect). */
   externalChange(next: readonly TestRow[]): void;
+  /** Reconciles after the column set changed (the component-layer effect). */
+  columnChange(next: readonly TestColumnSpec[]): void;
+  /** Reconciles after one refresh changed both, the columns first as the component layer does, or the rows. */
+  refresh(columns: readonly TestColumnSpec[], rows: readonly TestRow[], order?: 'rows first'): void;
 }
 
 /** Options of {@link makeEngine}. */
@@ -156,6 +160,8 @@ export interface MakeEngineOptions {
   readonly distributionKey?: string;
   readonly pageSize?: number;
   readonly historyCapacity?: number;
+  readonly rowDeletable?: (row: TestRow) => boolean;
+  readonly dependentEdits?: (edit: TmCellEdit, row: TestRow) => readonly TmCellEdit[];
 }
 
 /** Constructs a full engine over signal inputs — no TestBed, no DOM. */
@@ -174,7 +180,7 @@ export function makeEngine(
   const engineOptions: TmGridEngineOptions<TestRow> = {
     rows: () => rows(),
     rowId: (row) => row.id,
-    columns: () => columns,
+    columns: () => columns(),
     editable: () => editable(),
     canAddRows: () => canAddRows(),
     locale: () => options.locale ?? 'en',
@@ -184,16 +190,19 @@ export function makeEngine(
     pageSize: () => pageSize(),
     tree: options.tree,
     historyCapacity: options.historyCapacity,
+    ...(options.rowDeletable !== undefined && { rowDeletable: options.rowDeletable }),
+    ...(options.dependentEdits !== undefined && { dependentEdits: options.dependentEdits }),
     host: {
       writer: options.readonlyBinding ? undefined : writer,
       onNotice: (notice) => notices.push(notice),
       onWarn: (warning) => warnings.push(warning),
     },
   };
-  const columns = makeColumns(
-    options.columns ?? [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+  const columns = signal(
+    makeColumns(options.columns ?? [{ key: 'a' }, { key: 'b' }, { key: 'c' }]),
   );
   const engine = new TmGridEngine<TestRow>(engineOptions);
+  engine.reconcileColumns(); // the component layer's first run, which only takes the columns in
   return {
     engine,
     rows,
@@ -207,6 +216,21 @@ export function makeEngine(
     externalChange: (next) => {
       rows.set(next);
       engine.reconcile();
+    },
+    columnChange: (next) => {
+      columns.set(makeColumns(next));
+      engine.reconcileColumns();
+    },
+    refresh: (nextColumns, nextRows, order) => {
+      columns.set(makeColumns(nextColumns));
+      rows.set(nextRows);
+      if (order === 'rows first') {
+        engine.reconcile();
+        engine.reconcileColumns();
+      } else {
+        engine.reconcileColumns();
+        engine.reconcile();
+      }
     },
   };
 }

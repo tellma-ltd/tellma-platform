@@ -1,0 +1,21 @@
+{
+  "root": "fixture.Widget",
+  "kind": "List",
+  "expected": [
+    {
+      "pointer": "/formatVersion",
+      "code": "Report.FormatUnsupported"
+    }
+  ],
+  "document": {
+    "formatVersion": 1,
+    "list": {
+      "columns": [
+        {
+          "path": "Name",
+          "label": "Name"
+        }
+      ]
+    }
+  }
+}

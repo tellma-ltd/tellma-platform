@@ -31,6 +31,154 @@ test.describe('axe floor (popup open included)', () => {
   }
 });
 
+test.describe('the first open on a slow connection', () => {
+  // The development server, with its hot reload, loads deferred blocks with the page, so there the
+  // calendar has no file of its own to hold back. The production build, which CI serves, has one.
+  test.skip(!process.env['CI'], 'the production build alone loads the calendar on demand');
+
+  /** The compiled definition of the calendar, which marks the file that holds it. */
+  const CALENDAR = /selectors:\s*\[\["tm-date-popup"\]\]/;
+
+  /** The popup while its calendar's code loads. */
+  const shell = (page: Page) => page.locator('.tm-date-picker__shell');
+
+  /** The showcase's first date field: its input, and the button that opens its calendar. */
+  const field = (page: Page) => {
+    const picker = page.getByTestId('picker-due');
+    return {
+      input: picker.locator('.tm-date-picker__input'),
+      button: picker.locator('.tm-date-picker__toggle'),
+    };
+  };
+
+  /** Fails the calendar's code. */
+  async function failCalendar(page: Page): Promise<void> {
+    await page.route(/\.js(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      if (CALENDAR.test(await response.text())) {
+        return route.abort('internetdisconnected');
+      }
+      return route.fulfill({ response });
+    });
+  }
+
+  /** Holds the calendar's code back until the returned function is called. */
+  async function holdCalendar(page: Page): Promise<() => void> {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\.js(\?.*)?$/, async (route) => {
+      const response = await route.fetch();
+      if (CALENDAR.test(await response.text())) {
+        await held;
+      }
+      await route.fulfill({ response });
+    });
+    return release;
+  }
+
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`the popup shows at its calendar's size, focus kept in the input until it lands (${dir})`, async ({
+      page,
+    }) => {
+      const release = await holdCalendar(page);
+      await page.goto(storyUrl('date-picker', { dir }));
+      const input = page.getByTestId('picker-due').locator('.tm-date-picker__input');
+      await input.focus();
+      await input.press('Alt+ArrowDown');
+      await expect(shell(page)).toBeVisible();
+      await expect(input).toBeFocused();
+      const before = await shell(page).boundingBox();
+      await expectNoAxeViolations(page);
+
+      release();
+      await expect(popup(page).locator('.tm-date-popup__day[tabindex="0"]')).toBeFocused();
+      await expect(shell(page)).toHaveCount(0);
+      expect(await popup(page).boundingBox()).toEqual(before);
+    });
+  }
+
+  test('Escape dismisses it, and the calendar that lands afterwards opens nothing', async ({
+    page,
+  }) => {
+    const release = await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const input = page.getByTestId('picker-due').locator('.tm-date-picker__input');
+    await input.focus();
+    await input.press('Alt+ArrowDown');
+    await expect(shell(page)).toBeVisible();
+    await input.press('Escape');
+    await expect(shell(page)).toHaveCount(0);
+
+    const landed = page.waitForResponse(
+      async (response) => response.url().includes('.js') && CALENDAR.test(await response.text()),
+    );
+    release();
+    await landed;
+    await page.waitForTimeout(300);
+    await expect(popup(page)).toHaveCount(0);
+    await expect(input).toBeFocused();
+  });
+
+  for (const state of ['loading', 'failed'] as const) {
+    test(`opened by its button and ${state}, Escape dismisses it`, async ({ page }) => {
+      await (state === 'loading' ? holdCalendar(page) : failCalendar(page));
+      await page.goto(storyUrl('date-picker'));
+      const { input, button } = field(page);
+      await button.click();
+      await expect(shell(page)).toBeVisible();
+      if (state === 'failed') {
+        await expect(shell(page).getByRole('alert')).toBeVisible();
+      }
+      await expect(button).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(shell(page)).toHaveCount(0);
+      await expect(input).toBeFocused();
+    });
+  }
+
+  test('opened by its button and loading, a second press on it closes it inside a focusable region @cross-engine', async ({
+    page,
+  }) => {
+    await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const { button } = field(page);
+    // An app's main region and a dialog take focus this way. WebKit gives them the focus of a press on
+    // a button that has no tabindex; the calendar's button has one, so it keeps its own.
+    await button.evaluate(
+      (element) => (element.closest('tm-date-picker')!.parentElement!.tabIndex = -1),
+    );
+    await button.click();
+    await expect(shell(page)).toBeVisible();
+    await button.click();
+    await expect(shell(page)).toHaveCount(0);
+  });
+
+  test('opened by its button, it closes as Tab moves on, and a late calendar takes no focus', async ({
+    page,
+  }) => {
+    const release = await holdCalendar(page);
+    await page.goto(storyUrl('date-picker'));
+    const { button } = field(page);
+    await button.click();
+    await expect(shell(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(shell(page)).toHaveCount(0);
+
+    const landed = page.waitForResponse(
+      async (response) => response.url().includes('.js') && CALENDAR.test(await response.text()),
+    );
+    release();
+    await landed;
+    await page.waitForTimeout(300);
+    await expect(popup(page)).toHaveCount(0);
+    await expect(button).not.toBeFocused();
+  });
+});
+
 test.describe('typed entry + popup selection (DoD 5/7)', () => {
   test('typing commits ISO; the popup opens on the committed day and selects', async ({
     page,

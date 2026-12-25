@@ -3,8 +3,7 @@
 - **Author:** Ahmad Akra
 - **Date:** 2 July 2026
 
-**Status:** Frozen **historical** record of the design and its reasoning at authoring time. It is not
-updated as the code or its dependencies evolve.
+**Status:** Implemented. This spec is kept in line with what ships and with what has been decided.
 
 ## Context
 
@@ -161,7 +160,10 @@ enabled; the status bar sits outside the scroll container and renders in editabl
 - **Bespoke fixed-row-height windowing**, not CDK `<cdk-virtual-scroll-viewport>`. Row height is
   fixed and token-known (§7), so the math is trivial: total height = a spacer of
   `rowCount × rowHeight`; the window renders the visible rows ± an overscan (default 4 rows each
-  side) positioned by a single translate. CDK's viewport was rejected because its rendered-content
+  side) positioned by a single translate. The window has a fixed length, the most rows any scroll
+  offset needs, so at some offsets it renders one row more than that formula. A scroll frame is
+  sliced: it binds the rows it brings into view, and the overscan follows in the next task.
+  CDK's viewport was rejected because its rendered-content
   transform breaks `position: sticky` headers sharing the scroll container, it brings measurement
   machinery this fixed-height case doesn't need, and it owns the scroll element the grid needs for
   two-axis layout.
@@ -173,7 +175,13 @@ enabled; the status bar sits outside the scroll container and renders in editabl
   element; `boolean` columns render a token-styled glyph. No Angular component per cell. A
   `*tmGridDisplay` template (§6.1) instantiates an embedded view per rendered cell — documented as
   the costlier path, to be kept static and cheap. Exactly one live editor exists grid-wide (§8.4).
-- `@for` over the window tracks by `rowId(row)` (§5.2), so scrolling reuses row views.
+- `@for` over the window tracks rows by **slot** (lane), not by `rowId(row)`: a scroll re-binds the
+  same elements to other rows instead of creating and destroying them. Only the consumer's views
+  (`*tmGridDisplay` and the like) are keyed by row id. A pivot built on the same windowing helper
+  tracks its body rows, and its data columns past 40, by reused lane too, so its fixed-length windows
+  may also render one row or column more than the formula.
+- The header and the rows are never narrower than their tracks' minimums, so a row's rule and band
+  span every column when the columns overflow the view.
 - Row heights are not user-resizable; content is single-line with `text-overflow: ellipsis`.
 - Column widths: fixed `width` (px) **or** proportional `flex` (a fraction share of leftover
   space, emitted as `minmax(minWidth, ‹flex›fr)` — native to the `grid-template-columns` scheme,
@@ -221,7 +229,7 @@ and return with edit mode. Focus follows the editor-close path back to the activ
 ### 5.2 Row identity
 
 `rowId: (row: T) => string | number` is **required**. Undo/redo, selection stability across
-inserts/deletes, view reuse, and error-state bookkeeping all key on it, never on the index. New
+inserts/deletes, the consumer's views, and error-state bookkeeping all key on it, never on the index. New
 unsaved rows must get client-side temporary ids from the consumer's `newRow` factory.
 
 ### 5.3 External data changes
@@ -294,7 +302,7 @@ Key inputs of `tm-grid-column<T, V>`:
 | `parse?: (text: string, ctx: TmParseContext) => V \| TmParseError` | Text→value for typed paste and text-editor commit (types in §6.3; `ctx` carries the active locale and, during paste, the source-locale hint). Required for `date` (until a date adapter exists). |
 | `defaultValue?: V` | The column's **cleared value** — what Delete and error-clearing write. Absent: `false` for `boolean` columns, else `null`. |
 | `options?`, `optionLabel?`, `optionValue?` | `enum` columns: the option list and its label/value accessors — drives display, the `tm-select` editor, and synchronous label→value paste matching. |
-| `resolvePastedLabels?: (labels: string[], ctx: TmPasteContext) => Promise<ReadonlyMap<string, TmLabelResolution<V>>>` | Batched async label→value resolution for `enum`/`entity` paste (§9.4); each result is a value, `notFound`, or `ambiguous` (§6.3). |
+| `resolvePastedLabels?: (labels: string[], ctx: TmPasteContext) => Promise<ReadonlyMap<string, TmLabelResolution<V>>>` | Batched async label→value resolution for `enum`/`entity` paste (§9.4); each result is a value, `notFound`, `ambiguous`, or `resolutionFailed` (§6.3). |
 | `readonly?: boolean \| ((row: T) => boolean)` | Column- or per-cell-level editability (field state still wins, §5.1). |
 | `width?`, `flex?`, `minWidth?` | Fixed px width or proportional share (§4). |
 | `minDecimals?`, `maxDecimals?` | `number` columns: the built-in display's fraction-digit bounds (default `0`…unbounded). The displayed rounding never reaches the model — editing a cell opens on the full-precision value (Excel's formula-bar behavior). Ignored when `format` is bound. |
@@ -399,8 +407,12 @@ export interface TmPasteContext extends TmParseContext {
   readonly signal: AbortSignal;    // aborts when every cell awaiting this call has been invalidated
 }
 
-/** One label's outcome from `resolvePastedLabels` (§9.4). */
-export type TmLabelResolution<V> = { value: V } | { error: 'notFound' | 'ambiguous' };
+/**
+ * One label's outcome from `resolvePastedLabels` (§9.4). `resolutionFailed` is a failure of this one
+ * label that a retry may cure: the label was not checked, so nothing is known about it.
+ */
+export type TmLabelResolution<V> =
+  { value: V } | { error: 'notFound' | 'ambiguous' | 'resolutionFailed' };
 
 /**
  * Registration sink the grid provides to editor templates. A token *provided by* a control inside
@@ -437,9 +449,14 @@ without grid changes.
   selection border, active-cell ring (reuses `--focus-ring`), error tint + error badge,
   readonly-cell tint, new-row glyph, clipboard marquee (dashed border), find-match highlight +
   active-match outline, touch selection handles, zebra stripe for readonly grids.
-- **Readonly mode restyles**: vertical gridlines removed; alternating row background in `tm-grid`
+- **Readonly mode restyles**: vertical gridlines removed, with a hairline between rows; alternating
+  row background in `tm-grid`
   only — `tm-tree-grid` keeps a uniform background (striping fights the indentation the eye uses
-  to read hierarchy). Editable mode: full gridlines, no zebra.
+  to read hierarchy). Stripes and row rules run to the grid's edge. Each row draws one 1 px line, and
+  the header's bottom line is a 1 px band. Editable mode: full gridlines, no zebra.
+- **Two inherited custom properties fit the grid to a page** that runs it edge to edge:
+  `--tm-grid-radius` rounds its corners (default `--radius-sm`), and `--tm-grid-fill` paints what the
+  rows leave empty under the last row (default transparent).
 - All sizing from tokens (the stylelint no-hardcoded-sizes rule applies); glyphs are inline SVG per
   spec 0002's icon posture.
 - Forced-colors and reduced-motion honored and Playwright-gated (selection/active states must
@@ -469,6 +486,11 @@ interface TmGridRange { anchor: RowCol; focus: RowCol; kind: 'cells' | 'rows' | 
   Mod-selected-rows case) copy as that compacted block, anything else is refused with an
   announcement.
 - Headers are never *in* a range; they highlight when their row/column intersects one.
+- **The active cell's ring shows only while the keys act there:** while the grid holds focus, or while
+  its page drives it from elsewhere and marks it with the class `tm-grid--keyed`. Out of focus the cell
+  stays active and the range fill stays, as a selection does in a window that lost focus. An errored
+  active cell then shows its error ring, and an active find match keeps its own. Forced colours follow
+  the same rule.
 - Row inserts/deletes remap ranges by `rowId`; expand/collapse in the tree grid collapses selection
   to the active cell (predictability over cleverness).
 - Selection state is O(ranges), never per-cell — select-all on 100k rows is one descriptor.
@@ -540,6 +562,7 @@ Tree grid additions (§13):
 | Double-click cell | Open editor (*edit mode*), caret at end (Sheets behavior) |
 | Right-click | If the target is outside the selection, select it first; then open the context menu (native menu suppressed) |
 | Header edge drag | Column resize (live) |
+| Header edge double-click | Reset every column to its declared width (`resetColumnWidths()`, §12) |
 
 ### 8.4 Editing lifecycle
 
@@ -560,6 +583,19 @@ against the non-editable cell. A Playwright CJK spec pins this.
 
 While an editor is open, grid navigation keys are paused (the aria widget-activation model);
 clipboard events target the editor (plain text editing inside the cell, Excel parity).
+
+**The load window.** The editors load on demand, in their own entry point (`./grid-editing`). Until
+that code arrives, a cell edits in a bare `<input>` draft:
+
+- The user's own gestures commit the draft (Enter, Tab, blur, a press on another cell) and Escape
+  cancels it. Undo stays with the draft.
+- When the editor arrives it takes over the text, the caret and the selection. A failed load never
+  commits.
+- Entity text typed in the window resolves through the editor's own search once the editor arrives. Until
+  then it stays **pending**, with its text kept, until it resolves or the user discards it. It is never
+  treated as null for a save: a Save is blocked while `pendingCount` or `errorCount` is above 0. A load
+  that fails is tried again (spec 0010 §C.15).
+- An IME composition started in the window is not captured.
 
 ### 8.5 Context menu — on the reusable `tm-menu`
 
@@ -584,7 +620,10 @@ row(s) above, Insert N row(s) below, Delete N row(s). Items with a keyboard bind
 shortcut hint, formatted for the platform (⌘X / Ctrl+X …). The row items appear in editable mode
 with any selection — N = the union of rows the selection spans (§8.1), the Sheets behavior. Tree
 grid adds Insert child row (§13.4). Consumers extend via `extraMenuItems: TmMenuItem[]` (consumer icons
-are inline-SVG `TemplateRef`s — the icon registry remains a future concern per spec 0002).
+are inline-SVG `TemplateRef`s — the icon registry remains a future concern per spec 0002). The public
+read-only signal **`menuRowId: Signal<TmRowId | null>`** names the data row the menu was last opened on,
+by a data cell or its row header, whatever row is selected; an extra item reads it to act on that row. It
+is null when the menu opened on a column header or the row-end cell.
 
 Menu Copy/Cut/Paste use the async Clipboard API: writes succeed everywhere in a user gesture;
 reads prompt in Chromium (permission) and Firefox 127+ (paste popup) and use WebKit's platform
@@ -670,7 +709,9 @@ context, where the tenant id is a signal.
 Both flavors are always written:
 
 - **`text/plain`** — TSV, Excel quoting rules (quote cells containing tab/newline/quote; CRLF row
-  separators). Cell content = the column's `format` output — exactly what the user sees.
+  separators). Cell content = the column's `format` output — exactly what the user sees. A cell that
+  holds a text in place of a value, rejected (§10) or waiting for its lookup (§9.4), is copied as that
+  text, and `text/html` gives it no raw value, so a paste looks it up again.
 - **`text/html`** — a `<table>` of the same display strings (Excel and Sheets both parse it), plus
   Tellma metadata woven into the markup: on `<table
   data-tm-grid='{"v":1,"tenantId":…,"distributionKey":…,"locale":…,"cols":[{key,type}…]}'`, per-cell
@@ -738,6 +779,12 @@ one — the async pipeline of §9.4; (4) only definitive failures — parse erro
 a resolver `notFound`/`ambiguous` — become invalid inputs (§10). So `parse` is the cheap
 synchronous path and the resolver is the server-backed fallback; a column may carry both.
 
+**Fill down.** `Mod+D` copies the active range's top row into the rows below it, and for a single cell the
+cell above, as one undo op; readonly cells and the placeholder row are skipped. A cell to copy whose text
+was refused (§10) or is still being looked up (§9.4) has no value yet, and copying that would clear the
+cells below. Such a fill is refused whole: nothing is written, that cell becomes the active one, and the
+reason is announced and shown in the status bar.
+
 ### 9.4 Async label→value resolution (entity/enum paste)
 
 Pasting foreign text into an entity column means mapping labels ("Adam Brown") back to ids —
@@ -757,7 +804,9 @@ possibly thousands at once, possibly ambiguous, possibly written in a different 
    field; `notFound` and `ambiguous` (the resolver must not guess between two "Adam Brown"s) both
    put the cell in invalid-input state with the pasted label as its raw text (§10), each with its
    own localized message — *"No ‹Agent› named ‹label›"* vs. *"‹label› matches more than one
-   ‹Agent›"*.
+   ‹Agent›"*. `resolutionFailed` marks one label the resolver could not check, a failure worth
+   retrying. The grid records it as it records a call that rejects, under a reason of its own whose
+   message invites another paste.
 4. The contract is a pure per-column async function, so a distribution implements it with one
    server endpoint (`POST /resolve-labels { collection, labels[] }`) shared by all its grids.
 5. **Interleaving guards.** Every pending cell holds a sequence token; any later write to it — a
@@ -821,6 +870,15 @@ direction (clicking the chip itself = next). While §9.4 resolutions are in flig
 `errorCount`/`pendingCount` signals are exposed on the component API so consumers can gate their
 Save buttons.
 
+**What a save needs from the grid.** The component API also has:
+
+- `heldCells: Signal<readonly TmGridHeldCell[]>` — the cells whose value in the model is not what the
+  user entered, by row and then by column: those waiting for a lookup, and those holding rejected text
+  that the user can still edit. `TmGridHeldCell` is `{ rowId, column, message }`, where `message` says
+  why the text was rejected and is `null` while the cell waits.
+- `commitEdit(): void` — commits the open editor as Enter does, and keeps focus on its cell. A page
+  that saves by a shortcut calls it first, since the editor's text is not in the model yet.
+
 ## 11. Undo / redo
 
 - Engine-level command stack of **committed, data-mutating operations**: cell writes (single edits,
@@ -828,6 +886,10 @@ Save buttons.
   inserts/deletes/moves. Each entry stores inverse data keyed by `rowId` (values before/after,
   invalid-input raw texts before/after, row snapshots + positions for structural ops).
 - In-editor typing has the input's native undo; the grid stack only sees the commit.
+- **Waiting text.** A write over a cell whose text waits for its lookup is always an undo step. Its undo
+  brings the text back as `resolutionFailed`, since the lookup it waited for was dropped. So do undoing
+  the deletion of the cell's row, and redoing, on its own, a commit whose lookup never answered. Undoing
+  a commit whose lookup is still open drops the lookup and empties the redo stack.
 - Mod+Z / Mod+Y / Mod+Shift+Z when the grid has focus and no editor is open. Depth capped at 100
   ops.
 - Undo/redo restores data, invalid-input states, row existence/order — and restores the operation's
@@ -853,10 +915,10 @@ to have different lifetimes. One root-provided store keeps them, keyed by two co
 
 | State | Key | Lifetime / reset |
 |---|---|---|
-| Column widths | `gridId` | Survives navigation and `contentKey` changes (user expectation 2) |
+| Column widths | `gridId` | Survives navigation and `contentKey` changes (user expectation 2). `grid.resetColumnWidths()` clears every saved width of the grid; a double-click on any column divider calls it, and so does the column editor's "Reset to default" (spec 0030 §11) |
 | Scroll x/y | `gridId + contentKey` | Restored on remount for the same content; a different `contentKey` starts at 0,0 (expectation 1) |
 | Active cell + selection | `gridId + contentKey` | Same as scroll (restores the working position on tab-return) |
-| Undo/redo stack | `gridId + contentKey` | Survives remounts while editing the same record; cleared on `contentKey` change or explicit `grid.clearHistory()` — the consumer calls it on save/cancel (expectation 3) |
+| Undo/redo stack | `gridId + contentKey` | Survives remounts while editing the same record; cleared on `contentKey` change or explicit `grid.clearHistory()`, which also drops the cells' rejected text and the lookups in flight — the consumer calls it on save/cancel (expectation 3) |
 | Tree expansion set | `gridId + contentKey` | Same as scroll |
 
 The store is in-memory (app session) and **LRU-bounded** so long sessions can't grow it without
@@ -871,7 +933,9 @@ console warning; the instances share the width slice and last-writer-wins on per
 Restores clamp to the current content: scroll clamps to the content extent; the active cell
 restores by `rowId`, else by clamped view index, else 0,0; selection restores only if every range
 endpoint's `rowId` resolves, else it is dropped. A `contentKey` change while mounted snapshots the
-outgoing key's slices, cancels any open editor, and loads the incoming key's slices (or defaults).
+outgoing key's slices, cancels any open editor, and loads the incoming key's slices (or defaults). A
+new `contentKey` arrives with its own `rows` array, and remembered lazy rows (§13.3) load only when that
+array arrives.
 
 ## 13. Tree grid (`tm-tree-grid`)
 
@@ -904,7 +968,8 @@ expander button (`tabindex="-1"`, pointer-only — keyboard uses Alt+Arrows) + t
   (the user may re-collapse while loading; the load continues and the children simply render on
   next expand), and neither the spinner's appearance nor its removal shifts layout. The
   **consumer** appends the fetched rows to its own array/field (the grid never writes rows it
-  didn't create); when the promise resolves the node expands over whatever children now exist.
+  didn't create). The row is expanded as soon as the user expands it: its id joins `expandedIds` and
+  `aria-expanded` is `"true"` when the load is requested, not when it ends.
   Rejection restores the collapsed state and announces the failure string.
 
 ### 13.4 Adding rows in a tree
@@ -971,11 +1036,26 @@ mechanism is a manual pass outside the DoD).
 
 ## 16. Performance budget
 
-Measured in CI (Playwright traces on a mid-tier mobile CPU throttle profile), not aspirational:
+Measured with Playwright traces, not aspirational:
 
 - **Rendering**: DOM = header + window(±4) + status bar regardless of row count; 100k × 30 grid
-  mounts without measurable proportional cost. Scroll produces no long task > 50ms; keydown→paint
-  for navigation ≤ 16ms at the window sizes above.
+  mounts without measurable proportional cost. No main-thread task runs over 50ms while scrolling;
+  keydown→paint for navigation ≤ 16ms at the window sizes above.
+- **The rendering probes** run nightly on the production build under a mid-tier mobile profile (a 4×
+  CPU slowdown). The flat grid, the expanded tree grid, the tiles and the pivot are scrolled, and the two
+  grids are also navigated by keyboard. The 50ms rule has no CI multiplier. Frame times, scroll response
+  and key-to-paint are recorded separately, so a scroll step that takes longer than 50ms in several
+  shorter tasks breaks no rule. The probes start in reporting mode while the runners' baselines are
+  established, and a probe becomes a gate once it is stable. The 16ms key-to-paint target stands until
+  the throttled results have been reviewed.
+  - *Scroll response.* Each scroll step is one screen, from a page at rest. Its response runs from the
+    wheel to the painted frame that shows the cells scrolled to. A tile counts as shown with its
+    placeholder, before its photo.
+  - *Frame time* is the longest wait between two frames within that response.
+  - *Long tasks* are counted over the whole scroll, so the overscan rendered between two steps counts.
+  - *Key-to-paint* runs from the key to the painted frame that shows the focus on its new cell. Keys
+    that scroll the grid are recorded apart from those that stay within the view.
+  - A probe that measured nothing fails: the CPU was not slowed, or no frame showed a step or a key.
 - **Interaction costs**: selection ops are O(ranges); column resize is one custom-property write;
   paste of 10k cells (excluding server resolution) < 1s with one undo entry; copy serialization
   ≤ 150ms up to ~100k cells on the sync path, and a whole-grid select-all (3M formatted cells) via
@@ -1008,7 +1088,8 @@ Measured in CI (Playwright traces on a mid-tier mobile CPU throttle profile), no
   cycle/orphan handling; invalid-input bookkeeping.
 - **Component (TestBed + harnesses)**: `TmGridHarness` (get cell text/state, select, type, open
   editor, invoke menu), field binding + validation display, placeholder materialization, editor
-  contracts against `tmInput`/`tm-checkbox`/`tm-select` (the §6.3 host registration),
+  contracts against `tmInput`/`tm-checkbox`/`tm-select` (the §6.3 host registration), the load window's
+  draft, its takeover and its failed load (§8.4),
   mode-transition semantics (§5.1), external-data reconciliation (§5.3), empty/loading states
   (§5.4), resolver race guards + `ctx.signal` abort, tally navigation, row checkbox selection
   (§8.8: `selectedIds`, tri-state header, range-check, exclusion from ranges/copy/find),
@@ -1051,8 +1132,8 @@ Measured in CI (Playwright traces on a mid-tier mobile CPU throttle profile), no
    heuristic; context-menu paste degrades to the shortcut hint where reads are blocked; a
    rejected oversize-copy write is announced and visibly surfaced, never silent.
 6. Entity-paste pipeline: one batched `resolvePastedLabels` call per column per paste (deduped
-   labels), pending affordance, `notFound`/`ambiguous` → invalid-input state with distinct
-   messages, cross-tenant raw ids refused, whole paste = one undo op; the §9.4 interleaving guards
+   labels), pending affordance, `notFound`/`ambiguous`/`resolutionFailed` → invalid-input state with
+   distinct messages, cross-tenant raw ids refused, whole paste = one undo op; the §9.4 interleaving guards
    hold under undo/edit races; `pendingCount` exposed.
 7. Error machinery: invalid inputs display raw text (error tint) with the model cleared to the
    column's cleared value (and copy exports the raw text); field + invalid-input errors aggregate

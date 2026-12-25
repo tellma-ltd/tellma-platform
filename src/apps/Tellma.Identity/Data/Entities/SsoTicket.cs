@@ -6,10 +6,10 @@
 namespace Tellma.Identity.Data.Entities
 {
     /// <summary>
-    ///     A server-side SSO cookie ticket, used when the optional ticket store is enabled: the
-    ///     browser holds only a key, so deleting the row terminates the session immediately
-    ///     (admin lock, compromise) instead of waiting for the security-stamp revalidation
-    ///     interval.
+    ///     A server-side SSO cookie ticket. Unused: nothing reads or writes its table, and no
+    ///     setting turns it on. The cookie carries its own ticket, and ending a session at once,
+    ///     which this was meant for, is the work of the session registry
+    ///     (<see cref="IdentitySession" />), checked on every use of the cookie.
     /// </summary>
     public sealed class SsoTicket
     {

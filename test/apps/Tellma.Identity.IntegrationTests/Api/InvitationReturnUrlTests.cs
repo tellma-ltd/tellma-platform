@@ -30,10 +30,13 @@ namespace Tellma.Identity.IntegrationTests.Api
     [Trait("Category", "Integration")]
     public sealed class InvitationReturnUrlTests(SqlServerFixture fixture)
     {
+        /// <summary>The script only the invitation page's enrollment form loads.</summary>
+        private const string EnrollmentScript = "register-passkey.page.js";
+
         [Fact]
         public async Task An_invitation_may_name_the_inviting_clients_own_origin()
         {
-            using StandaloneFactory factory = await DatabaseBackedFactory.CreateStandaloneAsync(fixture, "idreturnok");
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idreturnok");
             DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
 
             JsonElement result = await InviteAsync(
@@ -51,7 +54,7 @@ namespace Tellma.Identity.IntegrationTests.Api
         [Fact]
         public async Task An_invitation_naming_somewhere_else_is_refused_rather_than_quietly_dropped()
         {
-            using StandaloneFactory factory = await DatabaseBackedFactory.CreateStandaloneAsync(fixture, "idreturnbad");
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idreturnbad");
             DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
 
             JsonElement result = await InviteAsync(
@@ -70,7 +73,7 @@ namespace Tellma.Identity.IntegrationTests.Api
         [Fact]
         public async Task A_local_destination_is_still_accepted()
         {
-            using StandaloneFactory factory = await DatabaseBackedFactory.CreateStandaloneAsync(fixture, "idreturnlocal");
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idreturnlocal");
             DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
 
             JsonElement result = await InviteAsync(
@@ -82,7 +85,7 @@ namespace Tellma.Identity.IntegrationTests.Api
         [Fact]
         public async Task An_already_used_link_offers_the_way_in_rather_than_a_dead_end()
         {
-            using StandaloneFactory factory = await DatabaseBackedFactory.CreateStandaloneAsync(fixture, "idreused");
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idreused");
             DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
 
             await InviteAsync(factory, distribution, "returning@example.com", "https://acme.app.tellma.com/welcome");
@@ -108,9 +111,59 @@ namespace Tellma.Identity.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task A_link_reopened_before_the_passkey_was_set_up_shows_the_enrollment_again()
+        {
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idreopen");
+            DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
+
+            await InviteAsync(factory, distribution, "reopening@example.com", "https://acme.app.tellma.com/welcome");
+            string link = await factory.Emails.WaitForLinkAsync("reopening@example.com");
+
+            // Open the link, then reload it before the ceremony: the first opening spent the token.
+            using HttpClient browser = factory.CreateClient(
+                new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            using HttpResponseMessage first = await browser.GetAsync(Relative(link), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            Assert.Contains(EnrollmentScript, await first.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+
+            using HttpResponseMessage second = await browser.GetAsync(Relative(link), TestContext.Current.CancellationToken);
+
+            // The same browser still holds the invitation's credential flow, so it can finish
+            // joining instead of being told to ask for a new invitation.
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+            Assert.Contains(EnrollmentScript, await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task A_link_spent_in_another_browser_before_the_passkey_was_set_up_offers_the_sign_in()
+        {
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idscanned");
+            DistributionClientCredentials distribution = await TestData.ProvisionDistributionAsync(factory, "acme");
+
+            await InviteAsync(factory, distribution, "scanned@example.com", "https://acme.app.tellma.com/welcome");
+            string link = await factory.Emails.WaitForLinkAsync("scanned@example.com");
+
+            // Something other than the invitee (a mail scanner, a link preview) opens the link first.
+            using HttpClient scanner = factory.CreateClient(
+                new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            using HttpResponseMessage scanned = await scanner.GetAsync(Relative(link), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, scanned.StatusCode);
+
+            using HttpClient browser = factory.CreateClient(
+                new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            using HttpResponseMessage opened = await browser.GetAsync(Relative(link), TestContext.Current.CancellationToken);
+
+            // The account holds no credential yet, but a code mailed to its address signs it in.
+            Assert.Equal(HttpStatusCode.Redirect, opened.StatusCode);
+            string location = opened.Headers.Location!.ToString();
+            Assert.Contains("/Account/Login", location, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("acme.app.tellma.com", Uri.UnescapeDataString(location), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task An_unknown_link_still_looks_exactly_like_an_expired_one()
         {
-            using StandaloneFactory factory = await DatabaseBackedFactory.CreateStandaloneAsync(fixture, "idunknown");
+            using StandaloneFactory factory = DatabaseBackedFactory.CreateStandalone(fixture, "idunknown");
 
             using HttpClient browser = factory.CreateClient(
                 new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -171,7 +224,7 @@ namespace Tellma.Identity.IntegrationTests.Api
                 new AuthenticationHeaderValue("Bearer", await TokenAsync(factory, distribution));
 
             using HttpResponseMessage response = await client.PostAsJsonAsync(
-                new Uri("/api/identity/invitations", UriKind.Relative),
+                new Uri("/api/identity/v1/invitations", UriKind.Relative),
                 new { users = new object[] { new { email, displayName = email, locale = "en", returnUrl } } },
                 TestContext.Current.CancellationToken);
 

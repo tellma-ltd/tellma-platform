@@ -29,7 +29,7 @@
 
 /* The local-preview crop window: the picked image, positioned by the fit
    rect. Physical left/top on purpose — the transform math is computed in
-   physical pixels and must not flip under RTL. */
+   physical coordinates and must not flip under RTL. */
 .tm-image__crop-view {
   position: absolute;
   inset: 0;
@@ -39,13 +39,21 @@
 .tm-image__crop-view img {
   position: absolute;
   /* stylelint-disable-next-line liberty/use-logical-spec -- physical
-     coordinates: the fit transform is computed in physical px. */
+     coordinates: the fit transform pans from the physical left edge. */
   left: 0;
   /* stylelint-disable-next-line liberty/use-logical-spec -- see above. */
   top: 0;
   display: block;
   max-inline-size: none;
   user-select: none;
+}
+
+/* A failed load shown as the placeholder: the wrapper fills the box exactly
+   as the host does, so the placeholder template lays out the same whether
+   the image is still loading (rendered straight into the host) or failed. */
+.tm-image__fallback {
+  position: absolute;
+  inset: 0;
 }
 
 .tm-image__glyph {
@@ -55,11 +63,8 @@
   inline-size: 100%;
   block-size: 100%;
   color: var(--text-muted);
-}
-
-.tm-image__glyph svg {
-  inline-size: var(--image-glyph-size);
-  block-size: var(--image-glyph-size);
+  /* The glyph inside is a tm-icon, sized by this token. */
+  --icon-size: var(--image-glyph-size);
 }
 
 .tm-image__glyph--error {
@@ -82,6 +87,10 @@
      claims as little of it as possible. */
   inset-inline-end: var(--space-1);
   inset-block-end: var(--space-1);
+  /* Above the notice, which comes later in the box: in a small box a
+     wrapped notice reaches this corner, and the actions must stay usable,
+     such as replacing an image that failed to load. */
+  z-index: 1;
   display: flex;
   gap: var(--space-1);
 }
@@ -98,11 +107,8 @@
   block-size: var(--image-chrome-button-size);
   padding: 0;
   cursor: pointer;
-}
-
-.tm-image__chrome-button > svg {
-  inline-size: var(--image-chrome-icon-size);
-  block-size: var(--image-chrome-icon-size);
+  /* Each action's glyph is a tm-icon at the chrome's icon size. */
+  --icon-size: var(--image-chrome-icon-size);
 }
 
 .tm-image__chrome-button:focus-visible {
@@ -140,6 +146,18 @@
   color: var(--error);
   padding-block: var(--space-1);
   padding-inline: var(--space-2);
+}
+
+/* In edit mode the notice stops above the chrome's row, so the buttons
+   never cut its text: two lines at most, the second ending in an ellipsis
+   when the box is too narrow. The status region still announces it whole. */
+.tm-image__chrome ~ .tm-image__notice--visible {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  box-sizing: border-box;
+  max-block-size: calc(100% - var(--image-chrome-button-size) - 2 * var(--space-1));
+  overflow: hidden;
 }
 
 @media (forced-colors: active) {

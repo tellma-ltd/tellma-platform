@@ -3,6 +3,8 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+/// <reference types="@tellma/core-tools/lucide-icons" />
+
 import {
   Component,
   computed,
@@ -13,8 +15,10 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import Check from 'lucide/dist/esm/icons/check.mjs';
 
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
+import { TmIcon } from '@tellma/core-ui/icon';
 import { TmTooltip } from '@tellma/core-ui/tooltip';
 
 import type { TmImageFit } from '../tm-image-types';
@@ -43,7 +47,7 @@ function clampTo(value: number, max: number): number {
  */
 @Component({
   selector: 'tm-image-edit-pane',
-  imports: [TmTooltip],
+  imports: [TmIcon, TmTooltip],
   template: `
     <div
       class="tm-image__crop"
@@ -62,7 +66,7 @@ function clampTo(value: number, max: number): number {
         [src]="imageUrl()"
         alt=""
         draggable="false"
-        [style.width.px]="displayWidth()"
+        [style.width.%]="displayWidth()"
         [style.transform]="imageTransform()"
       />
     </div>
@@ -94,17 +98,7 @@ function clampTo(value: number, max: number): number {
         [tmTooltip]="doneLabel()"
         (click)="onDone()"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.25"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
+        <tm-icon [svg]="doneIcon" />
       </button>
     </div>
   `,
@@ -119,7 +113,7 @@ export class ɵTmImageEditPane {
   /** Pixel dimensions of the image being fitted. */
   readonly naturalWidth = input.required<number>();
   readonly naturalHeight = input.required<number>();
-  /** The fixed viewport (the component box). */
+  /** The viewport (the component box), whose ratio the crop takes; the box may be drawn smaller. */
   readonly boxWidth = input.required<number>();
   readonly boxHeight = input.required<number>();
   /** Restores a previous fit (lossless re-edit); null starts at cover. */
@@ -127,10 +121,15 @@ export class ɵTmImageEditPane {
 
   /** Emits the normalized fit on every committed adjustment. */
   readonly fitCommitted = output<TmImageFit>();
-  /** The Done affordance — the host leaves the fitting state. */
-  readonly done = output<void>();
+  /**
+   * The Done affordance — the host leaves the fitting state. It carries the
+   * fit the pane shows, which the host keeps as the preview's crop.
+   */
+  readonly done = output<TmImageFit>();
 
   protected readonly maxZoom = MAX_ZOOM;
+  /** The Done button's check, drawn at the pane's heavier stroke. */
+  protected readonly doneIcon = Check;
   protected readonly cropLabel = this.translate('image.cropSurface');
   protected readonly zoomLabel = this.translate('image.zoom');
   protected readonly doneLabel = this.translate('image.done');
@@ -195,14 +194,17 @@ export class ɵTmImageEditPane {
     return clampTo(raw, this.naturalHeight() - this.rectHeight());
   });
 
-  /** CSS px per source px at the current zoom. */
-  private readonly displayScale = computed(() => this.boxWidth() / this.rectWidth());
-
-  protected readonly displayWidth = computed(() => this.naturalWidth() * this.displayScale());
-  protected readonly imageTransform = computed(() => {
-    const scale = this.displayScale();
-    return `translate(${-this.rectX() * scale}px, ${-this.rectY() * scale}px)`;
-  });
+  /** The whole image's width in percent of the drawn box, so the crop holds at any drawn size. */
+  protected readonly displayWidth = computed(
+    () => 100 / (this.rectWidth() / this.naturalWidth()),
+  );
+  /** Pan of the image, in percent of its own drawn size, so the crop rect's origin lands on the box. */
+  protected readonly imageTransform = computed(
+    () =>
+      `translate(${-100 * (this.rectX() / this.naturalWidth())}%, ${
+        -100 * (this.rectY() / this.naturalHeight())
+      }%)`,
+  );
 
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private pinchDistance: number | null = null;
@@ -265,7 +267,9 @@ export class ɵTmImageEditPane {
       return;
     }
     if (this.dragging) {
-      const scale = untracked(this.displayScale);
+      // CSS px per source px, by the box as drawn, so the image follows the pointer.
+      const scale =
+        (event.currentTarget as HTMLElement).clientWidth / untracked(this.rectWidth);
       this.panBy(
         -(event.clientX - previous.x) / scale,
         -(event.clientY - previous.y) / scale,
@@ -345,12 +349,14 @@ export class ɵTmImageEditPane {
    * Done flushes any pending debounced adjustment BEFORE reporting —
    * wheel/keyboard tweaks inside the debounce window must not be
    * discarded with the pane (the keyboard path is the accessible one).
+   * It then reports the fit on show, so the host never falls back to an
+   * older one.
    */
   protected onDone(): void {
     if (this.commitTimer !== undefined) {
       this.commit();
     }
-    this.done.emit();
+    this.done.emit(this.currentFit());
   }
 
   // ---- internals ----

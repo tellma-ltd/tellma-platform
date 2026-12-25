@@ -1,0 +1,27 @@
+/*
+ * Copyright (c) Tellma Ltd. All rights reserved.
+ *
+ * This source code is licensed under the Apache-2.0 license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/* Every hyperlink on the theme by default: the link ink, at medium weight
+   (the ink is lighter than the text's, and the weight makes up for it), no
+   underline until hovered. A link a component draws needs no rule of its
+   own to stop showing the browser's blue, so none can forget it.
+
+   The selector weighs nothing (:where) and sits in the base layer, so any
+   rule a component writes for its links, such as a link styled as a
+   button, a chip or a menu row, wins over it whatever its weight. */
+
+@layer tm.base {
+  :where(a:any-link) {
+    color: var(--text-link);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+
+  :where(a:any-link):hover {
+    text-decoration: underline;
+  }
+}

@@ -26,3 +26,16 @@ export * from './tm-grid-clipboard-serialize';
 export * from './tm-grid-paste-source';
 export * from './tm-grid-clipboard';
 export * from './tm-grid-engine';
+// The tree resolution, for list components outside the grid that show the
+// same flat adjacency-list rows as a tree (the tiles' tree mode,
+// TmTilesTree); not public API.
+export {
+  tmFlattenVisible as ɵtmFlattenVisible,
+  tmResolveTree as ɵtmResolveTree,
+  type TmTreeIrregularity as ɵTmTreeIrregularity,
+  type TmTreeNode as ɵTmTreeNode,
+  type TmTreeStructure as ɵTmTreeStructure,
+} from './tm-grid-tree-flatten';
+// Element reuse for windowed lists (the data grid's rows, the pivot's rows
+// and columns); not public API.
+export { tmAssignSlots as ɵtmAssignSlots } from './tm-grid-slots';

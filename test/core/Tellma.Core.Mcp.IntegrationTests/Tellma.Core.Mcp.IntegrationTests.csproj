@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Resources/Strings.resx is English: the suite's own feature declares a confirmation whose
+         warning text it holds, and an English lookup never probes for a satellite. -->
+    <NeutralLanguage>en</NeutralLanguage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Tellma.Testing.Support.Sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The reference distribution as a deployment runs it: Acme's migrator in process, its web
+         host on a test server with the tenant MCP server composed, both over Acme's own
+         configuration files, which the shared Acme plumbing copies beside the suite. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\..\distributions\acme\test\Tellma.Distro.Acme.TestSupport\Tellma.Distro.Acme.TestSupport.csproj" />
+    <!-- The server itself, whose confirmations the suite replaces with ones over a fake clock. -->
+    <ProjectReference Include="..\..\..\src\core\Tellma.Core.Mcp\Tellma.Core.Mcp.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <!-- MetricCollector, for the characters each tool's result carries. -->
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
+    <!-- FakeTimeProvider, which brings a confirmation to its expiry without waiting for it. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- The test issuer's tokens, and the live issuer's signing keys. -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+    <!-- The MCP SDK's client, which drives the tenant MCP server as an agent does. -->
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+</Project>

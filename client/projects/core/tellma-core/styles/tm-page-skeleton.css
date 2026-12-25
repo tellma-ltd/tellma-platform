@@ -1,0 +1,34 @@
+/*
+ * Copyright (c) Tellma Ltd. All rights reserved.
+ *
+ * This source code is licensed under the Apache-2.0 license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/* The boxes of the route host's skeletons (spec 0024 §4.4), which draw in
+   the click's frame. The rules are global, not the skeleton component's
+   own, so the first frame's code does not carry them as a component
+   stylesheet; the home skeleton's boxes are the dashboard stylesheet's, and
+   the My settings skeleton's frame is My settings' stylesheet's. */
+
+@layer tm.base {
+  /* The skeleton fills the route host, so the home skeleton's band reaches the bottom of main. */
+  tm-page-skeleton {
+    display: block;
+    block-size: 100%;
+  }
+
+  /* A body under the standard header, inside the header's padding. */
+  .tm-page-skeleton__body {
+    margin-inline: var(--page-header-padding-x);
+    max-inline-size: calc(100% - 2 * var(--page-header-padding-x));
+  }
+
+  /* A dashboard's column: the compact header over the body. */
+  .tm-page-skeleton__column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--page-header-padding-y) var(--page-header-padding-x);
+  }
+}

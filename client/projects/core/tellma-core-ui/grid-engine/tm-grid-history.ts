@@ -152,6 +152,8 @@ export interface TmGridHistoryOptions<T = unknown> {
   snapshotSelection?(): unknown;
   /** Stack depth cap. Defaults to 100. */
   readonly capacity?: number;
+  /** The edits that follow from a cell write, written in its entry. */
+  dependentEdits?(edit: TmCellEdit, row: T): readonly TmCellEdit[];
 }
 
 const DEFAULT_CAPACITY = 100;
@@ -197,23 +199,7 @@ export class TmGridHistory<T = unknown> {
     if (this.options.writer === undefined) {
       return;
     }
-    const hasEffect = writes.some(
-      (write) =>
-        !Object.is(write.before, write.after) ||
-        !sameInvalid(write.invalidBefore, write.invalidAfter),
-    );
-    if (!hasEffect) {
-      // Nothing changes in the model — but a write onto a still-resolving
-      // cell (a Delete or a manual edit over a pending paste) must supersede
-      // it: bump the token so the late resolution is stale, and drop the
-      // pending mark. No history entry: there is no model change to undo.
-      const annotations = this.options.annotations;
-      for (const write of writes) {
-        if (annotations.isPending(write.rowId, write.columnId)) {
-          annotations.bumpToken(write.rowId, write.columnId);
-          annotations.setPending(write.rowId, write.columnId, false);
-        }
-      }
+    if (!writes.some((write) => this.hasEffect(write))) {
       return;
     }
     const entry = this.newEntry(kind);
@@ -253,34 +239,24 @@ export class TmGridHistory<T = unknown> {
     if (writer === undefined || rowIds.length === 0) {
       return;
     }
-    const model = this.options.model;
-    const removedRows = rowIds
-      .map((id) => ({ id, row: model.rowById(id), modelIndex: model.modelIndexOfRow(id) }))
-      .filter((snapshot) => snapshot.row !== undefined && snapshot.modelIndex !== -1)
-      .map((snapshot) => ({
-        id: snapshot.id,
-        row: snapshot.row as T,
-        modelIndex: snapshot.modelIndex,
-      }))
-      .sort((a, b) => a.modelIndex - b.modelIndex);
+    const removedRows = this.snapshotRows(rowIds);
     if (removedRows.length === 0) {
       return;
     }
     const removedIds = new Set(removedRows.map((row) => row.id));
-    const removedInvalid = this.options.annotations
-      .invalidCells()
-      .filter((cell) => removedIds.has(cell.rowId))
-      .map((cell) => ({
-        rowId: cell.rowId,
-        columnId: cell.columnId,
-        entry: this.options.annotations.invalidInput(cell.rowId, cell.columnId)!,
-      }));
+    // A text still being looked up goes with its row too, and its lookup with
+    // it, so an undo brings the text back as one that was never looked up.
+    const { annotations } = this.options;
+    const removedInvalid = annotations
+      .heldInputs()
+      .filter((cell) => removedIds.has(cell.rowId));
     const entry = this.newEntry('rowDelete');
     entry.removedRows = removedRows;
     entry.removedInvalid = removedInvalid;
     this.push(entry);
     for (const cell of removedInvalid) {
-      this.options.annotations.setInvalid(cell.rowId, cell.columnId, null);
+      annotations.setInvalid(cell.rowId, cell.columnId, null);
+      annotations.setPending(cell.rowId, cell.columnId, false);
     }
     for (const row of removedRows) {
       this.bumpRowTokens(row.id);
@@ -301,16 +277,7 @@ export class TmGridHistory<T = unknown> {
     if (writer === undefined || rowIds.length === 0) {
       return;
     }
-    const model = this.options.model;
-    const snapshots = rowIds
-      .map((id) => ({ id, row: model.rowById(id), modelIndex: model.modelIndexOfRow(id) }))
-      .filter((snapshot) => snapshot.row !== undefined && snapshot.modelIndex !== -1)
-      .map((snapshot) => ({
-        id: snapshot.id,
-        row: snapshot.row as T,
-        modelIndex: snapshot.modelIndex,
-      }))
-      .sort((a, b) => a.modelIndex - b.modelIndex);
+    const snapshots = this.snapshotRows(rowIds);
     if (snapshots.length === 0) {
       return;
     }
@@ -334,19 +301,7 @@ export class TmGridHistory<T = unknown> {
       insertRows: (modelIndex, count, parentRowId) =>
         this.insertRowsInto(entry, modelIndex, count, parentRowId ?? null),
       setMove: (rowIds, beforeRowId) => {
-        const model = this.options.model;
-        entry.move = {
-          rowIds: [...rowIds],
-          beforeRowId,
-          snapshots: rowIds
-            .map((id) => ({
-              id,
-              row: model.rowById(id) as T,
-              modelIndex: model.modelIndexOfRow(id),
-            }))
-            .filter((snapshot) => snapshot.row !== undefined && snapshot.modelIndex !== -1)
-            .sort((a, b) => a.modelIndex - b.modelIndex),
-        };
+        entry.move = { rowIds: [...rowIds], beforeRowId, snapshots: this.snapshotRows(rowIds) };
         this.options.writer?.moveRows(rowIds, beforeRowId);
       },
       onCancel: (cancel) => {
@@ -387,29 +342,38 @@ export class TmGridHistory<T = unknown> {
     if (!this.mutationsAllowed()) {
       return; // readonly view mode never writes through the field tree
     }
-    const model = this.options.model;
     const writes: TmGridCellWrite[] = [];
     for (const edit of edits) {
-      const row = model.rowById(edit.rowId);
-      if (row === undefined) {
+      const write = this.cellWrite(edit);
+      if (write === undefined) {
         this.options.host?.onWarn?.({ kind: 'transactionRowMissing', rowId: edit.rowId });
-        continue;
+      } else {
+        writes.push(write);
       }
-      const colIndex = model.columnIndexOf(edit.key);
-      const column = colIndex === -1 ? undefined : model.columnAt(colIndex);
-      const before = column ? column.getValue(row) : (row as Record<string, unknown>)[edit.key];
-      const columnId = column?.id ?? edit.key;
-      writes.push({
-        rowId: edit.rowId,
-        columnId,
-        columnKey: edit.key,
-        before,
-        after: edit.value,
-        invalidBefore: this.options.annotations.invalidInput(edit.rowId, columnId) ?? null,
-        invalidAfter: null,
-      });
     }
     this.runCellWrites('transaction', writes);
+  }
+
+  /** A consumer edit as a cell write, its prior value captured; `undefined` when its row is gone. */
+  private cellWrite(edit: TmCellEdit): TmGridCellWrite | undefined {
+    const model = this.options.model;
+    const row = model.rowById(edit.rowId);
+    if (row === undefined) {
+      return undefined;
+    }
+    const colIndex = model.columnIndexOf(edit.key);
+    const column = colIndex === -1 ? undefined : model.columnAt(colIndex);
+    const before = column ? column.getValue(row) : (row as Record<string, unknown>)[edit.key];
+    const columnId = column?.id ?? edit.key;
+    return {
+      rowId: edit.rowId,
+      columnId,
+      columnKey: edit.key,
+      before,
+      after: edit.value,
+      invalidBefore: this.options.annotations.invalidInput(edit.rowId, columnId) ?? null,
+      invalidAfter: null,
+    };
   }
 
   /** Undoes the newest entry. Returns whether anything applied. */
@@ -443,7 +407,14 @@ export class TmGridHistory<T = unknown> {
       );
       return true;
     }
-    this.redoStack.push(entry);
+    // An entry still waiting for a lookup is not redone: its lookup is
+    // withdrawn. Neither are the entries undone before it, which were made
+    // over what it wrote.
+    if (wasOpen) {
+      this.redoStack = [];
+    } else {
+      this.redoStack.push(entry);
+    }
     this.version.update((v) => v + 1);
     this.options.host?.onNotice?.({ kind: 'undoApplied', opKind: entry.kind, skippedRows: skipped });
     return true;
@@ -515,6 +486,15 @@ export class TmGridHistory<T = unknown> {
     };
   }
 
+  /** Snapshots the rows that still exist, in model order. */
+  private snapshotRows(rowIds: readonly TmRowId[]): TmGridRowSnapshot<T>[] {
+    const { model } = this.options;
+    return rowIds
+      .map((id) => ({ id, row: model.rowById(id) as T, modelIndex: model.modelIndexOfRow(id) }))
+      .filter(({ row, modelIndex }) => row !== undefined && modelIndex !== -1)
+      .sort((a, b) => a.modelIndex - b.modelIndex);
+  }
+
   private push(entry: HistoryEntry<T>): void {
     // Snapshot the selection BEFORE the op mutates (push runs ahead of every
     // writer call), so undo can restore exactly what was selected.
@@ -535,38 +515,57 @@ export class TmGridHistory<T = unknown> {
     }
   }
 
-  /** Executes writes forward and appends them to the entry. */
-  private applyWritesTo(entry: HistoryEntry<T>, writes: readonly TmGridCellWrite[]): void {
+  /**
+   * Executes writes forward and appends them to the entry, each value change
+   * followed by the consumer's dependent edits (unless `follow` is off, as it
+   * is for those edits themselves).
+   */
+  private applyWritesTo(entry: HistoryEntry<T>, writes: readonly TmGridCellWrite[], follow = true): void {
     const writer = this.options.writer;
     if (writer === undefined) {
       return;
     }
     const annotations = this.options.annotations;
+    const dependents = follow ? this.options.dependentEdits : undefined;
     for (const write of writes) {
-      const valueChanged = !Object.is(write.before, write.after);
-      const invalidChanged = !sameInvalid(write.invalidBefore, write.invalidAfter);
-      if (!valueChanged && !invalidChanged) {
-        // A value/invalid no-op still supersedes an in-flight resolution on
-        // the cell (a second paste onto a pending cell writes the same
-        // cleared value): bump the token so the earlier request goes stale,
-        // and drop the pending mark. Nothing is recorded for undo.
-        if (annotations.isPending(write.rowId, write.columnId)) {
-          annotations.bumpToken(write.rowId, write.columnId);
-          annotations.setPending(write.rowId, write.columnId, false);
-        }
+      if (!this.hasEffect(write)) {
         continue;
       }
+      const valueChanged = !Object.is(write.before, write.after);
+      // The row as it was, which the dependent edits are computed from.
+      const row = valueChanged && dependents !== undefined ? this.options.model.rowById(write.rowId) : undefined;
       if (valueChanged) {
         writer.setCellValue(write.rowId, write.columnKey, write.after);
       }
+      // The text the cell held, read before the write drops it. A write over a
+      // waiting text supersedes its lookup, so an undo has to bring the text
+      // back: the cell's own value is only the cleared one.
+      const invalidBefore = annotations.heldInput(write.rowId, write.columnId);
       annotations.setInvalid(write.rowId, write.columnId, write.invalidAfter);
       annotations.bumpToken(write.rowId, write.columnId);
-      // A real write onto a pending cell supersedes its resolution too.
-      if (annotations.isPending(write.rowId, write.columnId)) {
-        annotations.setPending(write.rowId, write.columnId, false);
+      annotations.setPending(write.rowId, write.columnId, false);
+      entry.writes.push({ ...write, invalidBefore });
+      if (row !== undefined) {
+        // Right after the write, so a later write in the same batch (a paste's
+        // next column) still wins; undo replays the entry in reverse.
+        const follows = dependents!({ rowId: write.rowId, key: write.columnKey, value: write.after }, row)
+          .map((edit) => this.cellWrite(edit))
+          .filter((edit) => edit !== undefined);
+        this.applyWritesTo(entry, follows, false);
       }
-      entry.writes.push(write);
     }
+  }
+
+  /**
+   * Whether a write changes its cell: the value, the text it holds, or a
+   * lookup in flight, which any write supersedes.
+   */
+  private hasEffect(write: TmGridCellWrite): boolean {
+    return (
+      !Object.is(write.before, write.after) ||
+      !sameInvalid(write.invalidBefore, write.invalidAfter) ||
+      this.options.annotations.isPending(write.rowId, write.columnId)
+    );
   }
 
   private insertRowsInto(

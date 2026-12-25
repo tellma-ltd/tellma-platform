@@ -1,0 +1,249 @@
+{
+  "root": "acme.CustomerContact",
+  "paths": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code", "Customer.Currency.DecimalPlaces"],
+  "cases": [
+    {
+      "name": "the owner alone, unfiltered",
+      "grants": [{ "resource": "acme.Customer", "filter": null }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": false }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code"]
+    },
+    {
+      "name": "the owner alone, filtered",
+      "grants": [{ "resource": "acme.Customer", "filter": "CreditLimit > 0" }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": true, "hasDirectGrant": false }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code"]
+    },
+    {
+      "name": "the owner alone, filtered, with the currencies",
+      "grants": [{ "resource": "acme.Customer", "filter": "CreditLimit > 0" }, { "resource": "acme.Currency", "filter": null }],
+      "securables": [
+        { "resource": "acme.Currency", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": true, "hasDirectGrant": false }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code", "Customer.Currency.DecimalPlaces"]
+    },
+    {
+      "name": "the child alone, unfiltered",
+      "grants": [{ "resource": "acme.CustomerContact", "filter": null }],
+      "securables": [
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code"]
+    },
+    {
+      "name": "the child alone, filtered",
+      "grants": [{ "resource": "acme.CustomerContact", "filter": "Email != ''" }],
+      "securables": [
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code"]
+    },
+    {
+      "name": "both, unfiltered",
+      "grants": [{ "resource": "acme.Customer", "filter": null }, { "resource": "acme.CustomerContact", "filter": null }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code"]
+    },
+    {
+      "name": "both, the child filtered",
+      "grants": [{ "resource": "acme.Customer", "filter": null }, { "resource": "acme.CustomerContact", "filter": "Email != ''" }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code"]
+    },
+    {
+      "name": "both, the owner filtered",
+      "grants": [{ "resource": "acme.Customer", "filter": "CreditLimit > 0" }, { "resource": "acme.CustomerContact", "filter": null }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code"]
+    },
+    {
+      "name": "both, filtered",
+      "grants": [{ "resource": "acme.Customer", "filter": "CreditLimit > 0" }, { "resource": "acme.CustomerContact", "filter": "Email != ''" }],
+      "securables": [
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code"]
+    },
+    {
+      "name": "every resource, through the wildcard",
+      "grants": [{ "resource": "*", "filter": null }],
+      "securables": [
+        { "resource": "acme.Currency", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.Customer", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+        { "resource": "acme.CustomerContact", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+      ],
+      "reachable": ["Email", "Customer.Code", "Customer.CreditLimit", "Customer.Currency.Code", "Customer.Currency.DecimalPlaces"]
+    }
+  ],
+  "chain": {
+    "root": "sm.SmGadgetPartNote",
+    "entities": [
+      { "name": "sm.SmGadgetPartNote", "columns": ["Id", "Text"], "references": { "GadgetPart": "sm.SmGadgetPart" }, "owner": "GadgetPart", "projection": ["Id"] },
+      { "name": "sm.SmGadgetPart", "columns": ["Id", "Name"], "references": { "Gadget": "sm.SmGadget", "Gizmo": "sm.SmGizmo" }, "owner": "Gadget", "projection": ["Id"] },
+      { "name": "sm.SmGadget", "columns": ["Id", "CreatedAt"], "references": { "Gizmo": "sm.SmGizmo" }, "owner": null, "projection": ["Id", "Name1", "Name2", "Name3", "Code"] },
+      { "name": "sm.SmGizmo", "columns": ["Id", "CreatedAt"], "references": {}, "owner": null, "projection": ["Id"] }
+    ],
+    "paths": [
+      "Text",
+      "GadgetPart.Id",
+      "GadgetPart.Name",
+      "GadgetPart.Gizmo.Id",
+      "GadgetPart.Gizmo.CreatedAt",
+      "GadgetPart.Gadget.Id",
+      "GadgetPart.Gadget.CreatedAt",
+      "GadgetPart.Gadget.Gizmo.CreatedAt"
+    ],
+    "cases": [
+      {
+        "name": "the owner of both alone, unfiltered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": false },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id", "GadgetPart.Gadget.CreatedAt"]
+      },
+      {
+        "name": "the owner of both alone, filtered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": "Code != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": false },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id", "GadgetPart.Gadget.CreatedAt"]
+      },
+      {
+        "name": "the middle child alone, unfiltered",
+        "grants": [{ "resource": "sm.SmGadgetPart", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id"]
+      },
+      {
+        "name": "the middle child alone, filtered",
+        "grants": [{ "resource": "sm.SmGadgetPart", "filter": "Name != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id"]
+      },
+      {
+        "name": "the last child alone, unfiltered",
+        "grants": [{ "resource": "sm.SmGadgetPartNote", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id"]
+      },
+      {
+        "name": "the last child alone, filtered",
+        "grants": [{ "resource": "sm.SmGadgetPartNote", "filter": "Text != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id"]
+      },
+      {
+        "name": "the owner of both and the middle child, unfiltered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": null }, { "resource": "sm.SmGadgetPart", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id", "GadgetPart.Gadget.CreatedAt"]
+      },
+      {
+        "name": "the owner of both and the middle child, filtered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": "Code != ''" }, { "resource": "sm.SmGadgetPart", "filter": "Name != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": false }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id"]
+      },
+      {
+        "name": "the owner of both and the last child, unfiltered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": null }, { "resource": "sm.SmGadgetPartNote", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": false },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id", "GadgetPart.Gadget.CreatedAt"]
+      },
+      {
+        "name": "the owner of both and the last child, filtered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": "Code != ''" }, { "resource": "sm.SmGadgetPartNote", "filter": "Text != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": false },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id"]
+      },
+      {
+        "name": "the middle child and the last child, unfiltered",
+        "grants": [{ "resource": "sm.SmGadgetPart", "filter": null }, { "resource": "sm.SmGadgetPartNote", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id"]
+      },
+      {
+        "name": "the middle child and the last child, filtered",
+        "grants": [{ "resource": "sm.SmGadgetPart", "filter": "Name != ''" }, { "resource": "sm.SmGadgetPartNote", "filter": "Text != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id"]
+      },
+      {
+        "name": "all three, unfiltered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": null }, { "resource": "sm.SmGadgetPart", "filter": null }, { "resource": "sm.SmGadgetPartNote", "filter": null }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": false, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": false, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id", "GadgetPart.Name", "GadgetPart.Gizmo.Id", "GadgetPart.Gadget.Id", "GadgetPart.Gadget.CreatedAt"]
+      },
+      {
+        "name": "all three, filtered",
+        "grants": [{ "resource": "sm.SmGadget", "filter": "Code != ''" }, { "resource": "sm.SmGadgetPart", "filter": "Name != ''" }, { "resource": "sm.SmGadgetPartNote", "filter": "Text != ''" }],
+        "securables": [
+          { "resource": "sm.SmGadget", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPart", "action": "Read", "hasFilter": true, "hasDirectGrant": true },
+          { "resource": "sm.SmGadgetPartNote", "action": "Read", "hasFilter": true, "hasDirectGrant": true }
+        ],
+        "reachable": ["Text", "GadgetPart.Id"]
+      }
+    ]
+  }
+}

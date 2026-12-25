@@ -3,17 +3,12 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import {
-  inject,
-  makeEnvironmentProviders,
-  provideEnvironmentInitializer,
-  type EnvironmentProviders,
-} from '@angular/core';
+import { inject, provideEnvironmentInitializer, type EnvironmentProviders } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 
 import { TM_UI_I18N_SCOPE } from '@tellma/core-ui';
 
-import { TM_LOCALE_AR_STRINGS } from './strings-ar';
+import { TM_LOCALE_AR_STRINGS } from '@tellma/locale-ar/strings';
 
 /**
  * Installs the Arabic locale pack — THE reference
@@ -30,18 +25,12 @@ import { TM_LOCALE_AR_STRINGS } from './strings-ar';
  * fetched.
  */
 export function provideTellmaLocaleAr(): EnvironmentProviders {
-  return makeEnvironmentProviders([
-    provideEnvironmentInitializer(() => {
-      const transloco = inject(TranslocoService);
-      transloco.setTranslation({ [TM_UI_I18N_SCOPE]: TM_LOCALE_AR_STRINGS }, 'ar', {
-        merge: true,
-      });
-      const langs = (transloco.getAvailableLangs() as (string | { id: string })[]).map((lang) =>
-        typeof lang === 'string' ? lang : lang.id,
-      );
-      if (!langs.includes('ar')) {
-        transloco.setAvailableLangs([...langs, 'ar']);
-      }
-    }),
-  ]);
+  return provideEnvironmentInitializer(() => {
+    const transloco = inject(TranslocoService);
+    transloco.setTranslation({ [TM_UI_I18N_SCOPE]: TM_LOCALE_AR_STRINGS }, 'ar', {
+      merge: true,
+    });
+    // provideTellmaUi() lists the languages by their codes.
+    transloco.setAvailableLangs([...new Set([...(transloco.getAvailableLangs() as string[]), 'ar'])]);
+  });
 }

@@ -85,19 +85,6 @@ namespace Tellma.Identity.TestSupport
             return sender.LatestFor(email)!.TextBody;
         }
 
-        /// <summary>Waits for mail to a recipient and returns the sign-in code in it.</summary>
-        /// <param name="sender">The capturing sender.</param>
-        /// <param name="email">The recipient's address.</param>
-        /// <param name="timeout">How long to wait; the default suits a local worker.</param>
-        /// <returns>The code.</returns>
-        public static async Task<string> WaitForCodeAsync(
-            this CapturingEmailSender sender, string email, TimeSpan? timeout = null)
-        {
-            string body = await sender.WaitForBodyAsync(email, timeout);
-            return Extract(body, CodePattern())
-                ?? throw new InvalidOperationException($"The message to {email} carries no sign-in code: {body}");
-        }
-
         /// <summary>
         ///     How many messages have reached a recipient so far. The baseline a test takes before
         ///     provoking another one, so the wait that follows can tell the new message from the one
@@ -114,27 +101,31 @@ namespace Tellma.Identity.TestSupport
         }
 
         /// <summary>
-        ///     Waits for a message beyond a baseline and returns the sign-in code in it — the form
-        ///     to use when the recipient already has mail, since the plain wait would return at once
-        ///     with the older one.
+        ///     Waits for a sign-in code message beyond a baseline and returns the code in it — the
+        ///     form to use when the recipient already has mail, since the plain wait would return at
+        ///     once with the older one.
+        ///     <para>
+        ///         Messages past the baseline that carry no code are passed over, so other mail the
+        ///         address receives meanwhile (a notification sent by a background job, say) never
+        ///         stands in for the code message.
+        ///     </para>
         /// </summary>
         /// <param name="sender">The capturing sender.</param>
         /// <param name="email">The recipient's address.</param>
         /// <param name="since">The count from <see cref="CountFor" />, taken before provoking the message.</param>
         /// <param name="timeout">How long to wait; the default suits a local worker.</param>
-        /// <returns>The code from the first message to arrive past the baseline.</returns>
+        /// <returns>The code from the first message past the baseline that carries one.</returns>
+        /// <exception cref="TimeoutException">No message past the baseline carried a code in time.</exception>
         public static async Task<string> WaitForCodeAfterAsync(
             this CapturingEmailSender sender, string email, int since, TimeSpan? timeout = null)
         {
             ArgumentNullException.ThrowIfNull(sender);
 
-            await sender.WaitForAsync(
-                captured => captured.Count(one => IsAddressedTo(one, email)) > since,
+            IReadOnlyList<CapturedEmail> captured = await sender.WaitForAsync(
+                all => FirstCodeAfter(all, email, since) is not null,
                 timeout ?? DefaultTimeout);
 
-            string body = sender.LatestFor(email)!.TextBody;
-            return Extract(body, CodePattern())
-                ?? throw new InvalidOperationException($"The message to {email} carries no sign-in code: {body}");
+            return FirstCodeAfter(captured, email, since)!;
         }
 
         /// <summary>Waits for mail to a recipient and returns the first link in it.</summary>
@@ -159,6 +150,20 @@ namespace Tellma.Identity.TestSupport
         {
             return captured.Message.To.Any(
                 address => string.Equals(address.Address, email, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        ///     The code in the first message to a recipient past a baseline that carries one, or null
+        ///     when none does yet.
+        /// </summary>
+        private static string? FirstCodeAfter(IReadOnlyList<CapturedEmail> captured, string email, int since)
+        {
+            // Skip the recipient's messages up to the baseline, then take the first that holds a code.
+            return captured
+                .Where(one => IsAddressedTo(one, email))
+                .Skip(since)
+                .Select(static one => Extract(one.Message.TextBody, CodePattern()))
+                .FirstOrDefault(static code => code is not null);
         }
 
         /// <summary>Applies a pattern to a body, tolerating a body that is not there.</summary>
