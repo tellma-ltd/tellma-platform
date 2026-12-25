@@ -32,9 +32,9 @@ namespace Tellma.Core.Notifications
         private static readonly string LiveStatuses = JobConfiguration.In(JobStatus.Pending, JobStatus.Running, JobStatus.Held, JobStatus.PendingConfirmation);
 
         /// <summary>
-        ///     Appends the summary statement: the caller's version and seen stamp first, then the capped
-        ///     counts and the most severe unseen row, the newest rows, the actors' table, and the
-        ///     caller's own jobs that have not ended.
+        ///     Appends the summary statement: the clock and the caller's version and seen stamp first,
+        ///     then the capped counts and the most severe unseen row, the newest rows, the actors'
+        ///     table, and the caller's own jobs that have not ended.
         /// </summary>
         /// <remarks>
         ///     The version is read in the first statement: under read-committed snapshot every later
@@ -59,6 +59,7 @@ namespace Tellma.Core.Notifications
                 string latestTop = draft.Scalar(SqlDbType.Int, latestCount);
                 string seenAt = draft.Name("seenAt");
                 string version = draft.Name("version");
+                string asOf = draft.Name("asOf");
                 string latest = draft.Name("latest");
                 actors = draft.Name(ActorsWord);
                 string user = ReservedSqlNames.UserId;
@@ -66,15 +67,15 @@ namespace Tellma.Core.Notifications
 
                 StringBuilder text = new();
 
-                // --- First: the version and the seen stamp ---
-                _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {seenAt} datetimeoffset(3), {version} bigint;\n")
+                // --- First: the clock that stamps the rows, as early as it can be read, then the version and the seen stamp ---
+                _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {seenAt} datetimeoffset(3), {version} bigint, {asOf} datetimeoffset(3) = SYSUTCDATETIME();\n")
                     .Append(CultureInfo.InvariantCulture, $"SELECT {seenAt} = [InboxSeenAt], {version} = [InboxVersion] FROM {UserStampConfiguration.Table.Delimited} WHERE [UserId] = {user};\n");
 
                 // --- The capped counts and the most severe of the capped newest unseen rows ---
                 _ = text.Append("SELECT [a].[Unseen], [a].[MaxUnseenSeverity],\n")
                     .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {notifications}\n")
                     .Append(CultureInfo.InvariantCulture, $"                         WHERE [UserId] = {user} AND [ReadAt] IS NULL) AS [b]) AS [Unread],\n")
-                    .Append(CultureInfo.InvariantCulture, $"  {version} AS [Version], {seenAt} AS [SeenAt]\n")
+                    .Append(CultureInfo.InvariantCulture, $"  {version} AS [Version], {seenAt} AS [SeenAt], {asOf} AS [AsOf]\n")
                     .Append("FROM (SELECT COUNT(*) AS [Unseen],\n")
                     .Append("             MAX(CASE [Severity] WHEN 'Error' THEN 3 WHEN 'Warning' THEN 2 WHEN 'Success' THEN 1 ELSE 0 END) AS [MaxUnseenSeverity]\n")
                     .Append(CultureInfo.InvariantCulture, $"      FROM (SELECT TOP ({cap}) [Severity] FROM {notifications}\n")
@@ -118,11 +119,12 @@ namespace Tellma.Core.Notifications
                         : counts.GetInt64(versionOrdinal);
                     int seenOrdinal = counts.GetOrdinal("SeenAt");
                     DateTimeOffset? seen = counts.IsDBNull(seenOrdinal) ? null : counts.GetFieldValue<DateTimeOffset>(seenOrdinal);
+                    DateTimeOffset readAt = counts.GetFieldValue<DateTimeOffset>(counts.GetOrdinal("AsOf"));
                     cursor.CountRows(1);
 
                     IReadOnlyList<Notification> rows = await ReadNotificationsAsync(cursor, ordinal, cancellationToken).ConfigureAwait(false);
                     IReadOnlyList<InboxRunningJob> jobs = await ReadJobsAsync(cursor, ordinal, cancellationToken).ConfigureAwait(false);
-                    cursor.Complete(result, new InboxSummaryRows(unseen, severity, unread, rows, jobs, stamped, seen));
+                    cursor.Complete(result, new InboxSummaryRows(unseen, severity, unread, rows, jobs, stamped, seen, readAt));
                 });
                 return result;
             }
@@ -365,6 +367,7 @@ namespace Tellma.Core.Notifications
     /// <param name="Running">The caller's jobs that have not ended, newest first.</param>
     /// <param name="Version">The caller's inbox version, read first.</param>
     /// <param name="SeenAt">The caller's seen stamp; null when never.</param>
+    /// <param name="AsOf">The database's clock, read before the rest.</param>
     internal sealed record InboxSummaryRows(
         int Unseen,
         NotificationSeverity? MaxUnseenSeverity,
@@ -372,5 +375,6 @@ namespace Tellma.Core.Notifications
         IReadOnlyList<Notification> Latest,
         IReadOnlyList<InboxRunningJob> Running,
         long Version,
-        DateTimeOffset? SeenAt);
+        DateTimeOffset? SeenAt,
+        DateTimeOffset AsOf);
 }

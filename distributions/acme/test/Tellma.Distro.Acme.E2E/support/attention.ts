@@ -469,9 +469,9 @@ export interface SummaryReads {
 
 /**
  * Answers a context's reads of a tenant's inbox and assignments summaries
- * with the given documents, read afresh for every call, so a flow changes
- * what the next read gets by changing the object. Install it before the
- * navigation whose reads it answers.
+ * with the given documents, read afresh for every call and stamped with the
+ * time it is answered, so a flow changes what the next read gets by changing
+ * the object. Install it before the navigation whose reads it answers.
  *
  * @param context - The context.
  * @param summaries - What each read answers with.
@@ -491,7 +491,8 @@ export async function serveSummaries(
       // Left unanswered: the read hangs as a server that never answers would.
       return;
     }
-    await route.fulfill({ json: body });
+    // As the server stamps each read, whenever the flow made the summary.
+    await route.fulfill({ json: { ...(body as object), asOf: new Date().toISOString() } });
   };
   await context.route(
     (url) => url.pathname === `/${tenantId}/api/web/inbox/summary`,

@@ -191,8 +191,8 @@ describe('TmLaunchCache', () => {
       await rig.launch.ɵenter(17);
       // Nothing has read the assignments: they are absent, not an error.
       expect(rig.launch.docs.assignments()).toBeUndefined();
-      const inbox: TmInboxSummary = { unseen: 2, unread: 3, latest: [], running: [], related: {}, version: '7' as TmDecimal };
-      const assignments: TmAssignmentsSummary = { open: 1, new: 1, openByMe: 0, latest: [], latestByMe: [], related: {} };
+      const inbox: TmInboxSummary = { unseen: 2, unread: 3, latest: [], running: [], related: {}, asOf: '2026-11-23T08:00:00.000Z', version: '7' as TmDecimal };
+      const assignments: TmAssignmentsSummary = { open: 1, new: 1, openByMe: 0, latest: [], latestByMe: [], related: {}, asOf: '2026-11-23T08:00:00.000Z' };
       await rig.store.put(T17, 'inbox', stored(inbox));
       await rig.store.put(T17, 'assignments', stored(assignments));
       expect(rig.launch.docs.inbox()).toEqual(inbox);

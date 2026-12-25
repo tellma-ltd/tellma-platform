@@ -96,6 +96,20 @@ namespace Tellma.Core.IntegrationTests.Assignments
         }
 
         [Fact]
+        public async Task The_summary_says_when_it_was_read_by_the_clock_that_stamps_the_rows()
+        {
+            (int caller, string subject) = await fixture.SeedMemberAsync("Timed");
+            _ = await fixture.InsertAsync(caller, null, secondsAgo: 1);
+
+            DateTimeOffset before = await fixture.ClockAsync();
+            AssignmentsSummary summary = await fixture.InvokeAsync<AssignmentsSummary>(subject, AssignmentService.SummaryAction);
+            DateTimeOffset after = await fixture.ClockAsync();
+
+            Assert.InRange(summary.AsOf, before, after);
+            Assert.InRange(Assert.Single(summary.Latest).AssignedAt, DateTimeOffset.MinValue, summary.AsOf);
+        }
+
+        [Fact]
         public async Task A_member_with_no_rows_reads_an_empty_summary_and_no_users()
         {
             (_, string subject) = await fixture.SeedMemberAsync("Idle");

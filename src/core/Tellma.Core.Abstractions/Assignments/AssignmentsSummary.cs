@@ -10,7 +10,8 @@ namespace Tellma.Core.Abstractions.Assignments
     /// <summary>
     ///     What the tray and the home lists show for the calling user: the capped counts of the open
     ///     rows assigned to them, of those new since they last opened the tray, and of the open rows
-    ///     they assigned to others; the newest of each list; and the users those rows name.
+    ///     they assigned to others; the newest of each list; the users those rows name; and when it
+    ///     was read.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -22,6 +23,11 @@ namespace Tellma.Core.Abstractions.Assignments
     ///     <para>
     ///         A row the caller assigned to themselves counts in <see cref="Open" /> and is listed in
     ///         <see cref="Latest" />, but is never new and never counts or lists as assigned by them.
+    ///     </para>
+    ///     <para>
+    ///         A client tells which rows arrived after a moment of its own by <see cref="AsOf" />: it
+    ///         places that moment on the clock that stamps <see cref="Assignment.AssignedAt" />,
+    ///         whatever its own clock reads.
     ///     </para>
     /// </remarks>
     /// <param name="Open">
@@ -49,6 +55,7 @@ namespace Tellma.Core.Abstractions.Assignments
     ///     The users the lists name, as their related projection shows them: the assigners of
     ///     <see cref="Latest" /> and the assignees of <see cref="LatestByMe" />.
     /// </param>
+    /// <param name="AsOf">When the summary was read, by the database's clock, which also stamps the rows; taken before the rest.</param>
     public sealed record AssignmentsSummary(
         int Open,
         int New,
@@ -56,5 +63,6 @@ namespace Tellma.Core.Abstractions.Assignments
         DateTimeOffset? SeenAt,
         IReadOnlyList<Assignment> Latest,
         IReadOnlyList<Assignment> LatestByMe,
-        RelatedEntities Related);
+        RelatedEntities Related,
+        DateTimeOffset AsOf);
 }

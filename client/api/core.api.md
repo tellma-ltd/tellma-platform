@@ -274,6 +274,7 @@ export interface TmAssignmentsSeenResult {
 
 // @public
 export interface TmAssignmentsSummary {
+    readonly asOf: string;
     readonly latest: readonly TmEntityType<'core.Assignment'>[];
     readonly latestByMe: readonly TmEntityType<'core.Assignment'>[];
     readonly new: number;
@@ -1232,6 +1233,7 @@ export interface TmInboxRunningJob {
 
 // @public
 export interface TmInboxSummary {
+    readonly asOf: string;
     readonly latest: readonly TmEntityType<'core.Notification'>[];
     readonly maxUnseenSeverity?: TmNotificationSeverity;
     readonly related: Readonly<Record<string, readonly TmJson[]>>;

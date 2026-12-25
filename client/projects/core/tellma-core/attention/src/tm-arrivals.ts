@@ -37,6 +37,8 @@ import { tmRegisterInboxIcon } from './tm-inbox-icon';
 // So that nothing which arrived before the entry pops up, a previous copy
 // saved before the entry admits only rows created or assigned since it, and
 // a change of the tenant's state toasts only from a copy saved since it.
+// The server's database stamps the rows and the device stamps the entry and
+// the copies, so the entry is first placed on the database's clock.
 // (Spec 0028 §8.2 makes the first copy saved after the start a silent
 // baseline instead, which in a follower tab is the leader's first real
 // refresh, so its arrivals never toasted.) Every tab moves its previous copy
@@ -113,13 +115,13 @@ export class TmArrivals {
     // --- The three documents, each with its arrival rule; arrival toasts are switched off by the preference, a tenant's state is not ---
     this.#watch<TmInboxSummary>('inbox', (copy, previous, tenantId, start) => {
       if (this.#toastsOn()) {
-        const since = previous.savedAt < start ? start : -Infinity;
+        const since = this.#since(copy, previous, start);
         this.#arrive((toasts) => toasts.notifications(copy.data, previous.data, tenantId, since));
       }
     });
     this.#watch<TmAssignmentsSummary>('assignments', (copy, previous, tenantId, start) => {
       if (this.#toastsOn()) {
-        const since = previous.savedAt < start ? start : -Infinity;
+        const since = this.#since(copy, previous, start);
         this.#arrive((toasts) => toasts.assignments(copy.data, previous.data, tenantId, since));
       }
     });
@@ -163,6 +165,30 @@ export class TmArrivals {
         }
       });
     });
+  }
+
+  /**
+   * The earliest creation or assignment time that counts in a copy: the
+   * tab's entry into the tenant, on the clock that stamps the rows. After a
+   * previous copy saved since the entry, every newer row counts.
+   */
+  #since(copy: TmStoredDoc<{ readonly asOf: string }>, previous: TmStoredDoc<{ readonly asOf: string }>, start: number): number {
+    if (previous.savedAt >= start) {
+      return -Infinity;
+    }
+    // The server read the copy between the device sending the read and now,
+    // so its clock is ahead of the device's by at least `asOf - now` and at
+    // most `asOf - savedAt`. The previous copy gives a most of its own, which
+    // is the closer one when this read was retried for long. Of that range
+    // the offset nearest zero is taken: clocks that agree leave the entry as
+    // it is, however slow the read was, and clocks that differ move it by
+    // their difference, within a read's own time. So a clock running ahead
+    // hides no arrival behind an entry in the server's future, and one
+    // running behind replays no old one. The least wins over the previous
+    // copy's most, which a clock set since then has made stale.
+    const asOf = Date.parse(copy.data.asOf);
+    const most = Math.min(asOf - copy.savedAt, Date.parse(previous.data.asOf) - previous.savedAt);
+    return start + Math.max(asOf - this.#now(), Math.min(0, most));
   }
 
   /** Whether this tab shows toasts: it is visible and focused. */

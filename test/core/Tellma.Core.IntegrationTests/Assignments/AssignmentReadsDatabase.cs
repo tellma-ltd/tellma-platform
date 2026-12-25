@@ -235,6 +235,13 @@ namespace Tellma.Core.IntegrationTests.Assignments
             return Connect.ScalarAsync<DateTimeOffset?>(ConnectDatabase.TenantA, Invariant($"SELECT [AssignmentsSeenAt] FROM [core].[UserStamps] WHERE [UserId] = {userId};"));
         }
 
+        /// <summary>The database's clock, at the precision the rows are stamped with.</summary>
+        /// <returns>The time.</returns>
+        public Task<DateTimeOffset> ClockAsync()
+        {
+            return Connect.ScalarAsync<DateTimeOffset>(ConnectDatabase.TenantA, "SELECT CAST(SYSUTCDATETIME() AS datetimeoffset(3));");
+        }
+
         /// <summary>A nullable id as SQL.</summary>
         /// <param name="value">The id.</param>
         /// <returns>The literal.</returns>

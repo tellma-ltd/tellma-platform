@@ -1,7 +1,8 @@
 {
   "assignments": {
-    "format": 2,
+    "format": 3,
     "shape": [
+      ".asOf: string",
       ".latestByMe[]: TmJsonObject",
       ".latest[]: TmJsonObject",
       ".new: number",
@@ -47,8 +48,9 @@
     ]
   },
   "inbox": {
-    "format": 2,
+    "format": 3,
     "shape": [
+      ".asOf: string",
       ".latest[]: TmJsonObject",
       ".maxUnseenSeverity?: \"Error\" | \"Info\" | \"Success\" | \"Warning\"",
       ".related{}[].name1?: string",

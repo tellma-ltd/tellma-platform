@@ -10,7 +10,7 @@ namespace Tellma.Core.Abstractions.Notifications
     /// <summary>
     ///     What the bell shows for the calling user: the capped unseen and unread counts, the most
     ///     severe unseen row, the newest rows, the caller's own jobs still running, the users who
-    ///     acted in the newest rows, and the inbox's version.
+    ///     acted in the newest rows, the inbox's version, and when it was read.
     /// </summary>
     /// <remarks>
     ///     <para>
@@ -21,6 +21,11 @@ namespace Tellma.Core.Abstractions.Notifications
     ///     <para>
     ///         <see cref="Latest" /> and <see cref="Running" /> are raw rows the client renders in the
     ///         reader's language.
+    ///     </para>
+    ///     <para>
+    ///         A client tells which rows arrived after a moment of its own by <see cref="AsOf" />: it
+    ///         places that moment on the clock that stamps <see cref="Notification.CreatedAt" />,
+    ///         whatever its own clock reads.
     ///     </para>
     /// </remarks>
     /// <param name="Unseen">
@@ -43,6 +48,7 @@ namespace Tellma.Core.Abstractions.Notifications
     /// <param name="Related">The users who acted in <see cref="Latest" />, as their related projection shows them.</param>
     /// <param name="Version">The caller's inbox version, which every inbox verb increments.</param>
     /// <param name="SeenAt">When the caller last opened the bell; <see langword="null" /> when never.</param>
+    /// <param name="AsOf">When the summary was read, by the database's clock, which also stamps the rows; taken before the rest.</param>
     public sealed record InboxSummary(
         int Unseen,
         NotificationSeverity? MaxUnseenSeverity,
@@ -51,5 +57,6 @@ namespace Tellma.Core.Abstractions.Notifications
         IReadOnlyList<InboxRunningJob> Running,
         RelatedEntities Related,
         long Version,
-        DateTimeOffset? SeenAt);
+        DateTimeOffset? SeenAt,
+        DateTimeOffset AsOf);
 }

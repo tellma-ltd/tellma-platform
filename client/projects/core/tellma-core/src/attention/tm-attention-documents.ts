@@ -60,6 +60,8 @@ export interface TmInboxSummary {
   readonly version: TmDecimal;
   /** When the user last opened the bell. */
   readonly seenAt?: string;
+  /** When the server read it, by the clock that stamps each notification's `createdAt`, which the device's clock may differ from. */
+  readonly asOf: string;
 }
 
 /** What an inbox verb (seen, read, clear) returns. */
@@ -86,6 +88,8 @@ export interface TmAssignmentsSummary {
   readonly latestByMe: readonly TmEntityType<'core.Assignment'>[];
   /** The users the rows refer to (assigners and assignees), by entity name. */
   readonly related: Readonly<Record<string, readonly TmJson[]>>;
+  /** When the server read it, by the clock that stamps each assignment's `assignedAt`, which the device's clock may differ from. */
+  readonly asOf: string;
 }
 
 /** What marking the tray seen returns. */
@@ -105,13 +109,13 @@ export const TM_ATTENTION_DOCUMENTS: readonly TmLeaderDocument[] = [
     name: 'inbox',
     route: 'inbox/summary',
     events: ['inbox.changed', 'job.changed'],
-    formatVersion: 2,
+    formatVersion: 3,
     pollWhile: (document) => (document as TmInboxSummary).running.some((job) => job.status === 'Pending' || job.status === 'Running'),
   },
   {
     name: 'assignments',
     route: 'assignments/summary',
     events: ['assignments.changed'],
-    formatVersion: 2,
+    formatVersion: 3,
   },
 ];

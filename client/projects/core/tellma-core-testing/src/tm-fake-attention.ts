@@ -10,8 +10,8 @@ import type { TmAssignmentsSummary, TmDecimal, TmInboxSummary } from '@tellma/co
 // what it is about.
 
 /**
- * An inbox summary: nothing unseen, unread or running at version `0`,
- * with the members the test gives.
+ * An inbox summary: nothing unseen, unread or running at version `0`, read
+ * by the server now, with the members the test gives.
  *
  * @param members - The members that differ from the empty inbox.
  * @returns The summary.
@@ -22,12 +22,12 @@ import type { TmAssignmentsSummary, TmDecimal, TmInboxSummary } from '@tellma/co
  * ```
  */
 export function tmFakeInboxSummary(members: Partial<TmInboxSummary> = {}): TmInboxSummary {
-  return { unseen: 0, unread: 0, latest: [], running: [], related: {}, version: '0' as TmDecimal, ...members };
+  return { unseen: 0, unread: 0, latest: [], running: [], related: {}, version: '0' as TmDecimal, asOf: new Date().toISOString(), ...members };
 }
 
 /**
- * An assignments summary: nothing open or new, either way, with the members
- * the test gives.
+ * An assignments summary: nothing open or new, either way, read by the
+ * server now, with the members the test gives.
  *
  * @param members - The members that differ from the empty tray.
  * @returns The summary.
@@ -38,5 +38,5 @@ export function tmFakeInboxSummary(members: Partial<TmInboxSummary> = {}): TmInb
  * ```
  */
 export function tmFakeAssignmentsSummary(members: Partial<TmAssignmentsSummary> = {}): TmAssignmentsSummary {
-  return { open: 0, new: 0, openByMe: 0, latest: [], latestByMe: [], related: {}, ...members };
+  return { open: 0, new: 0, openByMe: 0, latest: [], latestByMe: [], related: {}, asOf: new Date().toISOString(), ...members };
 }

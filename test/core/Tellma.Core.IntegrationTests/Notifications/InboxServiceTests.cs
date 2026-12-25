@@ -95,6 +95,20 @@ namespace Tellma.Core.IntegrationTests.Notifications
         }
 
         [Fact]
+        public async Task The_summary_says_when_it_was_read_by_the_clock_that_stamps_the_rows()
+        {
+            const string Clock = "SELECT CAST(SYSUTCDATETIME() AS datetimeoffset(3));";
+            _ = await fixture.InsertAsync(AdaId, secondsAgo: 1, severity: nameof(NotificationSeverity.Info));
+
+            DateTimeOffset before = await SqlServerFixture.ScalarAsync<DateTimeOffset>(fixture.ConnectionString, Clock);
+            InboxSummary summary = await SummaryAsync(AdaId);
+            DateTimeOffset after = await SqlServerFixture.ScalarAsync<DateTimeOffset>(fixture.ConnectionString, Clock);
+
+            Assert.InRange(summary.AsOf, before, after);
+            Assert.InRange(Assert.Single(summary.Latest).CreatedAt, DateTimeOffset.MinValue, summary.AsOf);
+        }
+
+        [Fact]
         public async Task Unseen_counts_only_the_rows_created_after_the_seen_stamp_and_its_severity_is_theirs_alone()
         {
             // --- Seen a minute ago: an error before it, an error exactly at it, then an info and a warning ---

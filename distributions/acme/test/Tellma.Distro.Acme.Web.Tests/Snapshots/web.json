@@ -27253,7 +27253,8 @@
           "seenAt",
           "latest",
           "latestByMe",
-          "related"
+          "related",
+          "asOf"
         ],
         "type": "object",
         "properties": {
@@ -27293,9 +27294,13 @@
           "related": {
             "description": "The users the lists name, as their related projection shows them: the assigners of\nIReadOnlyList&lt;Assignment&gt; AssignmentsSummary.Latest and the assignees of IReadOnlyList&lt;Assignment&gt; AssignmentsSummary.LatestByMe.",
             "$ref": "#/components/schemas/RelatedEntities"
+          },
+          "asOf": {
+            "description": "When the summary was read, by the database's clock, which also stamps the rows; taken before the rest.",
+            "format": "date-time"
           }
         },
-        "description": "What the tray and the home lists show for the calling user: the capped counts of the open\nrows assigned to them, of those new since they last opened the tray, and of the open rows\nthey assigned to others; the newest of each list; and the users those rows name."
+        "description": "What the tray and the home lists show for the calling user: the capped counts of the open\nrows assigned to them, of those new since they last opened the tray, and of the open rows\nthey assigned to others; the newest of each list; the users those rows name; and when it\nwas read."
       },
       "AssignmentState": {
         "description": "Where an assignment stands, stored by name. A target has at most one AssignmentState.Open\nassignment; every other state is terminal, so nothing reopens a row."
@@ -29517,7 +29522,8 @@
           "running",
           "related",
           "version",
-          "seenAt"
+          "seenAt",
+          "asOf"
         ],
         "type": "object",
         "properties": {
@@ -29571,9 +29577,13 @@
           "seenAt": {
             "description": "When the caller last opened the bell; `null` when never.",
             "format": "date-time"
+          },
+          "asOf": {
+            "description": "When the summary was read, by the database's clock, which also stamps the rows; taken before the rest.",
+            "format": "date-time"
           }
         },
-        "description": "What the bell shows for the calling user: the capped unseen and unread counts, the most\nsevere unseen row, the newest rows, the caller's own jobs still running, the users who\nacted in the newest rows, and the inbox's version."
+        "description": "What the bell shows for the calling user: the capped unseen and unread counts, the most\nsevere unseen row, the newest rows, the caller's own jobs still running, the users who\nacted in the newest rows, the inbox's version, and when it was read."
       },
       "InboxVerbResult": {
         "required": [
