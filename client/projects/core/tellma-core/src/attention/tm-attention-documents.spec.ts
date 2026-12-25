@@ -34,8 +34,8 @@ function job(id: number, status: TmInboxRunningJob['status']): TmInboxRunningJob
 describe('TM_ATTENTION_DOCUMENTS', () => {
   it('registers the inbox and the assignments, each with its route, events and format', () => {
     expect(TM_ATTENTION_DOCUMENTS.map(({ name, route, events, formatVersion }) => ({ name, route, events, formatVersion }))).toEqual([
-      { name: 'inbox', route: 'inbox/summary', events: ['inbox.changed', 'job.changed'], formatVersion: 2 },
-      { name: 'assignments', route: 'assignments/summary', events: ['assignments.changed'], formatVersion: 2 },
+      { name: 'inbox', route: 'inbox/summary', events: ['inbox.changed', 'job.changed'], formatVersion: 3 },
+      { name: 'assignments', route: 'assignments/summary', events: ['assignments.changed'], formatVersion: 3 },
     ]);
   });
 

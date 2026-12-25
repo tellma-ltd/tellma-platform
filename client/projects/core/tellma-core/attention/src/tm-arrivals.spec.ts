@@ -5,7 +5,7 @@
 
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { type TmInboxSummary, TmPreferences, type TmTenantFacts } from '@tellma/core';
+import { TM_NOW, type TmInboxSummary, TmPreferences, type TmTenantFacts } from '@tellma/core';
 import { tmFakeAssignmentsSummary, tmFakeInboxSummary } from '@tellma/core-testing';
 import { type TmToast, TmToasts } from '@tellma/core-ui/toast';
 import type { MockInstance } from 'vitest';
@@ -28,10 +28,10 @@ import {
 
 // The arrival engine in a whole test app entered into tenant 17, whose
 // tenant shell starts it, as no spec injects it: the first copy a tab
-// observes and the entry's clock, a tenant switch, the arrival rules of
-// notifications, assignments and the tenant's state, the replaced row, the
-// visible and focused tab, the preference that turns arrivals off,
-// grouping, the keys, the actions and the overflow pill.
+// observes and the entry's clock, a device whose clock is off, a tenant
+// switch, the arrival rules of notifications, assignments and the tenant's
+// state, the replaced row, the visible and focused tab, the preference that
+// turns arrivals off, grouping, the keys, the actions and the overflow pill.
 
 /** The rig with the toasts' show spied on, the tab visible and focused, and each put settled. */
 interface TmArrivalsRig extends TmAttentionRig {
@@ -43,9 +43,9 @@ interface TmArrivalsRig extends TmAttentionRig {
   readonly navigate: MockInstance<Router['navigateByUrl']>;
 }
 
-/** Starts the app in tenant 17, whose shell starts the arrival engine, in a visible, focused tab. */
-async function setUp(metadata: Parameters<typeof tmAttentionRig>[1] = {}): Promise<TmArrivalsRig> {
-  const rig = await tmAttentionRig({}, metadata);
+/** Starts the app in tenant 17, whose shell starts the arrival engine, in a visible, focused tab of a device whose clock reads `now`. */
+async function setUp(metadata: Parameters<typeof tmAttentionRig>[1] = {}, now: () => number = Date.now): Promise<TmArrivalsRig> {
+  const rig = await tmAttentionRig({}, metadata, [{ provide: TM_NOW, useValue: now }]);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   const show = vi.spyOn(TestBed.inject(TmToasts), 'show');
@@ -182,6 +182,50 @@ describe('TmArrivals', () => {
       expect((await toasted(rig, 1)).map((toast) => toast.tone)).toEqual(['warning']);
       expect(shown(rig)[0]?.title).toContain('read-only');
     });
+  });
+
+  describe("the entry on the server's clock", () => {
+    /** A row's id and the time it was made, in epoch milliseconds. */
+    type Made = readonly [id: number, at: number];
+
+    /** The two documents whose rows the entry gates, each with a copy of the given rows, newest first, that the server read now, and its toasts' key prefix. */
+    const documents = [
+      { name: 'inbox', prefix: 'n', copyOf: (...rows: readonly Made[]) => inbox(...rows.map(([id, at]) => noticeAt(id, at))) },
+      {
+        name: 'assignments',
+        prefix: 'a',
+        copyOf: (...rows: readonly Made[]) => assignments(...rows.map(([id, at]) => tmTestAssignment(id, { assignedAt: new Date(at).toISOString() }))),
+      },
+    ] as const;
+
+    // A second tab: the stored copy another tab left before the entry, then
+    // the leader's first read since. The browser's own clock stands for the
+    // server's, and the app runs on one that is off from it.
+    for (const { name, prefix, copyOf } of documents) {
+      for (const [direction, difference] of [
+        ['ahead', 600_000],
+        ['behind', -600_000],
+      ] as const) {
+        it(`toasts from the ${name} only what was made since the entry, with the device's clock ten minutes ${direction}`, async () => {
+          const device = (): number => Date.now() + difference;
+          const rig = await setUp({}, device);
+          await rig.put(name, copyOf(), device() - 60_000);
+          await rig.put(name, copyOf([2, Date.now()], [1, Date.now() - 60_000]), device());
+          expect((await toasted(rig, 1)).map((toast) => toast.key)).toEqual([`${prefix}:2`]);
+        });
+      }
+
+      it(`toasts from the ${name} a row made right after the entry that a slow read brings, with clocks that agree`, async () => {
+        let passed = 0;
+        const now = (): number => Date.now() + passed;
+        const rig = await setUp({}, now);
+        await rig.put(name, copyOf(), now() - 60_000);
+        // Five seconds on: a row made in the first of them, in a read the server took three seconds to reach.
+        passed = 5_000;
+        await rig.put(name, { ...copyOf([1, now() - 4_500]), asOf: new Date(now() - 1_000).toISOString() }, now() - 4_000);
+        expect((await toasted(rig, 1)).map((toast) => toast.key)).toEqual([`${prefix}:1`]);
+      });
+    }
   });
 
   describe('a tenant switch', () => {

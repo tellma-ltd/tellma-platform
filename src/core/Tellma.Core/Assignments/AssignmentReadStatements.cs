@@ -46,8 +46,9 @@ namespace Tellma.Core.Assignments
             }.Select(static column => $"[a].[{column}]"));
 
         /// <summary>
-        ///     Appends the summary statement: the caller's seen stamp first, then the capped counts and
-        ///     the stamp, then the newest rows of both lists, and the table of the users they name.
+        ///     Appends the summary statement: the clock and the caller's seen stamp first, then the
+        ///     capped counts, the stamp and the clock, then the newest rows of both lists, and the
+        ///     table of the users they name.
         /// </summary>
         /// <remarks>
         ///     The stamp is read in the first statement: under read-committed snapshot every later
@@ -71,6 +72,7 @@ namespace Tellma.Core.Assignments
                 string cap = draft.Scalar(SqlDbType.Int, countCap);
                 string latestTop = draft.Scalar(SqlDbType.Int, latestCount);
                 string seenAt = draft.Name("seenAt");
+                string asOf = draft.Name("asOf");
                 string rows = draft.Name("rows");
                 users = draft.Name(UsersWord);
                 string user = ReservedSqlNames.UserId;
@@ -85,7 +87,8 @@ namespace Tellma.Core.Assignments
 
                 StringBuilder text = new();
 
-                // --- First: the seen stamp ---
+                // --- First: the clock that stamps the rows, as early as it can be read, then the seen stamp ---
+                _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {asOf} datetimeoffset(3) = SYSUTCDATETIME();\n");
                 _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {seenAt} datetimeoffset(3) = (SELECT [AssignmentsSeenAt] FROM {UserStampConfiguration.Table.Delimited} WHERE [UserId] = {user});\n");
 
                 // --- The capped counts, each a seek on an open-row index ---
@@ -99,7 +102,7 @@ namespace Tellma.Core.Assignments
                     .Append(CultureInfo.InvariantCulture, $"       AND ([AssignedById] IS NULL OR [AssignedById] <> {user})) AS [n]) AS [New],\n")
                     .Append(CultureInfo.InvariantCulture, $"  (SELECT COUNT(*) FROM (SELECT TOP ({cap}) 1 AS [x] FROM {byMe}\n")
                     .Append(CultureInfo.InvariantCulture, $"     WHERE [AssignedById] = {user} AND [AssignedById] IS NOT NULL AND [State] = {Open} AND [AssigneeId] <> {user}) AS [b]) AS [OpenByMe],\n")
-                    .Append(CultureInfo.InvariantCulture, $"  {seenAt} AS [SeenAt];\n");
+                    .Append(CultureInfo.InvariantCulture, $"  {seenAt} AS [SeenAt], {asOf} AS [AsOf];\n");
 
                 // --- The newest rows of each list, then the rows themselves, then the users they name ---
                 _ = text.Append(CultureInfo.InvariantCulture, $"DECLARE {rows} TABLE ([List] tinyint NOT NULL, [Id] int NOT NULL PRIMARY KEY, [UserId] int NULL);\n")
@@ -130,10 +133,11 @@ namespace Tellma.Core.Assignments
                     int openByMe = counts.GetInt32(counts.GetOrdinal("OpenByMe"));
                     int seenOrdinal = counts.GetOrdinal("SeenAt");
                     DateTimeOffset? seen = counts.IsDBNull(seenOrdinal) ? null : counts.GetFieldValue<DateTimeOffset>(seenOrdinal);
+                    DateTimeOffset readAt = counts.GetFieldValue<DateTimeOffset>(counts.GetOrdinal("AsOf"));
                     cursor.CountRows(1);
 
                     (IReadOnlyList<Assignment> toMe, IReadOnlyList<Assignment> byMe) = await ReadListsAsync(cursor, ordinal, cancellationToken).ConfigureAwait(false);
-                    cursor.Complete(result, new AssignmentsSummaryRows(open, fresh, openByMe, seen, toMe, byMe));
+                    cursor.Complete(result, new AssignmentsSummaryRows(open, fresh, openByMe, seen, toMe, byMe, readAt));
                 });
                 return result;
             }
@@ -253,11 +257,13 @@ namespace Tellma.Core.Assignments
     /// <param name="SeenAt">The caller's seen stamp, read first; null when never.</param>
     /// <param name="Latest">The newest open rows assigned to the caller, newest first.</param>
     /// <param name="LatestByMe">The newest open rows the caller assigned to someone else, newest first.</param>
+    /// <param name="AsOf">The database's clock, read before the rest.</param>
     internal sealed record AssignmentsSummaryRows(
         int Open,
         int New,
         int OpenByMe,
         DateTimeOffset? SeenAt,
         IReadOnlyList<Assignment> Latest,
-        IReadOnlyList<Assignment> LatestByMe);
+        IReadOnlyList<Assignment> LatestByMe,
+        DateTimeOffset AsOf);
 }

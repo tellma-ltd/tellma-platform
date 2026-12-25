@@ -117,7 +117,7 @@ export class TmArrivalToasts {
    * @param copy - The copy that arrived.
    * @param previous - The copy before it.
    * @param tenantId - The tenant both copies belong to.
-   * @param since - The earliest creation time that counts, in epoch milliseconds.
+   * @param since - The earliest creation time that counts, in epoch milliseconds of the clock that stamps the rows.
    */
   notifications(copy: TmInboxSummary, previous: TmInboxSummary, tenantId: number, since: number): void {
     const after = newest(previous.latest, 'createdAt');
@@ -180,7 +180,7 @@ export class TmArrivalToasts {
    * @param copy - The copy that arrived.
    * @param previous - The copy before it.
    * @param tenantId - The tenant both copies belong to.
-   * @param since - The earliest assignment time that counts, in epoch milliseconds.
+   * @param since - The earliest assignment time that counts, in epoch milliseconds of the clock that stamps the rows.
    */
   assignments(copy: TmAssignmentsSummary, previous: TmAssignmentsSummary, tenantId: number, since: number): void {
     const after = newest(previous.latest, 'assignedAt');

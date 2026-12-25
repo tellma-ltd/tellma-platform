@@ -43,7 +43,8 @@ namespace Tellma.Core.Assignments
         /// <summary>
         ///     The tray's and the home lists' summary for the caller: the capped counts of the open rows
         ///     assigned to them, of those new since they last opened the tray and of those they assigned
-        ///     to others, the newest rows of both lists, the users those rows name, and the seen stamp.
+        ///     to others, the newest rows of both lists, the users those rows name, the seen stamp, and
+        ///     when it was read.
         /// </summary>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>The summary.</returns>
@@ -67,7 +68,7 @@ namespace Tellma.Core.Assignments
                     AssignmentsSummaryRows read = rows!.Value;
                     RelatedEntities related = new();
                     users!(related);
-                    return new AssignmentsSummary(read.Open, read.New, read.OpenByMe, read.SeenAt, read.Latest, read.LatestByMe, related);
+                    return new AssignmentsSummary(read.Open, read.New, read.OpenByMe, read.SeenAt, read.Latest, read.LatestByMe, related, read.AsOf);
                 },
                 cancellationToken).ConfigureAwait(false);
 

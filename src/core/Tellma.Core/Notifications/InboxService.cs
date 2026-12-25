@@ -50,7 +50,7 @@ namespace Tellma.Core.Notifications
         /// <summary>
         ///     The bell's summary for the caller: the capped unseen and unread counts, the most severe
         ///     unseen row, the newest rows, the caller's own jobs that have not ended, the users who
-        ///     acted in the newest rows, and the inbox's version and seen stamp.
+        ///     acted in the newest rows, the inbox's version and seen stamp, and when it was read.
         /// </summary>
         /// <param name="cancellationToken">Cancels the read.</param>
         /// <returns>The summary.</returns>
@@ -74,7 +74,7 @@ namespace Tellma.Core.Notifications
                     InboxSummaryRows read = rows!.Value;
                     RelatedEntities related = new();
                     actors!(related);
-                    return new InboxSummary(read.Unseen, read.MaxUnseenSeverity, read.Unread, read.Latest, read.Running, related, read.Version, read.SeenAt);
+                    return new InboxSummary(read.Unseen, read.MaxUnseenSeverity, read.Unread, read.Latest, read.Running, related, read.Version, read.SeenAt, read.AsOf);
                 },
                 cancellationToken).ConfigureAwait(false);
 
