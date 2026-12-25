@@ -6,7 +6,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
   CREDIT_EXPOSURE_PATH,
@@ -72,6 +72,9 @@ async function expectInside(page: Page, element: Locator, what: string): Promise
 }
 
 test.describe('the report surfaces right to left at four widths', () => {
+  // Each page's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast, lang }) => {
     test.skip(lang !== 'ar', 'The right-to-left widths are the Arabic project’s alone.');
     await signInAs(page, cast.admin);

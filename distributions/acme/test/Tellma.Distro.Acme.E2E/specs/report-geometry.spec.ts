@@ -6,7 +6,7 @@
 import type { Page, Route } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, holdChunks, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, holdChunks, test } from '../support/acme';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
   EMPTY_YEAR,
@@ -113,6 +113,9 @@ async function endFlow(page: Page, language: string | null): Promise<void> {
 }
 
 test.describe('report geometry', () => {
+  // Each page's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   /** The user writes the flow's pages sent, held unanswered. */
   let held: readonly Route[] = [];
   /** The shared administrator's stored language as the flow found it. */
@@ -237,7 +240,7 @@ test.describe('report geometry', () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/1/reports/new?root=acme.Customer');
     const badge = page.locator('main .tm-page-header__title-row .tm-studio-checks__badge');
-    // A cold start fetches the studio's chunks through a worker that is still installing.
+    // The studio's chunks load on the first visit: on a busy machine, a while.
     await expect(badge).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
     const row = await page.evaluate(() => {

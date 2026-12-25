@@ -12,7 +12,7 @@ import { TmNotificationSettingsHarness } from '@tellma/core-testing';
 import { TmErrorDialogHarness } from '@tellma/core-ui-testing';
 import { page } from 'vitest/browser';
 
-import { TM_T17_DOCS, TM_TEST_SUB } from '../../src/routes/tm-app.testing.util';
+import { TM_T17_DOCS, TM_TEST_SUB, type TmHeldTimers, tmHoldTimers } from '../../src/routes/tm-app.testing.util';
 import { tmAxeViolations, tmUseTheme, tmUseTokens } from '../../src/routes/tm-axe.testing.util';
 import { tmFakeSessionHostProvider, TmFakeSessionHost } from '../../src/session/tm-session.testing.util';
 import {
@@ -45,8 +45,8 @@ const TYPES = [
   { key: 'gl.center.digest', category: 'centers', mutable: true, severity: 'Info', toast: false, inbox: false },
 ] as const;
 
-/** Longer than the 600 ms between the last change and the save. */
-const PAST_WAIT_MS = 750;
+/** The wait between the last change and the save. */
+const SAVE_WAIT_MS = 600;
 
 /** The section, for the user a test picks. */
 @Component({
@@ -63,12 +63,6 @@ interface Setup {
   readonly rig: TmAttentionRig;
   readonly fixture: ComponentFixture<Host>;
   readonly section: TmNotificationSettingsHarness;
-}
-
-/** Waits real time, then lets the app settle. */
-async function wait(ms: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-  await tmSettle();
 }
 
 /** A promise the test settles. */
@@ -160,6 +154,13 @@ function tenantIn(state: 'ReadOnly' | 'Frozen'): Partial<TmLaunchDocs> {
 }
 
 describe('tm-notification-settings', () => {
+  /** The waits before the saves, which end when a test says so. */
+  let waits: TmHeldTimers;
+
+  beforeEach(() => {
+    waits = tmHoldTimers(SAVE_WAIT_MS);
+  });
+
   afterEach(() => {
     document.documentElement.removeAttribute('data-theme');
     TestBed.resetTestingModule();
@@ -369,12 +370,12 @@ describe('tm-notification-settings', () => {
     rig.api.respond('notification-preferences/save', (call: { readonly body: unknown }) => call.body);
     await section.toggleCell('core.job.failed', 'email');
     await section.toggleCell('gl.center.flagged', 'email');
-    await wait(300);
+    await waits.pass(SAVE_WAIT_MS - 1);
     // The change applies in its frame; the save waits.
     expect((await section.getCell('core.job.failed', 'email')).checked).toBe(true);
     expect(bodies(rig, 'notification-preferences/save')).toEqual([]);
     expect(await section.getStatus()).toBe('Saving…');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(1);
     expect(bodies(rig, 'notification-preferences/save')).toEqual([[{ type: 'core.job.failed', channel: 'email', enabled: true }]]);
     expect(await section.getStatus()).toBe('All changes saved');
     expect(saves(rig)).toEqual([{ changes: '2-5', outcome: 'ok' }]);
@@ -386,10 +387,10 @@ describe('tm-notification-settings', () => {
     let count = 0;
     rig.api.respond('notification-preferences/save', (call: { readonly body: unknown }) => (++count === 1 ? first.promise : call.body));
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toHaveLength(1);
     await section.toggleCell('gl.center.shared', 'inbox');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     // The second save waits for the first.
     expect(bodies(rig, 'notification-preferences/save')).toHaveLength(1);
     expect(await section.getStatus()).toBe('Saving…');
@@ -409,7 +410,7 @@ describe('tm-notification-settings', () => {
       throw new TmApiError({ kind: 'server', status: 500 });
     });
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(await section.getStatus()).toBe("Couldn't save your changes");
     expect(await section.canRetry()).toBe(true);
     expect((await section.getCell('core.job.failed', 'email')).checked).toBe(true);
@@ -429,7 +430,7 @@ describe('tm-notification-settings', () => {
     });
     await section.toggleCell('core.job.failed', 'email');
     rig.api.respond('notification-preferences/get', [{ type: 'gl.center.flagged', channel: 'email', enabled: true }]);
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     await tmSettleUntil(() => document.querySelector('tm-error-dialog-content') !== null);
     expect(bodies(rig, 'notification-preferences/get')).toHaveLength(2);
     // The reloaded set replaces the user's change.
@@ -451,7 +452,7 @@ describe('tm-notification-settings', () => {
     input.focus();
     const reload = deferred<readonly TmNotificationPreference[]>();
     rig.api.respond('notification-preferences/get', () => reload.promise);
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/get')).toHaveLength(2);
 
     // The reload holds: the cards stay, with no skeleton, and the same switch keeps its focus, read-only.
@@ -483,13 +484,13 @@ describe('tm-notification-settings', () => {
     const answer = deferred<unknown>();
     rig.api.respond('notification-preferences/save', () => answer.promise);
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toHaveLength(1);
     await section.toggleCell('gl.center.shared', 'inbox');
     expect((await section.getCell('gl.center.shared', 'inbox')).checked).toBe(false);
     answer.reject(gone());
     await tmSettleUntil(() => document.querySelector('tm-error-dialog-content') !== null);
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     // The reloaded set shows, and nothing more is sent for the set it replaced.
     expect(bodies(rig, 'notification-preferences/save')).toHaveLength(1);
     expect((await section.getCell('gl.center.shared', 'inbox')).checked).toBe(true);
@@ -523,7 +524,7 @@ describe('tm-notification-settings', () => {
       },
     ]);
     // The wait it ended sends no second copy, and nothing is left saving.
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toEqual([]);
     expect(await section.getStatus()).toBe('');
   });
@@ -538,7 +539,7 @@ describe('tm-notification-settings', () => {
     });
     rig.api.respond('notification-preferences/save', (call: { readonly body: unknown }) => call.body);
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toEqual([
       [
         { type: 'core.job.failed', channel: 'email', enabled: true },
@@ -565,7 +566,7 @@ describe('tm-notification-settings', () => {
       throw gone();
     });
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     await tmSettleUntil(() => document.querySelector('tm-error-dialog-content') !== null);
     expect(bodies(rig, 'users/preferences/get')).toHaveLength(2);
     expect(await popups.isChecked()).toBe(true);
@@ -605,7 +606,7 @@ describe('tm-notification-settings', () => {
     rig.api.respond('notification-preferences/save', (call: { readonly body: unknown }) => call.body);
     expect(await section.getLockReason()).toBeNull();
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toHaveLength(1);
     const [email] = await section.getTestRows();
     expect(email).toMatchObject({ channel: 'Email', disabled: true, reason: 'Acme is read-only.' });
@@ -752,7 +753,7 @@ describe('tm-notification-settings', () => {
 
     // The grid saves the whole set after the wait.
     await section.toggleCell('core.job.failed', 'email');
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'users/notification-preferences/save')).toEqual([
       {
         id: 42,
@@ -870,6 +871,7 @@ describe('tm-notification-settings-page', () => {
   });
 
   it('publishes a settings context whose state says whether a change is unsaved', async () => {
+    const waits = tmHoldTimers(SAVE_WAIT_MS);
     const { rig } = await setUpPage();
     const context = TestBed.inject(TmPageContexts).current()!;
     expect(context.kind).toBe('settings');
@@ -885,7 +887,7 @@ describe('tm-notification-settings-page', () => {
     });
     await tmSettle();
     expect(context.state()).toEqual({ category: 'notifications', mode: 'edit', dirty: true });
-    await wait(PAST_WAIT_MS);
+    await waits.pass(SAVE_WAIT_MS);
     expect(bodies(rig, 'notification-preferences/save')).toEqual([[{ type: 'core.job.failed', channel: 'email', enabled: true }]]);
     expect(context.state()).toEqual({ category: 'notifications', mode: 'edit', dirty: false });
   });

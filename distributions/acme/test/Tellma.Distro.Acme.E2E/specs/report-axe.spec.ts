@@ -6,7 +6,7 @@
 import type { Page, Route } from '@playwright/test';
 import { type TmAxeViolation, signInAs, tmAxeViolations } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { DETAILS_TEXT } from '../support/details';
 import { animationsFinished } from '../support/entity';
 import {
@@ -149,6 +149,8 @@ for (const theme of ['light', 'dark'] as const) {
     { tag: theme === 'dark' ? '@nightly' : [] },
     () => {
       test.use({ colorScheme: theme });
+      // Each page's chunks load on its first visit, which the worker's install would hold.
+      blockServiceWorker();
 
       let client = '';
       let saved: number[] = [];

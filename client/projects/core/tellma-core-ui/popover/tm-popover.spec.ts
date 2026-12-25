@@ -726,11 +726,13 @@ describe('tm-popover sizes', () => {
       // The anchor moves up the page, so the room below it grows.
       const capBefore = surface.style.getPropertyValue('--tm-popover-block-cap');
       window.scrollBy(0, 40);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      await fixture.whenStable();
       expect(window.scrollY).toBeGreaterThan(0);
+      // The scroll event follows in a later frame, and the cap with it.
+      await vi.waitFor(
+        () => expect(surface.style.getPropertyValue('--tm-popover-block-cap')).toBe(capFor()),
+        { timeout: 10_000 },
+      );
       expect(surface.style.getPropertyValue('--tm-popover-block-cap')).not.toBe(capBefore);
-      expect(surface.style.getPropertyValue('--tm-popover-block-cap')).toBe(capFor());
     } finally {
       window.scrollTo(0, 0);
     }

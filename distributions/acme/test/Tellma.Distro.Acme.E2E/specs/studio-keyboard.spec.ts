@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   REPORT_TEXT,
   chooseMenuItem,
@@ -29,6 +29,9 @@ import {
 // so one out of the tab order fails the flow.
 
 test.describe('studio keyboard', () => {
+  // The studio's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   let client = '';
   let saved: number[] = [];
 

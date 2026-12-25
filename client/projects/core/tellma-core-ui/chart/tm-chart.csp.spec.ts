@@ -62,6 +62,9 @@ class ChartHost {
   readonly spec = signal<TmChartSpec>(SPEC);
 }
 
+/** How long the first canvas may take, its engine's load included: below the test's own timeout, so the wait says what it found. */
+const CANVAS_DEADLINE_MS = 10_000;
+
 /** Waits for a frame and a task, then for the render it causes. */
 async function settle(fixture: { whenStable(): Promise<unknown> }): Promise<void> {
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -100,11 +103,13 @@ describe('tm-chart under a strict Content Security Policy', () => {
     // Section: draw. The engine chunk loads now, under the policy.
     fixture.componentInstance.shown.set(true);
     const root = fixture.nativeElement as HTMLElement;
-    for (let attempt = 0; attempt < 50 && root.querySelector('tm-chart canvas') === null; attempt++) {
-      await settle(fixture);
-    }
+    // The canvas follows a load, which no count of frames bounds. The bound is real time, under the
+    // test's own timeout, so an engine the policy refuses fails here, with what was refused.
+    await vi.waitFor(
+      () => expect(root.querySelector('tm-chart canvas'), `the canvas; refused: ${violations.join('; ')}; errors: ${errors.join('; ')}`).not.toBeNull(),
+      { timeout: CANVAS_DEADLINE_MS },
+    );
     const canvas = root.querySelector<HTMLCanvasElement>('tm-chart canvas');
-    expect(canvas).not.toBeNull();
 
     // Section: hover a column, which draws the rich-text tooltip on the canvas.
     const box = canvas!.getBoundingClientRect();

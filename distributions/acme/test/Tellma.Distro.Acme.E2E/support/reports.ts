@@ -341,6 +341,14 @@ export async function switchLanguage(
 
 // --- The studio ---
 
+/** The steps of the studio's first open, each with what it puts on the page, in order. */
+const STUDIO_STEPS = [
+  ['the app starts', 'tm-app-bar'],
+  ["the details page's code loads", 'tm-details-host'],
+  ["the studio's code loads", 'tm-report-studio'],
+  ["the root's fields show", 'tm-path-picker li[role="treeitem"]'],
+] as const;
+
 /**
  * Opens the studio of a new report over a root, and waits for its fields.
  *
@@ -350,9 +358,13 @@ export async function switchLanguage(
 export async function openStudio(page: Page, root: string): Promise<void> {
   await page.goto(`/1/reports/new?root=${encodeURIComponent(root)}`);
   // The studio's route and its root's fields load on the first visit: on a busy machine, a while.
-  await expect(page.locator('tm-path-picker li[role="treeitem"]').first()).toBeVisible({
-    timeout: 15_000,
-  });
+  // The steps share that time, so a failure names the one that was late.
+  const deadline = Date.now() + 15_000;
+  for (const [step, selector] of STUDIO_STEPS) {
+    await expect(page.locator(selector).first(), `opening the studio: ${step}`).toBeVisible({
+      timeout: Math.max(1, deadline - Date.now()),
+    });
+  }
 }
 
 /**

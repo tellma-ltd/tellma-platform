@@ -422,6 +422,62 @@ export async function tmSwitchLanguage(code: string): Promise<void> {
   await tmSettle();
 }
 
+/** The timers {@link tmHoldTimers} holds, on a clock only the spec moves. */
+export interface TmHeldTimers {
+  /**
+   * Moves the held clock on, runs the timers it ends, and settles the app.
+   *
+   * @param ms - How far, in milliseconds.
+   */
+  pass(ms: number): Promise<void>;
+}
+
+/**
+ * Holds every timer of one length, such as a save's wait or a scrim's
+ * delay, on a clock of the spec's own until the test ends: it fires when the
+ * spec says its time has passed, however long a busy machine takes over a
+ * step, and never before. Every other timer stays the browser's, so the
+ * harnesses, the settling helpers and the app's rendering run as they do
+ * unheld, which whole-page fake timers would stop.
+ *
+ * @param length - The length that tells the timers to hold, in milliseconds.
+ * @returns The held timers.
+ */
+export function tmHoldTimers(length: number): TmHeldTimers {
+  const held = new Map<number, { readonly due: number; readonly run: () => void }>();
+  const { setTimeout: start, clearTimeout: stop } = globalThis;
+  let now = 0;
+  // Ids below zero, which no timer of the browser has.
+  let last = 0;
+  const starts = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== length) {
+      return start(run, ms, ...args);
+    }
+    held.set(--last, { due: now + ms, run: () => run(...args) });
+    return last;
+  }) as typeof setTimeout);
+  const stops = vi.spyOn(globalThis, 'clearTimeout').mockImplementation((id) => {
+    if (!held.delete(id as unknown as number)) {
+      stop(id);
+    }
+  });
+  onTestFinished(() => {
+    starts.mockRestore();
+    stops.mockRestore();
+  });
+  return {
+    pass: async (ms) => {
+      now += ms;
+      for (const [id, { due, run }] of [...held]) {
+        if (due <= now && held.delete(id)) {
+          run();
+        }
+      }
+      await tmSettle();
+    },
+  };
+}
+
 /** The browser's own timer, taken before a spec fakes the timers. */
 const realSetTimeout = globalThis.setTimeout;
 

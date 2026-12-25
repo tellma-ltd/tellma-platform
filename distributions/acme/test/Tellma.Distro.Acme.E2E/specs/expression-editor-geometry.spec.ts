@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   ENTITY_TEXT,
   animationsFinished,
@@ -49,6 +49,9 @@ const SIX_LINES =
   "Code = 'C-001'\nor Code = 'C-002'\nor Code = 'C-003'\nor Code = 'C-004'\nor Code = 'C-005'\nor Code = 'C-006'";
 
 test.describe('expression editor geometry', () => {
+  // The studio's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test('one box for no problem, five problems, four parameters and more lines than its rows', async ({
     page,
     cast,

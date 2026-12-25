@@ -359,13 +359,24 @@ describe('tm-grid (row checkbox selection §8.8)', () => {
     const { fixture, scroller } = await setupSelectable();
     const announcer = TestBed.inject(LiveAnnouncer);
     const announce = vi.spyOn(announcer, 'announce');
-    click(checkCellAt(scroller, 0) as HTMLElement);
-    click(checkCellAt(scroller, 1) as HTMLElement);
-    await stable(fixture);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const texts = announce.mock.calls.map((call) => String(call[0]));
-    // The burst coalesced into one final announcement.
-    expect(texts.filter((text) => text.includes('selected'))).toEqual(['2 of 30 selected']);
+    const counts = (): string[] =>
+      announce.mock.calls.map((call) => String(call[0])).filter((text) => text.includes('selected'));
+    // The debounce (150 ms) runs on a clock the test moves, so a busy machine cannot part the burst.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const row of [0, 1]) {
+        click(checkCellAt(scroller, row) as HTMLElement);
+        fixture.detectChanges();
+        vi.advanceTimersByTime(100);
+      }
+      // The second box, checked 100 ms after the first, restarted the wait.
+      expect(counts()).toEqual([]);
+      vi.advanceTimersByTime(50);
+      // The burst coalesced into one announcement, of its final count.
+      expect(counts()).toEqual(['2 of 30 selected']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not render checkbox chrome while selectable is off', async () => {

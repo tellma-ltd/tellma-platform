@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { openStudio } from '../support/reports';
 
 // The studio's preview over the real server (spec 0034 §12.7, §12.8): with
@@ -51,6 +51,9 @@ function headers(page: Page): Locator {
 }
 
 test.describe('studio overlay', () => {
+  // The studio's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test('a label edit re-renders the preview with no request; a query edit runs it, or says it is out of date', async ({
     page,
     cast,
@@ -67,7 +70,7 @@ test.describe('studio overlay', () => {
       }
     });
     await openStudio(page, 'acme.Customer');
-    await expect(page.locator('tm-studio-checks')).toBeAttached();
+    await expect(page.locator('tm-studio-checks'), "the checks' code loads").toBeAttached();
 
     // --- Auto-preview is on: once the typing pauses, the preview runs the two columns ---
     await expect(page.locator('tm-switch.tm-studio-preview__auto [role="switch"]')).toBeChecked();

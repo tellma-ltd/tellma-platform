@@ -28,7 +28,7 @@ import { TmConfirmHarness } from '@tellma/core-ui-testing';
 import { page as browser } from 'vitest/browser';
 
 import { tmEntityRig, type TmEntityRig, type TmEntityRigOptions } from '../../src/entity/tm-entity.testing.util';
-import { tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
+import { tmHoldTimers, tmLoadTestPage, tmSettle, tmSettleUntil, TmTestPage } from '../../src/routes/tm-app.testing.util';
 import { ɵtmDetailsActionRunLoader } from './tm-details-actions';
 import { injectTmDetails } from './tm-details-context';
 import {
@@ -298,6 +298,9 @@ function notFound(): TmApiError {
 function grant(permission: string): { readonly resource: string; readonly action: string; readonly hasFilter: boolean; readonly hasDirectGrant: boolean } {
   return { resource: 'acme.Customer', action: permission, hasFilter: false, hasDirectGrant: true };
 }
+
+/** How long the overlay's scrim waits after a press that left nothing on screen to close. */
+const SCRIM_DELAY_MS = 200;
 
 /** Whether the overlay's scrim shows. */
 function scrim(): boolean {
@@ -799,11 +802,11 @@ describe("the details page's record actions", () => {
       expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Delete']);
 
       await manualChangeDetection(async () => {
-        const chosen = performance.now();
+        // A scrim that waited out its delay would never show: the delay is held.
+        tmHoldTimers(SCRIM_DELAY_MS);
         await choose('Delete');
         // The question has closed, so the overlay's scrim shows at once.
         await tmSettleUntil(() => scrim(), 'the scrim shows');
-        expect(performance.now() - chosen).toBeLessThan(200);
         await tmSettleUntil(() => answers.length === 1, 'the delete is sent under the scrim');
         expect(calls('customers/delete').map((call) => call.body)).toEqual([{ ids: [5] }]);
 
@@ -994,11 +997,11 @@ describe("the details page's record actions", () => {
 
       await page.openActions();
       await manualChangeDetection(async () => {
-        const chosen = performance.now();
+        // A scrim that waited out its delay would never show: the delay is held.
+        tmHoldTimers(SCRIM_DELAY_MS);
         await clickRow('Deactivate');
         // The menu has closed, so the overlay's scrim shows at once.
         await tmSettleUntil(() => scrim(), 'the scrim shows');
-        expect(performance.now() - chosen).toBeLessThan(200);
         await tmSettleUntil(() => answers.length === 1, 'the write is sent under the scrim');
         answers[0]!(customer(5, { isActive: false }));
         await tmSettleUntil(() => TmTestActionsLayout.latest!.details.entity()?.['isActive'] === false, 'the read-back lands');
@@ -1095,15 +1098,16 @@ describe("the details page's record actions", () => {
       rig.api.respond('sales-invoices/close', () => new Promise((resolve) => answers.push(resolve)));
 
       await manualChangeDetection(async () => {
+        const delay = tmHoldTimers(SCRIM_DELAY_MS);
         const button = document.querySelector<HTMLButtonElement>('[data-tm-action="acme.sales-invoice.close"]')!;
         button.click();
         // A frame callback asked for after the click runs after the render the click scheduled, before the paint.
         const frame = await new Promise<boolean>((resolve) => requestAnimationFrame(() => resolve(button.getAttribute('aria-busy') === 'true')));
         expect(frame).toBe(true);
         await tmSettleUntil(() => answers.length === 1 && blocked(), 'the action is sent with the page blocked');
+        await delay.pass(SCRIM_DELAY_MS - 1);
         expect(scrim()).toBe(false);
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        TestBed.tick();
+        await delay.pass(1);
         expect(scrim()).toBe(true);
 
         answers[0]!(invoice({ name1: 'March retainer (closed)' }));
@@ -1187,10 +1191,10 @@ describe("the details page's record actions", () => {
       expect(await confirm.getChoiceLabels()).toEqual(['Cancel', 'Archive']);
 
       await manualChangeDetection(async () => {
-        const chosen = performance.now();
+        // A scrim that waited out its delay would never show: the delay is held.
+        tmHoldTimers(SCRIM_DELAY_MS);
         await choose('Archive');
         await tmSettleUntil(() => scrim(), 'the scrim shows');
-        expect(performance.now() - chosen).toBeLessThan(200);
         await tmSettleUntil(() => answers.length === 1, 'the action is sent under the scrim');
         answers[0]!(null);
         await tmSettleUntil(() => calls('customers/get').length === 2, 'the record is read again');

@@ -93,6 +93,11 @@ test.describe('the attention surfaces under axe', () => {
         await warmUp(page, '/1');
         await page.goto('/1');
         await attentionStored(page, { unseen: 0, open: 0 });
+        // Only what is made after the tab entered the tenant toasts, and the stored copies are the
+        // warm-up's, there before this document's app runs. The tab has entered once its shell shows
+        // and its connection is up.
+        await expect(attentionButton(page, 'bell')).toBeVisible();
+        await hub.connected();
 
         // --- A notification and an assignment arrive, live ---
         summaries.inbox = inboxSummary(1, [], [servedNotice(9_611)]);

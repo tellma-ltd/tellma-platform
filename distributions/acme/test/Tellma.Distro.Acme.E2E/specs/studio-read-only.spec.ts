@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { ACME_PRINCIPALS, expect, test } from '../support/acme';
+import { ACME_PRINCIPALS, blockServiceWorker, expect, test } from '../support/acme';
 import { clientHeader, reportId, SALES_BY_CENTER } from '../support/reports';
 
 // The studio of a report its viewer may not edit (spec 0034 §12.1), whose
@@ -39,6 +39,9 @@ async function dragOver(page: Page, target: Locator): Promise<string> {
 }
 
 test.describe('the studio of a report the user may not edit', () => {
+  // The studio's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test("a mouse drag selects a term's expression, the filter and the title @cross-engine", async ({
     page,
     browserName,

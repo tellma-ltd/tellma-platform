@@ -1121,11 +1121,12 @@ describe('tm-grid select-all across pages', () => {
     });
     const announce = vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce');
     (scroller.querySelector('[data-tm-checkcell][data-row="1"]') as HTMLElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // The announcement follows its debounce: the next page comes only once it is made.
+    await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     host.rows.set(makeRows(5, 5)); // the next page
     await stable(fixture);
     (scroller.querySelector('[data-tm-checkcell][data-row="0"]') as HTMLElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(2), { timeout: 10_000 });
     expect(announce.mock.calls.map((call) => String(call[0]))).toEqual([
       '1 of 5 selected',
       '1 of 5 selected here, 2 in all',

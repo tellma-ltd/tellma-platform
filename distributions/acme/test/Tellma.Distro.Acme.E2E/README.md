@@ -532,14 +532,19 @@ the development host on `ACME_WEB` or with another worktree.
   inbox and assignments never change; a flow that checks an event's effect waits for the boot's
   own read (the count `serveSummaries` returns) and the hub's handshake (`connected`) before it
   changes what the next read gets; `attentionStored` waits until the device holds the copies a
-  warm launch renders from. The assignment flows hand real invoices between the approvers
+  warm launch renders from, which after `warmUp` are there before the next document's app runs,
+  so it does not say that the app has started. A row toasts only when it was made after the tab
+  entered the tenant, so a flow that waits for a toast makes its row once the shell shows and the
+  hub is connected. The assignment flows hand real invoices between the approvers
   through the invoices' own actions.
 - The report flows (spec 0034) take their parts from `support/reports.ts`: the texts in both
   languages (`REPORT_TEXT`), the report host and its states (`reportHost`, `reportSettled`), the
   pivot's grid and its sticky columns (`pivotGrid`, `stickyCount`, `expectedSticky`), the stored
   reports a flow saves and deletes through the server (`saveReport`, `deleteReports`), the studio
-  (`openStudio`, `switchKind`, `focusField`, `addThroughMenu`, `chooseMenuItem`, `dragField`) and
-  the language switch through the session menu (`switchLanguage`). A report flow that switches the
+  (`openStudio`, whose failure names the step that was late, `switchKind`, `focusField`,
+  `addThroughMenu`, `chooseMenuItem`, `dragField`) and the language switch through the session
+  menu (`switchLanguage`). A flow that opens the studio or a report on its first page blocks the
+  service worker, unless it warms the app up first. A report flow that switches the
   shared administrator's language reads its stored language first (`storedLanguage`, in
   `support/shell.ts`) and, once its page is gone, writes it back and reads it back
   (`restoreLanguage`), so a locale write that got past the held routes as the page left cannot
