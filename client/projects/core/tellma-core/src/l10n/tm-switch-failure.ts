@@ -4,15 +4,16 @@
 // LICENSE file in the root directory of this source tree.
 
 import { effect, InjectionToken, type Injector } from '@angular/core';
+import type { TmToastRef } from '@tellma/core-ui/toast';
 
 import { TM_UPDATES_LOAD } from '../api/tm-api-seams';
-import { ɵTM_APP_CONFIG } from '../app/tm-app-config';
 import { tmIsChunkError, tmReloadSafety } from '../app/tm-chunk-error';
 import { tmChunkFailure, tmPressToast, tmReloadedBy } from '../app/tm-chunk-recovery';
 import { tmReadRecoveryMark } from '../boot/tm-script-recovery';
 import { TM_SESSION_HOST } from '../session/tm-session-host';
 import { TmLaunchCache } from '../state/launch/tm-launch-cache';
-import { tmOfferedLanguage } from './tm-locale-resolution';
+import { TM_LOCALE_FIELDS } from './tm-locale-resolution';
+import type { TmLocaleMember } from './tm-locale-write';
 import { TmLocalization, type TmLocaleChange, type TmLocalePick } from './tm-localization';
 
 // What a language whose files were lost does to the app (spec 0024 §4.4,
@@ -49,13 +50,12 @@ let retried: TmLocaleChange | undefined;
  * The browser tells only whether there was any input before the clock started, not when, so any counts
  * as just now.
  */
-const TM_LAST_INPUT = new InjectionToken('TM_LAST_INPUT', {
+const TM_LAST_INPUT = new InjectionToken('input', {
   factory: () => {
     const input = { at: navigator.userActivation.hasBeenActive ? performance.now() : 0 };
-    const stamp = (): void => void (input.at = performance.now());
     // For the life of the document, which is the app's.
     for (const type of ['pointerdown', 'keydown']) {
-      addEventListener(type, stamp, true);
+      addEventListener(type, () => (input.at = performance.now()), true);
     }
     return input;
   },
@@ -79,28 +79,56 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
     // --- Nobody picked it: one reload at most, and never a word ---
     const mark = tmReadRecoveryMark(host.sessionStorage);
     if (lost && !(mark && tmReloadedBy(mark))) {
-      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && !l10n.ɵpick()?.wanted() });
+      await tmChunkFailure(injector, error, 'lazy', { wanted: () => input.at < cause && !l10n.ɵopen()[0] });
     }
     return;
   }
   const { change } = cause;
 
+  // --- The change ends once it no longer holds, whether or not its message still shows, and the message with it ---
+  // That is when another of the same field takes its place, when the user leaves the place it is for, when the stored
+  // preference of its field moves, as another tab, another device or the time-zone prompt moves it, and when what was
+  // picked shows by itself. Another field's change ends nothing, nor do settings that arrive only now. A change of
+  // several members goes by its first.
+  const [member, value] = Object.entries(change)[0] as [TmLocaleMember, string | null];
+  const shown: () => string | null = l10n[member === 'calendar' ? 'calendarCode' : member];
+  const was = shown();
+  let before: string | undefined;
+  // eslint-disable-next-line prefer-const -- The watch below reads it before the message shows.
+  let toast: TmToastRef | undefined;
+  const watch = effect(
+    () => {
+      const user = injector.get(TmLaunchCache).docs.me()?.user;
+      // Unknown until the tenant's documents are in, and empty for none.
+      const now = user ? (user[TM_LOCALE_FIELDS[member]] ?? '') : before;
+      before ??= now;
+      // A move to what showed already is this tab's own earlier choice being saved.
+      if (!cause.wanted() || (now !== before && (now || shown()) !== was) || (shown() !== was && shown() === value)) {
+        l10n.ɵopen.update((open) => open.filter((pick) => pick !== cause));
+        toast?.close();
+        watch.destroy();
+      }
+    },
+    { injector },
+  );
+
   // --- The first press: the update check, then the recovery reload where the rules allow it ---
-  const again = change === retried;
-  const outdated = lost && !again && (await tmChunkFailure(injector, error, 'lazy', cause)) === 'client-outdated';
-  const updates = outdated && (await injector.get(TM_UPDATES_LOAD)());
-  // The user may have picked something else, or left the tenant, while the check ran.
-  if (outdated || !cause.wanted()) {
+  if (lost && change !== retried && (await tmChunkFailure(injector, error, 'lazy', cause)) === 'client-outdated') {
+    const updates = await injector.get(TM_UPDATES_LOAD)();
     // When the document reloads is the update's to say, so the pick is let go: the user picks again in the new version.
-    if (updates && cause.wanted()) {
-      updates.ɵtmUpdateToast(injector);
+    if (cause.wanted()) {
+      updates?.ɵtmUpdateToast(injector);
     }
+    return;
+  }
+  // The user may have picked something else, or left the tenant, while the check ran.
+  if (!cause.wanted()) {
     return;
   }
 
   // --- Try again: the load in place has just failed, so only a new document can have the file ---
   const safe = tmReloadSafety(injector) === 'safe';
-  if (lost && again && navigator.onLine && safe) {
+  if (lost && change === retried && navigator.onLine && safe) {
     cause.keep();
     host.location.reload();
     return;
@@ -109,20 +137,13 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
   // --- The message ---
   l10n.ɵregisterStrings('languageSwitch', TM_LANGUAGE_SWITCH_STRINGS_EN);
   const text = (key: string, params?: Readonly<Record<string, unknown>>): string => l10n.ɵtext(key, params)();
-  const { language, calendar } = change;
-  const offered = injector.get(ɵTM_APP_CONFIG).languages.map(({ code }) => code);
   // A return to the tenant's default is a pick of its first language or calendar. Any other change needs only the code
   // that saves it.
-  const primary = tmOfferedLanguage(offered, injector.get(TmLaunchCache).docs.settings()?.languages[0]?.code) ?? offered[0];
   const name =
-    language !== undefined
-      ? new Intl.DisplayNames(l10n.locale(), { type: 'language' }).of(language ?? primary)
-      : calendar !== undefined
-        ? text(`Calendar_${calendar ?? l10n.calendars()[0]}`)
-        : text('tm.nav.me.region');
-  const active = (): string => (language === undefined ? l10n.calendarCode() : l10n.language());
-  const from = active();
-  const toast = tmPressToast(
+    member === 'language'
+      ? new Intl.DisplayNames(l10n.locale(), { type: 'language' }).of(value ?? l10n.languages()[0].code)
+      : text(member === 'calendar' ? `Calendar_${value ?? l10n.calendars()[0]}` : 'tm.nav.me.region');
+  toast = tmPressToast(
     injector,
     text('tm.languageSwitch.failed', { language: name }),
     text(!navigator.onLine ? 'tm.languageSwitch.offline' : lost && !safe ? 'tm.errors.reloadBlocked' : 'tm.errors.offline.retry'),
@@ -131,15 +152,4 @@ export async function tmSwitchFailure(injector: Injector, error: unknown, cause:
       l10n.setLocale(change);
     },
   );
-
-  // --- The message goes once it no longer holds: another pick, another tenant, or what was picked came by itself ---
-  const watch = effect(
-    () => {
-      if (!cause.wanted() || active() !== from) {
-        toast.close();
-      }
-    },
-    { injector },
-  );
-  void toast.closed.then(() => watch.destroy());
 }
