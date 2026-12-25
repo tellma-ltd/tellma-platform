@@ -108,6 +108,7 @@ export const TM_LOCALE_AR_STRINGS: {
             readonly selectionAll: "تم تحديد كل الخلايا";
             readonly copied: "تم نسخ {cells, plural, one {خلية واحدة} two {خليتين} few {# خلايا} other {# خلية}}";
             readonly copyRefused: "يتعذر نسخ تحديد متعدد النطاقات بهذا الشكل";
+            readonly fillRefused: "لا يمكن التعبئة لأسفل من هذه الخلية بعد";
             readonly copyFailed: "فشل النسخ — {gender, select, female {حددي} other {حدد}} الخلايا و{gender, select, female {انسخي} other {انسخ}} مرة أخرى";
             readonly cutCancelled: "تم إلغاء القص";
             readonly marqueeCleared: "تم مسح التحديد";
