@@ -6,7 +6,7 @@
 import { type Locator, type Page, type Request } from '@playwright/test';
 import { fakeProblem, goOffline, signInAs, warmUp } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { BIDI_CONTROLS, gridRows } from '../support/entity';
 import {
   composeReady,
@@ -89,110 +89,112 @@ async function runReview(page: Page): Promise<void> {
 }
 
 test.describe('support', () => {
-  test('the diagnostics shortcut copies the diagnostics in plain English with no bidi control', async ({
-    page,
-    cast,
-  }) => {
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await signInAs(page, cast.user);
-    await openCustomers(page);
-
-    await page.keyboard.press(COPY_KEYS);
-
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('\n');
-    const text = await page.evaluate(() => navigator.clipboard.readText());
-    // The versions, the session, the page and the requests, in English with Latin digits.
-    // The clipboard holds the platform's line ends: CRLF on Windows.
-    const lines = text.split(/\r?\n/);
-    expect(lines[0]).toMatch(
-      /^.+ diagnostics · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/,
-    );
-    expect(lines[1]).toMatch(/^UI \S+ · server \S+ · platform \S+$/);
-    expect(text).toMatch(/^Tenant 1 · tab /m);
-    expect(text).toMatch(/^Page \/:t\/customers \(search\) · status ready/m);
-    expect(text).toMatch(/ POST customers\/query /);
-    expect(text).not.toMatch(BIDI_CONTROLS);
-  });
-
-  test("a server error's Report this problem sends a request with its screenshot, which the Support requests pages show and an administrator's bell announces", async ({
-    page,
-    lang,
-    cast,
-    newContext,
-  }) => {
-    const text = SUPPORT_TEXT[lang];
-    await fakeCapture(page.context());
-    await signInAs(page, cast[SUPPORT_SENDER[lang]]);
-
-    // --- Run review fails with a server error, whose dialog offers Report this problem ---
-    // The fake goes in before the page loads, which runs no report until Run review. Chromium can
-    // miss a read from a page that the fresh service worker claimed just before the route was added,
-    // and the run then reaches the server.
-    const stop = await fakeProblem(page, 'web/acme-reports/credit-exposure', {
-      status: 500,
-      code: 'server.internal',
-      title: 'Internal error.',
-    });
-    const run = await openCreditReview(page, lang, SUPPORT_TENANT);
-    await run.click();
-    const report = await reportFromError(page, lang);
-    await report.click();
-    const dialog = await composeReady(page, lang);
-    await stop();
-
-    // --- A message, the fake screenshot, then Send ---
-    const message = uniqueMessage('Run review failed');
-    await dialog.getByRole('textbox', { name: text.message }).fill(message);
-    await takeScreenshot(dialog, lang);
-    const receipt = await sendRequest(page, dialog, lang);
-    expect(receipt.administratorsNotified).toBe(true);
-    await dialog.getByRole('button', { name: text.close, exact: true }).last().click();
-    await expect(dialog).toHaveCount(0);
-
-    // --- The Support requests page lists it, with its screenshot's file ---
-    await page.goto(`/${SUPPORT_TENANT}/support-requests`);
-    const row = gridRows(page).filter({ hasText: message });
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText('screenshot.png');
-
-    // --- Its details page shows the message and the screenshot's thumbnail ---
-    await page.goto(`/${SUPPORT_TENANT}/support-requests/${receipt.id}`);
-    await expect(page.getByText(message, { exact: true })).toBeVisible();
-    const summary = page.locator('tm-support-dump-summary');
-    await expect(summary).toBeVisible();
-    // The thumbnail is fetched once its box nears the viewport.
-    await summary.locator('tm-image').scrollIntoViewIfNeeded();
-    const thumbnail = summary.locator('tm-image img');
-    await expect(thumbnail).toBeVisible();
-    await expect
-      .poll(() =>
-        thumbnail.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
-      )
-      .toBe(true);
-
-    // --- The tenant's administrator's bell announces it ---
-    const adminContext = await newContext();
-    const admin = await adminContext.newPage();
-    await signInAs(admin, cast.admin);
-    await admin.goto(`/${SUPPORT_TENANT}`);
-    const bell = admin.locator('tm-app-bar [data-tm-slot="bell"] > button');
-    await bell.click();
-    const panel = admin.locator('#tm-attention-bell-panel');
-    await expect(panel).toBeVisible();
-    // The notification's own sentence ends "(request N)", N this request's number in either digit
-    // set, so no other row's number, time or date can stand in for it.
-    const id = String(receipt.id);
-    const indic = id.replace(/\d/gu, (digit) => String.fromCharCode(0x0660 + Number(digit)));
-    await expect(panel).toContainText(
-      new RegExp(`\\(${text.request}\\s[\u2066-\u2069]?(?:${id}|${indic})[\u2066-\u2069]?\\)`, 'u'),
-    );
-  });
-
   test.describe('with the worker blocked', () => {
-    // Blocked, no worker stands in the page's way, so each of the relay's calls is the page's own,
-    // read with its body and its answer.
-    test.use({ serviceWorkers: 'block' });
+    // The dialogs' and panels' chunks load on their first use, which the worker's install would hold.
+    blockServiceWorker();
 
+    test('the diagnostics shortcut copies the diagnostics in plain English with no bidi control', async ({
+      page,
+      cast,
+    }) => {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await signInAs(page, cast.user);
+      await openCustomers(page);
+
+      await page.keyboard.press(COPY_KEYS);
+
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('\n');
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      // The versions, the session, the page and the requests, in English with Latin digits.
+      // The clipboard holds the platform's line ends: CRLF on Windows.
+      const lines = text.split(/\r?\n/);
+      expect(lines[0]).toMatch(
+        /^.+ diagnostics · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}$/,
+      );
+      expect(lines[1]).toMatch(/^UI \S+ · server \S+ · platform \S+$/);
+      expect(text).toMatch(/^Tenant 1 · tab /m);
+      expect(text).toMatch(/^Page \/:t\/customers \(search\) · status ready/m);
+      expect(text).toMatch(/ POST customers\/query /);
+      expect(text).not.toMatch(BIDI_CONTROLS);
+    });
+
+    test("a server error's Report this problem sends a request with its screenshot, which the Support requests pages show and an administrator's bell announces", async ({
+      page,
+      lang,
+      cast,
+      newContext,
+    }) => {
+      const text = SUPPORT_TEXT[lang];
+      await fakeCapture(page.context());
+      await signInAs(page, cast[SUPPORT_SENDER[lang]]);
+
+      // --- Run review fails with a server error, whose dialog offers Report this problem ---
+      // The fake goes in before the page loads, which runs no report until Run review.
+      const stop = await fakeProblem(page, 'web/acme-reports/credit-exposure', {
+        status: 500,
+        code: 'server.internal',
+        title: 'Internal error.',
+      });
+      const run = await openCreditReview(page, lang, SUPPORT_TENANT);
+      await run.click();
+      const report = await reportFromError(page, lang);
+      await report.click();
+      const dialog = await composeReady(page, lang);
+      await stop();
+
+      // --- A message, the fake screenshot, then Send ---
+      const message = uniqueMessage('Run review failed');
+      await dialog.getByRole('textbox', { name: text.message }).fill(message);
+      await takeScreenshot(dialog, lang);
+      const receipt = await sendRequest(page, dialog, lang);
+      expect(receipt.administratorsNotified).toBe(true);
+      await dialog.getByRole('button', { name: text.close, exact: true }).last().click();
+      await expect(dialog).toHaveCount(0);
+
+      // --- The Support requests page lists it, with its screenshot's file ---
+      await page.goto(`/${SUPPORT_TENANT}/support-requests`);
+      const row = gridRows(page).filter({ hasText: message });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('screenshot.png');
+
+      // --- Its details page shows the message and the screenshot's thumbnail ---
+      await page.goto(`/${SUPPORT_TENANT}/support-requests/${receipt.id}`);
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
+      const summary = page.locator('tm-support-dump-summary');
+      await expect(summary).toBeVisible();
+      // The thumbnail is fetched once its box nears the viewport.
+      await summary.locator('tm-image').scrollIntoViewIfNeeded();
+      const thumbnail = summary.locator('tm-image img');
+      await expect(thumbnail).toBeVisible();
+      await expect
+        .poll(() =>
+          thumbnail.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+        )
+        .toBe(true);
+
+      // --- The tenant's administrator's bell announces it ---
+      const adminContext = await newContext();
+      const admin = await adminContext.newPage();
+      await signInAs(admin, cast.admin);
+      await admin.goto(`/${SUPPORT_TENANT}`);
+      const bell = admin.locator('tm-app-bar [data-tm-slot="bell"] > button');
+      await bell.click();
+      const panel = admin.locator('#tm-attention-bell-panel');
+      await expect(panel).toBeVisible();
+      // The notification's own sentence ends "(request N)", N this request's number in either digit
+      // set, so no other row's number, time or date can stand in for it.
+      const id = String(receipt.id);
+      const indic = id.replace(/\d/gu, (digit) => String.fromCharCode(0x0660 + Number(digit)));
+      await expect(panel).toContainText(
+        new RegExp(
+          `\\(${text.request}\\s[\u2066-\u2069]?(?:${id}|${indic})[\u2066-\u2069]?\\)`,
+          'u',
+        ),
+      );
+    });
+
+    // With no worker in the page's way, each of the relay's calls is the page's own, read with its
+    // body and its answer.
     test('the pagehide flush takes what the page recorded to the relay', async ({
       page,
       lang,
@@ -273,45 +275,50 @@ test.describe('support', () => {
     });
   });
 
-  for (const { width, pr } of WIDTHS) {
-    test(`the support dialog and the Diagnostics panel fit and mirror at ${width} px${pr ? '' : ' @nightly'}`, async ({
-      page,
-      lang,
-      cast,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await signInAs(page, cast.user);
-      await openCustomers(page);
-      const ltr = lang === 'en';
-      await expect(page.locator('html')).toHaveAttribute('dir', ltr ? 'ltr' : 'rtl');
+  test.describe('at each width', () => {
+    // The menu's, the dialog's and the panel's chunks load here, which the worker's install would hold.
+    blockServiceWorker();
 
-      // --- The dialog stays within the viewport, its footer in reading order ---
-      const dialog = await openSupport(page, lang);
-      await expectWithinViewport(page, dialog);
-      const text = SUPPORT_TEXT[lang];
-      const send = dialog.getByRole('button', { name: text.send, exact: true });
-      const cancel = dialog.getByRole('button', { name: text.cancel, exact: true });
-      await send.scrollIntoViewIfNeeded();
-      await expect(send).toBeVisible();
-      const [sendBox, cancelBox] = [(await send.boundingBox())!, (await cancel.boundingBox())!];
-      // Send ends the footer: after Cancel in the reading direction, or below it when they stack.
-      if (Math.abs(sendBox.y - cancelBox.y) < 1) {
-        expect(sendBox.x > cancelBox.x).toBe(ltr);
-      } else {
-        expect(sendBox.y).toBeGreaterThan(cancelBox.y);
-      }
-      await cancel.click();
-      await expect(dialog).toHaveCount(0);
+    for (const { width, pr } of WIDTHS) {
+      test(`the support dialog and the Diagnostics panel fit and mirror at ${width} px${pr ? '' : ' @nightly'}`, async ({
+        page,
+        lang,
+        cast,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await signInAs(page, cast.user);
+        await openCustomers(page);
+        const ltr = lang === 'en';
+        await expect(page.locator('html')).toHaveAttribute('dir', ltr ? 'ltr' : 'rtl');
 
-      // --- The Diagnostics panel stays within the viewport too ---
-      const about = await openDiagnostics(page, lang);
-      const panel = about.locator('tm-diagnostics');
-      await expect(panel.getByRole('button', { name: text.copy })).toBeVisible();
-      await expectWithinViewport(page, about);
-      await page.keyboard.press('Escape');
-      await expect(about).toHaveCount(0);
-    });
-  }
+        // --- The dialog stays within the viewport, its footer in reading order ---
+        const dialog = await openSupport(page, lang);
+        await expectWithinViewport(page, dialog);
+        const text = SUPPORT_TEXT[lang];
+        const send = dialog.getByRole('button', { name: text.send, exact: true });
+        const cancel = dialog.getByRole('button', { name: text.cancel, exact: true });
+        await send.scrollIntoViewIfNeeded();
+        await expect(send).toBeVisible();
+        const [sendBox, cancelBox] = [(await send.boundingBox())!, (await cancel.boundingBox())!];
+        // Send ends the footer: after Cancel in the reading direction, or below it when they stack.
+        if (Math.abs(sendBox.y - cancelBox.y) < 1) {
+          expect(sendBox.x > cancelBox.x).toBe(ltr);
+        } else {
+          expect(sendBox.y).toBeGreaterThan(cancelBox.y);
+        }
+        await cancel.click();
+        await expect(dialog).toHaveCount(0);
+
+        // --- The Diagnostics panel stays within the viewport too ---
+        const about = await openDiagnostics(page, lang);
+        const panel = about.locator('tm-diagnostics');
+        await expect(panel.getByRole('button', { name: text.copy })).toBeVisible();
+        await expectWithinViewport(page, about);
+        await page.keyboard.press('Escape');
+        await expect(about).toHaveCount(0);
+      });
+    }
+  });
 });
 
 /**

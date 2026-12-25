@@ -4,9 +4,6 @@
 // LICENSE file in the root directory of this source tree.
 
 import { inject, InjectionToken, Injector, isDevMode } from '@angular/core';
-import { Subscription } from 'rxjs';
-// Types only: the module itself is loaded at the first fetch.
-import type * as NgHttp from '@angular/common/http';
 
 /** One fetched blob response, as {@link TmBlobFetcher} reports it. */
 export interface TmBlobFetchResult {
@@ -37,24 +34,25 @@ export interface TmBlobFetchOptions {
 export type TmBlobFetcher = (url: string, options?: TmBlobFetchOptions) => Promise<TmBlobFetchResult>;
 
 /**
- * Loads `@angular/common/http` and the app's `HttpClient` for the default
- * fetcher. In development a failure (a chunk gone after a deploy, or a client
- * whose providers throw) is logged, because `tm-image` turns a rejected
- * fetch into its error placeholder silently.
+ * Loads the default fetcher over the app's `HttpClient`. In development a
+ * failure (a chunk gone after a deploy, or a client whose providers throw)
+ * is logged, because `tm-image` turns a rejected fetch into its error
+ * placeholder silently.
  *
  * @param injector - The root injector, which holds the app's `HttpClient`.
- * @returns The module and the client.
+ * @returns The fetcher.
  */
-async function loadHttp(injector: Injector): Promise<{
-  readonly module: typeof NgHttp;
-  readonly client: NgHttp.HttpClient;
-}> {
+async function loadHttpFetcher(injector: Injector): Promise<TmBlobFetcher> {
   try {
-    // A dynamic import keeps HttpClient out of the eager bundle of every app
-    // that overrides this token: a static one would keep it there, since the
-    // bundler cannot tell that the factory never runs.
-    const module = await import('@angular/common/http');
-    return { module, client: injector.get(module.HttpClient) };
+    // A chunk of its own, for the apps that override this token: the bundler
+    // cannot tell that the factory never runs. The chunk imports by name what
+    // it uses of '@angular/common/http', so the rest of that module is
+    // dropped. An import() of the module itself would keep all of it in the
+    // eager bundle: @angular/platform-browser imports the module too, and the
+    // bundler keeps every export of a module that the eager bundle reaches
+    // and an import() names.
+    const { ɵtmHttpBlobFetcher } = await import('./internal/tm-http-blob-fetcher');
+    return ɵtmHttpBlobFetcher(injector);
   } catch (error) {
     if (isDevMode()) {
       console.error(
@@ -71,8 +69,8 @@ async function loadHttp(injector: Injector): Promise<{
  * `HttpClient`, so the app's interceptors apply — auth headers (and later
  * BFF cookies) reach image requests without any component knowledge — and
  * an abort unsubscribes, which cancels the request in flight. It loads
- * `@angular/common/http` at its first fetch, so an app that provides its own
- * fetcher never ships it eagerly. `HttpClient` is provided at the root;
+ * the code over `HttpClient` at its first fetch, so an app that provides its
+ * own fetcher never ships it eagerly. `HttpClient` is provided at the root;
  * `provideHttpClient()` configures it, with the app's interceptors.
  * Provide a custom implementation to swap the transport wholesale; one over
  * `fetch` passes the signal straight through.
@@ -84,48 +82,10 @@ export const TM_BLOB_FETCHER = new InjectionToken<TmBlobFetcher>('TM_BLOB_FETCHE
     return async (url, options) => {
       const signal = options?.signal;
       signal?.throwIfAborted();
-      const { module, client } = await loadHttp(injector);
-      // An abort while the module loaded rejects with its reason, unsent.
+      const fetchBlob = await loadHttpFetcher(injector);
+      // An abort while the code loaded rejects with its reason, unsent.
       signal?.throwIfAborted();
-      return new Promise<TmBlobFetchResult>((resolve, reject) => {
-        let headers = new module.HttpHeaders();
-        if (options?.ifNoneMatch !== undefined) {
-          headers = headers.set('If-None-Match', options.ifNoneMatch);
-        }
-        // Holds the request; unsubscribing it cancels the request, even one
-        // added after the abort (a closed subscription tears down at once).
-        const subscription = new Subscription();
-        // The abort reason is the rejection.
-        const onAbort = (): void => {
-          subscription.unsubscribe();
-          reject(signal?.reason);
-        };
-        // Detaches the abort listener once the request has settled.
-        const settle = (): void => signal?.removeEventListener('abort', onAbort);
-        // Listening first: an interceptor may settle the request synchronously.
-        signal?.addEventListener('abort', onAbort, { once: true });
-        subscription.add(
-          client.get(url, { observe: 'response', responseType: 'blob', headers }).subscribe({
-            next: (response) => {
-              settle();
-              resolve({
-                status: response.status,
-                blob: response.body,
-                etag: response.headers.get('ETag'),
-              });
-            },
-            error: (error: unknown) => {
-              settle();
-              // A not-modified revalidation surfaces as an HTTP error.
-              if (error instanceof module.HttpErrorResponse && error.status === 304) {
-                resolve({ status: 304, blob: null, etag: error.headers.get('ETag') });
-              } else {
-                reject(error);
-              }
-            },
-          }),
-        );
-      });
+      return fetchBlob(url, options);
     };
   },
 });
