@@ -1,0 +1,1450 @@
+# Spec: GL: Posting and correcting documents
+
+- **Author:** Ahmad Akra
+- **Date:** 24 December 2026
+
+**Status:** Proposed. Not implemented yet.
+
+## Context
+
+An invoice is a document (spec 0041). What it does to the books is a set of transactions (spec 0047), which declared
+shapes describe and check (spec 0048). This spec says what Save, Post, Open, Discard changes and Cancel do to the
+entries of a document.
+
+A mistake is often found only after posting. The user then corrects the posted document in place: open it, change it
+and post it again, under the same number. The books show the new figures and keep the old ones, and a closed month
+never changes.
+
+To post, a document type needs one class that works out its entries, the *posting rule*. It may add others, such as a
+rule for later dates or a check of its own (§2). What surrounds them is built once, for all types.
+
+## Goals / Non-goals
+
+**Goals**
+
+- A document type posts with one class of about twenty lines (§2).
+- A draft shows what Post will add to the books, and what is missing (§4.1).
+- A correction moves only what changed (§5).
+- A corrected posting rule can reach documents that are already posted (§9).
+
+**Non-goals**
+
+- Columns, checks and writing of entries — spec 0047.
+- Shapes, rounding and exchange — spec 0048.
+- Reports — spec 0051.
+- Limits on invoices and wallets — spec 0052.
+
+## 1. Placement and vocabulary
+
+| Piece | Location |
+|---|---|
+| Entities and base classes; both forms of `PostingDocumentService<T>`; the registration calls of §3.4; the contracts of §3, §7, §8 and §9 | `Tellma.Module.Gl.Abstractions`, namespace `Tellma.Module.Gl.Posting` |
+| The components behind the service, which work the entries out and write them; the jobs; the stacks of §9 | `Tellma.Module.Gl`, the same namespace |
+| `tm-entries-panel`, the windows of §4.3 and §4.4, `tmGlCenterFunction` | `@tellma/module-gl`; all but the last are lazy chunks |
+| `PostingDocumentConformanceTests<T>`, `PostingSuite<T>` (§13) | `Tellma.Testing.Distribution` (spec 0038 §8) |
+
+In the C# blocks, names and shapes are normative. Documentation comments and cancellation tokens are left out.
+
+**The classes that work entries out**
+
+- *Rule* — the class that works out the entries of one document type.
+- *Extension* — a class that adds parts to one or many document types, such as the wallet entries of every invoice.
+- *Step* — a rule or an extension.
+
+**The entries**
+
+- *Part* — one transaction of a document, with a stable part key such as `main` (spec 0047 §1).
+- *Standing entries* — what the books hold of the document at this moment.
+- *Draft entries* — what Post would add to the books. For an open document this includes what Post would take back.
+- *Posting date*, or *day in the books* — the day on which entries count. It is the document date, unless the user typed
+  a later day (§3.1), the month is closed (§4.3), or a part has a day of its own (`PartHead.PostingDate`).
+
+**Terms of other specs**
+
+- *Stack* — one entity with its service, operations and rights (spec 0015 §1.3).
+- *Open* document — posted, and unlocked for changes (spec 0041 §5.1).
+- *Missing list* — what a Save answers about the things that Post would refuse or ask (spec 0041 §6.2).
+- *Purpose* — what a rule books, such as rounding. The company sets the GL account for it (spec 0046 §7).
+- *Wallet* — money paid that closes no invoice yet (spec 0052).
+- *Feature* — the unit in which a module or a distribution adds its parts to the application (spec 0011 §2.1).
+- *Round* — one round trip to the database that answers what several callers asked for (spec 0015 §7.2).
+- *Moved* — something that the server worked from has changed, so it runs the whole operation again (spec 0037 §F.2).
+- *The lock `gl.posting`* — lets one posting of a company write at a time (spec 0043 §9.2).
+
+In the examples, Dr is a debit and Cr a credit, and a figure in parentheses is negative.
+
+## 2. What a distribution writes
+
+A distribution writes a document type as in spec 0041 §2, and one class more: its posting rule.
+
+Acme hires vans and pays each hire from the bank at once. The shape `AcmeShapes.VanHire`, which says what such a
+transaction looks like, is in spec 0048 §2.
+
+```csharp
+[Table("VanHires", Schema = "acme"), DocumentType("VH")]
+[ApiResource(Description = "Vans hired by the day.")]
+public class VanHire : PostingDocumentEntity
+{
+    [References(typeof(BankAccount))] public int? BankAccountId { get; set; }
+    [References(typeof(Currency))] public int? CurrencyId { get; set; }
+    [MaxLength(255)] public string? HiredFrom { get; set; }
+    [MaxLength(50)] public string? PaperNumber { get; set; }
+    [NotMapped] public List<VanHireLine>? Lines { get; set; }
+    [NotMapped] public decimal Total => Lines?.Sum(l => (l.Net ?? 0) + (l.Tax ?? 0)) ?? 0;
+}
+[Table("VanHireLines", Schema = "acme")]
+public class VanHireLine : DocumentLineEntity
+{
+    [ParentKey] public int VanHireId { get; set; }
+    [References(typeof(Item))] public int? ItemId { get; set; }
+    [References(typeof(Center))] public int? CenterId { get; set; }
+    [Column(TypeName = "decimal(19,4)")] public decimal? Net { get; set; }
+    [Column(TypeName = "decimal(19,4)")] public decimal? Tax { get; set; }
+    [References(typeof(TaxCode))] public int? TaxCodeId { get; set; }
+    [MaxLength(255)] public string? Text { get; set; }
+
+    public TaxLine ToTax(VanHire doc) => new(TaxCodeId!.Value, Net!.Value, Tax!.Value, doc.DocumentDate)
+    {
+        ItemId = ItemId, PartyName = doc.HiredFrom, PaperNumber = doc.PaperNumber,
+        PaperDate = doc.DocumentDate, ReceivedOn = doc.DocumentDate,
+    };
+}
+public class VanHireFields : DocumentFields<VanHire> // spec 0041 §2.2
+{
+    protected override void Define()
+    {
+        Needed(x => x.BankAccountId); Needed(x => x.CurrencyId);
+        Needed(x => x.HiredFrom); Needed(x => x.PaperNumber);
+        DocumentLineFields<VanHireLine> lines = Lines(x => x.Lines);
+        lines.Needed(l => l.Net); lines.Needed(l => l.Tax); lines.Needed(l => l.TaxCodeId);
+    }
+}
+public class VanHirePosting : PostingRule<VanHire>
+{
+    public override IReadOnlyList<TransactionShape> Shapes => [AcmeShapes.VanHire];
+    protected override void Define() => Lines(x => x.Lines).Ignored(l => l.Text); // §5.2
+    protected override Task WorkOutAsync(VanHire doc, PostingContext context)
+    {
+        int currency = doc.CurrencyId!.Value;
+        TransactionBuilder t = context.New(AcmeShapes.VanHire);
+        foreach (VanHireLine line in doc.Lines!)
+        {
+            decimal toCost = t.AddTax(EntryRoles.Tax, currency, line.ToTax(doc), line.LineNumber);
+            t.Add("acme-hire", currency, line.Net!.Value + toCost, e => e.From(line)); // §3.3
+        }
+        t.Add(EntryRoles.Money, currency, doc.Total, e => e.CardId = doc.BankAccountId);
+        return Task.CompletedTask;
+    }
+}
+
+contribution
+    .PostingDocument<VanHire, VanHirePosting>() // a third argument names a service of its own
+    .DocumentFields<VanHire, VanHireFields>();
+```
+
+What remains to write is texts, a migration, a page layout (spec 0042) and a test class (§13).
+
+**`Needed` is declared only** for what the paper states and the sums cannot do without. The center and the item are not
+declared here, because the GL account and the shape ask for them.
+
+**Example —** `VH-0012` has two lines: 800 plus 40 VAT for the center `SHOP-DXB`, and 200 plus 10 VAT for `WH`. Farah
+saves it. The tab Entries (§7) shows:
+
+| GL account | Line | Debit | Credit |
+|---|---:|---:|---:|
+| Recoverable VAT | 1 | 40.00 | |
+| Van hire, for `SHOP-DXB` | 1 | 800.00 | |
+| Recoverable VAT | 2 | 10.00 | |
+| Van hire, for `WH` | 2 | 200.00 | |
+| Bank | | | 1,050.00 |
+
+A type that needs more adds one of these:
+
+| What the type needs | What the distribution writes |
+|---|---|
+| Other entries from a date on | a rule with a later `InForceFrom`, and `.PostingRule<VanHire, VanHirePosting2027>()` |
+| Other entries for a document of a module | a class derived from its rule, and `.PostingRule<SalesInvoice, AcmeInvoicePosting>()` |
+| A balance that the rule reads, or a table of its own that it fills | an override of `Load`, or of `AddRows` (§3.2) |
+| One more part under many types, or a stop that looks at the entries | a `PostingExtension<T>` (§8.2) |
+| A title of its own for its entries | `.TransactionTitle<VanHire>("HiredFrom")` (§7) |
+| A stop at Save, Post, Open or Cancel | an `IDocumentCheck<T>` (§8.1) |
+
+## 3. The contracts
+
+### 3.1 The document
+
+Every document type that posts derives from `PostingDocumentEntity`. This class adds the day in the books and two
+marks to the columns of a document.
+
+```csharp
+public abstract class PostingDocumentEntity : DocumentEntity; // the columns below; never mapped itself
+// of spec 0050; gives IsJournal and InAuditorPeriod of spec 0047 §6.1
+public interface IJournalDocument { bool InAuditorPeriod { get; } }
+```
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `PostingDate` | `date` | yes | `[Tracked]`. The day in the books. Empty = the document date. Set by the answer of §4.3, or typed. |
+| `WorkOutAgain` | `bit` | no | `[ServerOwned]`. An open document will be worked out again although nothing changed (§5.3). |
+| `IsLoaded` | `bit` | no | `[ServerOwned]`. Its entries came from an earlier system (spec 0047 §9). |
+
+- **When a Save changes the document date** and sends the stored `PostingDate` unchanged, it empties `PostingDate`,
+  because that day belonged to the old date.
+- **While the document is editable,** the user may change the field or empty it. It stands on the tab Entries, or in
+  the header where the layout places it there (§7). Post refuses a change of this day alone once the entries stand in a
+  closed month (§4.3).
+
+**Example —** an invoice of 28 March counts on 1 April, because March was closed. March is opened again, and April is
+still open. Farah opens the invoice, empties the posting date and posts it. Its entries then count on 28 March.
+
+### 3.2 The rule
+
+Rules and extensions share one base class, `PostingStep<T>`. The platform first gathers what all documents of the call
+need. Then it works them out in memory, one by one.
+
+```csharp
+public abstract class PostingStep<T> where T : PostingDocumentEntity // a new instance for each attempt
+{
+    public abstract IReadOnlyList<TransactionShape> Shapes { get; }
+    public virtual IReadOnlyList<Type> Adjusts => []; // §6
+    public virtual IReadOnlyList<string> Follows => []; // part keys, each up to its colon: §10
+    public virtual IReadOnlyList<string> Answers => []; // members of T that the step fills, see below
+    protected virtual Task PrepareAsync(IReadOnlyList<T> documents, PostingLoad load); // writes other stacks
+    protected virtual void Load(IReadOnlyList<T> documents, PostingLoad load); // asks for balances and rows
+    protected abstract Task WorkOutAsync(T document, PostingContext context); // in memory, one by one
+    protected virtual Task JudgeAsync(T document, DocumentPlan plan, PostingContext context); // §8.2
+    protected virtual void AddRows(PostingRows<T> rows); // side rows, in the posting batch
+}
+public abstract class PostingRule<T> : PostingStep<T> where T : PostingDocumentEntity
+{
+    public virtual DateOnly InForceFrom => DateOnly.MinValue; // first document date
+    protected virtual void Define(); // calls Ignored and Lines, §5.2
+    protected void Ignored<TValue>(Expression<Func<T, TValue>> field);
+    protected PostingLineFields<TLine> Lines<TLine>(Expression<Func<T, List<TLine>?>> lines);
+}
+public sealed class PostingLoad
+{
+    public DocumentStage Stage { get; }
+    public IContextLoader Loader { get; } // rows; keep the ContextRef in a field of the step
+    public IWriteHost Host { get; } // for PrepareAsync
+    public void Ask(PostingDocumentEntity document, BalanceQuery query);
+    public void AskStanding(PostingDocumentEntity document, IReadOnlyList<LedgerScope> scopes); // StandingOf
+    public void Facts(IEnumerable<int> cardIds, IEnumerable<int> itemIds); // of those that no document names
+    public TService Get<TService>() where TService : notnull; // a module's own scoped service
+}
+public sealed class PostingContext // one for each document and attempt
+{
+    public DocumentStage Stage { get; } // Save, Post or Cancel
+    public bool IsCorrection { get; } // §9; Stage is Post
+    public bool MayPropose { get; } // false in work-out, the night job and §9, which store no line
+    public DateOnly PostingDate { get; } // §4.3
+    // IRateReader Rates, IPurposeResolver Purposes, IUnitConverter Units, IChartReader Chart, ICompanyReader Company;
+    // Get<TService>() as above; Refuse, Missing, Warn and Ask as in DocumentUnderCheck<T> of spec 0041 §6.1
+    public TransactionBuilder New(TransactionShape shape, PartHead? part = null);
+    public void Add(TransactionDraft transaction);
+    public IReadOnlyList<BalanceRow> Balances(BalanceQuery query);
+    public IReadOnlyList<StandingRow> StandingOf(IReadOnlyList<LedgerScope> scopes); // spec 0047 §6.5
+    public IReadOnlyList<TransactionDraft> WorkedOut { get; } // finished parts of the steps before
+    public IReadOnlyList<StandingTransaction> Standing { get; }
+}
+public sealed record PartHead(string PartKey = "main")
+{
+    public DateOnly? EventDate { get; init; } // null = the document date
+    public DateOnly? PostingDate { get; init; } // null = the document's; a day of its own: §4.3
+    public int? AdjustedDocumentId { get; init; } public int? EmployeeId { get; init; }
+}
+public sealed record StandingTransaction(long Id, string Type, string PartKey, int AdjustedDocumentId,
+    DateOnly EventDate, DateOnly PostingDate, bool InAuditorPeriod, IReadOnlyList<EntryDraft> Entries);
+public sealed record PostingRows<T>(IReadOnlyList<T> Documents, IDataBatch Batch,
+    SqlIdentifier NewEntries); // the table that WritePosting returns, spec 0047 §6.5
+```
+
+A step overrides the methods that it needs, and always `WorkOutAsync`:
+
+| Method | When it runs | What it is for |
+|---|---|---|
+| `PrepareAsync` | at Post and Cancel, in the round of `Load`, once for all documents | to write into other stacks, such as the card of a new invoice |
+| `Load` | before the documents are worked out, once for all of them | to ask for balances and rows |
+| `WorkOutAsync` | in memory, document by document | to add the transactions |
+| `JudgeAsync` | after the checks, at Save, Post and Cancel, document by document | to look at what will be taken back and added, and refuse, warn or ask (§8.2) |
+| `AddRows` | in the batch of a Post or Cancel, also when no entry is written (§5.2) | to fill a table of its own |
+
+**Writing a step**
+
+- **A constructor without parameters.** The public members of a step and its `Define` are read once from an instance,
+  when the composition is built. They use no service.
+- **`Answers`** names the members of the document that the step fills: by the answer to a question, in `PrepareAsync`,
+  or with proposed lines in `WorkOutAsync`. They join those of the type's actions (spec 0037 §I.2).
+- **`WorkOutAsync` reads** the document, what `Load` asked for, and the services of its context, which answer from
+  memory. A request to the loader throws `InvalidOperationException`.
+- **`WorkOutAsync` changes the document** only while `MayPropose` is true, and only in collections that the `Answers` of
+  the step name, such as proposed wallet lines.
+- **`context.New` never waits.** The posting service awaits `ITransactionBuilders.LoadAsync()` (spec 0048 §10) once,
+  before the first rule. `New` takes the shape of that name as startup completed it (spec 0048 §4.4).
+- **A document whose steps add nothing** is posted without entries.
+- **A part key** keeps one meaning for good (spec 0038 §7.1), also between two rules of one type.
+
+**`PrepareAsync`** runs before the day of a document is chosen (§4.3).
+
+- **To open a card there,** a step implements `IEnlists<InvoiceCard>` and enlists the write through `load.Host` (spec
+  0015 §13.3).
+- **These rows are written** after the document and before its entries. The checks take the facts of a new card, such
+  as its kind and currency, from its row.
+- **At Post it may also change** a property of the document that the step names in `Answers`. The action stores the
+  change together with the answers.
+
+**Which rule holds.** A module and a distribution may both have rules for one type, each from a date on. The document
+date picks one:
+
+1. The last feature, in feature order, that has a rule in force on the document date decides.
+2. Of its rules, the one with the latest `InForceFrom` on or before that date holds.
+
+So a distribution's rule stays in force when a module brings a newer one. Extensions run after the rule, in feature
+order.
+
+**Example —** a module has one rule for all dates, and brings a second one from 1 January 2028. Acme has a rule from 1
+July 2027. A document of June 2027 takes the module's first rule. Every document from 1 July 2027 on takes Acme's,
+also in 2028.
+
+**Under `UseEntity`** (spec 0015 §2.1) a distribution replaces a module's entity by a class derived from it, the
+*leaf*. The steps of the leaf and of the bases that it replaced all count. Each of them receives the leaf's rows as the
+type that it was written for.
+
+**What a rule can count on**
+
+- **Complete data.** A rule runs only when no data is refused and the needed fields (spec 0041 §7) are filled. Two kinds
+  of needed fields may still be empty: a text, and a field that feeds no entry (§4.1).
+- **No gaps in collections.** They are never null, and a line without any value is left out.
+- **Line numbers.** Each line has its `LineNumber`, also in the first Save.
+- **The document's own number** is not known in the first Save. `Code` is empty, and the mark `IsOwnPaper` stands for
+  the number (spec 0047 §3.3).
+- **Balances** leave out the document's own entries. At Post and Cancel, and in the run of a correction (§9), they also
+  hold what the documents before it in the call add and take back. Everywhere else, as in `work-out` and in the night
+  job, each document stands alone.
+
+### 3.3 Helpers
+
+A rule names roles, amounts and lines. These helpers fill in the rest:
+
+- **The builder** (spec 0048 §10) adds GL accounts, rates, book values, rounding, exchange lines and tax facts.
+- **`e.From(line)`,** an extension of `EntryDraft`, fills empty columns of the entry from properties of the line with
+  the same name. It copies only these: `CenterId`, `MovementTypeId`, `ItemId`, `InvoiceCardId`, `PurchaseCardId`,
+  `SalesCardId`, `EmployeeId`, `ServiceFrom`, `ServiceTo`, `LineNumber`.
+  - **On an entry of the balance sheet** the rule empties the center again: `e => { e.From(line); e.CenterId = null; }`.
+    Tellma then fills in the top center. It never replaces a given center (spec 0046 §9.3), and the ledger refuses any
+    other than the top center there (`Ledger.CenterNotAllowed`).
+  - **Any other detail of the line** that this GL account forbids is emptied in the same way. The ledger refuses an
+    entry that still has it (`Ledger.DetailForbidden`).
+  - **On an entry of income or expense** the center stays. Its purpose names the sections `Income` or `Expense` (spec
+    0046 §7.2), as Acme's purpose for van hire does, so no setting can lead it to the balance sheet.
+- **`await context.Units.ConvertAsync(asks)`** (spec 0045 §4.3) converts the quantities of all lines in one call. When
+  an answer has a `Code`, the rule passes it to `context.Refuse(line, l => l.UnitId, …)`.
+
+**Example —** a rule warns when the bank account does not hold enough. It asks for the balance in `Load` and uses it
+in `WorkOutAsync`:
+
+```csharp
+private static BalanceQuery InBank(VanHire doc) => new()
+    { Scopes = [new(CardId: doc.BankAccountId, CurrencyId: doc.CurrencyId)], By = BalanceDetails.Card };
+// in Load
+foreach (VanHire doc in documents) load.Ask(doc, InBank(doc));
+// in WorkOutAsync; the key is registered with .Confirmation("Acme.VanHires.BankTooLow")
+if (context.Balances(InBank(doc)).Sum(r => r.Amount ?? 0) < doc.Total)
+    context.Warn("Acme.VanHires.BankTooLow", new { total = doc.Total });
+```
+
+The warning reads "The bank account does not hold 1,050.00." It gives only the total of the document, because a
+message names a balance only to a user who may read its entries.
+
+### 3.4 The service
+
+A document type uses `PostingDocumentService<T>` as it is, or derives from it. A type whose Post or Cancel takes
+arguments of its own derives from the abstract class with `TPost` and `TCancel` instead.
+
+```csharp
+public abstract class PostingDocumentService<T, TPost, TCancel>(…)
+    : DocumentService<T, TPost, TCancel>(…) where T : PostingDocumentEntity, new() …
+{
+    [TakesLock("gl.posting"), EntityAction("post", …, Answers = ["PostingDate"])]
+    public override Task PostAsync(ActionContext<T, int> context, TPost arguments);
+    // open, discard and cancel are overridden with PreCheck = false, PostCheck = true
+    protected override DocumentLimit? LimitOnRecord(T document); // §8.1
+    [EntityAction("work-out", Action = "Save", LoadChildren = true, MaxIds = 100, Attempts = 3)] // §4.1, §5.3
+    public Task WorkOutAsync(ActionContext<T, int> context);
+    [EntityAction("entries", Action = "Read", SingleTarget = true, Mutation = false, Idempotent = true)] // §7
+    public Task<DocumentEntries> EntriesAsync(ActionContext<T, int> context, EntriesArguments arguments);
+}
+public class PostingDocumentService<T>(…) : PostingDocumentService<T, PostArguments, CancelArguments>(…);
+
+public interface IPostingTypes { IReadOnlyList<PostingType> All { get; } } // singleton
+public sealed record PostingType(string Name, Type Entity, IReadOnlyList<PostingStepInfo> Steps);
+public sealed record PostingStepInfo(Type Step, DateOnly? InForceFrom, // null for an extension
+    IReadOnlyList<TransactionShape> Shapes);
+```
+
+**Registration.** `PostingDocument<T, TRule>()` includes `Document<T>()`. It registers the rules of this spec as
+platform components (spec 0015 §3.2), outside the service, so no override of a service can lose one of them.
+`PostingDocument(Type document, Type rule, Type? service = null)` serves registrations that are built on it, such as
+`Journal<…>()` (spec 0050).
+
+**Two of these components do the work:**
+
+- **A validator** works the entries out, in the rounds of the checks. It runs after all other validators of the type,
+  so it sees what they fill in, such as a locked detail of a journal line.
+- **A persist effect** writes the entries.
+
+What they do depends on the action:
+
+| Action | Runs | Writes |
+|---|---|---|
+| Save, `work-out` | rule and extensions | `WriteDrafts` and what was shown (§4.4), without the lock `gl.posting` |
+| `post` | rule and extensions | `WritePosting`, `IRateReader.Guard`, `AddRows` |
+| `cancel` of a posted or open document | extensions | `WritePosting`, `AddRows` |
+| `discard`, `cancel` of a draft, `cancel-draft` | nothing | `WriteDrafts` with an empty plan, without the lock `gl.posting` |
+
+- **Hooks of the type** (`OnPostAsync`, spec 0041 §5.3) run beside the steps, in no fixed order. So whatever a step
+  relies on is done in `PrepareAsync`, not in a hook.
+- **`IPostingTypes`** lists the document types that post. The closing of a month (spec 0043 §7.3) and `IShapeRegister`
+  (spec 0048 §4.4) read it.
+
+### 3.5 Which date decides what
+
+A document may be dated in March, be posted in May and count in April. Each of these days decides something else:
+
+| What | Decided by |
+|---|---|
+| Rule, shapes, needed fields, checks, rows of purposes | the document date |
+| The day's rate | the document date, or a line's own date where the rule asks for it (spec 0043 §6.1) |
+| The rate of a tax | the supply date |
+| What a GL account requires, and whether it takes entries | the moment of posting, whatever the dates |
+| The month in which entries count | the posting date |
+| A reversal | none of these: it mirrors what was posted, in an open month |
+
+**Example —** an invoice of 28 March is posted on 14 May. March is closed, and 1 April is chosen as its day in the
+books. The rule and the rate are those of 28 March. The GL accounts require what they require on 14 May. The entries
+count in April.
+
+## 4. Save and Post
+
+A Save works the entries out and shows them. A Post works them out once more and writes them to the books. It asks first
+when they have changed since they were shown (§4.4), and when it would add entries to a closed month (§4.3).
+
+### 4.1 Draft entries
+
+Every Save works the entries out and replaces the draft entries. An open document has draft entries only when something
+that feeds the entries has changed (§5.2). Draft entries only inform; nothing relies on them.
+
+**While something is empty,** the entries are worked out all the same, or not at all. That depends on what is empty:
+
+| What is empty | Draft entries | The missing list holds |
+|---|---|---|
+| A needed text, such as the number of the paper | worked out | the text, beside all the rest |
+| A needed field that feeds no entry (§5.2), such as the category of a journal | worked out | the field, beside all the rest |
+| Any other needed field, such as the supplier or an amount | none | only the empty fields, and the findings of the document's own checks |
+| The GL account, the center or the rate of an entry | worked out, and stored with that gap | the line of the entry, beside all the rest |
+
+**All the rest** is what Post would refuse or ask. It is listed whenever the entries are worked out:
+
+- the findings of the steps, and of the checks of specs 0047 §7 and 0048 §4;
+- a missing or an old rate;
+- the day in the books (§4.3).
+
+**Example —** a purchase invoice has its supplier, items and amounts. The number of the paper is empty, and two of its
+lines find no GL account. The draft entries are there, two of them without a GL account. The missing list names the
+number and both lines at once.
+
+**Special cases**
+
+- **The user's limit on days** (§10) is never on the list. It depends on who posts, and that is often not who saves. So
+  neither a Save nor the action `missing` answers `Gl.PostingDate.TooFarBack`. The limit is judged when somebody posts.
+- **An empty text is listed once.** While a needed text that feeds the entries is empty, `Ledger.TaxFactIncomplete` is
+  left out for the party name and the paper number.
+- **In a closed month** the draft entries take the first proposed day (`PostingDateChoice.PostingDate`), whoever
+  saves.
+- **A rule that throws** does not stop a Save. The draft entries are cleared, and the missing list has
+  `Gl.Posting.RuleFailed`: "The entries could not be worked out. Send this reference to support: 7F3A91C2." At Post it
+  is a 500.
+
+**Worked out again without a Save.** A rate or a purpose may be entered after the Save. The draft entries take it up
+in two ways:
+
+- **By a button.** The action `work-out` takes up to 100 drafts and open documents, on the tab Entries and in the
+  list. A document in any other state is refused with `Document.NotEditable`.
+- **By a job every night.** `gl.draft-entries` (built-in schedule 101, `0 2 * * *`, in the company's time) takes all
+  drafts and open documents, 100 at a time.
+
+Both write only where entries changed, and change no version and no history, except as §5.3 says. Somebody may save a
+document while they work. So they first lock the documents' rows, by id, and compare `ModifiedAt` and state. A
+difference is *moved* for the button (spec 0037 §F.2), and the job skips that document.
+
+### 4.2 Post, step by step
+
+While one posting holds the lock `gl.posting`, all others of the company wait. So the server works everything out before
+it takes the lock, and only compares and writes under it:
+
+```mermaid
+sequenceDiagram
+    participant P as Page
+    participant S as Server
+    participant D as Database
+    P->>S: post
+    loop until nothing moved, at most 3 attempts
+        S->>D: read documents, what stands, balances
+        S->>S: day, rule, extensions, checks
+        break something is refused or asked
+            S-->>P: 422 or 409, nothing written
+        end
+        S->>D: one batch: lock, compare, write, commit
+        D-->>S: committed, or moved
+    end
+    S-->>P: posted, or 503 when the third attempt moved too
+```
+
+1. **Round 1** loads the documents, their last posted versions, their standing entries, and what was shown (§4.4). One
+   statement in it, at Save too, brings the facts of all cards and items that a `[References]` column or a standing
+   entry names.
+2. **Round 2** runs only when a step, a check or a limit on days (§10) asks for something. When a Save comes in the
+   same request, `Load` joins round 1.
+3. **Each document in turn,** in the order given below, after one call of `LoadAsync` (§3.2):
+   - its day in the books is chosen (§4.3);
+   - the rule runs, then each extension, and `ITransactionBuilders.CompleteAsync` finishes the parts of each;
+   - `ILedgerSession.Plan` hands the result to the ledger.
+4. **The checks.** `ILedgerSession.CheckAsync` compares with the books and checks the entries.
+   `ITransactionRules.CheckAsync` checks the shapes. Then `JudgeAsync` of each step runs.
+5. **The answer.** Every refusal comes in one 422. Without a refusal, one 409 has every question, which asks for a
+   value, and every warning, which asks for a yes (spec 0037 Part I).
+6. **One batch** for all documents (spec 0041 §5.6) does the writing:
+   - it takes the lock, and compares versions and all that was relied on (spec 0047 §6.4);
+   - it stores the documents, writes the entries and deletes the draft entries;
+   - it judges the right (§10) and commits.
+7. **When a figure moved** in the meantime, the server starts again at step 1 (spec 0037 §F.2). After 3 attempts in
+   all, the answer is `Core.FiguresMoved`.
+
+**The order of several documents** never follows the request, because a list may send the latest document first.
+
+- **Post** takes them by document date, then by number. Each counts those before it (spec 0047 §6.5), and their
+  entries are written in this order.
+- **Cancel** takes them the other way round. So a document that used money is taken back before the one that brought it.
+- **The path of an error** still has the place in the request, such as `ids[2]`.
+
+**Example —** a voucher of 3 March puts 500.00 into a wallet, and one of 5 March takes it out. Farah can post both in
+one step, and later cancel both in one step, however the list shows them.
+
+**Cards, items and balances that only a step knows of**
+
+- **Cards and items:** the step announces them with `load.Facts`, so that their facts come in time.
+- **What step 3 still misses,** also a balance that no `Load` asked for, is loaded for all documents in one more
+  round. Step 3 then runs once more, on the documents as they were.
+
+**Transactions that are not finished, or made by hand**
+
+- **A transaction that a step adds with `context.Add`** is treated as a `BuiltTransaction.ByHand` (spec 0048 §10).
+- **An unfinished transaction,** such as one without a rate, shows its own problem. `Ledger.GLAccountMissing` and
+  `Ledger.NotBalanced` are left out, because they would only repeat it.
+
+**Where a `LedgerProblem` shows**
+
+| The problem has | It shows |
+|---|---|
+| a `LineNumber`, and a `Field` with the name of a property of that line | at that property of the line |
+| a `LineNumber`, and no such property | on the whole line |
+| no `LineNumber`, and a `Field` with the name of a property of the header | at that property of the header |
+| neither, as on an entry that Tellma adds for rounding or an exchange (spec 0048 §3.3) | at the top |
+
+**Example —** a payment settles two invoices, each with an exchange loss, and no center is found for the loss. The
+problem stands once, at the top. No line of the payment is marked, because none of them can mend it.
+
+### 4.3 The day in the books, and the closed month
+
+The entries of a document count on its document date, or on a later day that the user typed. When the month of that day
+is closed, nothing can be added to it, and Post asks for another day.
+
+`IPeriodReader.ChooseAsync(DocumentDate, PostingDate, InAuditorPeriod)` (spec 0043 §8) judges the day of each document
+whose entries are worked out. An open document without a change that feeds them is not judged (§5.2). There are three
+answers:
+
+- **Accepted:** the entries take that day.
+- **Refused:** Post is refused with the code of the answer, also when no entry would change. The refusal stands on
+  `PostingDate` when the document has one, else on `DocumentDate`.
+- **Closed:** the question `Ledger.PeriodClosed` asks for another day.
+
+```mermaid
+flowchart TD
+    A{"What does<br/>ChooseAsync answer?"} -->|"accepted"| B["The entries<br/>take that day"]
+    A -->|"refused"| C["Refusal with<br/>its code"]
+    A -->|"closed"| D{"Would a part be added<br/>on the proposed day?"}
+    D -->|"no"| E["No question"]
+    D -->|"yes"| F["Question<br/>Ledger.PeriodClosed"]
+    F -->|"the answer becomes<br/>PostingDate"| A
+```
+
+**The question**
+
+- **The days it offers** are those of `PostingDate` and `LaterDays` in the answer that the user's right admits (spec
+  0043 §8.4): the first day of each later open month, and today.
+- **The first of them is proposed,** and the entries are worked out for it.
+- **It is asked only when a part would be added on that day.** A document whose entries stay is posted without a
+  question, however old it is. When its posting date alone was changed, Post may refuse it (below).
+- **The answer** is `postingDate`, one per document (spec 0037 §I.2), and is stored with that document. The document
+  date never moves, so rule and rate stay the same.
+
+**The window**
+
+```text
+March 2026 is closed
+VH-0010 keeps its date, 30 March 2026. Choose the day on which its entries count.
+  (o) 1 April 2026, the first open day
+  ( ) 1 May 2026
+  ( ) Today, 14 May 2026
+  Or another open day [            ]
+                         [Back]  [Post]
+```
+
+- **A typed day** replaces the choice. The field takes the days from the document date to today. When the typed day
+  lies in a closed month, Post asks again.
+- **Several documents** stand in one list: number, date, and a select with the same days. The last entry of the select,
+  "Another open day…", shows the field for a typed day.
+
+The title depends on what is closed:
+
+| Case | Title |
+|---|---|
+| One closed month | "March 2026 is closed" |
+| Several documents of different closed months | "These months are closed" |
+| An auditor's period; the days offered lie outside it | "The auditor's period of 2026 is closed" |
+| A day before the books, where `period` is empty | "The books start on 1 January 2026" |
+
+The window may add two sentences, which ask nothing:
+
+- **The tick of a journal** puts its entries into the auditor's period (spec 0050 §5.4). When the closed period is an
+  auditor's, "The tick of the auditor's period comes off." stands below the days, and among several documents below
+  that journal. The Arabic: «ستُزال علامة فترة المدقق.»
+- **Another fiscal year.** While the chosen day lies in another fiscal year than the document date, a sentence below
+  that day says so: "This invoice is of 2026. Its entries will count in 2027." The Arabic says "document" for every
+  type: «هذا المستند من سنة 2026، وستُحتسب قيوده في سنة 2027.»
+
+The years in these texts follow from `firstMonth` of `TmGlBooks` (spec 0043 §3), and may read 2026-27.
+
+**A posting date that is changed alone** cannot move entries out of a closed period (spec 0047 §6.2). The document would
+name a day on which it has no entries. So Post refuses with `Gl.Posting.PeriodIsClosed` at `PostingDate` when all of
+this holds:
+
+- the day that the document names, its posting date or else its document date, is not that of the last posted version;
+- nothing else about its entries changes: no part is new, dropped or gets other content;
+- a part that has no day of its own stands in a closed period.
+
+The text says: "The entries stand in April 2026, which is closed. Leave the posting date as it was, or open that
+period." The Arabic: «قيود المستند في أبريل 2026، وهذه الفترة مقفلة. أبقِ تاريخ الترحيل كما كان، أو افتح الفترة.»
+
+**Example —** an invoice of 28 March counts on 1 April. Since then April was closed, and March was opened again. Farah
+empties the posting date and presses Post. She is refused until April is open too. When she also lowers the amount, the
+new entries count on 28 March, and the old ones are taken back on 1 May, the first open day after April.
+
+**Days that nobody chooses.** Two more days may lie in a closed month:
+
+- that of a part with a day of its own (`PartHead.PostingDate`);
+- that of entries which are taken back and which nothing replaces.
+
+Such entries go to the first later open day, but never before the posting date of the document. Where the user's limit
+on days applies to them (§10), it is the first such day that the limit admits. For entries taken back, the ledger gets
+the earliest such day of the document as `DocumentTarget.ReversalFrom` (spec 0047 §8.1).
+
+Two warnings tell of these days, so the button reads "Post anyway" or "Cancel anyway" (spec 0042 §5.3):
+
+- **`Gl.Posting.PartsMoved`:** "These parts fall in a closed month. They count on the first open day, and never before
+  the date of the document." The Arabic: «تقع هذه الأجزاء في شهر مقفل، فتُحتسب في أول يوم مفتوح، على ألا يسبق تاريخ
+  المستند.» A table has the columns Part, Its day and Counts on.
+- **`Gl.Posting.ReversedLater`** is one sentence for all entries that are taken back on another day than their own. The
+  last example below shows it.
+- **Neither warning comes** for entries that go to the day just chosen in the window.
+
+**Example, a part with its own day —** March is closed and April is open. A supplier's invoice of 2 May corrects a
+receipt of 20 March (§6). The first open day after 20 March is 1 April, but the invoice itself counts on 2 May. So the
+correction counts on 2 May too.
+
+**Example, entries taken back —** March is closed, and `INV-0023` of 10 March gets the document date 10 April. The
+warning says: "March 2026 is closed and keeps the old entries. They are taken back on 10 April 2026." The new entries
+stand on that day too.
+
+### 4.4 What else is asked before Post
+
+A document may be posted days after it was saved. Post warns when its entries have changed since, or when something else
+about them is unusual:
+
+- **`Gl.Posting.EntriesDiffer`** warns when a document is posted as it was last saved, and its entries are not those
+  that were shown. The cause may be a rate, a purpose or another setting, or what another document has posted.
+- **`Gl.Rates.Stale`** warns of an old rate among those that the builders used.
+- **`Ledger.CurrencyChanged`** warns of a journal that changes one currency into another (spec 0048 §6.3).
+- **What steps and checks** warn of or ask comes after these.
+
+**The window of `EntriesDiffer`** says: "The entries are not the ones shown on 22 December 2026, 16:05."
+
+- **A table** has each GL account whose amount changes, with the columns Shown and Now. It holds 20 at most, the largest
+  change first, then by code. When there are others, it ends with "and 5 more" («و5 غيرها»).
+- **Without such a GL account** a sentence takes the place of the table: "No amount has changed, only other details of
+  the entries, such as the function of an expense." The Arabic: «لم يتغيّر أي مبلغ، بل تفاصيل أخرى في القيود، مثل
+  وظيفة المصروف.»
+- **A yes covers all entries** that were worked out for the window, also those that it does not show. So the arguments
+  of the warning hold the fingerprint of these entries (below), in hexadecimal.
+- **The warning comes again** when Post then finds another fingerprint (spec 0037 §I.1). Another answer in the same
+  window may cause that too.
+- **It never comes** when a Save is part of the same request. Whoever wants to see the entries before they are posted
+  presses Save first.
+
+**Example, the table —** a purchase of EUR 1,000 without tax was saved at the rate 4.05. The rate was then replaced by
+4.15. For the GL account of the cost, Shown has 4,050.00 and Now has 4,150.00.
+
+**Example, what a yes covers —** the amounts of 25 GL accounts have changed. While Farah reads the window, the amount of
+one that is not among the 20 changes again. Her "Post anyway" writes nothing, and she is asked once more.
+
+**What was shown** is kept in `gl.ShownDraft` → `gl.ShownDrafts`, and is deleted with the draft entries. The night job
+never writes it. So the job may refresh the draft entries, and Post still tells the user what changed.
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `DocumentId` | `int` | no | → `core.Documents`; unique with `UserId` |
+| `UserId` | `int` | yes | who pressed Work out again; empty = the last Save, whoever saved |
+| `ShownAt` | `datetimeoffset(3)` | no | |
+| `Fingerprint` | `binary(32)` | yes | SHA-256; empty after a gap or a failed rule, and then Shown reads "not known" |
+| `Amounts` | `nvarchar(max)` | yes | JSON: the signed value per GL account |
+
+- **The fingerprint covers** GL account, side, currency, amounts and details. It does not cover:
+  - the day, and the service dates of income and expense, which may move with it (spec 0047 §7);
+  - the link to the rate;
+  - a card that only Post opens.
+- **Who writes a row.** A Save, and a `work-out` that changes the version (§5.3), replace all rows of the document by
+  one without a user. Any other `work-out` writes the row of its user.
+- **What Post compares with** is the row of its own user. Without one, it is the row that has no user.
+
+## 5. Open, change, post again
+
+### 5.1 What happens
+
+The draft entries of an open document are the difference between what the books hold and what they will hold.
+**Example —** an unpaid invoice of 1,050 is lowered to 840:
+
+| Step | What it does | Draft entries | In the books |
+|---|---|---|---:|
+| Open | Changes nothing in the books | none | 1,050 |
+| Save | Writes, as draft entries, what Post will take back and add | (1,050) and 840 | 1,050 |
+| Post | Adds the difference to the books, under the same number | none | 840 |
+| Discard changes, instead of Post | Deletes the draft entries | none | 1,050 |
+
+### 5.2 When the entries are worked out again
+
+Many changes, such as another file, do not concern the books. So an open document is compared with its last posted
+version (spec 0041 §5.4), and only a change that feeds the entries has them worked out again.
+
+**What feeds the entries**
+
+- **Every stored field does,** of the header, the lines and the rows inside lines. There are two exceptions: the rule
+  names the field with `Ignored`, or the field has `[FeedsNoEntry]`.
+- **`[FeedsNoEntry]`** is for a column that a distribution adds to a module's document. With it, the module's rule
+  stays in force.
+- **Never compared** are `Remark`, files, number, state, audit columns, and server-owned or derived columns.
+- **A component that fills in one of these columns for the entries,** such as a printed name, sets `WorkOutAgain` for
+  that Post.
+
+**What follows from the comparison** is the same at Save, at Post and in the job of §4.1:
+
+- **Nothing that feeds the entries differs:** steps and ledger checks do not run, whatever the GL accounts require by
+  then.
+  - A Save leaves no draft entries. A Post writes no entry, and neither asks for a day nor refuses one.
+  - Only `AddRows` still runs, with an empty table of new entries. A table of its own may hold a field that feeds no
+    entry, such as an expected day (spec 0053 §7.1).
+- **Something differs:** the whole document is worked out, with the present settings for its date. The ledger then
+  compares part by part (spec 0047 §6.2). A part that differs is reversed whole and posted anew.
+
+**Example —** March is closed, and the signed copy of an invoice of March turns up. Farah opens the invoice, adds the
+file and posts it again. No entry is written, and she is not asked for another day.
+
+### 5.3 Work out again
+
+Nothing posted follows a corrected rate or purpose by itself. To bring it into a posted document, the user opens the
+document, presses **Work out again** and posts.
+
+- **The mark.** `work-out` sets `WorkOutAgain` on the open document. This changes the version, and stands in the
+  history as "Worked out again". The answer has the new version, so a Post that follows meets no conflict.
+- **What the tab shows** is what Post will change: for the invoice of spec 0043 §5.3, AED (4,050.00) and 4,150.00.
+- **Post, Discard changes and Cancel** remove the mark.
+- **It counts as a change.** So under the limit `FilesOnly` (spec 0041 §8.1) `work-out` on an open document is refused
+  with the code of the limit. A Post is refused too while the mark stands.
+
+### 5.4 Example: an invoice of 1,050 corrected to 840
+
+`INV-0023` to Noor Stores is dated 10 March 2026: 1,000 plus 5% VAT. Noor Stores paid it in full on the same day, with
+`RV-0007`. Farah opens the invoice, lowers the price to 800 and posts it again.
+
+| Sequence | Transaction, all of 10 March | Trade receivables | Sales | VAT payable | Customer wallets |
+|---|---|---:|---:|---:|---:|
+| 5001 | `INV-0023`, part `main` | Dr 1,050 | Cr 1,000 | Cr 50 | |
+| 5040 | `RV-0007`, a receipt into the bank | Cr 1,050 | | | |
+| 5117 | reverses 5001 | Dr (1,050) | Cr (1,000) | Cr (50) | |
+| 5118 | replaces 5001 | Dr 840 | Cr 800 | Cr 40 | |
+| 5119 | `INV-0023`, part `wallet` | Cr (210) | | | Cr 210 |
+
+- **The part `main` differs.** So 5117 takes the old one back, and 5118 takes its place.
+- **The part `wallet` is new.** An extension of the settlement (spec 0052 §7.4) adds it: 210 was paid above what is
+  left of the invoice, and goes to the wallet of the customer.
+- **The receivable after it** is 1,050 − 1,050 − 1,050 + 840 + 210 = 0.
+- **When March is closed,** Farah is asked once. She answers 1 April, and all three new transactions stand there.
+
+### 5.5 Cancel
+
+Cancel ends a document and takes its entries back.
+
+- **Every part that the document generated is reversed.** The rule does not run, and unposted changes never reach the
+  books. Only an extension may add a part, such as the wallet that takes the money paid.
+- **The reversal has the date of what it reverses** while that month is open. Otherwise it takes the day of §4.3,
+  and the user confirms that first.
+- **Cancel of a draft** deletes its draft entries. The service takes `gl.posting` with `ICompanyLock.Take` only when
+  one of the documents was posted.
+
+**A loaded document** (`IsLoaded`) has entries that no rule made, so no rule can work them out again. Open and Cancel
+are disabled, and refused with `Gl.Posting.Loaded`: "Its entries came from an earlier system. Correct them with
+another document." §6 says how.
+
+## 6. Entries under another document
+
+Some documents correct the entries of others. A supplier's late invoice shows that a receipt was booked too high. The
+correcting entries belong to the receipt, the *adjusted* document. The late invoice causes them, so it is the
+*generating* one (spec 0047 §1).
+
+```mermaid
+flowchart LR
+    I["Late invoice"] -->|"generates"| T2["Own part"]
+    I -->|"generates"| T3["Correcting<br/>part"]
+    T3 -.->|"adjusts"| R["Receipt of<br/>20 March"]
+    R -->|"generates"| T1["Own part"]
+```
+
+- **The rule names the adjusted document** and the day of the part (spec 0053 §7.4). Here `day` is 20 March:
+  `new PartHead("division:20260320") { EventDate = day, PostingDate = day, AdjustedDocumentId = 1042 }`.
+- **The rule declares its type:** `Adjusts => [typeof(PurchaseReceipt)]`, or an interface for all types that implement
+  it. The types of all steps count together. The posting batch compares them with the type in `core.Documents`. A
+  document of any other type is a defect of the program (500).
+- **The adjusted document may be in any state,** also loaded or canceled. It gets no new version, history event or
+  state.
+- **The user needs no right to it.** Without one, no message shows its figures.
+- **Each document takes back only what it generated.** So Post again and Cancel of the receipt leave the correcting
+  part alone. Only the late invoice takes it back.
+
+## 7. The tab Entries
+
+Every posting document has the tab Entries (spec 0042 §7.2), which shows what the document does to the books. A page of
+its own may use `<tm-entries-panel type="acme.VanHire" [id]="id()" />`.
+
+| Section | Shows |
+|---|---|
+| What Post will add | "Worked out 14 March 2026, 09:02", **Work out again**, and the draft entries; what mirrors a standing transaction is "Taken back" |
+| In the books | The standing transactions by posting date, with title, day, person and time; "Program correction" for `SourceKind.Correction` |
+| Corrected | A transaction and its reversal in one line, which opens: "Corrected 14 March 2026 by Farah · 1,050.00", or "Canceled …" when nothing replaced it |
+| By other documents | Transactions that others generated under this one, each with a link to its document |
+
+**The posting date** (§3.1) is a field above these sections, with the hint "Empty: the document date." In view mode it
+shows only when it is filled. The panel leaves it out where the layout places the field in the header, as on a journal
+(spec 0050 §6.1), and on a page that is not a document's.
+
+**What a transaction shows**
+
+- **The columns** are GL account, Details (only those that are filled), Line (a link to it, spec 0042 §5.1), Currency
+  and Amount (when an entry is in another currency), Debit and Credit. A total stands under each transaction.
+- **A reversal** keeps its side, with figures in parentheses.
+- **The day** stands on top when a transaction counts on another day than its event date (spec 0047 §3.1): "Dated 28
+  March 2026, posted on 1 April 2026."
+- **A transaction that replaces another** says "Correction of 10 March 2026", which opens the pair.
+- **A corrected pair** also says "Program correction" when the reversal has `SourceKind.Correction`.
+- **An original and its reversal in two different months** are not folded. Both are "In the books", with the words of
+  spec 0051 §3.5.
+- **A card that only Post opens** (spec 0047 §3.3): an invoice card shows the code of the document, any other "New".
+- **An entry whose rate is missing** has no value yet (spec 0047 §3.3). It reads "No rate" in place of its debit or
+  credit, with the tooltip of spec 0050 §6.4, and counts as 0 in the totals.
+
+**The title of a transaction**
+
+- **Of a posted transaction,** the title is the label of its type.
+- **Of a draft,** which stores no type, it is the title of the standing transaction of the same part, else the text
+  `Part_<key up to a colon>`, else the name of the document type.
+- **A title of its own.** `contribution.TransactionTitle<T>("Category.Name")` names a path from `T` to a text. The
+  last feature that names one decides. The text is read when it is shown, and is the title of the part `main`,
+  standing or draft.
+- **Every journal type** uses this. Its title is the name of its category (spec 0050 §5.1).
+- **While that text is empty,** a standing `main` has the label of its type. A draft of it has the label of the first
+  shape of the rule in force: "Journal" for the journal voucher.
+- **`ITransactionTitles`** answers the titles for the tab, and for the list and the reports of spec 0051. It adds one
+  statement for a whole page to the batch that reads the transactions. Whoever may see a transaction sees its title.
+
+**Who sees what**
+
+- **Whoever may open the document** sees all that it generated, drafts included.
+- **The last section,** its count and totals too, follows the right to entries (spec 0047 §12). Under a limited right,
+  or none, it has the notice "This section covers only the entries you may see."
+
+**When there is nothing to show, or not all of it**
+
+| Case | The tab says |
+|---|---|
+| An empty needed field stops the work (§4.1) | "Fill what is missing to see the entries." |
+| The document has no entries | "This document makes no entries." |
+| A change feeds nothing | "Nothing changes in the books." |
+| The page has unsaved changes | "Save to see the entries of your changes." |
+| An error | "The entries could not be loaded", with Try again |
+
+**Below 768 px** an entry is a card: GL account and amount with "Dr" or "Cr", the details under them.
+
+**Reading the entries.** The tab calls the action `entries` when it is shown, and after a Save, an action or a
+refresh. It gets 1,000 entries, and the next with "Show more". Whoever may also open the journal (spec 0051 §3.2) has
+the link "Show in the journal".
+
+```csharp
+public sealed record EntriesArguments(int Skip = 0); // entries already shown, in the order of the sections
+public sealed record DocumentEntries(DateTimeOffset? WorkedOutAt, bool OthersAreLimited, // the notice
+    IReadOnlyList<EntriesSection> Sections); // Kind: ToPost, InBooks, Corrected, Others
+public sealed record EntriesSection(EntriesSectionKind Kind, int EntryCount, decimal Debit, decimal Credit,
+    IReadOnlyList<DocumentTransaction> Transactions);
+public sealed record DocumentTransaction(DocumentTransactionKind Kind, string Title, decimal Debit, decimal Credit,
+    IReadOnlyList<LedgerLine> Entries); // Posted, Reversal, Draft, DraftReversal; and the columns of spec 0047 §3.1
+
+public interface ITransactionTitles // scoped
+{
+    // documents: an id table of the batch (DeclareIdTable) that holds those which generated the transactions
+    BatchResult<TransactionTitles> Read(IDataBatch batch, SqlIdentifier documents);
+}
+public abstract class TransactionTitles
+{
+    public abstract string Of(int? documentId, string? type, string partKey); // no document: loaded; no type: a draft
+}
+```
+
+**What else belongs to the page**
+
+- **The details extra `draft-entries`** (spec 0015 §5.3) holds the drafts alone, in the same shape. A page may ask for
+  it with a Save. By this extra it also knows that the type posts (spec 0042 §7.2).
+- **The window of Cancel** gains the sentence "Its entries are reversed."
+- **`tmGlCenterFunction`** on `tm-document-lines` replaces an older function of the center when editing starts, and
+  marks the line as changed (spec 0045 §3.3).
+  - Its inputs `tmGlCenter` (`'Center'`) and `tmGlFunction` (`'MovementType'`) name the two properties.
+  - A value under another movement root than the center's function stays, because the center does not lock it (spec
+    0046 §3.2).
+
+## 8. Checks and extensions
+
+A module or a distribution can add rules of its own to a document type. A *check* looks at the document. An
+*extension* looks at its entries, and may add some.
+
+### 8.1 Checks registered by modules
+
+An `IDocumentCheck<T>` (spec 0041 §6.1) is registered for one type, or for all that fit. At Open and Cancel it judges
+the last posted version, and at Post what will be posted.
+
+**The files of a closed month** are evidence for figures that are final. A built-in check protects those of an open
+document while any transaction that it generated lies in a closed period:
+
+- **Files may be added,** but none of the last posting may be removed or get another caption.
+- **A transaction that was taken back since** counts too, because the closed month still holds it.
+- **The check sets** `Limit(KeepFiles, "Gl.Posting.FilesKept")`: "It has entries in a closed month. The files of the
+  posted version stay as they are."
+- **For the page,** `LimitOnRecord` answers the same (spec 0041 §5.3). `ContributeDetails` looks for such a transaction
+  in the round trip of the page.
+
+**Example —** a sales invoice of 14 April also reports a delivery of 31 March (spec 0053 §7.4). Once March is closed,
+its files stay, although April is open.
+
+### 8.2 Extensions
+
+An extension is a step like the rule (§3.2), but may serve many document types.
+
+```csharp
+public abstract class PostingExtension<T> : PostingStep<T> where T : PostingDocumentEntity;
+
+contribution.PostingExtension(typeof(SettlementLimits<>)); // every type that meets its constraint
+contribution.PostingExtension<VanHire, DeclaredTaxStop<VanHire>>(); // one type
+```
+
+- **It runs after the rule,** and sees in `WorkedOut` what the steps before it made.
+- **It runs at Cancel too.** There `WorkedOut` is empty, and what the extension adds is all that will stand.
+- **It has part keys of its own.** One that the document already has is a defect of the program (500).
+- **`JudgeAsync`** sees what will be reversed and added, and may refuse, warn or ask. A Save lists what it finds
+  (§4.1). It runs also when a check has found a problem, so an entry may lack its GL account.
+
+**Example, a stop on the entries —** `DeclaredTaxStop<T>` (spec 0055 §8) refuses to change the tax of a filed quarter.
+Its `JudgeAsync` compares the tax facts that `plan.Reverse` takes back with those of `plan.Add`. A change that only
+adds a wallet part passes.
+
+## 9. A one-time correction
+
+A new release changes nothing that is posted. When a release corrects a posting rule, the documents posted before it
+keep the old entries. So such a release brings a *correction*: it lists these documents, somebody reviews the list,
+and lets it run.
+
+```csharp
+public sealed class VanHireCostCorrection : CorrectionJob<VanHire> // implements ICorrectionJob
+{
+    public override string Key => "acme.van-hire-cost-2026"; // kept for good
+    public override string Filter => "DocumentDate >= '2026-07-01' and DocumentDate < '2027-01-01'";
+    // to leave out a document whose entries differ for another cause, override this and return false:
+    // protected virtual bool Includes(DocumentPlan plan) => true;
+}
+contribution.Correction<VanHireCostCorrection>();
+```
+
+- **`Filter`** says which documents are compared.
+- **`Includes`** may leave out documents whose entries differ for another cause.
+- **The title and the reason** of the correction are the resources `Correction_acme_van-hire-cost-2026` and
+  `…_Reason`.
+
+### 9.1 What is stored
+
+One table has a row for each correction, and the other a row for each document that a correction found.
+
+**`gl.Correction` → `gl.Corrections`** is a stack that is read only. The provisioning step `gl.corrections` (order
+180, after the chart) adds one row per declared key. Its `ContentKey` is a hash of the keys.
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `Key` | `varchar(64)` | no | `[NaturalKey, WriteOnce]` |
+| `State` | `varchar(8)` | no | `New`, `Listing`, `Listed`, `Running`, `Done` |
+| `ListedAt`, `RunAt` | `datetimeoffset(3)` | yes | when the latest list, and the latest run, was started |
+| `ListedById`, `RunById` | `int` | yes | → `core.Users` |
+| `JobId` | `int` | yes | the latest job |
+
+**`gl.CorrectionDocument` → `gl.CorrectionDocuments`** is a read-only stack too. Index: (`CorrectionId`, `Outcome`,
+`Moved`).
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `CorrectionId`, `DocumentId` | `int` | no | unique together; `[References(typeof(Document))]` |
+| `PostingDate` | `date` | yes | first day on which it would add entries |
+| `Moved` | `decimal(19,4)` | yes | half the sum of the absolute changes per GL account, in the functional currency |
+| `Fingerprint` | `binary(32)` | yes | SHA-256 over reversals, additions, days, warnings and answers |
+| `Outcome` | `varchar(9)` | no | `Listed`, `LeftOut`, `Corrected`, `Skipped` |
+| `Reason` | `varchar(64)` | yes | why it was left out or skipped: a code of §9.4, or that of a refusal |
+
+`PostingDate`, `Moved` and `Fingerprint` are empty only where the entries could not be worked out.
+
+**Example of `Moved` —** the entries of §5.4 change Sales by 200, VAT payable by 10 and Customer wallets by 210. Trade
+receivables end where they were. So `Moved` is (200 + 10 + 210) / 2 = 210.00.
+
+### 9.2 What it does
+
+Between the list and the run, a person leaves out what should stay as it is:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> New
+    New --> Listing: list
+    Listing --> Listed: finished
+    Listed --> Running: run
+    Running --> Done: finished
+    Listed --> Listing: list
+    Done --> Listing: list
+    Listing --> New: failed or canceled
+    Running --> Listed: failed or canceled
+```
+
+The rights are those of `gl.Correction` (§10). The codes begin with `Gl.Corrections` (§9.4).
+
+| Action | From → To | Right | What it does | Refusals |
+|---|---|---|---|---|
+| `list` | `New`, `Listed`, `Done` → `Listing` → `Listed` | `Run` | A job lists the documents of the filter whose entries would change | `.Busy` |
+| `preview` | `Listed`, `Running`, `Done` | `Read` | Answers for one row its present `Outcome` and `Reason`, its `DocumentEntries` (§7) and its findings (spec 0041 §6.2) | `.Busy`, `.NotListed`, `.WrongState` |
+| `leave-out`, `take-in` | `Listed` | `Run` | Moves up to 1,000 rows between `Listed` and `LeftOut` | `.Busy`, `.NotListed`, `.WrongState` |
+| `run` | `Listed` → `Running` → `Done` | `Run` | A job corrects the rows still `Listed` | `.Busy`, `.NotListed`, `.WrongState` |
+
+- **`.Busy`** is the refusal while the correction lists or runs. `preview` gets it only while the correction lists.
+- **`.NotListed`** is the refusal when there is a newer list than the one that the user saw. For that, every action but
+  `list` sends the `ListedAt` that the user saw.
+- **`.WrongState`** is the refusal when neither of these holds and the table does not allow the action in the present
+  state. So `run` gets it in `New`, and `leave-out` in `Done`.
+- **`preview` of a corrected row** is not refused, also when the run corrected it after the page was loaded. It works
+  nothing out: `Outcome` is `Corrected`, and there are no entries and no findings.
+
+**How the jobs work a document out**
+
+- **It is worked out as at Post,** with `IsCorrection` set. No `IDocumentCheck` runs.
+- **A question** takes its proposed answer.
+- **An open document** is judged by its last posted version. It is skipped, and a later `list` finds it again.
+- **The list and `preview` judge each document alone,** against the books as they stand.
+- **The run also counts the documents that it has corrected before.** So a document that depends on one of them may get
+  other entries than those listed. It is then skipped with `.Changed`.
+- **A new list** finds such a document with its new figures. It also finds one whose entries differ only since the run.
+
+**Example —** two invoices bill one purchase, and the second adjusts what the first left (spec 0053 §7.4). The run
+corrects the first one and skips the second. After "List again", the next run corrects the second one.
+
+**What the list holds**
+
+- **Not listed at all** are drafts, canceled and loaded documents.
+- **A new list keeps what a person left out or took in,** and the corrected rows. A row taken in keeps its reason, which
+  tells that it was taken in. Rows that a new list does not find are deleted when it ends.
+- **Such a decision is about the document,** so it stands also when the entries of the row have changed since, for
+  example by another rate. The row shows the new figures, and a run takes only the list that its user saw.
+
+A row that is left out or skipped has a reason:
+
+| Case | Outcome | Reason |
+|---|---|---|
+| Its rate was replaced since it was posted | `LeftOut`, at first | `.RateReplaced` |
+| Its purposes changed since it was posted | `LeftOut`, at first | `.PurposeChanged` |
+| A person left it out | `LeftOut` | `.ByHand` |
+| It is open for changes, or was opened since the list was made | `Skipped` | `.Open` |
+| A step or the ledger refuses it | `Skipped` | the code of the refusal |
+| A question has no proposed answer | `Skipped` | `.Asks` |
+| At the run its fingerprint differs from the list | `Skipped` | `.Changed` |
+
+**Filed tax.** `DeclaredTaxStop<T>` (§8.2) is a step that refuses. So a correction that changes tax skips each
+document whose tax a filed return counted, with `Trade.TaxDeclared`.
+
+**The run**
+
+- **It takes 100 documents at a time,** in the order of Post (§4.2). Each batch is one transaction under the lock, with
+  `SourceKind.Correction`, posted by whoever started the run. A document that is skipped does not stop the rest.
+- **When a batch would hold too many entries** (`Ledger.TooManyEntriesTogether`, spec 0047 §7), the document that does
+  not fit goes to the next batch. One that alone passes this limit gets a batch of its own.
+- **Closed months stay closed:** the entries go to the first day of the next open month.
+- **Only entries change.** A document keeps its version, its history and its paper. So an invoice that a tax platform
+  accepted can be corrected.
+- **A job that was interrupted,** by a restart of the server for example, goes on where it stood.
+- **After a job that failed or was canceled,** `Listing` counts as `New` and `Running` as `Listed`. What is corrected
+  stays so.
+
+**A key that the release does not declare** keeps its row. Its actions are refused with `.Retired`. The page has that
+text as a notice, and its buttons are off.
+
+The jobs `gl.correction-list` and `gl.correction-run` have `CommitsInSteps`, and report how many documents of all are
+done.
+
+### 9.3 The pages
+
+**The list "Corrections"** (`financials`, order 96) has the columns Correction, State, Listed on and Run on, and a
+filter on State. An empty list says "No corrections in this release."
+
+**The page of one correction** begins with a card, which shows:
+
+- Reason;
+- Listed and Run, each with time and person, and with the label Started while that job works;
+- how many documents are open for changes, which also stand under Passed over, and how many were loaded.
+
+What stands around the card depends on the state:
+
+| State | Buttons | Below the card |
+|---|---|---|
+| `New` | List the documents | "Not listed yet. Nothing changes until you let the correction run." |
+| `Listing` | Stop | a bar: "200 of 512 documents compared" |
+| `Running` | Stop | a bar: "100 of 151 documents corrected"; the tabs |
+| `Listed` | Correct 151 documents; List again | the tabs, or "No document needs this correction" without the first button |
+| `Done` | List again | the tabs |
+
+**The rows**
+
+- **Tabs,** each with its number: To be corrected, until it is done; Corrected, once it ran; Left out; Passed over,
+  for `Skipped`.
+- **Columns:** Number, Document date, Posting date, then Reason on the last two tabs, and Moved on all but the last. A
+  `Moved` of 0 reads "No amount": only details or quantities change.
+- **Order:** the largest amount first, then the latest date. The last row has the sum.
+- **Below 992 px** a reason stands under its row.
+- **On a phone** a row shows Number and Moved, or on the tab Passed over Number and Document date. It unfolds to the
+  rest.
+
+**The window of one document**
+
+- **The number of a row** opens the `preview` in a window: reason, dates, `Moved`, warnings, and the entries under
+  "What the correction will add", or what stops the document. The menu of every row does the same.
+- **Previous and Next** go through the page.
+- **A corrected row** leads to its document instead. For one that was corrected since the page was loaded, `preview`
+  answers `Corrected`, and the page then opens the document.
+
+**The buttons**
+
+- **Leave out and Take in** show in the state `Listed` only. They stand in that window, in the menu of the row, and
+  above the table for the ticked rows, with their number and sum.
+- **Correct** asks first: "Correct 151 documents? Their entries are taken back and posted again. 7,287.70 moves to
+  other GL accounts." Below it stand:
+  - "92 documents from closed months: the new entries count on 1 October 2026.", or "on later days" when they differ;
+  - "The documents and their papers stay as they are.";
+  - "This can't be undone."
+- **Stop** cancels the job, and shows to whoever may do that (spec 0020 §11.2). In a run it asks: "Stop the
+  correction? What is corrected stays corrected. You can correct the rest later."
+
+**While a job works, and after it stopped**
+
+- **Under the bar** stands "You can leave this page. The bell shows how far it is."
+- **After a listing that did not end,** a notice says "The listing stopped at 10:14 before it was complete. List the
+  documents again."
+- **After a run that did not end,** it says "The run stopped at 10:22. 100 documents are corrected and stay so.
+  Correct the others to finish."
+- **After a failure** the notice adds the reference for support.
+
+### 9.4 Texts
+
+All codes begin with `Gl.Corrections`. The first four refuse an action, and the first sentence of each is the title
+of its window. The others are the reasons that a row can have.
+
+| Code | English | Arabic |
+|---|---|---|
+| `.Busy` | It is already running. Sara Ahmed started it at 10:20. Wait until it is done. | التصحيح قيد التشغيل بالفعل. بدأ بواسطة سارة أحمد الساعة 10:20. انتظر حتى ينتهي. |
+| `.NotListed` | There is a newer list. Sara Ahmed listed the documents again at 10:20. Look at the new list first. | توجد قائمة أحدث. أُعيد حصر المستندات بواسطة سارة أحمد الساعة 10:20. راجع القائمة الجديدة أولًا. |
+| `.Retired` | This correction is no longer offered. It is not part of this release. What it corrected stays corrected. | لم يعد هذا التصحيح متاحًا. فهو ليس جزءًا من هذا الإصدار. ويبقى ما صُحّح كما هو. |
+| `.WrongState` | The correction is in another state now. Reload the page. | تغيّرت حالة التصحيح. أعد تحميل الصفحة. |
+| `.Open` | It is open for changes. | المستند مفتوح للتعديل. |
+| `.RateReplaced` | Its exchange rate was replaced after it was posted. | استُبدل سعر صرفه بعد ترحيله. |
+| `.PurposeChanged` | The setting that chooses its GL accounts changed after it was posted. | تغيّر بعد ترحيله الإعداد الذي يحدد حسابات الأستاذ لقيوده. |
+| `.ByHand` | Left out by hand. | استُبعد يدويًا. |
+| `.Asks` | Post asks something that only a person can answer. | يطرح الترحيل سؤالًا لا يجيب عنه إلا شخص. |
+| `.Changed` | Its entries changed after the list was made, perhaps because another document was corrected first. Choose List again. | تغيّرت قيوده بعد إعداد القائمة، ربما لأن مستندًا آخر صُحّح قبله. اختر «إعادة الحصر». |
+| any other | Post refuses it. Choose its number to see why. | يرفضه الترحيل. اختر رقمه لمعرفة السبب. |
+
+## 10. Rights and assistants
+
+The rights of a document type also cover its entries: posting needs no right to entries.
+
+**On a document type**
+
+- **`Read`, `Save` and `Post`** are those of spec 0041 §9.
+- **How far back a role may post** is judged on `post`, `open`, `discard` and `cancel`. What counts is the earliest
+  day on which the action adds entries (spec 0043 §8.4). A day before the limit is refused with
+  `Gl.PostingDate.TooFarBack`.
+- **Parts that follow an earlier event** are not judged, nor is what takes them back. A step names their keys in
+  `Follows`. A closed month moves such a part too.
+
+**Example —** a step has `Follows => ["division"]`. A clerk who may post in this month only still enters the late
+invoice of §6. Its correction stands on the day of the receipt, and is not judged.
+
+**On `gl.Correction`**
+
+- **`Read` and `Run`** are its rights. A row shows only to whoever may open its document. A notice counts the others:
+  "This list covers only the documents that you may open. 7 more are not shown."
+- **`Run` needs `Read`** on the type without a filter. Without it the buttons of §9.3 are off, with the reason:
+  "Whoever runs it must be allowed to see all van hires. Ask your administrator."
+
+**An assistant** has the tools of spec 0041 §10, and also `entries`, `work-out` and `preview` (§9.2), which only reads.
+The transitions and the other actions of §9 are hidden from it. It reads draft entries with `entries`, because its Save
+answers no extras (spec 0016 §11.5).
+
+## 11. Errors
+
+| Code | HTTP | When | Arguments |
+|---|---|---|---|
+| `Ledger.PeriodClosed` | 409 | the question of §4.3 | `document`, `documentDate`, `period`, `booksStart`, `days` |
+| `Gl.Posting.PartsMoved` | 409 | a warning of §4.3 | `document`; per part: `label`, `from`, `to` |
+| `Gl.Posting.ReversedLater` | 409 | a warning of §4.3 | `document`, `period`, `date` |
+| `Gl.Posting.EntriesDiffer` | 409 | the warning of §4.4 | `document`, `shownAt`, `fingerprint`; per GL account with another amount, 20 at most: `glAccount`, `before`, `after`; the number of the others: `more` |
+| `Gl.Posting.PeriodIsClosed` | 422 | §4.3: only the posting date changed, and the entries stand in a closed period | `document`, `period` |
+| `Gl.Posting.Loaded` | 422 | Open or Cancel of a loaded document | `document` |
+| `Gl.Posting.FilesKept` | 422 | the reason of the limit of §8.1 | – |
+| `Gl.Posting.RuleFailed` | – | in the missing list of a Save only | `traceId` |
+| `Gl.Corrections.Busy`, `.NotListed` | 422 | an action of §9.2 | `correction`, `by`, `at` |
+| `Gl.Corrections.Retired`, `.WrongState` | 422 | an action of §9.2 | `correction` |
+
+Also raised here: `Gl.Rates.*` and `Gl.PostingDate.*` (spec 0043 §10), `Core.Busy` and `Core.FiguresMoved` (spec 0037
+§E.4), and the codes of specs 0047 §7 and 0048 §4.
+
+## 12. Startup, telemetry, performance
+
+**What is registered**
+
+- **`GlFeature`:** the 409 codes of §11, the three jobs, the schedule, and the stacks of §9 with their step and
+  rights.
+- **`tmGlFeature()`:** the panel of §7, the pages of §9.3, and with `tmQuestions` (spec 0037 §I.3) the windows of
+  `Ledger.PeriodClosed`, `PartsMoved` and `EntriesDiffer`.
+
+**The startup check `gl.posting-documents`** refuses a wrong declaration and names the class:
+
+- **Document types:** a mapped `PostingDocumentEntity` without `PostingDocument<…>()`; a service that is not derived
+  from that of §3.4.
+- **Rules:** two rules of one feature with the same first day; a type without a rule for every date.
+- **Steps:**
+  - a constructor with parameters;
+  - an `Answers` that is no settable property, or an `Ignored` that is no stored field;
+  - an `Adjusts` that fits no document type.
+- **Titles:** a `TransactionTitle` whose path leads to no text.
+- **Corrections:** two with one key, a `Filter` that does not compile, or a missing text.
+
+**Telemetry** uses the meter `Tellma.Module.Gl`.
+
+- **Histogram** `tellma.gl.posting.work` in ms, by `document.type` and `stage` (`save`, `post`, `cancel`, `job`).
+- **Logs,** without amounts and names: `PostingRuleSlow` (over 500 ms), `PostingRuleFailed`, `CorrectionRun`.
+
+**Performance** at the 95th percentile, with 10 million entries and warm caches:
+
+| Operation | Round trips | Target |
+|---|---|---|
+| What the draft entries add to a Save of 50 lines | none | 20 ms |
+| Post or Post again, up to 10 entries | 2, and 1 for each round of questions (§4.2) | 150 ms; lock held 15 ms |
+| Post of 100 documents, 1,000 entries | the same | 3 s; lock held 300 ms |
+| `entries`, 50 entries | 1 | 50 ms |
+| `preview` | 2 | 150 ms |
+| `gl.draft-entries` and the jobs of §9, 100 documents | 3 | 6 s |
+
+## 13. Testing
+
+**Conformance.** `PostingDocumentConformanceTests<T>` extends `DocumentConformanceTests<T>` (spec 0041 §12.4). A test
+class for a type gives what that section names:
+
+- its harness, which is the fixture of spec 0038 §8;
+- `NewCompleteDocument(ordinal)`, a document that Post accepts without a question;
+- what these documents stand on, saved and posted beforehand, such as the invoice that a credit memo names.
+
+The base class then asserts:
+
+- **A batch equals one by one:** 20 documents are posted together, in the round trips of one, and canceled. Then 20
+  new ones with the same ordinals are posted singly, in the same company. Both times the entries are the same, apart
+  from the ids and numbers of the documents and of the cards that they open.
+- **Draft equals posted:** the draft entries of a Save equal those of the Post that follows, apart from the id of a
+  card that Post opens. None is left after Post, Discard changes, `cancel` and `cancel-draft`.
+- **A reversal nets to zero:** after Cancel, every GL account and every detail is back where it was.
+- **An empty text stops no draft:** with each needed text emptied in turn, a Save has the same draft entries, and the
+  missing list names the text.
+- **Unchanged posts nothing:** Open followed at once by Post writes no entry. Neither does a Post after a change of
+  each field that feeds nothing, `Remark` included where the type shows it. A Save of such a change leaves no draft
+  entries.
+- **Closed month:** each document gets one question. Its document date stays, and its entries stand on the day that was
+  answered.
+- **Files of a closed month:** a document opened after its month closed has the limit `KeepFiles` in the extra
+  `document` and in `missing`.
+
+**`PostingSuite<T>`** compares documents of a distribution with entries that are written down beforehand. It reads
+them from `Postings/*.json` (spec 0038 §8). Each file is for a document that needs no other before it, and whose Post
+asks nothing.
+
+A file has `type`, `document` (the body of a Save, with records as `@` and their code) and `entries`. An entry names
+records by code, and has:
+
+- `part`, `role`, `glAccount`, `line`; `postingDate` and `eventDate` where they are not the document date;
+- `debit` or `credit`, the value in the functional currency; `currency` and `amount` where the entry is in another
+  currency, an amount of 0 included;
+- `valueQuantity` with `valueUnit`, `controlQuantity` with `controlUnit`, `exchangeKind`, `tax` and every detail that
+  is filled, named like the columns of spec 0047 §3 without `Id`.
+
+Any difference fails the test, also a value of the entry that the file does not name.
+
+**Unit** (`test/module/gl/Tellma.Module.Gl.Tests/Posting/`)
+
+- the rule in force on 31 December and 1 January, of a distribution and a module, and under `UseEntity`;
+- which fields feed the entries, also in rows inside lines and with `[FeedsNoEntry]`;
+- `e.From(line)`, also on an entry of the balance sheet;
+- where a problem shows (§4.2), also one of an exchange line;
+- each refusal of the startup check (§12).
+
+**Integration** (`test/core/Tellma.Core.IntegrationTests/Gl/`): posting and correcting
+
+- **The examples** of §2 and §5.4 come out to the figure, with March open and with March closed. A test extension
+  frees the money.
+- **Requirements that came later.** On 1 June a GL account begins to require an employee. A document of May posts
+  after a file was added, and is refused with `Ledger.DetailRequired` after its amount was changed.
+- **Post again.** After a rate was replaced, a posted document is opened and worked out again. It is then posted, and
+  in a second case its changes are discarded. Under `FilesOnly` the refusals of §5.3 come.
+- **Entries under another document** (§6): the late invoice is posted, corrected and canceled; the receipt is
+  canceled.
+- **Many documents.** When one of 100 is refused, nothing is written. 100 new documents with 100 cards take the round
+  trips of §12.
+- **The order of several documents.** One document brings money and a later one uses it. Both are sent with the latest
+  first. They are posted together, their transactions are numbered by document date, and they are canceled together.
+- **Each draft alone.** Two drafts take money that is enough for one. A Save, `work-out` of both and the night job list
+  nothing. A Post of both is refused.
+
+**Integration:** days, on 10 May with March closed
+
+- The user may post in this month only. Whatever a correction or a cancellation of `INV-0023` adds stands on 1 May. A
+  part named in `Follows` stands on 20 April, and is taken back there.
+- Without that limit, the user chooses 1 May in the window, and the wallet part stands there too.
+- `INV-0023` gets the new document date 10 April. The warning and the new entries are those of the example in §4.3.
+- A clerk without the right `Post` saves a document of March: the draft entries take the first proposed day (§4.1).
+- A van hire is saved with the date 28 March before March is closed. Post asks for the day and does not warn of other
+  entries, also when a later day than the proposed one is chosen.
+- A document of 28 March that counts on 1 April, after March is opened again: it stays in April, and comes back to 28
+  March once its posting date is emptied.
+- The same with April closed: the emptied posting date, and one of 5 May, are listed at Save and refused at Post with
+  `Gl.Posting.PeriodIsClosed`. With a lower amount too, the new entries stand on 28 March and the reversal on 1 May.
+- The limit `KeepFiles` holds for a document with parts in March and in April, and for one whose entries of March were
+  taken back in April.
+- A document dated tomorrow is refused with `Gl.PostingDate.Future`.
+
+**Integration:** what was shown, and races with the write held back
+
+- EUR 1,000 is saved at 4.05. The rate becomes 4.15, the job runs, and another user works the document out again. Post
+  asks, with 4,050 and 4,150. It also asks after a draft without a rate. The tab shows "No rate" on the entries of such
+  a draft, and their amounts in the currency.
+- A center gets another function after the Save. Post asks, with the sentence in place of the table. With another Save
+  in the same request it does not ask.
+- A yes to other entries than those of the window. The amounts of 25 GL accounts differ, and the window shows 20 and
+  "and 5 more". While nothing changes, a yes posts. In each of these cases it writes nothing, and Post asks again:
+  - one of the other 5 amounts changes while the window is open;
+  - the window says that only details have changed, and the center gets a third function while it is open;
+  - another answer, given in the same window, changes a detail of an entry.
+- `work-out` and the night job run while a Save, a Post or a Cancel of the same document is under way (§4.1).
+- A balance moves during each of the three attempts: the answer is 503, and no entry is written.
+- Two bulk Posts use the same balance at the same time: the second works its documents out again.
+
+**Integration:** steps and titles
+
+- A step throws: a Save goes through and lists `Gl.Posting.RuleFailed`, and a Post answers 500.
+- A Save without the number of the paper and with two GL accounts missing has draft entries and lists all three gaps.
+  Without an amount there are no draft entries. A journal without a category has them.
+- A step opens a card for the rule and asks a question, on a type without a service of its own.
+- A step reads a balance that no `Load` asked for, and proposes lines. A Save stores these lines once, and `work-out`
+  never stores them.
+- A step refuses in `JudgeAsync`, as in the example of §8.2: a changed amount is refused, and listed at Save. A changed
+  wallet passes.
+- A type with a title of its own shows it on standing entries and on drafts, also when the text is changed after Post.
+  While the text is empty, both have the labels that §7 names. A part that an extension adds keeps the label of its
+  type.
+- The titles add no round trip to `entries`.
+
+**Integration:** corrections
+
+- A correction is listed and run over these documents:
+  - some of closed months;
+  - an open, a loaded and a canceled one;
+  - one that is opened, and one that is posted again, after the review;
+  - one with a replaced rate, one without its center, and one that a step refuses;
+  - two of which the second depends on the first: the run skips the second with `.Changed`, and a new list and run
+    correct it.
+- A new release adds one key and drops another: the first has a row, and the actions of the second are refused with
+  `.Retired`.
+- A reader who may open only some of the documents sees their rows, and the notice of §10 counts the others.
+- A row left out and one taken in stay so in the next list, also after a listing that was stopped, and with a rate that
+  was replaced between the lists.
+- The process is killed between two batches: the run goes on where it stood. A run is stopped between two batches: the
+  correction is `Listed` again, and what was corrected stays so.
+- With `MaxEntriesTogether` = 1,000, a run over documents that write 600, 600 and 1,400 entries, reversals included,
+  corrects all three, in three batches.
+- A run on an older list is refused with `.NotListed`, and a second run at the same time with `.Busy`. Each action is
+  refused with `.WrongState` in a state in which §9.2 does not allow it.
+- During a run, `preview` of a row still to come answers `Listed` with its entries. Of a row that the run has corrected
+  it answers `Corrected`, without entries or findings.
+
+**Integration:** rights
+
+- To a user without a right to entries, the tab looks the same whether it hides entries or has none to hide.
+- A document with 2,500 entries shows 1,000, and the others with "Show more".
+- The limit on days is judged on all four actions of §10, also when a Save comes in the same request. Neither a Save
+  nor `missing` lists it.
+- Of the actions of §9, only `preview` is among an assistant's tools.
+
+**Browser** (English and Arabic; four widths; axe)
+
+- A van hire from the first Save to Cancel, and the example of §5.4.
+- One document of a closed month, and two, with a typed day. The posting date is then emptied on the tab Entries.
+- A document of 10 November 2026: the day 1 January 2027 brings the sentence on the year, and 1 December does not.
+  With April as the first month of the year, neither does.
+- A journal of a closed auditor's period, alone and in a list, with the sentence on its tick.
+- A correction listed, stopped and finished.
+
+## 14. Definition of done
+
+- §2 to §12 are built and pinned by §13; the figures of §12 are measured each night.
+- The reference distribution has `acme.VanHire`, a correction and both test classes.
+
+## Decisions record
+
+| # | Decision | Reason |
+|---:|---|---|
+| 1 | Every field feeds the entries unless the code says no. | When the code forgets to say no, entries are worked out needlessly, but the books stay right (§5.2). |
+| 2 | What was shown is kept apart from the draft entries. | The night job may refresh the drafts, and Post still tells the user what changed (§4.4). |
+
+## Review flags
+
+1. **The day of a cancellation in a closed month cannot be chosen:** the rule of §4.3 gives it. The alternative is a
+   date in the window of Cancel. Flips if a company wants a later day.
