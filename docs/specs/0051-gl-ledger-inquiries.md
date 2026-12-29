@@ -1,22 +1,23 @@
 # Spec: GL: Ledger inquiries
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
 ## Context
 
 The ledger (spec 0047) holds every entry of a company. People and assistants ask it what happened, what is owed and
-what was earned. They read it in one shape, the view `gl.LedgerLine` (spec 0047 §4), through one list and seven
+what was earned. They read it in one shape, the record `gl.LedgerLine` (spec 0047 §4), through one list and seven
 reports. This spec describes these eight pages.
 
-Four things make them harder than an ordinary report:
+Five things make them harder than an ordinary report:
 
 - A statement has a running balance, and may have a million lines.
 - A corrected document leaves entries that take each other back.
+- A document that is open for changes still counts in the books, with figures that may change soon.
 - A reader may see only a part of the entries.
-- A reader may want drafts beside the posted entries.
+- A reader may want to see what the unfinished documents would change.
 
 So the seven are coded reports: a C# method works out each of them (spec 0033 §11). They use what spec 0037 Part M
 offers for a ledger, such as notices, folded rows, links and pages.
@@ -50,16 +51,18 @@ In the C# blocks, names and shapes are normative. Documentation comments and can
 
 | Word | Meaning |
 |---|---|
-| **pair** | A transaction and its reversal, both in one period: `IsCorrected` is true on both (spec 0047 §4). When they lie in two periods, they are no pair. |
+| **pair** | A transaction and its reversal, both in one period: `IsCorrected` is true on both (spec 0047 §4.1). When they lie in two periods, they are no pair. |
 | **replacement** | The transaction posted in place of a reversed one: `ReplacesId` is filled. |
 | **column of a card** | The entry's column that the card's kind fills: `CardId`, `EmployeeId`, … (spec 0044 §6.1). |
-| **draft entry** | An entry that Post would add (spec 0047 §3.3). For a posted document open for changes, these are reversals and replacements. |
+| **draft entry** | An entry that closing a document would add (spec 0047 §3.3). For a document that is open for changes, these are the reversals and the new entries. |
+| **pending changes** | All draft entries together: what the unfinished documents would change in the books (§3.4). |
 | **closing entry** | An entry that moves the result of a year to equity. Its `Role` is `closing` (spec 0048 §3.2); a journal that "Closes the year" makes it (spec 0050 §5.4). |
 | **balance-sheet side, income side** | The GL accounts of assets, liabilities and equity are the one side, those of income and expenses the other (spec 0046 §1). |
 
-**Terms of other specs:** period, auditor's period and functional currency (spec 0043); card and record "0" (spec
-0044); center and top center (spec 0045); detail, statement line and movement type (spec 0046); reversal, adjusted
-document and generating document (spec 0047 §1, §8).
+**Terms of other specs:** closed, and open for changes (spec 0041 §5.1); period, auditor's period and functional
+currency (spec 0043); card and record "0" (spec 0044); center and top center (spec 0045); detail, statement line and
+movement type (spec 0046); reversal (spec 0047 §8). A transaction names two documents (spec 0047 §1): the *adjusted*
+one, which it is booked for, and the *generating* one, which booked it. They are usually the same.
 
 In the examples, Acme Trading keeps its books in AED, and its fiscal year is the calendar year. §3.3 says what a figure
 in parentheses means.
@@ -68,7 +71,7 @@ The eight pages stand together in the section `financials` of the menu. Each has
 
 | Page in `financials` | Order | Key | Securable to open it, action `Read` |
 |---|---:|---|---|
-| Entries | 60 | the list `/42/ledger-lines` (§4) | `gl.Entry` |
+| Entries | 60 | the list `/42/ledger-lines` (§4) | `gl.LedgerLine` |
 | Journal | 61 | `gl-journal` | `gl.JournalReport` |
 | GL account statement | 62 | `gl-statement` | `gl.StatementReport` |
 | Statement | 63 | `gl-card-statement` | `gl.CardStatementReport` |
@@ -97,13 +100,12 @@ flowchart LR
 A distribution's own documents and kinds of card appear in the list and the seven reports without any code. It writes a
 few lines only when it wants more.
 
-**To change the stock reports,** it adds a column, leaves out a document type (§3.6) or adds a notice (§3.7):
+**To change the stock reports,** it adds a column or leaves out a document type (§3.6):
 
 ```csharp
 contribution.LedgerReports(reports => reports
     .Column(LedgerReport.Journal | LedgerReport.Statement, "InvoiceCard.Code", "Acme_Invoice", after: "Document")
-    .LeaveOut<VanHire>(LedgerReport.IncomeStatement)   // the type of spec 0049 §2
-    .Notice<FuelNotices>(LedgerReport.IncomeStatement));   // an ILedgerReportNotices: "A month of fuel is missing."
+    .LeaveOut<VanHire>(LedgerReport.IncomeStatement));   // the type of spec 0049 §2
 ```
 
 **For its own version of a report,** with its own right and place in the menu, it calls the method of the stock report
@@ -129,32 +131,39 @@ export const trialBalanceWithoutVanHires = tmCodedReport('acme-trial-balance-wit
   { section: 'financials', order: 69 });
 ```
 
-**For a statement of its own,** it adds a method to the same class. `StatementOfAsync` brings the folding, the drafts,
-the pages and the notices. Here the statement of a bank account has a column for the payment channel:
+**For a statement of its own,** it adds a method to the same class. `StatementOfAsync` brings the folding, the pending
+changes, the pages and the notices. Here the statement of a bank account has a column for the payment channel:
 
 ```csharp
 // [ApiAction] as above
 [CodedReport("acme-bank-statement", "Acme_Report_BankStatement", ReportKind.List, Paged = true)]
 public Task<ReportResult> BankStatementAsync(BankStatementArguments a) => ledger.StatementOfAsync(
-    new([new LedgerScope(CardId: a.BankAccount)], a.From, a.To, a.WithDrafts, a),
+    new([new LedgerScope(CardId: a.BankAccount)], a.From, a.To, a.ShowPending, a),
     new() { Columns = [new("PaymentChannel", After: "Document")] });
 ```
 
 **For a statement in a tab** of a customer, it fills the place `tabs` of the customer's page (spec 0044 §13.3):
 
 ```ts
-// declared with tmEntity('gl.Customer', { places: { tabs: () => import('./statement-tab') } })
-@Component({ selector: 'acme-statement-tab', imports: [TmDetailsKit, TmReportHost], template: `
-  <tm-details-tab id="statement" labelKey="Acme_Statement"><ng-template tmDetailsTabContent>
-    <tm-report-host [report]="{ key: 'gl-card-statement' }" [parameters]="{ Card: details.id() }" />
-  </ng-template></tm-details-tab>` })
+places: [   // member of tmFeature
+  { place: 'tabs', on: 'gl.Customer', id: 'statement', order: 10, labelKey: 'Acme_Statement',
+    load: () => import('./statement-tab') },
+]
+
+@Component({ selector: 'acme-statement-tab', imports: [TmReportHost], template: `
+  <tm-report-host [report]="{ key: 'gl-card-statement' }" [parameters]="{ Card: details.id() }" />` })
 export default class StatementTab { readonly details = injectTmDetails(); }
 ```
 
 **Any other figures** come in one of two ways:
 
-- **without code,** from a stored report or pivot over `gl.LedgerLine` (spec 0033);
-- **with its own SQL,** from a coded report that applies the reader's right with `batch.Where<Entry>` (spec 0037 §M.4).
+- **without code,** from a stored report or pivot over `gl.LedgerLine` (spec 0033). One made in the studio starts with
+  the filter `IsDraft = false` (§3.4). One that ships with a module or a distribution writes this condition in its own
+  filter, because nothing adds it. Either one says by itself when it counts draft entries, or documents that are open
+  for changes (§3.7);
+- **with its own SQL** over the view `gl.LedgerLines`, from a coded report. It applies the reader's right with
+  `batch.Where<LedgerLine>` (spec 0037 §M.4), says which entries it wants with `IsDraft` (§3.4), and takes its notices
+  from `IPendingChanges` (§3.7).
 
 ## 3. Rules of all reports
 
@@ -168,7 +177,7 @@ a distribution calls the same methods, with options of its own:
 
 ```mermaid
 flowchart TD
-    B["LedgerReportsBuilder:<br/>columns, types, notices"] --> S["LedgerReports:<br/>the seven stock actions"]
+    B["LedgerReportsBuilder:<br/>added columns,<br/>types left out"] --> S["LedgerReports:<br/>the seven stock actions"]
     P["Page, export<br/>or assistant"] --> S
     P --> O["A distribution's<br/>own report"]
     S --> I["ILedgerReports: checks<br/>the right to entries"]
@@ -197,7 +206,7 @@ public interface ILedgerReports   // scoped; checks the right to entries (§3.2)
 }
 public sealed record LedgerStatement(
     IReadOnlyList<LedgerScope> Scopes,   // spec 0047 §11; 1 to 1,000, all with the same details filled
-    DateOnly? From, DateOnly? To, bool? WithDrafts, PagedReportArguments Arguments)
+    DateOnly? From, DateOnly? To, bool? ShowPending, PagedReportArguments Arguments)
 {
     public StatementMoney Money { get; init; } = StatementMoney.Original;   // Original, Functional (§6.1)
     public bool OnlyBalances { get; init; } = true;   // only the GL accounts of §6.3
@@ -217,11 +226,6 @@ public sealed class LedgerReportsBuilder   // for the stock reports; the calls o
 {
     public LedgerReportsBuilder Column(LedgerReport on, string path, string? labelKey = null, string? after = null);
     public LedgerReportsBuilder LeaveOut<TDocument>(LedgerReport from) where TDocument : PostingDocumentEntity;
-    public LedgerReportsBuilder Notice<TNotices>(LedgerReport on) where TNotices : class, ILedgerReportNotices;
-}
-public interface ILedgerReportNotices   // scoped; called once for each run, on page 1
-{
-    Task<IReadOnlyList<ReportNotice>> GetAsync(DateOnly from, DateOnly to);   // the effective range
 }
 ```
 
@@ -231,13 +235,14 @@ public interface ILedgerReportNotices   // scoped; called once for each run, on 
   from `PagedReportArguments` (spec 0037 §M.3).
 - **Kinds.** The report Exchange differences is of the kind `Pivot`, the other six are of the kind `List`.
 - **`StatementOfAsync`** echoes the parameters of the record `Arguments` in its result (spec 0033 §11.1). Those named
-  `From`, `To` and `WithDrafts` get the defaults of §3.3 and §3.4.
+  `From`, `To` and `ShowPending` get the defaults of §3.3 and §3.4.
 - **Labels of parameters** have fixed keys, such as `Gl_ReportParameter_From`. So another report with one of these
   records has the same labels. The table below gives those that say more than the name.
 
 | Parameter | Label | Choices, in the order of the values in §6 to §9 |
 |---|---|---|
-| `WithDrafts`, `WithAuditorPeriod`, `WithClosing` | "With drafts", "Auditor's period", "Closing entries" | "Yes", "No" |
+| `ShowPending` | "Show pending changes", in Arabic «إظهار التغييرات المعلقة» | "Yes", "No" |
+| `WithAuditorPeriod`, `WithClosing` | "Auditor's period", "Closing entries" | "Yes", "No" |
 | `NoMovementType` | "Only without a movement type" | "Yes", "No" |
 | `Measure` | "Measure" | "Amount", "Quantity", "Second quantity" |
 | `Money` | "Amounts in" | "Each currency", "Company's currency" |
@@ -252,7 +257,8 @@ public interface ILedgerReportNotices   // scoped; called once for each run, on 
   `options` say, and nothing else.
 - **A report that counts what the stock one leaves out** may add a notice of its own to the `Notices` of the result
   (spec 0037 §M.1).
-- **A `Column`** also works for a column that a distribution added to `gl.Entry` and `gl.DraftEntry`.
+- **The path of a `Column`** starts at `gl.LedgerLine`, whose own columns include those of the transaction, such as
+  `PostedAt` and `AdjustedDocument.Type`. It may name a column that a distribution added to entries (spec 0047 §4.3).
 - **The startup check `gl.ledger-reports`** refuses:
   - a `Column` on the trial balance, the income statement or the exchange differences, which have no row for each
     entry;
@@ -267,10 +273,11 @@ A report asks for two rights. One opens the page, the other shows the figures in
 | To | The user needs |
 |---|---|
 | open a report | `Read` on its securable (§1); without it: no menu item, no link, 403 |
-| see figures in it | `Read` on `gl.Entry` (spec 0047 §12); without any grant 403 `forbidden`, "You may not see entries." |
+| see figures in it | `Read` on `gl.LedgerLine` (spec 0047 §12); without any grant 403 `forbidden`, "You may not see entries." |
 
 - **Neither gives the other.** The menu follows the right to the report. The figures follow the right to entries alone:
   codes and names on an entry need no other right.
+- **Pending changes** need no right of their own. A role that must not see them has `IsDraft = false` in its filter.
 - **A link** that the reader may not follow is plain text.
 - **A transaction** shows, as a head or a line of its own, only to whoever may see one of its entries. Its totals add
   up only those that the reader may see.
@@ -284,6 +291,9 @@ A report asks for two rights. One opens the page, the other shows the figures in
 ### 3.3 Dates, signs, texts and links
 
 These rules say from which day a figure counts, how it is written, and where a click on it leads.
+
+**The books decide, never the state of a document.** Every figure is a sum of entries. So an invoice that is open for
+changes counts in full, with the entries of its last closed version, until it is closed again.
 
 **Dates and balances**
 
@@ -301,7 +311,8 @@ These rules say from which day a figure counts, how it is written, and where a c
 **Entries of the end of a year**
 
 - **The auditor's period** counts on its day, the last of the fiscal year. `WithAuditorPeriod` = No leaves out only the
-  auditor's periods whose day lies in the range. Earlier ones always count: in opening balances, and in the row of §7.2.
+  auditor's periods whose day lies in the range. Earlier ones always count: in opening balances, and in the row
+  "Earlier years, not closed" of the trial balance (§7.2).
 - **Closing entries** count in the trial balance, the journal and the statements. The income statement, the exchange
   differences and Late entries leave them out of every figure, because they move a result and earn none. Where a report
   has the parameter `WithClosing`, the reader may turn this around.
@@ -318,16 +329,16 @@ These rules say from which day a figure counts, how it is written, and where a c
 
 **The document of a row**
 
-- **The document of an entry** is its adjusted document, the one whose entries it belongs to (spec 0047 §1). A row
-  opens it at the line that the entry came from, `?line=3` (spec 0042 §9).
-- **When another document generated the entry,** the row opens the adjusted document without a line. The column Entry
-  names the other one, such as "by PI-0046".
+- **Document** is the adjusted document: the one that the entry is booked for. A click on the row opens it at the line
+  that the entry names there, such as `/42/sales-invoices/5012?child=Lines:8812` (spec 0042 §9). An entry without a line
+  opens the document alone.
+- **Booked by** shows only when another document booked the entry. The words "Booked by PI-0046", in Arabic «سجّله
+  المستند PI-0046», then stand under the title of the entry. They lead to that document, at its own line.
 
 **Columns that most reports share**
 
-- **Entry** has the title of the transaction. For a journal that is the name of its category (spec 0050 §5.1).
-- **Every title,** also that of a head (§4), comes from `ITransactionTitles` (spec 0049 §7). It is read once for a whole
-  page, in the batch that reads its transactions.
+- **Entry** has the title of the transaction, which is the label of its type, such as "Sales invoice". A journal reads
+  "Journal". Its description stays on the journal itself (spec 0050 §5.1).
 - **`Details`** is one text column, such as "Label · 40 EA". It is in the reader's language, so the result is
   `Localized` (spec 0033 §9.1). It holds:
   - the filled details without a column of their own;
@@ -335,16 +346,50 @@ These rules say from which day a figure counts, how it is written, and where a c
   - an amount in another currency that no column shows.
 - **Center** stays empty on the balance-sheet side, which always has the top center (spec 0045 §3.2).
 
-### 3.4 Drafts
+### 3.4 Pending changes
 
-Draft entries show what the books will hold once the unfinished documents are posted. Every report but Late entries can
-show them, by the parameter `WithDrafts`: Yes or No, at first No.
+Pending changes show what the books will hold once the unfinished documents are closed. For a new draft they are its
+entries. For a document that is open for changes they are the reversals and the new entries, so together they are the
+difference to its last closed version (spec 0047 §8.2).
 
-**Never mixed in.** Nobody should take a draft for a posted entry:
+Every report but Late entries shows them on demand, by the switch "Show pending changes". It is the parameter
+`ShowPending`: Yes or No, at first No.
 
-- **The trial balance and the income statement** show them in columns of their own, Draft and With drafts. The pivot of
-  exchange differences shows them under Drafts, beside Posted (§9.1).
-- **Statements and the journal** show them, marked Draft, below the posted entries and their closing balance or sums.
+**Reports of totals** are the trial balance, the income statement and the exchange differences. They keep pending
+changes in columns of their own, so nobody takes them for the books. In Arabic the three columns are «في الدفاتر»,
+«التغييرات المعلقة» and «مع التغييرات المعلقة». This is what three invoices give on Trade receivables:
+
+| Invoice | In the books | Pending changes | With pending changes |
+|---|---:|---:|---:|
+| A new draft of 2,100.00 | 0.00 | 2,100.00 | 2,100.00 |
+| One of 1,050.00, just opened for changes | 1,050.00 | 0.00 | 1,050.00 |
+| The same, lowered to 840.00 | 1,050.00 | (210.00) | 840.00 |
+
+**Statements and the journal** show them below the closing balance, as *net lines*. This is the statement of a customer
+with the last invoice of the table, `INV-0051`. Its net line is opened:
+
+```text
+Date      Document  Entry                 Status            GL account              Debit   Credit    Balance
+  10 Mar  INV-0051  Sales invoice         Open for changes  Trade receivables   1,050.00            1,050.00
+                    Closing balance                                                                 1,050.00
+v 10 Mar  INV-0051  Sales invoice         Open for changes  Trade receivables   (210.00)              840.00
+                      Taken back                                              (1,050.00)
+                      New                                                         840.00
+                    With pending changes                                                              840.00
+```
+
+- **One net line** adds up the draft entries that agree in their documents, their posting date and period, their GL
+  account and currency, and every detail. Quantities are added up for each unit.
+- **It opens** to these entries: first those that take something back, then the new ones. When only one entry stands
+  behind it, there is nothing to open.
+- **Its side.** When its entries all stand on one side, so does the net line, and a fall is in parentheses. When they
+  stand on both sides, the difference stands on the side where it is positive.
+- **A net line of zero is hidden.** Take an invoice line on which only the item was changed. The item is a detail on
+  Sales, so there the old item and the new one have a net line each. Trade receivables does not have it, so there the
+  two amounts cancel out and leave no net line.
+- **Its title** is that of the first entry behind it. An added column (§2) is empty when these entries differ in it.
+- **The last row** is "With pending changes".
+- **In an export** the net line is a subtotal, and its entries follow it.
 
 **Which ones count** depends on the report:
 
@@ -353,23 +398,27 @@ show them, by the parameter `WithDrafts`: Yes or No, at first No.
 | Reports of balances | trial balance, statements | up to `To` |
 | Reports of movements | journal, income statement, exchange differences | from `From` to `To` |
 
-In a report of balances, draft entries on the income side from before the fiscal year of `To` count in the row of §7.2
-only.
+In a report of balances, draft entries on the income side from before the fiscal year of `To` count only in the row
+"Earlier years, not closed" of the trial balance (§7.2).
 
-**How they are read and shown**
+**How they are read**
 
-- **They are read** from the view, with `batch.Where<LedgerLine>(decision, alias)` (spec 0037 §M.4), never from the
-  table of drafts. So a draft that lacks what the reader's filter reads is left out (spec 0047 §12).
-- **A card that only Post opens,** such as the invoice card of a new invoice (spec 0047 §3.3), reads as on the tab
-  Entries (spec 0049 §7): `IsOwnInvoice` shows the code of the draft document, `IsOwnPurchase` and `IsOwnSale` show
-  "New".
+- **Every report says which half it wants.** The view `gl.LedgerLines` holds entries and draft entries. A coded report
+  reads each half with a statement of its own, which has the literal `l.[IsDraft] = 0` or `l.[IsDraft] = 1`. So while
+  `ShowPending` is No, the figures of a report never touch the tables of the drafts (spec 0047 §4.2).
+- **The reader's right** covers both halves alike.
+- **A report that a user designs** over `gl.LedgerLine` starts with the filter `IsDraft = false`, which its author may
+  change. The module declares it with `tmEntity('gl.LedgerLine', { reportFilter: 'IsDraft = false' })`, and the studio
+  puts it into each new report (spec 0037 §M.4). When the changed filter lets draft entries in, a notice says so (§3.7).
+- **A card that only closing opens,** such as the invoice card of a new invoice (spec 0047 §3.3), reads as on the tab
+  Entries (spec 0049 §7): an invoice card shows the code of the draft document, any other "New".
 
 **Unfinished drafts.** What the reports show of a draft depends on what it lacks:
 
 | What is missing | What the reports show |
 |---|---|
-| an amount, the party or the currency of the draft | Nothing of the draft, not even its complete lines: it has no entries yet (spec 0049 §4.1). The notice on drafts says so (§3.7). |
-| the GL account of an entry | No balance holds the entry. The trial balance shows it in the row "No GL account yet", which opens the list of these entries. |
+| an amount, the party or the currency of the draft | Nothing of the draft, not even its complete lines: it has no entries yet (spec 0049 §4.1). The notice on pending changes says so (§3.7). |
+| the GL account or the center of an entry | Nothing of this entry, because the view leaves it out. A notice counts the documents with such entries (§3.7). |
 | the exchange rate of an entry | The entry has no value yet (spec 0047 §3.3). Sums count it as 0. Its own row reads "No rate" as debit or credit. |
 
 ### 3.5 Corrections
@@ -380,10 +429,12 @@ everywhere:
 
 | Case | Status | Shown as |
 |---|---|---|
-| A pair | "Corrected"; "Canceled" when it has no replacement | One line at the place of the original, without debit and credit. It opens to both. §4 has the pair on two pages. |
+| A pair | "Corrected"; "Canceled" when it has no replacement | One line at the place of the original, without debit and credit. It opens to both. §4 says what the list shows when a page ends between the two. |
 | A reversal in a later period than its original | "Corrected on 1 April 2026" or "Canceled on …"; the reversal "Reverses 10 March 2026" | Two separate lines, each with its figures. |
 | A replacement that was not taken back | "Correction of 10 March 2026" | An ordinary line. |
 | Any of these, by a one-time correction (spec 0049 §9) | The words above, then "Program correction" | As above. |
+| Any line that a document open for changes has booked | The words above, if any, then "Open for changes", in Arabic «مفتوح للتعديل» | As above. |
+| A net line (§3.4) | "Draft", in Arabic «مسودة»; "Open for changes" when its document was closed before | Below the closing balance. |
 
 **Example —** the invoice `INV-0023` of 10 March 2026 is corrected from 1,050 to 840 (spec 0047 §8.2). What the reader
 sees depends on whether March is open at that time:
@@ -394,6 +445,10 @@ sees depends on whether March is open at that time:
 | Its reversal, (1,050.00) | in the same line | 1 April: "Reverses 10 March 2026", (1,050.00) |
 | The replacement, 840.00 | 10 March: "Correction of 10 March 2026", 840.00 | 1 April: "Correction of 10 March 2026", 840.00 |
 
+- **The words "Open for changes"** follow the document that booked the line, not the one that the line is booked for.
+  Take the receipt `PR-0008`, which corrected the invoice `PI-0031` (spec 0047 §8.3). While the receipt is open for
+  changes, its line under `PI-0031` says so. While only the invoice is open, that line does not. A loaded entry never
+  has the words, because a loaded document cannot be opened (spec 0049 §5.5).
 - **A replacement that was itself taken back** says only what happened to it last, such as "Corrected". So an invoice
   corrected three times in March has three lines "Corrected" and one "Correction of 10 March 2026".
 - **The words are links** to the journal of that document (§5). Their days are posting dates.
@@ -409,8 +464,8 @@ sees depends on whether March is open at that time:
 
 A distribution may leave a document type out of a report, such as van hires out of the income statement (§2).
 
-- **Whole transactions** are left out, posted and draft: those whose *adjusted* document (spec 0047 §1) has the type. So
-  debits still equal credits.
+- **Whole transactions** are left out, in the books and among the pending changes: those whose *adjusted* document has
+  the type. So debits still equal credits.
 - **This is not a right.** It holds for every reader of that report, and the other reports still show the entries to
   whoever may see them.
 - **A row may open a statement with another figure,** because the statement counts these entries. That statement has no
@@ -424,18 +479,109 @@ A notice is a sentence above the result that says what the figures cover and wha
 | Code | Tone | When | Text |
 |---|---|---|---|
 | `Report.FilteredRows` | info | the right to entries has a filter (spec 0037 §M.1) | "This report covers only the entries you may see." (§3.2) |
-| `Gl.Reports.DraftsIncluded` (`count`, `at`) | info | drafts were asked for and there are some | "Includes 14 draft entries. …", in full below |
-| `Gl.Reports.OlderDrafts` (`count`) | info | drafts were asked for in a report of movements, and some are dated before `From` | "2 older draft entries are not included." |
-| `Gl.Reports.DraftsWithoutGLAccount` (`count`) | warning | drafts were asked for, and some have no GL account | "1 draft entry has no GL account yet." |
+| `Gl.Reports.OpenDocuments` (`count`) | info | the books in the report hold entries of documents that are open for changes, whatever `ShowPending` says | "Includes 1 document open for changes", below |
+| `Gl.Reports.DraftsIncluded` (`count`, `at`) | info | pending changes were asked for, and there are some | "Shows the pending changes of 3 documents. …", in full below |
+| `Gl.Reports.OlderDrafts` (`count`) | info | pending changes were asked for in a report of movements, and some are dated before `From` | "2 documents have older pending changes, which are not included." |
+| `Gl.Reports.UnfinishedDrafts` (`count`) | warning | pending changes were asked for, and some draft entries have no GL account or no center | "2 documents have unfinished entries, which are not counted." |
 | `Gl.Reports.TypesLeftOut` (`types`) | info | a type is left out | "Van hires are left out of this report." (§3.6) |
-| `Gl.Reports.OutOfBalance` (`amount`) | warning | the posted columns of an unfiltered trial balance do not add up to zero; also logged as an error | "Debits and credits differ by 0.02 AED. Tell your administrator." |
+| `Gl.Reports.OutOfBalance` (`amount`) | warning | the books of an unfiltered trial balance do not add up to zero; also logged as an error | "Debits and credits differ by 0.02 AED. Tell your administrator." |
 
-The notices of an `ILedgerReportNotices` (§2) come after all six of these, with the author's codes and texts.
+**Documents open for changes.** Such a document counts in full, but its figures may change soon. So the reader is told,
+also when nothing has changed yet. In Arabic the notice reads «يشمل مستندًا واحدًا مفتوحًا للتعديل», and for three
+documents «يشمل 3 مستندات مفتوحة للتعديل». A click on the notice opens the list of these documents in a window:
 
-- **`DraftsIncluded` in full:** "Includes 14 draft entries. The oldest was worked out on 31 March 2026, 17:40. A draft
-  without its amounts has no entries yet and is not included."
-- **The notices on drafts** count and date only draft entries that the reader may see and that the report does not leave
-  out. `DraftsIncluded` and `DraftsWithoutGLAccount` lead to these entries in the list (§4).
+```text
++- Includes 2 documents open for changes ---------------------------------+
+| Document   Opened by                             Amount   Change so far |
+| INV-0051   Farah, 14 Mar 2026, 08:50           1,050.00        (210.00) |
+| RV-0012    Omar Haddad, 15 Mar 2026, 11:20       300.00            0.00 |
+|                                                                  [Done] |
++-------------------------------------------------------------------------+
+```
+
+- **Which documents.** Those that booked an entry which the report counts and the reader may see. The entries of an
+  opening balance and of a compared range count too.
+- **Amount** is what the document has in the books of this report: its debits. Where it has none, as a receipt on the
+  statement of a customer, it is its credits.
+- **Change so far** is what its draft entries would add on that side. When the user moves an invoice from March to
+  April, a report of March shows its whole amount as taken away: (1,050.00).
+- **Both are in the company's currency,** and add up only entries that the reader may see.
+- **An empty change.** A reader whose right to entries has a filter may see no draft entry of the document in this
+  report. Then Change so far is empty, and not 0.00, because the filter may hide a change. A line under the list, in the
+  same window, says: "Where the change is empty, you may not see it."
+- **The document** is a link for whoever may open it. The one that was opened first stands on top. After 100 rows a
+  line says how many more there are.
+- **The list comes with the notice.** `ReportNotice` (spec 0037 §M.1) has the member `ReportResult? Details` for such a
+  small table, so a click asks the server for nothing. An export and an assistant have the table under the notice.
+
+**How count and list are read.** Few documents are open for changes at any time. So the search starts from them, and not
+from the entries. One statement gives both, in the batch that reads page 1. `{counted l}` stands for the report's own
+conditions, without `IsDraft`:
+
+```sql
+SELECT d.[Id], COUNT(CASE WHEN l.[IsDraft] = 0 THEN 1 END) AS [InBooks],
+       COUNT(CASE WHEN l.[IsDraft] = 1 THEN 1 END) AS [Pending],   -- 0 under a filter: the change is empty
+       SUM(CASE WHEN l.[IsDraft] = 0 AND l.[Side] = 'Debit' THEN l.[BookValue] END) AS [Debits],
+       SUM(CASE WHEN l.[IsDraft] = 1 AND l.[Side] = 'Debit' THEN l.[BookValue] END) AS [PendingDebits]
+       -- the same for credits
+FROM [core].[Documents] AS d
+JOIN [gl].[LedgerLines] AS l ON l.[GeneratingDocumentId] = d.[Id]
+WHERE d.[State] = 'Draft' AND d.[PostedAt] IS NOT NULL AND {readable l} AND {counted l}
+GROUP BY d.[Id];   -- and of these only documents with InBooks above 0
+```
+
+- **Few rows.** An index of its own holds the unfinished documents (spec 0041 §3.2). For each open one, seeks by
+  `GeneratingDocumentId` and `TransactionId` find its entries and draft entries (spec 0047 §5).
+- **None is missed.** Only a loaded entry has no generating document, and a loaded document is never opened (spec 0049
+  §5.5).
+- **Who opened it, and when,** is the last event `open` in the history of the document (spec 0039 §8.1), one seek for
+  each.
+
+**The notices on pending changes**
+
+- **`DraftsIncluded` in full:** "Shows the pending changes of 3 documents. The oldest were worked out on 31 March 2026,
+  17:40. A draft without its amounts has no entries yet and is not included." For one document it begins: "Shows the
+  pending changes of 1 document, worked out on 31 March 2026, 17:40."
+- **What they count.** `DraftsIncluded` and `OlderDrafts` count the documents that have draft entries which the reader
+  may see and the report does not leave out. Both lead to these entries in the list, on the tab Pending (§4).
+- **`UnfinishedDrafts` gives every reader the same number.** Unfinished entries are not in the view, so no filter of a
+  right can judge them. The notice leads nowhere: what is missing stands on the page of each document (spec 0041 §6.2).
+- **It counts the documents** that have unfinished entries up to `To`. The statement of a GL account leaves out entries
+  that name another GL account. The statement of a card counts only those that name the card. The balances of a party
+  (spec 0044 §12) count those that name one of its cards.
+
+**Reports of others.** A report with SQL of its own, such as the ageing of spec 0052 §10, gets the same notices from
+one service:
+
+```csharp
+public interface IPendingChanges   // scoped
+{
+    // joins the batch of the report: OpenDocuments; with ShowPending also DraftsIncluded and UnfinishedDrafts
+    BatchResult<IReadOnlyList<ReportNotice>> Notices(IDataBatch batch, AccessDecision right, PendingScope scope);
+}
+public sealed record PendingScope(
+    FormattableString Counted,   // what the report counts, on [gl].[LedgerLines] AS l, without IsDraft
+    bool ShowPending, DateOnly? To = null,   // To: needed with ShowPending
+    int? GLAccountId = null, IReadOnlyList<int>? CardIds = null);   // of a statement, for its unfinished entries
+```
+
+**Reports without code** over `gl.LedgerLine`, such as one that a user designs, get two of these notices on their page,
+on a card and on a tile: `OpenDocuments` with its list, and `DraftsIncluded`. `GlFeature` registers a service for this
+entity with `contribution.ReportNotices<LedgerLine, …>()`, and the engine calls it in the batch of each such report
+(spec 0037 §M.1). The filter of the report says what the report counts:
+
+- **`OpenDocuments`** comes from `IPendingChanges`, called with `ShowPending` false. The service passes the filter of
+  the report as `Counted`, with `IsDraft` read as `false`: `filter.Sql("l", ("IsDraft", false))`. So the rest of the
+  filter holds for draft entries too, which the change so far needs.
+- **Example —** the filter is `IsDraft = false and PostingDate >= @From`. The notice names the open documents that have
+  an entry in the books from that day on. Their draft entries from that day on are the change so far.
+- **`DraftsIncluded`** comes from a statement of the service itself. It counts the documents of the draft entries that
+  the reader may see and the filter admits: `filter.Sql("l")` and `l.[IsDraft] = 1`. Without any, the notice does
+  not come. It has no link here, because the list (§4) cannot take over every filter of a report.
+- **Which of the two.** With `IsDraft = false` in its filter a report never has `DraftsIncluded`. With `IsDraft = true`
+  it never has `OpenDocuments`, because it counts nothing in the books. Without either condition it may have both.
+- **Unfinished entries** are not in the view, so the filter of a report cannot judge them. Such a report does not
+  mention them.
 
 ### 3.8 Wrong arguments
 
@@ -455,7 +601,7 @@ In the list a reader searches and filters single entries. `/42/ledger-lines` is 
 (spec 0030) with a result region made for transactions.
 
 ```text
-Entries  [Posted | Drafts | Both]                                                                   [Search…]  [Filters]
+Entries  [In the books | Pending | Both]                                                            [Search…]  [Filters]
 [Export]                                                                                         [Refresh]  1–50 / 3,746
   GL account                              Card                        Details                 Center      Debit   Credit
 v 10 Mar 2026 · INV-0023 · Customer wallet                            Farah, 14 Mar 2026, 09:05            0.00
@@ -475,9 +621,10 @@ The picture shows the invoice of spec 0049 §5.4 after its correction. The last 
 - **The columns** are the six of the picture; below 992 px the center stands in Details. Every other column stands in
   "All details" and in the export. The region is a component of its own (`search`, spec 0030 §2.5), so there is no
   choice of columns.
-- **Heads.** The entries of one transaction stand under its head. It shows posting date, document, title (§3.3),
-  status, who posted it and when, and total debits.
-  - Draft entries have one head for each document that generates them, with the title of its part `main`.
+- **Heads.** The entries of one transaction stand under its head. It shows posting date, document, title and "Booked by"
+  (§3.3), status (§3.5), who posted it and when, and total debits.
+  - The head of a draft transaction says "Worked out 14 Mar 2026, 08:55" in place of who posted it. The list shows
+    draft entries as they are, never as net lines: what would be taken back has one head, what replaces it another.
   - When a filter hides some entries, "2 more entries" opens those that the reader may see.
 - **Order:** newest posting date first, then the last posted first. There is no other order.
 - **A pair cut by the end of a page** stands on both pages: on one in the place of its reversal, on the other in that of
@@ -485,8 +632,15 @@ The picture shows the invoice of spec 0049 §5.4 after its correction. The last 
 
 **Finding entries**
 
-- **Tabs:** Posted, Drafts (`IsDraft = true`), Both (`IsDraft in (true, false)`). Posted names no `IsDraft`, so it reads
-  one table (spec 0037 Part D). The page knows a draft by its negative id.
+- **Tabs** choose between the books and the pending changes. The first is open at first, and the notices on pending
+  changes lead to the second (§3.7).
+
+  | Tab | Key in the address | Filter |
+  |---|---|---|
+  | In the books | `posted` | `IsDraft = false` |
+  | Pending | `drafts` | `IsDraft = true` |
+  | Both | `both` | none |
+
 - **Filters:** date, GL account, card, center, item, document type and number, who posted; any other column in the
   advanced filter.
 - **The filter Card** finds every entry that names the card in the column of its kind, on the income side too.
@@ -495,33 +649,40 @@ The picture shows the invoice of spec 0049 §5.4 after its correction. The last 
 
 - **A click** opens the document as in §3.3, at its tab Entries when no line is known.
 - **The menu of an entry** has:
-  - "All details", a drawer with every column;
+  - "All details", a drawer with every column. It also names the line of each of the two documents, as the tab Entries
+    of a document does: "Material line 3" (spec 0049 §7);
   - "Statement of …" for its GL account, and for its card on that GL account;
-  - "Open INV-0023".
+  - "Open INV-0023", and also "Open PI-0046" when that document booked the entry.
 - **Export** writes one row for each entry with all its columns.
 
 **States** are those of spec 0030 §5.3, with these texts:
 
-- Without entries it says "Entries appear here with the first document that is posted.", on the tab Drafts "There are no
-  draft entries."
+- Without entries it says "Entries appear here when the first document is closed.", on the tab Pending "There are no
+  pending changes."
 - A filtered right always brings the notice "This list holds only the entries you may see."
 
 **Loading** takes two round trips: `ledger-lines/query` gives the entries, and `ledger-lines/transactions` their heads,
-up to 200 in one call. An id without an entry that the reader may see is left out, as if it did not exist.
+up to 200 in one call. An id without an entry that the reader may see is left out, as if it did not exist. The drawer
+"All details" asks `ledger-lines/lines` for the names of the lines when it opens.
 
 ```csharp
 [ApiAction("transactions", Action = "Read", Mutation = false, Idempotent = true)]
 public Task<IReadOnlyList<LedgerHead>> TransactionsAsync(LedgerHeadsRequest request);
+[ApiAction("lines", Action = "Read", Mutation = false, Idempotent = true)]
+public Task<LedgerEntryLines> LinesAsync(LedgerEntryLinesRequest request);
 
-public sealed record LedgerHeadsRequest(IReadOnlyList<long> TransactionIds, IReadOnlyList<int> DraftDocumentIds);
-public sealed record LedgerHead(long? TransactionId, int DocumentId, string Title, DateTimeOffset At, string? By,
+public sealed record LedgerHeadsRequest(IReadOnlyList<long> TransactionIds);   // posted and draft
+public sealed record LedgerHead(long TransactionId, int DocumentId, string Title,
+    DateTimeOffset At, string? By,   // of a draft: when it was worked out, and no name
     LedgerCounterpart? Counterpart, DateOnly? CorrectionOf,   // both filled: Counterpart gives the status (§3.5)
-    bool ByProgram,   // "Program correction" (§3.5)
+    bool IsOpenForChanges, bool ByProgram,   // the latter: "Program correction" (§3.5)
     decimal Debits, int EntryCount);   // of the entries they may see
 public sealed record LedgerCounterpart(   // its reversal, or what it reverses
     long? Id,   // null when they may see none of its entries
     bool IsReversal, bool InOnePeriod, bool IsReplaced,   // InOnePeriod: the two are a pair
     DateOnly Date, DateTimeOffset At, string? By);
+public sealed record LedgerEntryLinesRequest(long EntryId);
+public sealed record LedgerEntryLines(EntriesLine? BookedFor, EntriesLine? BookedBy);   // EntriesLine: spec 0049 §7
 ```
 
 ## 5. Journal
@@ -541,7 +702,7 @@ Its parameters and rules:
 |---|---|---|
 | `From`, `To` | date | §3.3; empty when `Document` is given |
 | `Document` | `core.Document` | empty |
-| `WithDrafts` | Yes/No | No |
+| `ShowPending` | Yes/No | No |
 
 - **Rows:** a header without figures for each transaction, by posting date and order of posting, then its entries by
   `Ordinal`. Above them stand total debits and credits of the whole range.
@@ -549,11 +710,12 @@ Its parameters and rules:
   table.
 - **Columns of an entry:** GL account, Card, Details, Center, Currency and Amount (only on entries in another
   currency), Debit and Credit.
-- **Drafts** stand last, in the same form, below the line "Drafts, not posted yet" with their own debits and credits.
-- **With `Document`** it shows the entries that the document generated, and those that other documents generated under
-  it, however many they are. The tab Entries of the document (spec 0049 §7) links here for readers with both rights of
-  §3.2.
-- **Links:** GL account and Card open their statements for the same dates and draft switch.
+- **Pending changes** stand last, below the line "Pending changes" with their own debits and credits: a header for each
+  document and day, and under it the net lines (§3.4). The row "With pending changes" ends the report, with the debits
+  and credits of both.
+- **With `Document`** it shows the entries that the document booked, and those that other documents booked for it,
+  however many they are. The tab Entries of the document (spec 0049 §7) links here for readers with both rights of §3.2.
+- **Links:** GL account and Card open their statements for the same dates, with the same switch.
 - **The cursor** says where the next page starts (§6.5). It holds posting date, transaction, last entry, whether that
   entry is in the reversal, and `@Last`, the highest entry id at the moment page 1 was read.
 
@@ -578,10 +740,10 @@ Date      Document  Entry            Status                       GL account    
   10 Mar  INV-0023  Customer wallet                               Customer wallets               210.00   (210.00)
                     Closing balance                                                                       (210.00)
   31 Mar  INV-0047  Sales invoice    Draft                        Trade receivables  2,100.00             1,890.00
-                    With drafts                                                                           1,890.00
+                    With pending changes                                                                  1,890.00
 ```
 
-This is Noor Stores for March 2026, with drafts. It continues the example of spec 0049 §5.4:
+This is Noor Stores for March 2026, with pending changes. It continues the example of spec 0049 §5.4:
 
 - Noor Stores paid `INV-0023` in full, and the invoice was then lowered from 1,050 to 840. The 210 paid above it went to
   the customer's wallet. So the closing balance is (210.00), which Acme owes Noor Stores.
@@ -608,7 +770,7 @@ This is Noor Stores for March 2026, with drafts. It continues the example of spe
 **From one statement page to the other.** "GL account statement" and "Statement", which takes a card of any kind, each
 offer the other under "More actions" (`related`, spec 0037 §M.2):
 
-- What was chosen for the dates, GL account, card, currency, "Amounts in" and drafts goes along.
+- What was chosen for the dates, GL account, card, currency, "Amounts in" and pending changes goes along.
 - The other page asks for its GL account or card when none was chosen.
 
 ### 6.2 The statement of a GL account
@@ -622,7 +784,7 @@ statement open it.
 | `From`, `To` | date | §3.3 |
 | `Card` | `gl.Card`, in the column of its kind | all |
 | `Center` | the center and all below it | all |
-| `WithDrafts` | Yes/No | No |
+| `ShowPending` | Yes/No | No |
 | `Measure` | `Value`, `ValueQuantity`, `ControlQuantity` | `Value` |
 | `Item` | `gl.Item` | all |
 | `MovementType` | the movement type and all below it | all |
@@ -647,7 +809,7 @@ every kind of card, those of a distribution included, and reads the column of th
 | `Card` | `gl.Card`, required; the picker offers inactive ones too | – |
 | `From`, `To` | date | §3.3 |
 | `Money` | choice | `Original` |
-| `WithDrafts` | Yes/No | No |
+| `ShowPending` | Yes/No | No |
 | `Currency`, `GLAccount` | `gl.Currency`; `gl.GLAccount` | all; empty |
 
 - **Without `GLAccount`** it covers all GL accounts on the balance-sheet side that keep a balance for each value of the
@@ -659,8 +821,8 @@ every kind of card, those of a distribution included, and reads the column of th
 - **Columns:** Date, Document, Entry, Status, GL account, Details, Due date (not for a bank account or a till), Debit,
   Credit, Balance.
 
-**Example, two currencies —** Gulf Paper LLC, March 2026. The company owed EUR 1,000 with a book value of AED 4,000, and
-also AED 200. It pays the EUR with AED 4,060 (spec 0048 §7.6, example 2).
+**Example, two currencies —** Gulf Paper LLC, March 2026. The company owed 1,000 EUR with a book value of 4,000 AED, and
+also 200 AED. It pays the EUR with 4,060 AED (spec 0048 §7.6, example 2).
 
 | Section | Opening | Debits | Credits | Closing |
 |---|---:|---:|---:|---:|
@@ -668,16 +830,16 @@ also AED 200. It pays the EUR with AED 4,060 (spec 0048 §7.6, example 2).
 | EUR | (1,000.00) | 1,000.00 | 0.00 | 0.00 |
 | EUR, value in AED | (4,000.00) | 4,000.00 | 0.00 | 0.00 |
 
-The payment took AED 60 more than the book value. That is a loss on exchange. The entries of this loss do not name the
+The payment took 60 AED more than the book value. That is a loss on exchange. The entries of this loss do not name the
 supplier (spec 0048 §7.5), so they stand in the report of §9.1 and not here.
 
 ### 6.4 Balances on the page of a card
 
 In the box "Balances" (spec 0044 §13.2), **Open statement** on a row leads to the same figures, for whoever may open
-the statement. The address carries the card, GL account, currency, dates and drafts of the row. A box with one date
-sends only `To`:
+the statement. The address carries the card, GL account, currency and dates of the row, and the switch of the box. A box
+with one date sends only `To`:
 
-`/42/reports/gl-card-statement?p.Card=1012&p.GLAccount=1010&p.Currency=1&p.To=2026-03-31&p.WithDrafts=true`
+`/42/reports/gl-card-statement?p.Card=1012&p.GLAccount=1010&p.Currency=1&p.To=2026-03-31&p.ShowPending=true`
 
 ### 6.5 Pages and their SQL
 
@@ -691,7 +853,7 @@ sequenceDiagram
     participant S as Server
     participant D as Database
     P->>S: Page 1
-    S->>D: Highest entry id, sums, first rows
+    S->>D: Highest entry id, sums, notices, first rows
     S->>D: The columns of these rows, by id
     S-->>P: Totals, rows and a cursor
     P->>S: Page 2, with the cursor
@@ -700,27 +862,29 @@ sequenceDiagram
     S-->>P: Rows and the next cursor
 ```
 
-This is how the first round trip finds the rows. `{readable e}` stands for the reader's right to the entry (spec 0037
+This is how the first round trip finds the rows. `{readable l}` stands for the reader's right to the entry (spec 0037
 §M.4), and `{ids}` for the GL accounts of the statement:
 
 ```sql
 -- a card in one currency, after the last row (@Date, @Id) of the page before; on page 1 @Date = @From, @Id = 0
-INSERT INTO @Page SELECT TOP (@Take - @Found) e.[Id], e.[PostingDate], e.[SignedAmount], e.[SignedValue]
-FROM [gl].[Entries] AS e JOIN [gl].[Transactions] AS t ON t.[Id] = e.[TransactionId]
-WHERE {readable e} AND e.[CardId] = @Card AND e.[CurrencyId] = @Currency AND e.[GLAccountId] IN ({ids})
-  AND e.[PostingDate] BETWEEN @Date AND @To AND (e.[PostingDate] > @Date OR e.[Id] > @Id) AND e.[Id] <= @Last
-  AND NOT EXISTS (SELECT 1 FROM [gl].[Transactions] AS o   -- a reversal folded into an original that the reader sees
-    JOIN [gl].[Entries] AS m ON m.[TransactionId] = o.[Id] AND m.[Ordinal] = e.[Ordinal]
-    WHERE o.[Id] = t.[ReversesId] AND o.[PeriodId] = t.[PeriodId] AND {readable m})
-ORDER BY e.[PostingDate], e.[Id];
+-- @Take = the rows of a page; @Found = the rows found so far, in the sections before this one
+INSERT INTO @Page SELECT TOP (@Take - @Found) l.[Id], l.[PostingDate], l.[SignedAmount], l.[SignedValue]
+FROM [gl].[LedgerLines] AS l
+WHERE l.[IsDraft] = 0 AND {readable l}   -- the literal 0 keeps the drafts out of the plan
+  AND l.[CardId] = @Card AND l.[CurrencyId] = @Currency AND l.[GLAccountId] IN ({ids})
+  AND l.[PostingDate] BETWEEN @Date AND @To AND (l.[PostingDate] > @Date OR l.[Id] > @Id) AND l.[Id] <= @Last
+  AND NOT EXISTS (SELECT 1 FROM [gl].[LedgerLines] AS m   -- a reversal folded into an original that the reader sees
+    WHERE m.[IsDraft] = 0 AND m.[TransactionId] = l.[ReversesId] AND m.[Ordinal] = l.[Ordinal]
+      AND m.[PeriodId] = l.[PeriodId] AND {readable m})
+ORDER BY l.[PostingDate], l.[Id];
 ```
 
 **The first round trip**
 
 - **The order is that of the index,** such as `(CardId, PostingDate)`, which ends with the entry's id. Ids follow the
   order of posting (spec 0047 §6.3). So a page is one seek and a few reads for each of its rows, wherever it lies.
-- **On page 1** the batch first reads `@Last`, the highest entry id, and the sums of each section, from the index
-  alone.
+- **On page 1** the batch first reads `@Last`, the highest id of a posted entry, and the sums of each section, from the
+  index alone. The notice on documents open for changes joins it (§3.7).
 - **Sections.** A loop in T-SQL takes one section after the other until the page is full.
 
 **The second round trip**
@@ -734,7 +898,9 @@ ORDER BY e.[PostingDate], e.[Id];
 
 - **The cursor** carries the sections still to come, date, id, balance and `@Last`. So an entry posted while someone
   scrolls changes no total and no balance.
-- **Drafts** follow the closing row, by date and id, as they stand at that moment.
+- **Net lines** follow the closing row, by date, then by the lowest id among the draft entries behind them. One more
+  statement groups the draft half of the view, `l.[IsDraft] = 1`, by what §3.4 names. Each page groups them again, as
+  they stand at that moment, and starts after the last net line of the page before.
 
 **What costs more.** Looking for one currency, GL account, center or movement type passes over other entries inside
 the index. A column outside it, such as `Item` or one that a right reads, costs one more read for each of these entries
@@ -755,7 +921,7 @@ right, its total is zero.
 | `Layout` | `List`: by code; `Tree`: the tree of statement lines, with their GL accounts folded below them | `List` |
 | `Columns` | `Totals`, `Months` | `Totals` |
 | `Measure` | `Value`, `ValueQuantity`, `ControlQuantity` | `Value` |
-| `WithAuditorPeriod`, `WithDrafts` | Yes/No | Yes; No |
+| `WithAuditorPeriod`, `ShowPending` | Yes/No | Yes; No |
 
 **Columns**
 
@@ -763,7 +929,8 @@ right, its total is zero.
   starts inside the range.
 - **`Months`:** Opening, the net movement of each month within the range, Closing. After the last month of a year stand
   the auditor's period, `2026-A`, and "To earlier years".
-- **With drafts** both end with the columns Draft and With drafts, for the whole range.
+- **With `ShowPending`** both end with the three columns of §3.4, for the whole range. In the books takes the place of
+  Closing and has the same figures. Pending changes and With pending changes follow it.
 
 **Rows**
 
@@ -774,9 +941,10 @@ right, its total is zero.
   `Tree` too. Only a balance sheet shows it on another line (spec 0046 §3.1). So each row equals its statement, when
   both count the same documents (§3.6).
 
-**Example —** Acme Trading, March 2026, with drafts. The books start on 1 January 2026.
+**Example —** Acme Trading, March 2026, with pending changes: those of the draft `INV-0047` (§6.1). The books start on
+1 January 2026.
 
-| GL account | Opening | Debits | Credits | Closing | Draft | With drafts |
+| GL account | Opening | Debits | Credits | In the books | Pending changes | With pending changes |
 |---|---:|---:|---:|---:|---:|---:|
 | Bank | 20,000.00 | 1,050.00 | 7,160.00 | 13,890.00 | | 13,890.00 |
 | Trade receivables | 0.00 | 840.00 | 840.00 | 0.00 | 2,100.00 | 2,100.00 |
@@ -802,7 +970,7 @@ Arabic «قيود لا يمكنك الاطلاع عليها», then stands befor
 
 **The same for Omar Haddad,** who may read only the entries of customers (spec 0047 §12):
 
-| GL account | Opening | Debits | Credits | Closing | Draft | With drafts |
+| GL account | Opening | Debits | Credits | In the books | Pending changes | With pending changes |
 |---|---:|---:|---:|---:|---:|---:|
 | Trade receivables | 0.00 | 840.00 | 840.00 | 0.00 | 2,100.00 | 2,100.00 |
 | Customer wallets | 0.00 | | 210.00 | (210.00) | | (210.00) |
@@ -837,7 +1005,7 @@ flowchart TD
 What was earned before the fiscal year of `From` is the opening balance of the row. What moves into it within the range
 stands under "To earlier years".
 
-The examples count no drafts. They assume that nothing is posted but the entries of §7.1.
+The examples show the books alone. They assume that nothing is posted but the entries of §7.1.
 
 **Example, the first day of a year —** 1 January 2027. Sales, Office rent and Exchange losses open at zero, and the row
 reads (3,440.00), a profit of 12,800.00 − 9,300.00 − 60.00. After the closing entries of 2026, equity holds this amount,
@@ -853,11 +1021,11 @@ and the row is left out.
 | Earlier years, not closed | 0.00 | (3,440.00) | (3,440.00) |
 
 **The row opens** `gl-income-statement`, from the day of the first entry that the trial balance counts to the last day
-before the fiscal year of `To`. With drafts, that first entry may be a draft entry.
+before the fiscal year of `To`. With `ShowPending`, that first entry may be a draft entry.
 
-- **The link passes** `WithDrafts` as on the trial balance, and always Yes for `WithAuditorPeriod` and `WithClosing`.
-- **The result there equals the row's closing balance,** posted and with drafts, where a profit is a credit. There are
-  two exceptions:
+- **The link passes** `ShowPending` as on the trial balance, and always Yes for `WithAuditorPeriod` and `WithClosing`.
+- **The result there equals the row's closing balance,** in the books and with pending changes, where a profit is a
+  credit. There are two exceptions:
   - One of the two reports leaves out a document type that the other counts (§3.6).
   - The trial balance leaves out an auditor's period of an earlier year, with the closing entries in it. This happens
     with `WithAuditorPeriod` = No and a range that holds the last day of that year (§3.3).
@@ -889,8 +1057,8 @@ With `ValueQuantity` or `ControlQuantity` as `Measure`, the trial balance says h
 
 ### 7.4 SQL
 
-- **One statement** over `IX_Entries (GLAccountId, PostingDate)`, grouped by GL account, and by period for `Months`.
-  Drafts add one statement (§3.4).
+- **One statement** over the view with `l.[IsDraft] = 0`, grouped by GL account, and by period for `Months`. Its plan
+  reads `IX_Entries (GLAccountId, PostingDate)` alone. Pending changes add the same statement with `l.[IsDraft] = 1`.
 - **Names, codes and the tree** come from `IChart` in memory (spec 0046 §10).
 - **For quantities** it scans `gl.Entries`.
 
@@ -905,7 +1073,7 @@ if asked.
 | `GroupBy` | `StatementLine`: a line opens to its GL accounts; `LineAndMovement`: these open to their movement types; `Movement`: movement types in place of lines | `StatementLine` |
 | `Compare` | `None`, `PreviousPeriod`, `LastYear` | `None` |
 | `Center` | the center and all below it | all |
-| `WithAuditorPeriod`, `WithClosing`, `WithDrafts` | Yes/No | Yes; No; No |
+| `WithAuditorPeriod`, `WithClosing`, `ShowPending` | Yes/No | Yes; No; No |
 
 **Rows and signs**
 
@@ -913,9 +1081,13 @@ if asked.
   folded at first.
 - **Signs:** income is positive on the credit side, an expense on the debit side. An amount on the other side stands in
   parentheses, and so does a loss.
+- **"Profit / Loss"** «ربح / خسارة» is the name of the last row when one of its figures is a profit and another a loss,
+  be it for the range, for the compared range or with pending changes.
 - **Rows of zeros.** A statement line, GL account or movement type at zero is left out as in §7.1. A figure under
-  Compared or in a column of drafts keeps the row. Income, Expenses and the result stay, also at 0.00, as long as one
-  of these rows does.
+  Compared or Pending changes keeps the row. Income, Expenses and the result stay, also at 0.00, as long as one of these
+  rows does.
+- **With `ShowPending`** the column of the range reads In the books. Pending changes and With pending changes follow it
+  (§3.4), before the columns of a comparison.
 
 **Comparison.** What stands beside the range depends on whether it is made of whole months:
 
@@ -928,7 +1100,7 @@ So March 2026 stands beside February 2026 or March 2025, and 10 to 19 March besi
 to 19 March 2025.
 
 - **Columns:** Compared, Change, Change %. The percentage is empty when the compared figure is zero or in parentheses.
-- **The auditor's period** counts in both ranges or in neither. Drafts count in none of the three columns.
+- **The auditor's period** counts in both ranges or in neither. The three columns compare the books alone.
 
 **Example —** March 2026 beside February, by `PreviousPeriod`:
 
@@ -939,7 +1111,7 @@ to 19 March 2025.
 | **Expenses** | 3,160.00 | 3,100.00 | 60.00 | 1.9 |
 | Occupancy › Office rent | 3,100.00 | 3,100.00 | 0.00 | 0.0 |
 | Finance costs › Exchange losses | 60.00 | 0.00 | 60.00 | |
-| **Loss / Profit** | (2,360.00) | 2,900.00 | (5,260.00) | (181.4) |
+| **Profit / Loss** | (2,360.00) | 2,900.00 | (5,260.00) | (181.4) |
 
 With `Movement`, the expenses read Administration 3,100.00 and (None) 60.00. For the range from 1 January to 31 March
 2026 the profit is 3,440.00.
@@ -951,7 +1123,7 @@ With `Movement`, the expenses read Administration 3,100.00 and (None) 60.00. For
 - **It equals a trial balance of the same documents.** From the first day of a year that is not closed, the profit is
   the sum of all income-side closing balances with the opposite sign. In §7.1 these add up to (3,440.00).
 - **The results of the lowest centers** add up to that of the company. A stored pivot over `gl.LedgerLine` (spec 0033)
-  puts them side by side, with `Role != 'closing'` in its filter.
+  puts them side by side, with `IsDraft = false and Role != 'closing'` in its filter.
 - **Months** stand side by side in the trial balance (§7.1).
 
 **SQL:** one seek for each income-side GL account and date range in `IX_Entries (GLAccountId, PostingDate)`. A second
@@ -971,9 +1143,9 @@ changer that took it.
 |---|---|---|
 | `From`, `To` | date | §3.3 |
 | `Dealer` | `gl.Card`; the picker offers bank accounts, and other parties whose type has `IsDealer` (spec 0044 §8.5) | all |
-| `WithDrafts` | Yes/No | No |
+| `ShowPending` | Yes/No | No |
 
-**Example —** March 2026. The bank took AED 4,060 for EUR 1,000 (§6.3): 50 is the move of the rate, 10 the bank's part.
+**Example —** March 2026. The bank took 4,060 AED for 1,000 EUR (§6.3): 50 is the move of the rate, 10 the bank's part.
 
 | Kind | Dealer | Gains | Losses | Net | Entries |
 |---|---|---:|---:|---:|---:|
@@ -986,8 +1158,9 @@ changer that took it.
 
 - **A pivot** over `gl.LedgerLine`, built in code and run with `IReportResults.RunAsync` (spec 0033 §11.3). Its rows are
   the `ExchangeKind`s, and below each the dealers.
-- **Its measures** are Gains, Losses, Net and number of entries. With drafts they stand once under Posted and once under
-  Drafts.
+- **Its measures** are Gains, Losses, Net and number of entries, all in the books: its filter has `IsDraft = false`.
+- **With `ShowPending`** Net reads In the books, and Pending changes and With pending changes follow it (§3.4). The
+  pivot then has no such filter, and each measure picks its entries with `if(IsDraft, …)`.
 - **In a narrow window** the measures scroll sideways, and the names stay in view (spec 0034 §6.2).
 - **A cell opens** the list of its entries (spec 0033 §9.4).
 
@@ -1013,8 +1186,8 @@ how much a month earned more or less than its books say.
 | `From`, `To` | date | §3.3 |
 | `By` | `PostingDate`: posted in the range for another month; `EventDate`: belongs to the range, posted in another month | `PostingDate` |
 
-**Example —** April 2026, after March was closed. `VH-0010`, a van hire of 400.00 on 30 March, is posted on 1 April. It
-stands under March 2026, "1 transaction", with an effect on profit of (400.00).
+**Example —** April 2026, after March was closed. The entries of `VH-0010`, a van hire of 400.00 on 30 March, are
+posted on 1 April. They stand under March 2026, "1 transaction", with an effect on profit of (400.00).
 
 - **Rows:** a subtotal for each month in which the events lie, below it the transactions by posting date, and folded
   below each its entries. The subtotal covers the whole month, on whichever page it stands.
@@ -1028,6 +1201,9 @@ stands under March 2026, "1 transaction", with an effect on profit of (400.00).
 - **A correction** has two lines. A March invoice of 1,000 corrected to 800 in April gives (1,000.00) and 800.00, so
   March earned 200.00 less than its books say.
 - **Months** are Gregorian. The auditor's period counts as the last month of its year.
+- **No pending changes.** The report has no switch for them, but it has the notice on documents open for changes (§3.7).
+  Amount in that list is the debits of the document in this report. There a reversal and its replacement are added up,
+  so only their difference is left: the invoice corrected from 1,000 to 800 stands at (200.00).
 
 **SQL:** a scan of the index `UX_Transactions (Sequence)`, 2.5 million narrow rows with both dates, finds the
 transactions. Seeks in `IX_Entries (TransactionId, Ordinal)` then read their entries without the closing ones, and the
@@ -1041,8 +1217,9 @@ table the trial balance shows:
 ```text
 Trial balance                                                       [Full v] [Refresh] [Export] [...]
 From [1 Mar 2026]  To [31 Mar 2026]  Layout [By code]  Columns [Totals]  Measure [Amount]
-Auditor's period [Yes]  With drafts [Yes]  [Reset]
-(i) Includes 3 draft entries. The oldest was worked out on 31 March 2026, 17:40.
+Auditor's period [Yes]  Show pending changes [Yes]  [Reset]
+(i) Includes 1 document open for changes
+(i) Shows the pending changes of 3 documents. The oldest were worked out on 31 March 2026, 17:40.
     A draft without its amounts has no entries yet and is not included.
 ```
 
@@ -1055,6 +1232,7 @@ say it in a line of the table instead:
 **Folded rows** are buttons with `aria-expanded`:
 
 - Enter and Space open them, Left closes, Right opens (mirrored in Arabic).
+- The notice on documents open for changes is a button too, with `aria-haspopup="dialog"`.
 - For parentheses a screen reader hears "credit" in a balance, and "minus" in a debit or credit column.
 
 **Below 768 px** each row is a block of two lines (`Narrow`, spec 0037 §M.2). It opens to its other columns, and then to
@@ -1063,14 +1241,16 @@ instead (§9.1).
 
 | Below 768 px | First line | Second line |
 |---|---|---|
-| Statements | date, document; balance | entry, status; amount |
-| Journal: a header | date, document | entry, status |
-| Entries: a head | document, entry; total debits | date, status |
+| Statements | date, document; balance | entry, "Booked by", status; amount |
+| Journal: a header | date, document | entry, "Booked by", status |
+| Entries: a head | document, entry; total debits | date, "Booked by", status |
 | Journal, Entries: an entry | GL account; amount | card; on Entries also details |
 | Late entries | belongs to, event date; effect on profit | status or details; amount |
-| Trial balance, income statement | name; closing balance or amount, without drafts | in quantities the item and unit |
+| Trial balance, income statement | name; closing balance or amount, in the books | in quantities the item and unit |
+| Documents open for changes (§3.7) | document; amount | opened by; change so far |
 
-An amount has "Dr" or "Cr" behind it. In Late entries, a month and a transaction show both a debit and a credit.
+"Booked by" stands there only when another document booked the entry (§3.3). An amount has "Dr" or "Cr" behind it. In
+Late entries, a month and a transaction show both a debit and a credit.
 
 ## 11. Assistants
 
@@ -1083,17 +1263,19 @@ and `tellma_action` runs one (spec 0037 Part M):
 
 - **Descriptions** say when to use a report: "What a customer, supplier, bank account or till did between two dates,
   with a running balance. For a balance alone use card-balances/get."
-- **The description of `WithDrafts`** says: "Drafts are not in the books. Say so when you give a figure with them."
+- **The description of `ShowPending`** says: "Pending changes are not in the books. Say so when you give a figure with
+  them."
 - **Long reports.** An answer holds as many rows as fit, and ends with the way to read on (spec 0037 §M.5):
   - In a paged report `nextCursor` goes back as `cursor`.
   - In the trial balance, the income statement and the exchange differences the same call goes on with `skip`, beside
     `input`. The total of the trial balance is in the last answer.
-- **All other questions** go to `tellma_query` and `tellma_aggregate` over `gl.LedgerLine`, under the same right.
+- **All other questions** go to `tellma_query` and `tellma_aggregate` over `gl.LedgerLine`, under the same right. The
+  description of the entity says which rows are the books (spec 0047 §4).
 
 ## 12. Options, telemetry, composition
 
-- **Composition.** `GlFeature` contributes the seven actions, their securables, `ILedgerReports` and the page. There are
-  no options.
+- **Composition.** `GlFeature` contributes the seven actions, their securables, `ILedgerReports`, `IPendingChanges`,
+  the notices of reports without code (§3.7) and the page. There are no options.
 - **Telemetry.** The metrics are those of coded reports (spec 0033 §14). `LedgerReportEvents.OutOfBalance` (error) is
   logged with the notice of §3.7. It holds no name and no figure.
 - **Locks.** Reports take no lock and never wait for a posting.
@@ -1108,13 +1290,16 @@ several cases, the targets stand in the same order:
 | Journal, first page of a month (170,000 entries) or a year (2 million); later pages | 2 | 300 ms; 1.5 s; 150 ms |
 | Trial balance: value, totals or months; quantity | 1 | 3 s; 6 s |
 | Income statement of a year, with last year | 1 | 1.5 s |
-| Exchange differences of a year | 1 | 300 ms |
+| Exchange differences of a year: the pivot, and its notices | 2 | 300 ms |
 | Late entries of a month, any page | 2 | 500 ms |
 | Entries, 50 on a page, newest or of one card | 2 | 200 ms |
 | Export of 100,000 lines of a statement | 200 | 20 s |
+| Added to any report: the notice and list of 50 documents open for changes, 1,000 entries in all | none | 20 ms |
+| Added by `ShowPending`, with 100,000 draft entries | none | 100 ms |
 
 - **The totals of the journal** take one seek for each GL account in `IX_Entries (GLAccountId, PostingDate)`.
 - **A filtered right** on a column outside the index reads the entries themselves: a trial balance may take 10 s.
+- **The view costs nothing by itself** (spec 0047 §13).
 - **A type left out** costs one more statement. It adds up the entries of that type, by `UX_Documents_Type_Code` and
   `IX_Transactions (AdjustedDocumentId)`, and the report subtracts these sums.
 
@@ -1164,10 +1349,10 @@ several cases, the targets stand in the same order:
 
 **Titles**
 
-- A journal of the category Accrual reads "Accrual" in the list, the journal, the statements and late entries. A draft
-  of it does too, wherever drafts are shown.
-- A draft journal without a category reads "Journal".
-- A draft with the parts `main` and `wallet` has one head, with the title of `main`.
+- A journal reads "Journal" in the list, the journal, the statements and late entries, also among the pending changes.
+  Its description stands nowhere there.
+- A draft with the parts `main` and `wallet` has two heads in the list. A net line that adds up entries of both has the
+  title of the first.
 - Titles add no round trip.
 
 **Rights:** Omar Haddad may read entries where `Card.Kind = 'gl.Customer'`.
@@ -1175,18 +1360,25 @@ several cases, the targets stand in the same order:
 - His trial balance has Trade receivables and Customer wallets only. It balances with the line of §7.1, by months too,
   and has the notice on page, tile, export and tool.
 - A filter that hides whole transactions brings the notice without that line.
-- Drafts add the 2,100.00 of `INV-0047` alone, and the notice counts 1.
-- A filter on `Transaction.Type` shows no draft.
+- With `ShowPending` he sees the 2,100.00 of `INV-0047` on Trade receivables alone, and the notice counts 1 document.
+- A filter on `AdjustedDocument.Type` holds for entries and draft entries alike. With `IsDraft = false` in his filter,
+  `ShowPending` changes no figure.
+- A document open for changes of which he may see no entry is not in his notice.
 - Ids that are not his give no head, and late entries leave them out.
 - With only one of the two rights of §3.2 he gets 403.
 
 **Links**
 
-- An entry of line 3 opens its document at line 3. An entry without a line, or one that another document generated,
-  opens the document alone, and from the list its tab Entries.
+- An entry that names a line opens its document at that line, also after the lines were put in another order. An entry
+  without a line opens the document alone, and from the list its tab Entries.
+- The correction that `PR-0008` booked for `PI-0031` (spec 0047 §8.3) stands under `PI-0031`, opens it at its line, and
+  says "Booked by PR-0008", which leads to the line of the receipt. No other entry says "Booked by".
+- "All details" names a line by its kind and present place, "Material line 3", and one that was deleted without a
+  number.
+- The notice on pending changes opens the list on the tab Pending, with the same documents.
 - A document of 1,500 entries is whole in the journal.
-- The statement of Noor Stores on Trade receivables, March with drafts, opens that of the GL account with the same
-  values, and back.
+- The statement of Noor Stores on Trade receivables, March with pending changes, opens that of the GL account with the
+  same values, and back.
 - From the statement of Bank for all cards, "Statement" keeps the dates and asks for a card.
 - From the statement of Trade receivables without the auditor's period, that of Noor Stores counts this period and says
   so under "About this report".
@@ -1198,15 +1390,46 @@ several cases, the targets stand in the same order:
 - An assistant reads pages 1 and 2 of `card-statement`, and a trial balance of 1,000 GL accounts in several calls with
   `skip`.
 
-**Drafts**
+**Pending changes**
 
-- The cases are a posted document open for changes, a draft without a GL account and a draft without a rate.
-- The draft without a rate brings no `Gl.Reports.OutOfBalance`.
-- While `WithDrafts` is No, no draft is in any figure.
-- A rent draft of 15 February counts in the trial balance of March. The reports of movements only say that older drafts
-  exist.
-- A rent draft of 2026 is dated before the first posted entry. In the trial balance of January 2027 with drafts, the row
-  of §7.2 and what it opens agree.
+- The three invoices of §3.4 give the figures of its table in the trial balance and the statement of the customer. In
+  the income statement their sales are 0.00, 2,000.00 and 2,000.00; 1,000.00, 0.00 and 1,000.00; and 1,000.00,
+  (200.00) and 800.00.
+- The invoice lowered to 840.00 has one net line of (210.00) on Trade receivables. It opens to (1,050.00) and 840.00.
+  The one that was only opened has none.
+- An invoice on which only the item of a line was changed has no net line on Trade receivables, and two on Sales.
+- An amount that moves from the credit of a GL account to its debit has one net line, on the debit side.
+- Three equal lines of a new draft give one net line, which opens to the three.
+- An entry that moves from December to the auditor's period of the same day has two net lines.
+- While `ShowPending` is No, no draft entry is in any figure.
+- A report that a user designs over `gl.LedgerLine` opens in the studio with the filter `IsDraft = false`, and has no
+  notice `Gl.Reports.DraftsIncluded`. When its author removes the filter, draft entries count, and the notice gives the
+  number of their documents. A reader with `IsDraft = false` in the filter of their right has no such notice.
+- **Unfinished drafts.** The cases are a draft without a GL account, one without a center and one without a rate.
+  - The first two are in no figure and in the notice. The statement of a card counts them only when they name the card.
+  - The one without a rate brings no `Gl.Reports.OutOfBalance`, and its row reads "No rate".
+- A rent draft of 15 February counts in the trial balance of March. The reports of movements only say that older pending
+  changes exist.
+- A rent draft of 2026 is dated before the first posted entry. In the trial balance of January 2027 with pending
+  changes, the row of §7.2 and what it opens agree.
+
+**Documents open for changes**
+
+- `INV-0051` was just opened. With `ShowPending` No, the trial balance, the income statement, the journal and the
+  statement of its customer have the notice, and its lines say "Open for changes". The list shows 1,050.00 and 0.00.
+- After it was lowered and saved, the list shows 1,050.00 and (210.00). After it is closed again, the notice is gone.
+- For a reader with `IsDraft = false` in the filter, the list shows 1,050.00 and an empty change, with the line under
+  it, before and after the invoice is lowered. Omar Haddad sees 1,050.00 and (210.00) once it is lowered.
+- An open invoice of January is in the notice of the trial balance of March, and not in that of the journal of March.
+- An open invoice that moves from March to April shows (1,050.00) as its change in a report of March.
+- An open receipt shows its credits in the statement of a customer.
+- While `PR-0008` is open for changes, its line under `PI-0031` says "Open for changes". While `PI-0031` is, that line
+  does not.
+- A report of a test distribution gets the same notices from `IPendingChanges`.
+- A report that a user designed over `gl.LedgerLine`, and a stored one that ships with the test distribution, count an
+  open invoice. Both have the notice with its list, on the page, on a card and on a tile. With dates that leave the
+  invoice out, they have none. With the filter `IsDraft = true` they do not have it either, but they have
+  `Gl.Reports.DraftsIncluded` once the invoice is lowered.
 
 **Extensions:** the samples of §2.
 
@@ -1221,12 +1444,18 @@ several cases, the targets stand in the same order:
 
 - No page of a statement or the journal scans `gl.Entries`.
 - A page at line 500,000 of 1 million takes at most 2,000 logical reads for its rows.
+- On 10 million entries and 100,000 draft entries, the trial balance and the statement of a customer are measured with
+  `ShowPending` No and Yes. With No, the plans of the figures name neither `gl.DraftEntries` nor
+  `gl.DraftTransactions`, and read the same indexes as the same statements over the tables. With Yes, both reports stay
+  within §12.
+- With 50 documents open for changes, the statement of §3.7 starts from the index of `core.Documents`, scans no table of
+  the ledger, and takes at most 5,000 logical reads.
 - The table of §12 is measured with 10 EUR entries among 1 million, and for Omar Haddad on the GL account Sales.
 
 **Browser,** English and Arabic, at 390, 768, 992 and 1440 px, with axe:
 
 - trial balance → statement → document and back;
-- a folded pair by keyboard;
+- a folded pair, a net line and the window of the documents open for changes by keyboard;
 - each empty, loading and error state.
 
 ## 14. Definition of done
@@ -1242,9 +1471,10 @@ several cases, the targets stand in the same order:
 | 1 | Reports sum entries; no balances are stored. | One truth, and nothing to rebuild. |
 | 2 | One statement report for every kind of card. | A distribution's own kind gets its statement without code. |
 | 3 | Pages go by date and entry id, up to a fixed last id. | The same cost at any depth; totals stay true while others post. |
-| 4 | Drafts stand in their own columns or below the closing balance. | Nobody can take them for the books. |
+| 4 | Pending changes stand in their own columns, or as net lines below the closing balance. | Nobody can take them for the books, and a lowered invoice reads (210.00). |
 | 5 | Earlier years are one computed row. | The trial balance adds up before and after a year is closed. |
 | 6 | A left-out type is named, and goes with whole transactions. | The report still balances, and its reader knows what it is not. |
+| 7 | Every report names the documents open for changes that it counts, whatever the switch. | Their figures may change soon, and the reader sees whom to ask. |
 
 ## Review flags
 

@@ -1,7 +1,7 @@
 # Spec: GL Books, Periods and Rates
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -19,7 +19,7 @@ spec defines their tables and pages, the two rules that pick a rate and a postin
 and opened.
 
 The ledger itself is in three other specs. Spec 0047 keeps the entries, spec 0048 rounds the amounts, and spec
-0049 posts documents, with the questions that a user answers first.
+0049 closes documents and posts their entries, with the questions that a user answers first.
 
 ## Goals / Non-goals
 
@@ -54,13 +54,13 @@ omitted. Table names are plural: the entity `gl.Company` is stored in `gl.Compan
 **Currencies and rates**
 
 - **Functional currency** — the currency the books are kept in. For Acme Trading it is the dirham, AED.
-- **Rate** — units of the functional currency for **one** unit of the foreign one, never the inverse. EUR
-  4.0500 means that one euro is worth 4.05 dirhams.
+- **Rate** — units of the functional currency for **one** unit of the foreign one, never the inverse. A rate of
+  4.0500 for the euro means that one euro is worth 4.05 dirhams.
 - **Source** — the publisher of a rate, such as the central bank `cbuae`.
 - **Peg** — a declared rate that holds from a date until the next peg row. A currency without one **floats**:
   its rate comes from a source.
 - **Standing rate** — one that no other rate replaces.
-- **Used rate** — one that a posted entry or the register of §5.4 names. A draft does not use a rate.
+- **Used rate** — one that a posted entry or the register of §5.4 names. Draft entries do not use a rate.
 - **Fixed rate** — a used rate, or one that replaced another. It is neither edited nor deleted (§5.3).
 
 **Dates and periods**
@@ -70,6 +70,9 @@ omitted. Table names are plural: the entity `gl.Company` is stored in `gl.Compan
   **months**. The thirteenth is the **auditor's period**, which has only the year's last day and takes the entries
   of the audit.
 - **Today** — `RequestContext.Today`, the date in the tenant's time zone (spec 0013).
+
+**Months and documents** are both closed and opened. A closed **month** takes no entries, until somebody opens it. A
+closed **document** is final, and its entries are in the books (spec 0041 §5.1).
 
 The diagram shows the records of this spec, and the ledger's entries that link to them.
 
@@ -204,12 +207,20 @@ has all operations except delete-by-query.
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `CurrencyId`, `From` | int, date | no | parent key; unique together; may lie in the future |
-| `Rate` | decimal(24,12) | yes | above zero; empty = the currency floats from this day |
+| `Rate` | decimal(24,12) | yes | above zero (§5.1); empty = the currency floats from this day |
 
 **Rules of a currency**
 
 - **Decimals** are fixed from the first entry in that currency. Those of the functional currency are fixed from
   the first entry in any currency.
+- **`RefuseAbove` is not below `WarnAbove`,** with the defaults in place of empty values. So 0.005 beside an empty
+  `WarnAbove` is refused. The service checks it, and the database holds the same rule as the last defence:
+
+  ```csharp
+  [Check("Limits", "coalesce(RefuseAbove, 0.10) >= coalesce(WarnAbove, 0.01)",
+      Code = "Gl.Currencies.LimitsReversed", ErrorOn = nameof(RefuseAbove))]
+  ```
+
 - **The functional currency** is never pegged and never inactive.
 - **Deleting a currency** deletes the exchange rates of its pegs with it. The delete is refused when one of
   these is fixed, when the currency has any other rate, or when another record names the currency.
@@ -228,8 +239,8 @@ has all operations except delete-by-query.
 - **A peg row whose rate is fixed** is neither changed nor removed. **Correct** changes its figure: the action
   `correct-peg` of §5.3.
 
-**Example —** the riyal is pegged to the dollar at 3.75, and the dollar at AED 3.6725. The peg of SAR
-is 3.6725 / 3.75 = 0.979333333333. SAR 10,000,000 is then AED 9,793,333.33.
+**Example —** the riyal is pegged to the dollar at 3.75, and one dollar is 3.6725 AED. The peg of the riyal is
+3.6725 / 3.75 = 0.979333333333. So 10,000,000.00 SAR is 9,793,333.33 AED.
 
 ## 5. Exchange rates
 
@@ -256,7 +267,14 @@ save of a currency writes the rates of its pegs (§4).
 **Key.** `UX_ExchangeRates_CurrencyId_Source_RateDate`, unique where `IsReplaced = 0`: a currency has one
 standing rate per source and day.
 
-A save refuses a rate:
+**Above zero** is a rule about one value, so an attribute states it, here and on the rate of a peg. The save checks it
+first, for all rows at once, and answers `Range` at each wrong one:
+
+```csharp
+[Range(typeof(decimal), "0", "999999999999", MinimumIsExclusive = true)] public decimal Rate { get; set; }
+```
+
+A save also refuses a rate:
 
 - for the functional currency;
 - for a currency that is pegged on that day;
@@ -287,10 +305,10 @@ rate with the one before it, and asks or refuses when the change is large.
 
 `AcceptUnlikely` is a right on exchange rates (§10). One window asks about all the rates of a save or an import.
 
-**Example —** EUR stood at 4.0000 the day before. 4.0400 (1.00%) is saved. 4.0500 (1.25%) and 4.4000 (10.00%)
+**Example —** the euro stood at 4.0000 the day before. 4.0400 (1.00%) is saved. 4.0500 (1.25%) and 4.4000 (10.00%)
 ask. 4.4100 (10.25%) is refused, unless accepted with a reason.
 
-**Example —** EUR stands at 4.1000 on 9 March. Farah pastes 40.500 for 10 March and 4.1100 for 11 March. Only
+**Example —** the euro stands at 4.1000 on 9 March. Farah pastes 40.500 for 10 March and 4.1100 for 11 March. Only
 the rate of 10 March is refused. That of 11 March is compared with 9 March, and a change of 0.24% needs no
 question.
 
@@ -299,9 +317,10 @@ question.
 What a user may do with a rate depends on whether something relies on it.
 
 - **A rate that is not fixed** is edited and deleted freely. The delete calls `ClearRates` (spec 0047 §6.1), so
-  draft entries that showed the rate lose it, and their next save or Post picks one again.
-- **A fixed rate** can be neither edited nor deleted, and the message offers **Replace**. Reversing the entries
-  does not free the rate, because they stay in the ledger.
+  draft entries that showed the rate lose it. They get one again when their document is saved or closed.
+- **A fixed rate** can be neither edited nor deleted, and the message offers **Replace**.
+- **A used rate stays used.** Opening a document leaves its entries in the books. Canceling it adds their reversals and
+  removes nothing. So neither frees the rate.
 
 The diagram shows the life of a rate. A successor is fixed from the start, so the chain of replacements stays
 complete.
@@ -328,14 +347,14 @@ stateDiagram-v2
 - **The old row is marked first,** then the successor is inserted, so the key of §5.1 always holds (spec 0037
   §B.2). `correct-peg` enlists both rows in one group.
 - **Nothing posted is worked out again** by itself. The page of the replaced rate lists what used it (§11). To
-  take the new rate, the user opens a document and posts it with **Work out again** (spec 0049 §5.3).
+  take the new rate, the user opens a document for changes, presses **Work out again** and closes it (spec 0049 §5.3).
 
-**Example —** the EUR rate of 10 March is entered as 4.0500 instead of 4.1500. Farah has posted a purchase
-invoice of EUR 1,000 of that day (AED 4,050.00), and saved a draft of 12 March.
+**Example —** the euro rate of 10 March is entered as 4.0500 instead of 4.1500. Farah has closed a purchase
+invoice of 1,000.00 EUR of that day (4,050.00 AED), and saved a draft of 12 March.
 
 1. She replaces the rate. The previous rate is 4.1000 of 9 March, so the change is 1.22%, and one window asks.
-2. The invoice stays at AED 4,050.00. The draft posts at 4.1500.
-3. She posts the invoice again with Work out again, and it stands at AED 4,150.00.
+2. The invoice stays at 4,050.00 AED. The draft takes 4.1500 when it is closed.
+3. She opens the invoice, presses Work out again and closes it. It stands at 4,150.00 AED.
 
 ### 5.4 The register of rates used
 
@@ -347,7 +366,7 @@ register records the rates behind such a result, so they are fixed as well.
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `ExchangeRateId` | int | no | FK `gl.ExchangeRate` |
-| `Resource`, `RecordId` | varchar(128), bigint | no | `[ResourceName]`; entity name and id of the result; unique with the column above |
+| `Resource`, `RecordId` | varchar(128), bigint | no | entity name and id of the result; unique with the column above |
 
 ```csharp
 public interface IRateRegister   // for the module that owns the result
@@ -355,7 +374,8 @@ public interface IRateRegister   // for the module that owns the result
     void Record(IDataBatch batch, string resource, long recordId, IReadOnlyCollection<int> exchangeRateIds);
     ValueTask<ILookup<long, ReplacedRate>> ReplacedAsync(string resource, IReadOnlyCollection<long> recordIds);
 }
-public sealed record ReplacedRate(int CurrencyId, DateOnly RateDate, decimal Rate, DateOnly NewRateDate, decimal NewRate);
+public sealed record ReplacedRate(
+    int CurrencyId, DateOnly RateDate, decimal Rate, DateOnly NewRateDate, decimal NewRate);
 ```
 
 - **`Record`** joins the batch that seals the result, that is, makes it final. The batch runs under the lock of
@@ -376,7 +396,7 @@ For a currency `C` and a date `D`, the first line that applies decides:
 2. **A peg with a rate is in force on `D`** → that rate, linked to its `peg` row. It never gets old.
 3. **Otherwise** → the standing rate of the company's source in force on `D`, with the latest
    `RateDate` on or before `D`. If a peg ended on or before `D`, only rates dated from its end count.
-4. **None found** → missing. A save lists it under what is missing; Post refuses it.
+4. **None found** → missing. A save lists it under what is missing. The document cannot be closed.
 
 The diagram shows the same decision, with the warning for an old rate.
 
@@ -386,7 +406,7 @@ flowchart TD
     B -->|"no"| P{{"Is a peg with a rate in force on D?"}}
     P -->|"yes"| Q["The rate of the peg"]
     P -->|"no"| R{{"Has the source a rate that counts, on or before D?"}}
-    R -->|"no"| M["Missing: Post refuses"]
+    R -->|"no"| M["Missing: the document cannot be closed"]
     R -->|"yes"| S{{"Is the latest one older than MaxRateAgeDays?"}}
     S -->|"no"| L["That rate"]
     S -->|"yes"| W["That rate, and a warning"]
@@ -467,7 +487,7 @@ when `BooksStart` moves later (§3).
 |---|---|---|---|
 | `PeriodId`, `Action` | int, varchar(8) | no | FK `gl.Period`; `Opened`, `Closed` |
 | `At`, `ById` | datetimeoffset(3), int | no | `[StampedAtInsert]`; FK `core.User`, the system user in the daily job and in provisioning |
-| `Shown` | nvarchar(max) | yes | JSON of what the window showed for this period: id and state of each document, the counts, the points, the warnings |
+| `Shown` | nvarchar(max) | yes | JSON of what the window showed for this period: the id of each document and whether it was a draft or open for changes, the counts, the points, the warnings |
 
 ### 7.2 Adding a year
 
@@ -479,6 +499,8 @@ periods. When `FirstMonth` is April, 2026 gives the fiscal year `2026-27`.
 - **New periods are open.** One that ends before `BooksStart` is closed instead, and cannot be opened.
 - **The next year comes by itself.** The daily job `gl.fiscal-years` adds years until the last one ends more
   than 60 days after today. With calendar years, 2027 is added on 1 November 2026.
+- **A lost connection does no harm.** When it is lost during the commit, the job cannot tell whether the year was saved.
+  It then runs again and does not fail (spec 0020 §3.4). Each run reads the last year afresh, so no year comes twice.
 
 ### 7.3 Closing and opening
 
@@ -518,18 +540,38 @@ sequenceDiagram
     end
 ```
 
-**Unfinished documents** are the drafts, and the documents open for changes, of every type that posts entries.
+**Unfinished documents** are those with `State = 'Draft'`, of every type that posts entries. The windows count two sorts
+apart (spec 0041 §5.1):
+
+- **Drafts** were never closed: `PostedAt` is empty. The books lack their entries.
+- **Documents open for changes** were closed before: `PostedAt` is filled. The books have their entries as they were
+  last closed.
+
+For both, these rules hold:
 
 - **Their month** is that of their document date. One dated on a year's last day also counts for the auditor's
   period.
-- **When one is posted after the closing,** its entries go to the next open month (§8), and the window says so.
+- **When such a document is closed after its month,** what it adds to the books goes to the next open month (§8). The
+  window says so.
+- **So the window that closes that next month shows it too,** with its own date, below the line "Of earlier, closed
+  months" «من أشهر سابقة مقفلة». It asks for the same yes. A forgotten draft therefore comes up at every closing until
+  somebody finishes it.
 - **They are read** through `IDocumentDirectory.UnfinishedAsync(from, to, types)` (spec 0041 §3.2), with the
-  types that post entries (`IPostingTypes`, spec 0049 §3.4). One call serves each unbroken run of periods, such as
-  January to March.
+  types that post entries (`IPostingTypes`, spec 0049 §3.4). One call serves a window, or a fiscal year on the page
+  Months.
+  - **To close months,** it reads from `DateOnly.MinValue` to the end of the last month that would close. Each document
+    stands under the first of these months that ends on or after its date.
+  - **To close only one month** while an earlier one stays open, it starts on the day after that earlier month. What is
+    dated before that day goes to the earlier month.
+  - **To open a period, or to close an auditor's period,** it reads the days of that period.
 - **The windows** of both actions list the `Rows` of the answer by month: the first 200 that the user may read.
   They say how many more there are, and how many the user may not read: `hiddenCount` (§10), the sum of `Hidden`.
 - **The counts per period,** in the windows and on the page Months, add up the `Days` of the answer. So the call
   for a fiscal year also serves its auditor's period.
+
+**Example —** March is closed. Omar has saved an invoice of 28 March as a draft. Farah has opened another invoice of
+that day for changes, and its entries stand on 1 April. The window that closes April lists both, each with its date of
+28 March.
 
 **The two windows** differ in what they show, and in when they ask (checks and points are explained below):
 
@@ -562,7 +604,6 @@ public sealed class PeriodCheckContext
     public IContextLoader Loader { get; }
     public void Refuse(PeriodInfo period, string code, object? arguments = null);
     public void Warn(PeriodInfo period, string code, object? arguments = null);
-    public void RefuseUnderLock(FormattableString rows); // any row found under the lock works the run out again
 }
 ```
 
@@ -616,11 +657,14 @@ line that is true decides:
 6. The period is closed: the auditor's if asked for, else the month → closed.
 7. Otherwise → accepted: `W` and its period.
 
+**Line 2 refuses a Save too,** as soon as both dates are typed (spec 0049 §3.1). It is one rule and one code for every
+type of document.
+
 **When the answer is "closed",** it comes with a proposal:
 
 - **The proposed day** is the first day of the next open month, or `BooksStart` when that is later. It is never
   in an auditor's period.
-- **The user confirms it** at Post, or types another open day, for each document separately (spec 0037 §I.2, spec
+- **The user confirms it** when closing the document, or picks any other open day, for each document separately (spec
   0049 §4.3). The document date never moves.
 - **No day to propose** is a refusal: `BeforeBooks` when the books start after today, and `NoYear` while the year
   of today is missing. The message of `NoYear` names that year.
@@ -635,19 +679,21 @@ public interface IPeriodReader
     ValueTask<PostingDateChoice> ChooseAsync(DateOnly documentDate, DateOnly? postingDate, bool inAuditorPeriod);
     ValueTask<PeriodInfo?> MonthOfAsync(DateOnly date);
     ValueTask<PeriodInfo?> FindAsync(int periodId);
+    ValueTask<IReadOnlyList<PeriodInfo>> OpenMonthsAsync(DateOnly from, DateOnly to);  // those with a day in the range
 }
 public enum PostingDateOutcome { Accepted, Closed, Refused }
 public sealed record PostingDateChoice(PostingDateOutcome Outcome,
     DateOnly? PostingDate, PeriodInfo? Period,    // the accepted day, or the proposed one
-    IReadOnlyList<DateOnly> LaterDays,            // first day of each later open month, then today
     PeriodInfo? ClosedPeriod,                     // null when W is before BooksStart
     string? Code, IReadOnlyDictionary<string, object?>? Arguments);   // of a refusal (§10)
 public sealed record PeriodInfo(int Id, int FiscalYearId, string Code, PeriodKind Kind,
     DateOnly StartDate, DateOnly EndDate, PeriodStatus Status);
 ```
 
-The answer is advice, because a month may be closed a moment later. The ledger tests the period again under the
-lock, and refuses a day before `BooksStart` as `BeforeBooks` (spec 0047 §7).
+- **The answer is advice,** because a month may be closed a moment later. The ledger tests the period again under the
+  lock, and refuses a day before `BooksStart` as `BeforeBooks` (spec 0047 §7).
+- **`OpenMonthsAsync`** gives the open months between two days, oldest first. The window for a closed month offers their
+  days (spec 0049 §4.3).
 
 ### 8.3 Examples
 
@@ -664,35 +710,6 @@ The books start on 1 January 2026. An empty cell repeats the one above it.
 | | | 31 Dec 2026 | auditor's period | accepted: 31 Dec 2026, `2026-A` |
 | | the same, and `2026-A` | 31 Dec 2026 | auditor's period | closed; proposes 1 April 2027 |
 | 5 Jan 2027 | 2026; no year 2027 | 20 Dec 2026 | – | refused: add the year 2027 |
-
-### 8.4 How far back a role may date
-
-A company may let its bookkeepers post in recent days only, while a manager may go further back. The limit is a
-filter on the `Post` right of a document type (spec 0032 §5.3). Two examples:
-
-- `PostingDate >= addDays(today(), -30)` for 30 days;
-- `PostingDate >= startOfMonth(today())` for this month.
-
-**Which day is judged**
-
-- **The result counts.** In the filter, `PostingDate` stands for the earliest day on which the action adds
-  entries. This is the first posting date among the reversals and additions of its `DocumentPlan` (spec 0047
-  §6.1), once the question about a closed month is answered.
-- **Left out** are the parts that a step names in `Follows`, and what takes them back (spec 0049 §10), because they
-  stand on the day of an earlier event. When its month is closed, they move like any other part.
-- **When no day is left,** as at Open, Discard and Cancel of a draft, `PostingDate` stands for today.
-
-**How it is judged**
-
-- **On every route** of spec 0049 the filter is judged with that value, in the action's transaction. The action
-  calls `JudgeAs` with today as `best` (spec 0037 §H.4).
-- **The proposal keeps to the limit:** the first of `PostingDate` and `LaterDays` that `AdmittedAsync` (spec 0037
-  §H.4) returns.
-- **The refusal** says "too far back", and not who may go further. When the user's filter would not admit even
-  today's date, the answer is 403 `forbidden` instead.
-
-**Example —** today is 10 May, March is closed and April is open. Farah may post in this month only. For a
-paper of 28 March, 1 May is proposed to her, and not 1 April.
 
 ## 9. The books in memory
 
@@ -757,7 +774,7 @@ These are the targets for the store and the lock:
 ## 10. Rights, routes and refusals
 
 This section says who may call what, and lists the codes that this spec adds. A caller can also meet codes of
-the platform, such as `Unique` (§3), `Fk.InUse` (§9.2) and `forbidden` (§8.4), and the codes that a company's own
+the platform, such as `Unique` (§3), `Fk.InUse` (§9.2) and `forbidden`, and the codes that a company's own
 `IPeriodCheck` gives (§7.3).
 
 | Resource | Rights |
@@ -793,17 +810,20 @@ also answer in a read-only company.
 
 How to read the table of codes:
 
-- **422** is an error at the property. **409** is a warning that the user may confirm.
+- **422** is an error at the property. **409** is a warning that the user may confirm. None of these warnings asks for a
+  value.
 - **Several codes in one row** have their conditions and arguments in the same order, separated by semicolons.
 - **No argument** names a record that the user may not read.
 
 | Code | HTTP | When | Arguments |
 |---|---|---|---|
+| `Range` (the platform's) | 422 | a rate, or the rate of a peg, that is not above zero (§5.1); a `FirstMonth`, `Decimals` or `MaxRateAgeDays` outside its range | `property`, `minimum`, `maximum` |
 | `Gl.Books.Fixed` | 422 | a fixed functional currency, first month or `Decimals` changes | `property`, `since` (`posting`, `year`, `rates`) |
 | `Gl.Company.BooksStart` | 422 | an entry stands before the new day, or no year holds it | `earliest`, `latest` |
 | `Gl.Company.ClosesPeriods` | 409 | a later `BooksStart` closes open periods | `booksStart`, `periods` |
 | `Gl.Currencies.UnknownCode`, `.TooManyDecimals` | 422 | not in the ISO table; above the official number | `code`; `official` |
 | `Gl.Currencies.IsFunctional` | 422 | the functional currency gets a peg or a rate, or is inactive | – |
+| `Gl.Currencies.LimitsReversed` | 422 | `RefuseAbove` is below `WarnAbove` (§4) | `property` |
 | `Gl.Currencies.ConfirmPeg` | 409 | a new or changed peg moves by more than `WarnAbove`, or is the first one (§4) | `currency`, `from`, `rate`, `previousRate`, `change` |
 | `Gl.ExchangeRates.Pegged` | 422 | the currency is pegged on that day, or the rate is a peg's | `from`, `rate` |
 | `Gl.ExchangeRates.SourceNotUsed`, `.TooFarAhead` | 422 | the company never names the source; the day is later than tomorrow (§5.1) | `source`; `last` |
@@ -811,8 +831,8 @@ How to read the table of codes:
 | `Gl.ExchangeRates.Unlikely` | 422 | a large change that is refused (§5.2) | the same, `limit`, `canAccept` |
 | `Gl.ExchangeRates.Fixed` | 422 | a fixed rate, or its peg row, is edited or deleted | `date`, `rate`, `reason` (`used`, `replacement`) |
 | `Gl.ExchangeRates.CannotReplace` | 422 | the rate cannot be replaced, or the peg cannot be corrected (§5.3) | `reason` (`notFixed`, `replaced`, `peg`, `notFound`), `successorId` of a replaced one |
-| `Gl.Rates.Missing` | 422 | Post finds no rate (§6.1) | `currency`, `date`, `source`; the last is empty when the company has none on that day |
-| `Gl.Rates.Stale` | 409 | Post uses an old rate | `currency`, `date`, `rateDate`, `rate`, `ageDays` |
+| `Gl.Rates.Missing` | 422 | closing a document finds no rate (§6.1) | `currency`, `date`, `source`; the last is empty when the company has none on that day |
+| `Gl.Rates.Stale` | 409 | closing a document uses an old rate | `currency`, `date`, `rateDate`, `rate`, `ageDays` |
 | `Gl.FiscalYears.WrongYear` | 422 | the year exists, or breaks a rule of §7.2 | `allowed` |
 | `Gl.Periods.NotEnded`, `.NothingToDo`, `.BeforeBooks` | 422 | the period is not over; nothing to close, or already open; it ends before `BooksStart` (§7.3) | `period`, `endDate`; `period`, `status`, and `by` and `at` of its last event; `booksStart` |
 | `Gl.Periods.UnfinishedDocuments` | 409 | closing, when there are unfinished documents | `documents`, `hiddenCount`; per period: `drafts`, `open` |
@@ -820,16 +840,21 @@ How to read the table of codes:
 | `Gl.PostingDate.Future`, `.BeforeDocument` | 422 | a day after today; a posting date before the document date (§8.1) | `date`, `today`; `postingDate`, `documentDate` |
 | `Gl.PostingDate.AuditorDate`, `.NoYear` | 422 | the day is not the year's last one; a fiscal year is missing (§8.1) | `lastDay`; `year` |
 | `Gl.PostingDate.BeforeBooks` | 422 | the day is before `BooksStart`: the ledger always refuses it (§8.2), the reader only when the books start after today (§8.1) | `booksStart` |
-| `Gl.PostingDate.TooFarBack` | 422 | the user's filter would admit today, but not this day (§8.4) | `date` |
 
-The readers answer `Gl.Rates.*` and `Gl.PostingDate.*`, and the document raises them (spec 0049). The two codes of
-rates have these texts, in the list "Before posting" (spec 0042 §5.1), in the error summary and in the window of §11:
+The readers answer `Gl.Rates.*` and `Gl.PostingDate.*`, and the document raises them (spec 0049). Four codes have
+their texts here. Those of the two codes of rates stand in the card "Before closing" (spec 0042 §5.1), in the error
+summary and in the window of §11:
 
 | Code | English | Arabic |
 |---|---|---|
+| `Gl.Currencies.LimitsReversed` | This limit can't be lower than the limit "Ask when a rate changes by more than". | لا يجوز أن يكون هذا الحد أقل من حد «طلب التأكيد إذا تغيّر السعر بأكثر من». |
 | `Gl.Rates.Missing` | No rate of JPY was entered for 22 December 2026 or any day before it. Source: Central Bank of the UAE. | لم يُدخل أي سعر للعملة JPY ليوم 22 ديسمبر 2026 ولا لأي يوم قبله. المصدر: مصرف الإمارات العربية المتحدة المركزي. |
 | the same, `source` empty | The company has no source of exchange rates on 22 December 2026, so there is no rate of JPY. Add a source on the page Company. | ليس للشركة مصدر لأسعار الصرف في 22 ديسمبر 2026، لذا لا يوجد سعر للعملة JPY. أضف مصدرًا في صفحة الشركة. |
 | `Gl.Rates.Stale` | The latest rate of EUR for 20 April 2026 is 39 days old: 4.1600 of 12 March 2026. | أحدث سعر للعملة EUR ليوم 20 أبريل 2026 مضى عليه 39 يومًا: 4.1600 بتاريخ 12 مارس 2026. |
+| `Gl.PostingDate.BeforeDocument` | The posting date is before the document date, 8 January 2027. Change one of the two dates. | تاريخ الترحيل يسبق تاريخ المستند، وهو 8 يناير 2027. غيّر أحد التاريخين. |
+
+**The Arabic follows the gender of the reader** (spec 0037 Part W). Where a text tells the reader to do something, the
+table gives the form for a man. The string pack holds the form for a woman beside it, such as «غيّري أحد التاريخين.»
 
 ## 11. Pages
 
@@ -844,7 +869,7 @@ closed.
 | Enter rates | `/{t}/exchange-rates/by-day` | `financials`, 91 |
 | Months | `/{t}/months` | `financials`, 95 |
 
-**On Company and Currencies,** a fixed field is read-only and says why: "Fixed: documents are already posted.",
+**On Company and Currencies,** a fixed field is read-only and says why: "Fixed: the books have entries.",
 "Fixed: a fiscal year already exists." or "Fixed: an exchange rate already exists." The details extra `fixed`
 (spec 0015 §5.3) names these fields and the fixed peg rows, each with its reason.
 
@@ -861,6 +886,9 @@ closed.
   the names and decimals.
 - **The page of a currency** shows no limits and no pegs for the functional one. While a currency is pegged, the page
   says that of the limits only `WarnAbove` counts.
+- **The two limits** are labelled "Ask when a rate changes by more than" «طلب التأكيد إذا تغيّر السعر بأكثر من» and
+  "Refuse when it changes by more than" «رفض السعر إذا تغيّر بأكثر من». The refusal `Gl.Currencies.LimitsReversed`
+  stands at the second and names the first.
 - **Pegs and rate sources** are lists of `tm-dated-list` (spec 0039 §5). Its input `locked` gives the reason
   of a fixed peg row. **Correct** is in the menu of such a row, in view only, because it saves at once.
 
@@ -874,15 +902,19 @@ closed.
   new rate from `exchange-rates/month`.
 - **A fixed rate** offers **Replace**, and says why it is fixed: "Entries use this rate." or "It replaced
   another rate."
-- **The tab Used by** lists the entries with their documents, and the results of §5.4.
-  - Standing entries (spec 0047 §1) come first. Below them, under "Taken back", come the reversed entries and their
-    reversals. When 20 of 50 invoices at a wrong rate are posted again at the new one, the other 30 stand on top.
+- **The tab Used by** lists the entries with their documents, and the results of §5.4. It reads `gl.LedgerLine` with
+  `IsDraft = false`, under the user's right to entries (spec 0047 §12).
+  - Standing entries (spec 0047 §1) come first, also those of documents that are open for changes. Below them, under
+    "Taken back", come the reversed entries and their reversals. When 20 of 50 invoices at a wrong rate are worked out
+    again and closed at the new one, the other 30 stand on top.
   - The column **Status** says what happened to an entry, in the words of spec 0051 §3.5. As there, an entry and its
     reversal in the same period are folded into one line.
   - Of what the user may not read, the tab says only: "Entries that you may not see use this rate."
 - **A refused rate** asks a user with `AcceptUnlikely` for the reason, in the window of Replace too. Others read:
   "If the rate is right, ask a colleague who may accept unlikely rates to save it."
-- **From a document:** `Gl.Rates.Missing` and `Gl.Rates.Stale` have a window (spec 0037 §I.3) with the texts of §10.
+- **From a document:** one component shows `Gl.Rates.Missing` and `Gl.Rates.Stale` in the window of the platform (spec
+  0037 §I.3), with the texts of §10. It is registered for both codes with `refusal: true`, and has links and no fields.
+  So a missing rate stays a refusal, and an old one takes a plain yes.
   - It links to Enter rates at the month of the date, for a user who may save rates.
   - When the company has no source on that day, it links to the page Company instead, for a user who may save that page.
 - **Excel** (spec 0019): a sheet without ids only adds rates. One with the ids of an export can change them.
@@ -922,8 +954,9 @@ The rules of the page:
 - **Adding a year:** a button adds the one after the last (**Add 2028**), and the menu the one before the first
   (**Add 2025**). Both ask first, because a year is never deleted.
 - **The periods of an earlier year** are added closed, and can be opened once the books start earlier (§3).
-- **Unfinished documents** are counted as in §7.3. The count links to the list across types (spec 0042 §10.2),
-  filtered by the dates of the period and by the types that post entries.
+- **Unfinished documents** are counted in the period of their document date (§7.3), also when it is closed. The count
+  links to the list across types (spec 0042 §10.2), filtered by the dates of the period and by the types that post
+  entries.
   - For example:
     `/42/documents?tab=unfinished&f.DocumentDate=between:2026-03-01,2026-03-31&f.Type=in:gl.JournalVoucher,…`.
   - The types are `types` of `periods/year`. Without any, there is no link.
@@ -938,7 +971,8 @@ The rules of the page:
 - **Buttons** that the user may not press, or that a rule or a check would refuse, are absent, not disabled,
   because they would repeat on every row.
 - **Narrow screens:** the dates show from 1200 px, the code from 992 px. Below 768 px each period is a card, folded
-  unless it can be closed.
+  unless it can be closed. When two or more closed months stand before the first open one, they are one card, folded at
+  first: "January to September 2026", with the number of months and of their unfinished documents.
 
 ## 12. Provisioning
 
@@ -975,10 +1009,14 @@ currency. A company that was created with a wrong value of either is created aga
 
 **Unit** (`test/module/gl/Tellma.Module.Gl.Tests/Books/`):
 
-- **Examples.** Every row and example of §4, §5.2, §6.2, §8.3 and §8.4, with those figures.
+- **Examples.** Every row and example of §4, §5.2, §6.2 and §8.3, with those figures.
 - **Rates.** The day a peg starts and ends; a source that changes on 1 July; ages of 30 and 31 days.
-- **Unlikely rates.** Two rates of one currency in one save; a mistyped day, after which the next is saved; USD
-  3.7100 on 12 May 2027, which has no test because it is the first rate after the end of the peg.
+- **Unlikely rates.** Two rates of one currency in one save; a mistyped day, after which the next is saved; the dollar
+  rate 3.7100 of 12 May 2027, which is not tested because it is the first one after the end of the peg.
+- **Above zero.** Of three rates in one save, 0 and −4.0500 are refused with `Range`, each at its own row.
+- **Limits.** `RefuseAbove` 0.005 beside an empty `WarnAbove`, and `WarnAbove` 0.20 beside an empty `RefuseAbove`, are
+  both `Gl.Currencies.LimitsReversed`.
+- **Open months.** `OpenMonthsAsync` over a closed and two open months, across two years.
 - **Years.** `FirstMonth` 1 and 4; a `BooksStart` in mid-month; the job 61 and 60 days before the last year ends.
 - **Closing.** Across two years; `onlyThis`; the auditor's period left open; a month that somebody else closed
   first, with who and when.
@@ -989,12 +1027,13 @@ currency. A company that was created with a wrong value of either is created aga
 
 - **Rates.** §5.3's example; `replace` on the same day, on another, and of a successor; a successor deleted; a
   rate moved, and its day given to a new one, in one save; a deleted rate that a draft shows; an import.
-- **The tab Used by** of a replaced rate, with four invoices. One was not posted again, and stands on top. The other
-  three stand under "Taken back":
-  - one posted again and one canceled, both while their month was open: each folded into one line;
-  - one posted again after its month was closed: not folded.
+- **A rate of an open document.** Its only invoice is opened for changes: the rate can be neither edited nor deleted.
+- **The tab Used by** of a replaced rate, with four invoices. One was not worked out again, and stands on top, also
+  while it is open for changes. The other three stand under "Taken back":
+  - one worked out again and closed, and one canceled, both while their month was open: each folded into one line;
+  - one worked out again and closed after its month was closed: not folded.
 - **Pegs.** A peg row added, changed, emptied and removed; each case of the confirmation; a currency deleted with its
-  peg, and one whose peg is fixed. SAR gives AED 9,793,333.33 after a save and a read.
+  peg, and one whose peg is fixed. The riyals of §4 give 9,793,333.33 AED after a save and a read.
 - **Pegs in use.** `correct-peg`, after which `as-of` the moment before shows the old figure. A peg from a past day
   over stored rates: they stay, and the next posting takes the peg.
 - **`BooksStart` moves later,** from 1 January 2023 to 1 January 2026, over loaded entries. One question names the
@@ -1002,12 +1041,17 @@ currency. A company that was created with a wrong value of either is created aga
   1 January 2026.
 - **The same move is stopped** by one entry that was not loaded, posted while the save waits for the lock.
 - **`BooksStart` moves earlier,** back to 1 January 2023. The periods stay closed, and can then be opened (§3).
-- **Rights and refusals.** Each row of §10 that no other test covers, with the texts of the two rate codes; `close`,
+- **Rights and refusals.** Each row of §10 that no other test covers, with the texts that §10 gives; `close`,
   `open` and `AcceptUnlikely` without the right; what §10 says of assistants (MCP); the five reads in a read-only
   company.
-- **The limit of §8.4** at Post, Post again, Open, Discard and Cancel, and with a part in `Follows`.
-- **Unfinished documents.** `hiddenCount`; 201 drafts in one month, of which 200 are listed and 201 counted. The
-  preview has them in `confirmations`, and none in `points`.
+- **Unfinished documents.** A new draft counts as a draft, and a document that was closed and opened again as open for
+  changes. `hiddenCount`; 201 drafts in one month, of which 200 are listed and 201 counted. The preview has them in
+  `confirmations`, and none in `points`.
+- **Unfinished documents of a closed month.** March is closed. A draft of 28 March, and an invoice of 28 March that was
+  posted on 1 April and is open for changes, stand under April when April is closed, and ask for the yes.
+  - Left unfinished, they stand under May when May is closed. Once both are closed, May does not show them.
+  - While April is open, closing only May does not show them.
+  - The page Months counts them in March.
 - **The yes.** `close` with the keys of the preview closes at once. After one more draft, the same keys bring the 409
   with the new figures. The warning of a check stands in the same 409, under its own code.
 - **Points of a module.** A month that has them and no unfinished document is closed at the first request, and
@@ -1017,6 +1061,8 @@ currency. A company that was created with a wrong value of either is created aga
   moving or deleting a rate while a posting uses it: the change is refused, or the posting works with what the
   change left. Of two parallel replacements, one succeeds.
 - **Two hosts.** A rate saved through one is chosen by the next request on the other.
+- **The daily job** loses its connection while it commits a year, once before and once after the database has saved it.
+  It runs again and succeeds, and the year is there once.
 - **Plans.** The readers' queries and "is it used" are index seeks, over 10 million entries.
 - **Provisioning** twice gives one result. A second release of the seed adds GBP to an existing company, but not
   EUR, which its user deleted.
@@ -1024,7 +1070,7 @@ currency. A company that was created with a wrong value of either is created aga
 **Playwright** (four widths; English and Arabic; axe):
 
 - paste a month of rates with a large and an unlikely one;
-- close up to March with drafts, then open February;
+- close up to March while a draft and an open document are left in it, then open February;
 - the count of March opens the list of its documents;
 - a currency added in one tab is known in another.
 

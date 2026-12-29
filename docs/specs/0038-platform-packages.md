@@ -1,7 +1,7 @@
 # Spec: Platform Packages
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -248,6 +248,8 @@ lets nobody move or delete one. `.github/workflows/release.yml` then runs four j
 | `rehearse` | rehearses Acme on Ubuntu and Windows from the files of `pack` (§6.4) | a hash differs or any step fails |
 | `publish` | after a maintainer approves the environment `release`: pushes .NET, then npm, waits until all can be downloaded, creates the GitHub Release | a hash differs, a push is refused, or a package is missing after 45 minutes |
 
+- **CI runs on every commit that may be tagged.** `ci.yml` runs on pushes to `main` and to `release/**`, and on pull
+  requests.
 - **No stored secret.** Both feeds trust this repository, workflow file and environment through GitHub's
   identity token (`id-token: write`) and give the job a short-lived credential. nuget.org's lives one
   hour, so the job asks for it just before the first push.
@@ -281,7 +283,7 @@ The folder alone links the .NET projects. The client is linked by one command, r
 checkout. Until it has run, `tellma-client` refuses every command but `upgrade` in the clone (`not-linked`, §6.5).
 
 ```bash
-pnpm run distro:link nile https://github.com/example/tellma-nile.git
+pnpm run distro:link nile https://github.com/example/tellma-distro-nile.git
 ```
 
 The command does four things:
@@ -416,8 +418,8 @@ The author of a change writes its note in the same pull request, as `changelog.d
 - **A `breaking` entry** states what changed, what to do and what catches it. A new or stricter test in a suite of
   §8 is `breaking`, because it can fail a correct distribution.
 - **A `posting` entry** tells of a change in the entries that a document posts, a corrected figure included. It
-  says from which document date the change holds. It names the correction job (spec 0049 §9), or says that posted
-  documents stay as they are.
+  says from which document date the change holds. It names the correction job (spec 0049 §9), or says that the entries
+  already posted stay as they are.
 - **At a release,** `changelog.mjs 1.5.0` folds the entries into `CHANGELOG.md`; the merge commit of that
   change gets the tag.
 
@@ -431,24 +433,41 @@ The author of a change writes its note in the same pull request, as `changelog.d
 | The database tables | the check of migrations (§7.2) |
 | The web API, as its callers see it | the snapshots of the distribution (§8) |
 | A configuration key renamed or retired | a startup check that names the old and the new key |
-| A name stored in rows | a list of stored names in the platform's own tests, by the rules below |
+| A name stored in rows | a test over the released names, by the rules below |
 
 **Names stored in rows.** Rows keep some names of the code as text, and a rename in the code does not reach them.
 So each kind of name has its rule:
 
-- **Kept for good** once a release holds it: an enum member, a purpose, the name of a transaction's shape, its part
-  key, the role of an entry in it (spec 0047 §3) and the key of a correction (spec 0049 §9). Posted rows are never
-  rewritten. A shape or role that is given up keeps its label (spec 0048 §3.2).
+- **Kept for good** once a release holds it: the name of an entity, an enum member, a purpose, the name of a
+  transaction's shape, its part key, the role of an entry in it (spec 0047 §3) and the key of a correction (spec 0049
+  §9). Posted rows are never rewritten. A shape or role that is given up keeps its label (spec 0048 §3.2).
 - **A provisioning step** keeps its name for good too: under a new name it would run again. A change of its code
   raises its `Version`, a change of its data gives another `ContentKey` (spec 0037 §U.3).
-- **An entity class** of a stack, or of a child, is renamed only with `[FormerNames]` (spec 0037 §C.4).
 - **An action** may be renamed, but the history of a record keeps the old name: no provisioning step
   rewrites `core.RecordEvents`. So the module keeps the string `History_<old name>` for good (spec 0039 §7.1).
 - **Any other stored name** is understood in its old form for one version, while a provisioning step rewrites the
   rows (spec 0014 §4.1). Such names are the resource of a right when it is no entity, the action of a right, a member
   that a stored filter or report names, and a setting key.
-- **The version before a rename** already understands the coming name; for a class, its `[FormerNames]` lists it. That
-  version runs on the rewritten rows during the deployment, and it may be put back (§7.2).
+- **The version before such a rename** already understands the coming name. It runs on the rewritten rows during the
+  deployment, and it may be put back (§7.2).
+
+**The name of an entity** is its schema and its class, such as `gl.JournalVoucher`. Rows of many tables, links, saved
+filters and role filters hold it. When the class must have another name in C#, `[EntityName]` keeps the stored one
+(spec 0037 §C.4):
+
+```csharp
+[Table("JournalVouchers", Schema = "gl"), EntityName("gl.JournalVoucher")]
+public class ManualJournal : …
+```
+
+**The test over the released names** reads a list of every name that is kept for good. The list gains the new names at
+each release, and never loses one.
+
+- **A name that is gone from the code** fails the test. For an entity it says: "gl.JournalVoucher is gone. Put
+  [EntityName("gl.JournalVoucher")] on the class that replaces it, or mark the name as retired."
+- **An entity that nothing replaces** has its name marked as retired in the list. Old rows still hold that name, so no
+  other class may take it: "gl.JournalVoucher is retired. Give the new class another name."
+- **A distribution has the same test** for the names that it declares itself (§8).
 
 ### 7.2 One command
 
@@ -469,13 +488,16 @@ It does the following, in this order:
    to the distribution and holds platform, module and own tables.
 
 **One step per deployment.** During a deployment the previous build still runs on the migrated tables, and it can be
-put back afterwards. That works because the platform drops a column only when the version before no longer used it
+put back afterwards. That works because the platform drops a column only when the version before did not use it any more
 (spec 0012 §4.3, spec 0037 §U.2). A jump of two steps would break it, so both `upgrade` and `migrate` refuse one. When
 the previous build is put back, only a company created since the upgrade stays closed, until the next deployment.
 
 - **The version of a company.** When `migrate` succeeds in a company, it writes its platform version to the company's
   `dbo.__TellmaSchema`, even when no table changed. A company that is ahead of the build, as after the previous build
   was put back, keeps its row (spec 0037 §U.2).
+- **A view of a module,** such as `gl.LedgerLines`, is replaced during the deployment, and the previous build runs on
+  the new one. So a column is added to a view in one release and removed in a later one, after a release that does not
+  read it any more (spec 0037 §D.3).
 - **All or none.** `migrate` asks all its questions, for every company that it would migrate, before the first change.
   One refusal stops the run for all of them. With `--tenant`, it asks about and migrates the named companies alone.
 - **A company that was frozen** over several versions is brought up by the migrator of each, in order.
@@ -577,6 +599,8 @@ public sealed class Configuration : ConfigurationSuite<Nile>;
 public sealed class Wire : WireSuite<Nile>;
 // Every text key exists, is used and is translated.
 public sealed class Strings : StringsSuite<Nile>;
+// No released name is gone or used again (§7.1); the list is the snapshot names.json.
+public sealed class Names : NamesSuite<Nile>;
 
 // Tellma.Distro.Nile.IntegrationTests, with the same record; the suite arrives with spec 0049.
 public sealed class Postings : PostingSuite<Nile>;
@@ -587,7 +611,10 @@ public sealed class Postings : PostingSuite<Nile>;
 - **Snapshots** lie in `Snapshots/` of the test project. `contracts.json` maps every projected route to its
   fingerprint, and lists the long and the idempotent routes (spec 0016 §3.10). `web.json` is the OpenAPI document
   (spec 0016 §12.1).
-- **`PostingSuite`** saves and posts the document of each file `Postings/*.json`, and compares its entries with
+- **`names.json`** holds the names of §7.1 that the distribution declares itself. `TELLMA_UPDATE_GOLDENS=1` adds the new
+  names, and never takes one out. Before the first Live company, names may change freely: delete the file, and it is
+  written afresh.
+- **`PostingSuite`** saves and closes the document of each file `Postings/*.json`, and compares its entries with
   those that the file expects. Spec 0049 §13 gives the format.
 - **Escape hatch.** Every test method is `virtual`, except the check of §7.2. A distribution overrides one with
   `Skip` and a reason.
@@ -707,9 +734,11 @@ the link to an upgrade.
   `NILE_WEB`, but not in `juvenile`. It finds an Arabic word, and it works for a push from a second worktree. A
   stored list that is gone stops the push.
 - With an untracked `distributions/nile`, the platform's own suites pass.
-- **Stored names:** the test fails when a released enum member, purpose, shape, part key, role, correction or
+- **Stored names:** the test fails when a released entity, enum member, purpose, shape, part key, role, correction or
   provisioning step has another name. It fails too when an action of a tracked class was renamed and has no string
   `History_<old name>`.
+- **Names of entities:** a renamed class fails with the message of §7.1, and passes with `[EntityName]`. A new class
+  that takes a retired name fails. `NamesSuite` does the same in a distribution, for its own names.
 - **Alert queries:** every one starts with the lines of §2. The test fails when a released query or line has another
   name.
 - Each suite reads the clone, linked or on its own. A stored posting with one changed amount fails.
@@ -728,6 +757,8 @@ linked from a local repository, migrated, started and signed in to:
 - After an upgrade that changes no table, the next one still counts as one step.
 - **A column is renamed over four versions,** in a fixture module, as in the example of §7.2. The rows are the same
   after each version, even when the previous build writes in between, or is put back and then replaced again.
+- **A column of a view** of that module is added in one version, not read any more in the next, and removed in the
+  third. After each migration the previous build still reads the view.
 - **The drop of that column** is refused when the provisioning step has not run in one of two companies, and neither
   company changes.
 - An `UPDATE` of an insert-only table from the web host of `DeploymentFixture` is refused, in a container and on
@@ -740,14 +771,15 @@ linked from a local repository, migrated, started and signed in to:
   removed. Acme uses `PackageReference`, the presets and the build files of `Tellma.Core.AspNetCore`.
 - **Existing code:**
   - the message that names the migrator command gives a path inside its own repository;
-  - the test that every distribution folder is registered reads the folders that git tracks;
+  - the test in `TaxonomyTests` that every distribution folder is registered reads only the folders that git tracks;
   - `RepositoryRoot` looks for `src/` and `test/` in place of the platform's solution file;
   - the SQL fixture takes LocalDB on Windows when no address is given;
   - each alert query starts with the `let` lines of §2, and reads its limits and its window from them.
 - **First publication:** `0.1.0-preview.1`. A clone outside any checkout then builds and starts from the public
   feeds.
 - **CI:** the workflow, rehearsal, checks and tag rule of §5, §6.4, §7.1 and §9 are in place.
-- **Docs:** ARCHITECTURE.md and CONTRIBUTING.md describe one version, linked mode and the upgrade.
+- **Docs:** ARCHITECTURE.md and CONTRIBUTING.md describe one version, linked mode and the upgrade. CONTRIBUTING.md names
+  `release/**` among the branches on which CI runs.
 - **Not in scope of done:** the Non-goals.
 
 ## Decisions record
@@ -758,6 +790,8 @@ linked from a local repository, migrated, started and signed in to:
    lock file. Two workspaces without links would load Angular twice (§6.3).
 4. **The migrator enforces the step and guards the ledger** — it alone knows which version is live, and no
    distribution can leave it out (§7.2).
+5. **The name of an entity never changes** — it stands in rows that nobody may rewrite, in links and in files outside
+   the database. One attribute on the class is simpler than readers that know two names (§7.1).
 
 ## Review flags
 

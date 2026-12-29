@@ -1,7 +1,7 @@
 # Spec: Discussions
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -18,15 +18,15 @@ colleague stands in the same list.
 Other specs that carry parts of this design:
 
 - spec 0037 Part B — filtered indexes and checks declared on an entity.
-- spec 0037 §C.4 — the former names of a renamed class.
+- spec 0037 §C.4 — the names of entities, which never change.
 - spec 0037 Part G — server-owned values on enlisted writes (§1 explains both terms).
 - spec 0037 §P.1 — the `count` input of `tm-details-tab`.
-- spec 0037 Part R — the note of an assignment written as a comment and kept equal to it, and notices about
-  any record.
+- spec 0037 Part R — the link from an assignment to its note, and notices about any record.
 - spec 0037 Part V — the registers that list the event of §8 and the category of §6.
+- spec 0037 Part W — how an Arabic sentence follows the gender of a person.
 - spec 0039 §7.2, §8.3 — the names of a write's source, and the words for them.
 - spec 0039 §9 — `[ShowAsOf]`, which a comment never carries.
-- spec 0041 — `DocumentEntity` implements `ICommentable` and can be assigned.
+- spec 0041 — `DocumentEntity` can be assigned, and so commented.
 - spec 0042 — the panel's place on a document.
 
 ## Goals / Non-goals
@@ -54,7 +54,7 @@ Everything is in core, because a record of any module can have a discussion.
 
 - **Record** — the row under discussion, named by its entity name and id, such as `acme.SalesInvoice` 23.
 - **Hand-off** — sending a record to a colleague. Each one is a row of `core.Assignments` (spec 0028 §2).
-- **Note** — the text a user writes in a hand-off (spec 0028 §3). It is kept as a comment too (§7).
+- **Note** — the text a user writes in a hand-off (spec 0028 §3). It is a comment (§7).
 - **Tray** — a user's list of the records that wait for them (spec 0028 §7).
 - **Trail** — the list of all hand-offs of one record (spec 0028 §4.4).
 - **Token** — `@[43]` in the text of a comment. It stands for the user with id 43 (§6).
@@ -85,15 +85,18 @@ public class Contract : TopLevelEntity, ICommentable { … }
 ```ts
 @Component({ selector: 'acme-contract-details', imports: [TmDetailsKit, TmDiscussion], template: `
   <tm-details-tabs>
-    <tm-details-tab id="discussion" labelKey="core.discussion.title" [count]="discussion.count()">
+    <tm-details-tab id="discussion" labelKey="tm.discussion.title" [count]="discussion.count()">
       <ng-template tmDetailsTabContent><tm-discussion /></ng-template>
     </tm-details-tab>
   </tm-details-tabs>` })
 export default class ContractDetails { readonly discussion = injectTmDiscussion(); }
 ```
 
-The panel may stand in `tm-details-aside` instead (spec 0031 §6.7). Outside a details layout the page
-names the record through the inputs of §9.
+The tab reads "Discussion". The panel may stand in `tm-details-aside` instead (spec 0031 §6.7), which takes the
+same key as its `titleKey`. Outside a details layout the page names the record through the inputs of §9.
+
+**An entity that can be assigned** implements `IAssignable`, which includes `ICommentable` (§7). It needs no second
+interface.
 
 **What the interface adds.** The realizer is platform code that runs when the server starts. It adds three parts
 to the stack:
@@ -118,7 +121,7 @@ dotted line is a link without a foreign key.
 flowchart LR
     M["core.CommentMentions<br/>one mention"] -->|CommentId| C["core.Comments<br/>one comment"]
     C -.->|"Resource,<br/>RecordId"| R["the record"]
-    C -.->|"AssignmentId"| A["core.Assignments<br/>the hand-off"]
+    A["core.Assignments<br/>one hand-off"] -->|"CommentId"| C
     C -.->|"earlier texts"| H["the history table"]
     C -->|CreatedById| U["core.Users"]
     M -->|UserId| U
@@ -127,18 +130,19 @@ flowchart LR
 **The comment** is the root entity `core.Comment` in the table `core.Comments`: a `TopLevelEntity<long>`,
 `[Temporal]` and `[Stack(Operations = Enlist)]`, with the route segment `comments`.
 
-- **No standard operations.** The stack has only `Enlist`. So it has no securable, and no report or query
-  reads the table.
+- **No standard operations.** The stack has only `Enlist`. So it has no securable, and no page, report or query
+  lists comments.
+- **One way in from outside.** An assignment leads to its note, through the path `Comment.Body` (§7).
+  `[RelatedSelect("Id,Body")]` gives such a reader these two columns and no more.
 - **No earlier version on a page.** The class does not declare `[ShowAsOf]` (spec 0039 §9), so no operation shows
   what a comment said before.
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `Resource` | `varchar(128)` | no | write-once; the entity name; `[ResourceName]` (spec 0037 §C.4) |
+| `Resource` | `varchar(128)` | no | write-once; the entity name, which never changes (spec 0037 §C.4) |
 | `RecordId` | `bigint` | no | write-once; no foreign key |
 | `Body` | `nvarchar(4000)` | yes | plain text; null exactly when `DeletedAt` is filled (`CK_Comments_Body`) |
 | `Source` | `varchar(16)` | no | server-owned; how the present text was written: a value of spec 0039 §7.2 |
-| `AssignmentId` | `int` | yes | server-owned; the hand-off whose note this is (§7); unique when filled; no foreign key |
 | `EditedAt` | `datetimeoffset(3)` | yes | server-owned; the last edit |
 | `DeletedAt` | `datetimeoffset(3)` | yes | server-owned; the deletion |
 
@@ -153,18 +157,12 @@ and counts.
 | `CommentId` | `bigint` | no | → `core.Comments` |
 | `UserId` | `int` | no | → `core.Users`; unique with `CommentId` |
 
-**A renamed class** keeps its comments. It states its former names (`FormerNames`, spec 0037 §C.4), whether or
-not a directory lists it. Each migrator run rewrites `Resource`. A row under a former name that is not rewritten
-yet counts as the class's own.
-
 **Earlier texts.** The history table `core.CommentsHistory` keeps every text that an edit or a deletion
 replaced, without limit.
 
 - **No route, page, report or tool returns one.** Support reads them in the database, on an administrator's
   written request, also for a deleted record.
 - **The support case** keeps the request, its reason, who read the texts and when.
-- **After a rename** the statement below also runs for each former name, because the history keeps the class
-  name of its time.
 
 ```sql
 SELECT [Id], [CreatedById], [CreatedAt], [Source], [Body], [EditedAt], [DeletedAt], [ValidFrom], [ValidTo]
@@ -182,7 +180,7 @@ public sealed record Discussion(long RecordId, IReadOnlyList<CommentRow> Rows, i
     RelatedEntities Related);                     // the users that the rows name
 public sealed record CommentRow(long Id, int AuthorId, string? Body, string Source, DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt, DateTimeOffset? EditedAt, DateTimeOffset? DeletedAt,
-    int? SentToId, bool IsReturn);                // SentToId: the assignee of a note
+    int? SentToId, bool IsReturn);                // of the assignment that names the comment; SentToId: its assignee
 ```
 
 - **A page** is the newest `PageSize` rows, or those just before a given comment.
@@ -251,7 +249,8 @@ stateDiagram-v2
 
 - **Access of `list` and `people`.** The guarded batch that reads their rows (spec 0012 §5.3) also reads the
   record's id, under the caller's `Read` decision.
-- **Access of the writes.** They ask `Loader.Visible<T>` in the round of their checks.
+- **Access of the writes.** They ask `Loader.Visible<T>` in the round of their checks. For `edit` and `remove` the same
+  round reads the assignment that names the comment, if any (§7).
 - **In all five** a hidden record is a 404, and a caller without the right loads nothing.
 - **Body.** Line ends become `\n`, then the text is trimmed. HTML in it is shown as typed.
 - **Answer of `add` and `edit`.** Both return `{ row, notNotified, uncertain }`: the `CommentRow`, and two lists
@@ -275,7 +274,7 @@ the record, and never its state.
 - **Only the author** edits or removes a comment; an administrator cannot do it for another user. Nobody
   edits or removes a note that the system wrote.
 - **An author without the right to read the record** cannot edit or remove their comments on it.
-- **At any time and in every state.** A posted or canceled document, one dated in a closed month and an
+- **At any time and in every state.** A closed or canceled document, one dated in a closed month and an
   inactive record all take comments, edits and deletions.
 - **The record is untouched.** It gets no new version or stamp and no history event, and nobody is asked for a
   reason.
@@ -284,6 +283,8 @@ the record, and never its state.
 
 **A record that is deleted** takes its comments with it, in the same batch:
 
+- The assignments of the record are deleted first (spec 0028 §3.4), because they point to comments. The realizer
+  registers the two effects in this order.
 - `CommentsDeleteEffect<T>` calls `CommentsWriter`, an internal composer like `IAssignments` (spec 0015 §13.3).
 - `CommentsWriter` deletes the comments and mentions, and withdraws their notices.
 - The texts stay in the history table.
@@ -310,7 +311,7 @@ A refused write changes nothing, and the panel keeps the text that the user type
 | `not-found` | 404 | the record or comment is missing or hidden, or the resource takes no comments; the answer does not say which | the platform's |
 | `concurrency-conflict` | 409 | `edit` to another text, with a `modifiedAt` that is not the row's | the platform's |
 | `Required` at `body` | 422 | the text is empty after trimming | the platform's |
-| `MaxLength` at `body` | 422 | above 4,000 characters, tokens of §6 included; 1,024 for a note | the platform's |
+| `MaxLength` at `body` | 422 | above 4,000 characters, tokens of §6 included | the platform's |
 | `Comments.NotAuthor` | 422 | `edit` or `remove` of another user's comment, which the panel never offers | none |
 | `Comments.Removed` | 422 | `edit` of a deleted comment | none |
 | `Comments.MentionInvalid` at `body` | 422 | a new mention names no active individual | `userId` |
@@ -332,6 +333,9 @@ The texts of the codes of this spec:
 A mention names a colleague in a comment and sends them a notice. The colleague may have no right to open the
 record. So the server looks at their rights first, and tells the author when a notice was not sent or may lead
 nowhere.
+
+A mention is also the way to point a colleague to a closed document, because only an editable one can be assigned
+(spec 0041 §5.2).
 
 **The token.** A mention is the token `@[<user id>]` in the body. "@[43] please check" reads "@Omar Haddad please
 check", under the person's current name. The server writes one `CommentMention` per distinct person.
@@ -368,57 +372,79 @@ Farah reads that too.
 | `Severity` | `Info` |
 | Target | `AnyTarget`: the record, which the inbox row, the toast and the email link open |
 | `DedupKey` | `core.Comment:<comment id>` |
-| Text (arguments `actorName`, `title`, `hasTitle`) | "{actorName} mentioned you in a comment on {title}."; without the name, "{actorName} mentioned you in a comment." |
+| Text (arguments `actorName`, `actorGender`, `title`, `hasTitle`) | "{actorName} mentioned you in a comment on {title}."; without the name, "{actorName} mentioned you in a comment." |
 
 - **`title`** is the record's display name.
 - **The comment's text** is never in the notice, because an email leaves the company.
 
-**In Arabic** no verb agrees with the person named, because the texts do not know the person's gender:
+**In Arabic** the verb of the notice follows the author of the comment. The platform fills `actorGender` (spec 0037
+Part W):
+
+| Author | Notice with the record's name | Without it |
+|---|---|---|
+| a man | «{actorName} ذكرك في تعليق على {title}.» | «{actorName} ذكرك في تعليق.» |
+| a woman | «{actorName} ذكرتك في تعليق على {title}.» | «{actorName} ذكرتك في تعليق.» |
+| gender not filled in | «ورد ذكرك في تعليق من {actorName} على {title}.» | «ورد ذكرك في تعليق من {actorName}.» |
+
+The other Arabic texts of the panel (§9) are the same for everybody:
 
 | Text | Arabic |
 |---|---|
-| Notice with the record's name | «ورد ذكرك في تعليق من {actorName} على {title}.» |
-| Notice without it | «ورد ذكرك في تعليق من {actorName}.» |
-| Under the sent row (§9), for `notNotified` | «ليس بإمكان {name} فتح هذا السجل. لم يُرسل إشعار.» |
-| Under the sent row (§9), for `uncertain` | «قد لا يكون بإمكان {name} فتح هذا السجل.» |
+| Under the sent row, for `notNotified` | «ليس بإمكان {name} فتح هذا السجل. لم يُرسل إشعار.» |
+| Under the sent row, for `uncertain` | «قد لا يكون بإمكان {name} فتح هذا السجل.» |
+| Author line of a note, sent | «{author}، إلى {assignee}» |
+| Author line of a note, returned | «{author}، إعادة إلى {assignee}» |
 
 ## 7. Notes written when sending a record
 
 "Please check the center on line 3" is part of the discussion, also when it is written while sending the record
-to Sara. So a note is a comment. The assignment keeps a copy of it, because the tray and the trail read the
-assignment.
+to Sara. So a note is a comment. Its text stands in `core.Comments` alone, and the assignment names the comment.
 
-An action that hands a record on takes the note (spec 0028 §3.5); for a document it is `assign` (spec 0041 §5.2).
-When the entity is also `ICommentable` and the note is not empty, the assign statement writes one comment per
-record, in the same batch (spec 0037 Part R):
+**What can be assigned can be commented.** One interface says so, on the root entity of the stack:
+
+```csharp
+public interface IAssignable : ICommentable;                  // Tellma.Core.Abstractions.Assignments
+```
+
+**Writing it.** An action that hands a record on takes the note (spec 0028 §3.5); for a document it is `assign` (spec
+0041 §5.2). When the note is not empty, the assign statement first writes one comment per record, then the
+assignments that name them, in one batch (spec 0037 Part R):
 
 | Column | Value |
 |---|---|
-| `CreatedById` | the assigner; the system user for an automatic assignment |
-| `Body` | the note |
-| `Source` | that of the action (spec 0039 §7.2); `System` for an automatic assignment |
-| `AssignmentId` | the id that the statement reserved for the assignment |
+| `core.Comments.CreatedById` | the assigner; the system user for an automatic assignment |
+| `core.Comments.Body` | the note |
+| `core.Comments.Source` | that of the action (spec 0039 §7.2); `System` for an automatic assignment |
+| `core.Assignments.CommentId` | the id of that comment; empty without a note |
 
-The two copies stay equal, because one transaction writes both:
+`CommentId` is a `bigint` with a foreign key to `core.Comments`. `UX_Assignments_CommentId` makes it unique where it is
+filled, so a comment is the note of one assignment at most. The same index finds the assignment of a comment.
+
+**Reading it.** Whoever shows an assignment follows its link to the text:
 
 ```mermaid
 flowchart LR
-    W["Send with a note,<br/>or edit or delete it later"] --> C["core.Comments<br/>Body"]
-    W --> A["core.Assignments<br/>Comment"]
-    C --> D["Discussion:<br/>text and mark"]
-    A --> T["Tray, trail,<br/>Assignments page:<br/>text without a mark"]
+    T["Tray, trail,<br/>Assignments page,<br/>assistants"] --> A["core.Assignments<br/>one hand-off"]
+    A -->|"CommentId"| C["core.Comments<br/>the text"]
+    D["Discussion"] --> C
 ```
 
-- **The author line** reads "Farah Nasser, to Sara Ahmed" or "Farah Nasser, returned to Sara Ahmed". For an
-  automatic assignment it reads "Tellma, to Sara Ahmed".
+- **The lists of assignments** show the present text through the path `Comment.Body`, or none, without a mark. The marks
+  "Edited" and "Deleted", with their times, stand in the discussion.
+- **The tray** shows the first 200 characters of a note (spec 0037 Part R). The trail and the Assignments page have all
+  of it.
+- **The author line** in the discussion is read from the assignment that names the comment: "Farah Nasser, to Sara
+  Ahmed" or "Farah Nasser, returned to Sara Ahmed". For an automatic assignment it reads "Tellma, to Sara Ahmed".
 - **A hand-off without a note** shows only in the assignments trail (spec 0028 §4.4).
-- **Edit and delete** follow §5. In the same transaction the assignments writer puts the new text, or null,
-  into `core.Assignments.Comment` and publishes `assignments.changed` (spec 0037 Part R).
-- **The marks** "Edited" and "Deleted", with their times, stand in the discussion. The tray, the trail and the
-  Assignments page show the present text, or none, without a mark.
-- **A note holds no mentions**, because the assignee is told already. `@[43]` in it is ordinary text.
-- **Who else reads it.** The assignee reads the note in the tray even without a right to the record. So does
-  whoever may read all assignments.
+- **Who else reads it.** The assignee reads the note, in the tray and on the Assignments page, even without a right to
+  the record. Whoever may read all assignments reads it on that page too.
+
+**Rules of a note**
+
+- **Edit and delete** follow §5, and change the comment alone. The batch also publishes `assignments.changed` to the
+  assigner and the assignee (spec 0037 Part R), so their lists read the text again.
+- **Its length** is that of every comment, up to 4,000 characters.
+- **It holds no mentions**, because the assignee is told already. `@[43]` in it is ordinary text.
 - **An email** that a module sends about the assignment says at most that there is a note.
 - **`MaxCommentsPerRecord`** never stops a note.
 
@@ -494,8 +520,8 @@ tab counts 3: four rows, one of them deleted.
  Omar Haddad   1 h ago   Edited 50 min ago           | 1002: EditedAt; first text in history
    1,050.00 is right.                         [⋯]    |
  Omar Haddad   1 h ago   Deleted 45 min ago          | 1003: Body null, DeletedAt
- Farah Nasser, to Sara Ahmed   5 min ago             | 1004: AssignmentId 5012
-   Ready to post.                                    |
+ Farah Nasser, to Sara Ahmed   5 min ago             | 1004: named by assignment 5012
+   Ready to close.                                   |
  -------------------------------------------------
  [ Write a comment. Type @ to mention someone. ] [Send]
 ```
@@ -547,7 +573,7 @@ tab counts 3: four rows, one of them deleted.
 
 - **An open editor** keeps its text and the `modifiedAt` it started from when an event changes the row. So Save
   finds out that the comment was changed or deleted elsewhere.
-- **The editor of a note** makes no tokens, shows `@[43]` as typed, and takes 1,024 characters.
+- **The editor of a note** makes no tokens and shows `@[43]` as typed.
 
 **Accessibility.** The textarea keeps the role textbox. While the list is open it has `aria-autocomplete="list"`,
 `aria-haspopup="listbox"`, `aria-controls` and `aria-activedescendant`. The number of matches and an arriving row
@@ -577,7 +603,7 @@ one that leaves open whether the comment was written (spec 0031 §8.6).
 | Delete refused | the message under the row |
 | Refused with 404: the record was deleted or hidden in the meantime | "This record doesn't exist or you can't see it", the platform's text, in the same place |
 | Save refused, `concurrency-conflict` | "This comment was changed in another window." and "Show the saved text", a button that reads the row again and closes the editor |
-| Save refused, `Comments.Removed` | its message and the button Close |
+| Save refused, `Comments.Removed` | its message and the button Back, which closes the editor |
 | Send with no answer | "We couldn't confirm this", then "Check the list, then send again."; the list is read again; the text stays |
 | Save with no answer | "We couldn't confirm this", then "Save again."; the list is read again; the editor stays open |
 | Delete with no answer | under the row "We couldn't confirm this", then "Delete it again."; the list is read again; the message goes when the row shows as deleted |
@@ -609,18 +635,22 @@ The limits keep one record's discussion quick to read and one comment from notif
   - 5,000 comments on one record: the plan and the time of the extra;
   - the round trips of §5.1, `add` with 20 mentions included;
   - history after an edit and a deletion, read by the statement of §3;
-  - a class renamed outside any directory: its comments are found before and after the migrator's run;
-  - the columns of §7 for a note of a user, of an assistant and of an automatic assignment;
+  - the columns of §7 for a note of a user, of an assistant and of an automatic assignment, and a note of 4,000
+    characters; an empty note writes no comment and leaves `CommentId` empty;
   - the delete of a record that has a note, a mention and an open assignment.
 - **Integration.**
   - each code of §5.4 once; a person deactivated after the mention stays valid;
   - an edit sent twice with the same text and `modifiedAt`: both succeed, and the history has one earlier text;
   - `list` and `people` answer 404 for a hidden and a missing record;
   - `comments/as-of` answers 404 to an administrator, and `tellma_describe` lists the five actions only;
-  - a posted document's stamp is unchanged by a comment;
+  - a comment with a mention on a closed document: the colleague gets the notice, and the document's stamp is
+    unchanged;
   - in a read-only tenant `list` is served and `add` is refused;
   - each row of §6's table of rights; one mention edited out while another stays; no deleted text in any response;
-  - a note edited, then deleted, read each time in the tray, the trail and the Assignments page;
+  - a note edited, then deleted, read each time in the tray, the trail and the Assignments page; both parties get
+    `assignments.changed`; of a note of 4,000 characters the tray has 200, and the other two have all;
+  - `tellma_query` over assignments gives `Comment.Body` and refuses the path `Comment.Source`;
+  - the Arabic notice of a man, of a woman and of an author without a gender;
   - `@[43]` in a note tells nobody; a hand-off of 1,000 records with one note publishes one event;
   - the calls of §5.3; an assistant's write without a confirmation gets the preview and writes nothing.
 - **Harness.**
@@ -639,7 +669,7 @@ The limits keep one record's discussion quick to read and one comment from notif
 
 ## 12. Definition of done
 
-- **Projects.** §1's types ship; Acme's `SalesInvoice` implements `ICommentable` and shows the tab.
+- **Projects.** §1's types ship; Acme's `SalesInvoice` implements `IAssignable` and shows the tab.
 - **Behavior.** §11 is green, and tests pin the UI rules:
   - warm launch: the tab opens while every `comments/*` request is held;
   - instant feedback: a sent row shows in the same frame;
@@ -655,8 +685,9 @@ The limits keep one record's discussion quick to read and one comment from notif
 1. **Reading the record is the only right** — whoever sees the record can ask about it (§5.2).
 2. **A deleted text stays only in history, and earlier texts have no page** — no later query or tool can
    return one by mistake, and a dispute is rare (§3).
-3. **A note is a comment, copied to its assignment** — the discussion is one place to read, and the tray and the
-   trail need only the assignment (§7).
+3. **A note is a comment, and its assignment names it** — its text stands in one place, so an edit or a deletion
+   reaches every reader. The link stands on the assignment, because the tray, the trail and the queries start there
+   (§7).
 4. **One event per batch for the whole tenant** — a small message per user, no hub group per record (§8).
 5. **An assistant asks before it writes, and its text is marked** — it speaks to colleagues in the user's name
    (§5.3).

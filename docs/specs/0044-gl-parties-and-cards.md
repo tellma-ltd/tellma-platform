@@ -1,7 +1,7 @@
 # Spec: GL: Parties and Cards
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -30,7 +30,9 @@ one foreign key.
 **Non-goals**
 
 - Cards for one invoice, purchase or sale (specs 0052, 0053), and the statement of a card (spec 0051).
-- Merging two parties, files on a party or card, choosing who sees one given customer, credit limits.
+- Merging two parties. The release that brings it also adds to a card the party under which it was first entered. Until
+  then this is always `PartyId`, which never changes (§7.1).
+- Files on a party or card, choosing who sees one given customer, credit limits.
 
 ## 1. Placement and vocabulary
 
@@ -46,14 +48,14 @@ blocks are sketches: names and shapes are normative.
 
 | Term | Meaning |
 |---|---|
-| Kind | The type of a card, named by the resource name of its entity, such as `gl.Customer`. |
+| Kind | The type of a card. Its name is the entity name, such as `gl.Customer`. |
 | Typed card, typed row | The card's row in the table of its own kind, such as `gl.Customers`. |
 | Directory | `gl.Cards`: one narrow row for each card of any kind, with the id of the typed row (spec 0037 Part C). |
 | Detail | What an entry may name beside its GL account and amount, such as a card, an employee or an item (spec 0046 §5.1). |
 | Invoice card, trade card | A card for one invoice; a card for one purchase or one sale (spec 0052 §1). |
-| Record "0" | The card for entries that concern no one in particular (§9). |
+| Record "0" | The card for entries that concern no one in particular (§9). Its Id is fixed; `0` is the code that people see. |
 | Stack | An entity with its service, operations and rights (spec 0015 §1.3). |
-| Warning | A question that a save asks. The save passes after the user's yes (spec 0037 Part I). |
+| Question | What a save asks before it goes on. The user says yes, or gives a value (spec 0037 Part I). |
 
 **Example.** Acme Trading buys paper from Gulf Paper LLC and sells it store fittings. Gulf Paper is
 one party, `P0012`, with two cards.
@@ -116,7 +118,8 @@ A distribution changes what the module ships in these ways:
 |---|---|
 | Add a rule to a kind | `IEntityValidator<Customer>` (spec 0015 §3.2), or a subclass of its service |
 | Check the form of a country's tax number | `IEntityValidator<Party>` |
-| Add a field to a party, such as the region of its address, also inside a card | `UseEntity<Party, AcmeParty>()` (spec 0037 Part K) |
+| Add a field to a party, such as the region of its address, also inside a card | `UseEntity<Party, AcmeParty>()` (spec 0037 Part K), and a fill of the place `party.end` (§13.3) |
+| Give a kind of its own the record "0" | `[CardKind(NoOneId = 500)]` (§9) |
 | Propose tax codes, or compare names, differently | A class derived from `TaxCodeProposal` (§3.2), or its own `IPartyNameKey` (§4.3) |
 
 ## 3. Party
@@ -141,7 +144,6 @@ service, `PartyService<TParty>`, has every stack operation except delete-by-quer
 | `Address1`–`Address3`, `City1`–`City3` | nvarchar(500), nvarchar(100) | yes | |
 | `Phone`, `Email` | nvarchar(50), nvarchar(255) | yes | |
 | `ImageId` | int | yes | Logo or photo (spec 0017). |
-| `MergedIntoId` | int | yes | Server-owned. Always empty, because this spec merges no parties. |
 | `IsActive` | bit | no | Server-owned (§7.4). |
 
 - **Children.** `RelatedPeriods` is the only child list (§5).
@@ -192,7 +194,8 @@ item paper. Najd Fittings is `NotRegistered` abroad, so the tax code of its line
 - Where the table says "Nothing", the user picks the code. A distribution that knows the rule for
   parties abroad overrides `CodeOf` and registers its class.
 - One query reads the parties and items of all lines asked. It does not apply the user's filters.
-- A `Standard` code on a purchase from a party that is not `Registered` asks for a yes (spec 0054).
+- A `Standard` code on a purchase from a party that is not `Registered` asks for a yes when the document is closed
+  (spec 0054 §3.3).
 
 ```csharp
 public interface ITaxCodeProposal
@@ -212,7 +215,7 @@ public sealed record TaxCodeCase(TaxSide Side, Party? Party, bool IsAbroad, int?
 ### 3.3 What a paper prints
 
 An invoice or another paper takes three facts from the party and not from the card: name, tax number and
-address. A document reads them at Post, in the language of the paper, and keeps them (spec 0055).
+address. A document reads them when it is closed, in the company's primary language, and keeps them (spec 0055 §7.1).
 
 - **Name:** `LegalName`, or `Name` when it is empty.
 - **Tax number:** `TaxNumber`.
@@ -250,20 +253,62 @@ flowchart TD
     D -- "no" --> N
 ```
 
-Wherever the page names a visible party, it offers a **way out**: a button that leads to the party or
-card on file.
+**One window** serves both questions. It names the visible parties found by either, and has two answers:
 
-| Where, and which party | Button |
+- **"Use this one"**, in Arabic «استخدام هذا الطرف», takes the party on file. When there are several, the user picks
+  one first. This is the main button.
+- **"This is someone else"**, in Arabic «هذا طرف آخر», saves the party as a new one.
+
+Sometimes no answer can take the party on file. Then the main button is a link:
+
+| Where, and which party | Main button |
 |---|---|
-| A new card | "Use this one": sends `PartyId` in place of `NewParty` (§10) |
+| A new card | "Use this one" |
 | A new customer or supplier; the party has that card already | "Open C0031" |
 | The page of a party | "Open P0012" |
 
-**The windows** of §4.1 and §4.2 name the visible parties found.
+**On the server** the answer is a typed value, and the code that asks applies it (spec 0037 §I.2):
 
-- When there are several, the user picks one, and the main button is the way out of the picked one.
-- The user's yes is the button "This is someone else", in Arabic "هذا طرف آخر".
-- In Arabic "Use this one" is "استخدام هذا الطرف".
+```csharp
+public sealed record UseParty(int? PartyId);  // empty: this is someone else
+
+// PartyCardService<TCard>, for each new party of a card; figures: the arguments of §4.1 or §4.2
+UseParty? answer = confirmations.Require("Party.SimilarName", card.Id, figures, proposed: new UseParty(null));
+if (answer?.PartyId is int partyId)
+{
+    card.PartyId = partyId;
+    card.NewParty = null;
+}
+```
+
+- **The proposal** is "This is someone else". So a plain yes saves the party as a new one. An import needs no more than
+  that yes for all its rows.
+- **The party in the answer** is checked like one that the user picks in the form (§10). One that the user may
+  not see is `Fk.NotFound`.
+- **A party that is saved by itself,** on its page or by an import, has no card to put under another party. There
+  `PartyService` asks with the plain `Require(code, rows, arguments)`, which takes only a yes.
+- **Never twice.** Both services use one class, `PartyDuplicates`, which asks about a party once in an operation.
+
+**On the wire** the page sends the same save again, with the key of the question and the answer. A new card has
+no Id yet, so its place in the payload names it:
+
+```json
+{ "entities": [ { "id": 0, "code": "C0032", "newParty": { "name1": "Gulf Paper" } } ],
+  "answers": { "Party.SimilarName#9f2c41d07be3a815": { "entities[0]": { "partyId": 1012 } } } }
+```
+
+**On the client** one component is registered for both codes. It opens after a plain Save, as after any other
+operation:
+
+```ts
+questions: tmQuestions([
+  { codes: ['Party.SameTaxNumber', 'Party.SimilarName'], load: () => import('./party-on-file') },
+])
+```
+
+- **Its buttons** take the place of Continue: the component fills `buttons` and sets `ownButton` to false (spec 0037
+  §I.3). The two answers have `sends`, so one press answers and sends.
+- **One choice answers all.** When both codes ask about one new party, "Use this one" gives both the same party.
 
 ### 4.1 Same tax number: asked once
 
@@ -271,15 +316,14 @@ A tax number usually belongs to one party. The members of a tax group share one,
 on several.
 
 - **When.** A party is new or gets another tax number, and another party has that number. The save then
-  raises the warning `Party.SameTaxNumber`. A later save that does not change the number asks nothing.
-- **Arguments:** `index`, `name`, `count` and `matches`, as in §4.2; and `hidden`, true when a party
-  that is not visible has the number.
-- **The window** never names a hidden party.
+  asks `Party.SameTaxNumber`. A later save that does not change the number asks nothing.
+- **Arguments:** those of §4.2; and `hidden`, true when a party that is not visible has the number.
+- **The window** never names a hidden party. When it can name none, "This is someone else" is its only answer.
 - **Two saves at the same moment:** neither is asked (§4.4).
 
 | The window says | English | Arabic |
 |---|---|---|
-| Always | This tax number is already on file. Go on only for another member of the same tax group. | هذا الرقم الضريبي مسجّل من قبل. لا تتابع إلا إذا كان الطرف عضواً آخر في المجموعة الضريبية نفسها. |
+| Always | This tax number is already on file. Go on only for another member of the same tax group. | هذا الرقم الضريبي مسجّل من قبل. لا تتابع إلا إذا كان الطرف عضوًا آخر في المجموعة الضريبية نفسها. |
 | With `hidden` | You may not see a party that has it. Ask the person who looks after parties. | لا يمكنك الاطلاع على أحد الأطراف التي تحمله. اسأل المسؤول عن بيانات الأطراف. |
 
 ### 4.2 Similar name: asked once
@@ -287,8 +331,8 @@ on several.
 Two parties with similar names are often one firm, spelled in two ways. §4.3 says when two names are
 similar.
 
-- **When.** A similar party is visible to the user. The save raises the warning `Party.SimilarName`, one
-  for each party being saved.
+- **When.** A similar party is visible to the user. The save asks `Party.SimilarName`, once for each party
+  being saved.
 - **The window** lists the parties found. When `count` exceeds 5, a line such as "and 2 more" follows.
 - **Both have a tax number:** the question is not asked. Different numbers tell the parties apart, and
   equal ones ask by §4.1.
@@ -298,19 +342,20 @@ similar.
 | The window says | English | Arabic |
 |---|---|---|
 | With one match | "{name}" is similar to a party on file. Is it the same party? | يشبه الاسم «{name}» اسم طرف مسجّل. هل هو الطرف نفسه؟ |
-| With several | "{name}" is similar to {count} parties on file. Is it one of these? | يشبه الاسم «{name}» أسماء أطراف مسجّلة، وعددها {count}. هل هو أحدها؟ |
+| With several | "{name}" is similar to {count} parties on file. Is it one of these? | يوجد بين الأطراف المسجّلة ما يشبه الاسم «{name}» (العدد: {count}). هل هو أحد المذكورين أدناه؟ |
 
-The warning has these arguments:
+The question has these arguments:
 
 | Argument | Holds |
 |---|---|
-| `index` | The place in the payload of the party being saved |
-| `name` | Its name |
+| `kind` | The kind of the card being saved; empty for a party that is saved by itself |
+| `name` | The name of the party being saved |
 | `count` | The number of visible matches |
 | `matches` | The first 5 matches, same names first, then by id |
 
 A match gives the `id` of a stored party, or the `index` of an earlier row of the payload. The id of a
-new party would not do, because it differs at each attempt.
+new party would not do, because it differs at each attempt. An earlier row is only shown: the answer cannot
+take it.
 
 ### 4.3 When two names are similar
 
@@ -430,7 +475,8 @@ Whoever looks after parties finds the likely duplicates in the coded report (spe
 ### 4.5 Asking before the save
 
 A question at the save comes after the whole form is filled. So the page looks earlier: when the user
-leaves the name or the tax number, it calls `POST parties/find-similar` and shows a note (§13.2).
+leaves the name or the tax number, it calls `POST parties/find-similar` and shows a note (§13.2). The note
+has the same buttons as the window. There "Use this one" puts the party into the field "Party".
 
 ```csharp
 [ApiAction("find-similar", MemberOnly = true, Mutation = false, Idempotent = true)]
@@ -482,17 +528,16 @@ the save of the typed card, from the properties marked `[Listed]` (spec 0037 Par
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `Kind` | varchar(128) | no | `[ListedType]`: resource name of the typed entity. |
-| `PartyId` | int | yes | The party. Empty on "0" and on kinds without a party. |
-| `FirstPartyId` | int | yes | `[WriteOnce]`. The party it was entered under. Equals `PartyId`, because this spec merges no parties. |
+| `Kind` | varchar(128) | no | `[ListedType]`: entity name of the typed row. |
+| `PartyId` | int | yes | The party. Empty on the record "0" and on kinds without a party. |
 | `CurrencyId` | int | yes | The only currency it may hold; empty = any. |
 | `OtherPartyTypeId` | int | yes | The type; on `gl.OtherParty` cards only. |
 | `Code` | nvarchar(80) | no | Copy of the typed row. |
 | `Name1`–`Name3` | nvarchar(255) | `Name1` no | Copy; the code, for a kind without a name. |
-| `IsUnspecified` | bit | no | The record "0". Default 0. |
 | `IsActive` | bit | no | Copy. Default 1, for a kind without the flag. |
 
-- **Ids** of all kinds come from one sequence, so one id never means two cards.
+- **Ids** of all kinds come from one sequence, so one id never means two cards. It starts at 1000: the Ids below belong
+  to the records "0" and to nothing else (§9).
 - **Codes may repeat here.** `[NaturalKey]` on the typed row keeps the codes of a kind unique. An
   invoice card (spec 0052) has no such key: two suppliers may both number a paper 1001.
 - **Indexes:** (`PartyId`), (`OtherPartyTypeId`), (`Kind`, `Code`), and for pickers (`Kind`,
@@ -514,7 +559,7 @@ Each kind derives from one of two classes:
 | `CardEntity` | A card without a party, such as a trade card | The code alone |
 
 `[CardKind]` on the kind is optional. It says in which detail an entry names the cards of the kind,
-whether the kind has the record "0", and whether its party must be, or mostly is, a person.
+which Id its record "0" has, and whether its party must be, or mostly is, a person.
 
 ```csharp
 [ListedIn(typeof(Card)), TableType]
@@ -527,9 +572,7 @@ public abstract class CardEntity : TopLevelEntity  // every kind, in every modul
     DefaultOrderBy = "Code")]
 [DisplayNameSource("Name", Prefix = nameof(Code))]  // "C0031 - Gulf Paper LLC"
 [RelatedSelect("Id,Code,Name1,Name2,Name3,IsActive")]  // a kind with a currency adds CurrencyId
-[Listed(As = nameof(Card.IsUnspecified), Expression = "Code = '0'")]
-[Listed(As = nameof(Card.FirstPartyId), Expression = "PartyId")]
-[Check("PartyOrZero", "PartyId is not null or Code = '0'", Code = "Required", ErrorOn = nameof(PartyId))]
+[Check("PartyOrNoOne", "PartyId is not null or Id < 1000", Code = "Required", ErrorOn = nameof(PartyId))]  // §10
 public abstract class PartyCardEntity : CardEntity, IActivatable, ICommentable
 {
     [NaturalKey, MaxLength(30), Searchable(SearchKind.Prefix), Tracked]
@@ -538,22 +581,22 @@ public abstract class PartyCardEntity : CardEntity, IActivatable, ICommentable
     public string Name1 { get; set; } = null!;  // and Name2, Name3
     [ServerOwned, Listed] public bool IsActive { get; set; } = true;
     [References(typeof(Party)), WriteOnce, Listed] public int? PartyId { get; set; }
-    [NotMapped, Embedded(nameof(PartyId))] public Party? NewParty { get; set; }  // §10
+    [RequestOnly] public Party? NewParty { get; set; }  // §10
 }
 
 public sealed class CardKindAttribute : Attribute  // on the kind; optional
 {
     public EntryDetail Detail { get; init; } = EntryDetail.Card;  // what it fills on an entry (spec 0046 §5.1)
     public string? Owner { get; init; }  // the property that names its supplier or customer
-    public bool HasUnspecified { get; init; }  // the kind has the record "0"
+    public int NoOneId { get; init; }  // the Id of the kind's record "0" (§9); 0 = the kind has none
     public bool PersonsOnly { get; init; }  // refuses an organization
     public bool ProposesPerson { get; init; }  // a new party starts as a person (§10)
 }
 ```
 
 - **A kind that has no name either** adds `[Listed(As = nameof(Card.Name1), Expression = "Code")]`.
-- **`[Embedded]`** (spec 0037 Part K) puts the fields of the new party into the card's form, errors,
-  OpenAPI and tool descriptions, not into Excel files and reads.
+- **`[RequestOnly]`** (spec 0037 Part K) marks a value that comes with a save and is never stored. So the fields of
+  the new party stand in the card's form, errors, OpenAPI and tool descriptions, not in Excel files and reads.
 - **Enlisted saves** run inside the transaction of another save (spec 0015 §13.3). Parties and cards
   accept them, so a document can create a party or a card in its own transaction.
 - **`Owner`** goes with the details `InvoiceCard`, `PurchaseCard` and `SalesCard`. Spec 0046 §5.1
@@ -571,13 +614,10 @@ The services follow the two bases, and one more reads the directory.
 
 | Service | Does |
 |---|---|
-| `CardService<TCard>` | Guards the code "0" (§9). On a stack with `Save`, proposes the next code (§7.3). |
+| `CardService<TCard>` | Guards the record "0" (§9). On a stack with `Save`, proposes the next code (§7.3). |
 | `PartyCardService<TCard>` | Adds `NewParty` (§10) and search through the party (§11). |
 | `CustomerService<T>` and its like | Add the rules of §8. |
 | `CardDirectoryService` | Reads `gl.Card`. |
-
-`POST cards/kinds` of `CardDirectoryService` (member-only) answers with one
-`CardKind(Kind, Detail, Owner, HasUnspecified)` for each kind that the user may read.
 
 ## 7. Rules common to the kinds
 
@@ -620,7 +660,7 @@ trade card. The page asks for it when New opens.
 
 - It takes the letters before the number of the newest code, and adds one to the highest number with
   those letters. After `C0300` it proposes `C0301`, even when the newest row is `C0007`.
-- It leaves out "0", and proposes nothing after a code without a number.
+- It leaves out the record "0", and proposes nothing after a code without a number.
 - It reserves nothing, so two users may be proposed the same code. The second save is refused with
   `Unique`.
 
@@ -635,8 +675,8 @@ trade card. The page asks for it when New opens.
 
 ### 7.4 Active and inactive
 
-`IsActive` says whether people want to see the row in their lists. It bars nothing: Post accepts an
-inactive card.
+`IsActive` says whether people want to see the row in their lists. It bars nothing: a document that names an
+inactive card can be closed.
 
 - A party and its cards have separate flags.
 - Lists and pickers leave inactive rows out. The switch "Active only" of a list and "Include inactive"
@@ -684,8 +724,8 @@ Each table that follows adds to the columns of `PartyCardEntity`.
 ### 8.2 Employee
 
 `gl.Employee` (`gl.Employees`) is a person who works, or has worked, for the company. Its attribute is
-`[CardKind(Detail = EntryDetail.Employee, HasUnspecified = true, PersonsOnly = true)]`: entries name it
-in the detail `Employee`, and its party must be a person.
+`[CardKind(Detail = EntryDetail.Employee, NoOneId = GlCardIds.NoEmployee, PersonsOnly = true)]`: entries name
+it in the detail `Employee`, and its party must be a person.
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
@@ -722,12 +762,12 @@ may hold a till too, such as a payment service.
 
 - A till may stand below zero. The company then owes its holder.
 - **A till keeps its holder,** so its balance on a past day names who held the cash.
-- **A new holder gets a new till.** A posting debits the new till and credits the old one, which is
+- **A new holder gets a new till.** A journal voucher debits the new till and credits the old one, which is
   then made inactive.
 - **While a till is edited** the page says: "A till keeps its holder. For a new holder, add a new till
   and move the money to it with a journal voucher."
 
-**Example.** Omar Haddad hands a till with AED 1,300.00 over to Sara Ahmed:
+**Example.** Omar Haddad hands a till with 1,300.00 AED over to Sara Ahmed:
 
 | Entry on Cash, naming | Debit | Credit |
 |---|---:|---:|
@@ -767,8 +807,8 @@ company renamed it (spec 0046 §11.1).
 
 - The rule of a GL account, or a row of a purpose, may name a type (spec 0046 §5.3, §7.1). A balance
   is never split by type.
-- `IsDealer` may be switched off at any time. Posted entries keep their dealer; the next Post
-  refuses it (spec 0048 §7.5).
+- `IsDealer` may be switched off at any time. Posted entries keep their dealer. A document that is closed
+  later cannot name it (spec 0048 §7.5).
 - The module creates no type. A distribution seeds its own; a company adds more.
 - While there is no active type, the field "Type" of a card says "There are no types yet.", with the
   link "Add a type" for whoever may save one.
@@ -776,30 +816,69 @@ company renamed it (spec 0046 §11.1).
 ## 9. The record "0"
 
 Some sales, purchases and expenses concern no one in particular, such as a taxi. The entry then
-names the card "0", so that an empty card always means "forgotten".
+names the record "0", so that an empty card always means "forgotten". Customers, suppliers and
+employees have one such record each.
 
-- **Which kinds.** Every kind with `HasUnspecified` has one: customer, supplier and employee. A
-  provisioning step creates it (§15).
-- **What it holds.** The code `0` and the name "No one in particular", in each language of the company.
-  It has no party, currency or statement.
-- **It is protected.** Nobody can change or delete it (`Card.BuiltIn`), and no user can give the code
-  `0` to another card (`Card.ReservedCode`).
-- **On the pages** it is a row like any other, with the tag "Built in". Edit, Deactivate and Delete
-  are off, with the reason (`RefuseOnRecord`, spec 0015 §3.1).
-- **Its page** says what it is for, as the table shows. For a kind of a distribution it says "For
-  entries that concern no one in particular."
+**Its Id tells it apart.** The Id is the same in every company, and in both tables: `gl.Cards` and that of the kind.
+Those of the GL module have names:
 
-| Page of "0" among | Says |
+```csharp
+public static class GlCardIds  // Tellma.Module.Gl.Abstractions
+{
+    public const int NoCustomer = 1;
+    public const int NoSupplier = 2;
+    public const int NoEmployee = 3;
+    public static bool IsNoOne(int cardId) => cardId is > 0 and <= WellKnownIds.ReservedIdBandEnd;  // 999
+}
+```
+
+```ts
+export const tmGlCardIds = { noCustomer: 1, noSupplier: 2, noEmployee: 3 } as const;  // @tellma/module-gl
+```
+
+- **Who gives the Ids.** In `gl.Cards` the Ids 1 to 99 belong to the GL module, 100 to 499 to other packs, and 500
+  to 999 to a distribution. They stand for no one in particular and for nothing else, so `IsNoOne` needs no lookup.
+- **A kind of a distribution** gets its record with `[CardKind(NoOneId = 500)]`, from the first release of the kind.
+  Later the code `0` may be taken, and the migration would fail.
+- **The code `0`** is what people see, type and write in an Excel file. No program tests it. A till, which has no such
+  record, may have the code `0` too.
+- **What it holds.** The code `0` and the name "No one in particular". It has no party, currency or statement.
+
+**How it gets into a company**
+
+1. The migration inserts it in both tables (`HasData`, spec 0012 §4.1), for each kind with a `NoOneId`. Its other
+   columns take the default values of the registered class.
+2. The step `gl.no-one-cards` (§15) then writes its name in each language of the company.
+
+**It is protected** (`Card.BuiltIn`). Only its names may be changed, for example to "Walk-in customer". Nobody can
+delete it or make it inactive. A Save that changes any other field is refused, also a field that another module or a
+distribution adds.
+
+**On the pages** it is a row like any other, with the tag "Built in".
+
+- Deactivate and Delete are off, with the reason (`RefuseOnRecord`, spec 0015 §3.1). In edit mode every field but the
+  names is read-only.
+- Its page says what it is for, as the table shows. For a kind of a distribution it says "For entries that concern no
+  one in particular."
+
+| Page of the record "0" among | Says |
 |---|---|
 | Customers | "For sales that concern no one in particular, such as cash sales in the shop." |
 | Suppliers | "For purchases that concern no one in particular, such as a taxi." |
 | Employees | "For expenses that concern no one in particular, such as coffee for the office." |
 
-The rule of the GL account says whether an entry may name it. Without a rule, an entry on income
-or expense may, and one on the balance sheet may not (spec 0046 §5.4).
+**Where it may be named**
 
-So no document that leaves something owed can name it. A purchase paid on the spot may name supplier
-"0" (spec 0054).
+- **On an entry** the rule of the GL account says so. Without a rule, an entry on income or expense may name
+  it, and one on the balance sheet may not (spec 0046 §5.4). So no document that leaves something owed can name it.
+- **On a document** the type decides. A purchase paid on the spot may name the supplier "0" (spec 0054 §8.3). A type
+  that needs a named card refuses the record at Save, at the field, with the code that all types share (§14):
+
+```csharp
+// in the validator of a purchase invoice
+if (invoice.SupplierId is int id && GlCardIds.IsNoOne(id))
+    context.Errors.Add(i, x => x.SupplierId, "Gl.Cards.NamedOneNeeded", arguments);  // kind: "gl.Supplier"
+```
 
 ## 10. A card and its party in one form
 
@@ -827,15 +906,26 @@ sequenceDiagram
     S->>D: read what the checks need
     opt a question of §4.1 or §4.2
         S-->>P: 409, such as Party.SimilarName
-        P->>S: the same save, with the user's yes
+        P->>S: the same save, with the user's answer
         S->>D: read again, for the same checks
     end
     S->>D: party and card, in one transaction
     S-->>P: the saved customer
 ```
 
-**The transaction.** `PartyCardService<TCard>`, an `IEnlists<Party>`, enlists the new party with
-`Order = BeforeHost` (spec 0015 §13.3). Both are written, or neither.
+After "Use this one" only the card is written, under the party on file.
+
+**The transaction.** `PartyCardService<TCard>`, an `IEnlists<Party>`, enlists the new parties (spec 0015 §13.3) and sets
+`PartyId` on their cards. Both are written, or neither.
+
+```csharp
+EnlistedSave<Party> saved = await this.EnlistSaveAsync(context.Host, newParties, new EnlistSaveOptions
+{
+    Order = EnlistOrder.BeforeHost,  // the card refers to the party
+    MapPath = path => …,             // [n].TaxNumber of a new party becomes [i].NewParty.TaxNumber of its card
+});
+foreach (var (card, party) in cards.Zip(saved.Rows)) card.PartyId = party.Id;
+```
 
 **Rights**
 
@@ -844,7 +934,8 @@ sequenceDiagram
 
 **Which of the two**
 
-- With neither, validation reports `Required` at `entities[i].partyId`, for every such row at once.
+- With neither, the save answers `Required` at `entities[i].partyId`, for every such row at once. The record "0"
+  alone needs no party. `PartyCardService` checks this, and `[Check]` of §6.1 holds the same rule in the database.
 - Both together, or `NewParty` on an existing card, is `Card.OnePartyOnly`.
 - An Excel import of cards names existing parties by code.
 
@@ -854,11 +945,10 @@ sequenceDiagram
   has it. An empty card name is filled as in §7.3. Here both rows get `C0032` and "Noor Stores".
 - An empty `NewParty.Kind` becomes `Person` where the `[CardKind]` says `PersonsOnly` or
   `ProposesPerson`, that is for an employee and a till. For every other kind it becomes `Organization`.
-- The page of a new card starts with the same value, which the client metadata of the kind states as
-  `newPartyKind`.
+- The page of a new card starts with the same value. The client metadata has it as `newPartyKind` (§13.3).
 
 **Checks.** Every rule of §3 and §4 runs on the new party, with errors at paths such as
-`entities[0].newParty.taxNumber`. The save that carries the user's yes runs them again.
+`entities[0].newParty.taxNumber`. The save that carries the user's answer runs them again.
 
 ## 11. Pickers
 
@@ -882,53 +972,79 @@ A user finds a card by whatever is known of it: its code, any name of its party,
 active ones and with a tag. On payments, receipts and journals it is on from the start
 (`inactive: 'mark'`, spec 0037 Part O).
 
-**The record "0"** is offered in two cases, and the ledger checks again at Post:
+**The record "0"** is left out. The picker of `gl.Card` declares a filter for that, and `tmPartyCard` (§13.3) declares
+the same one for every kind. It hides nothing else, because only the records "0" have an Id below 1000 (§6):
 
-- on a journal line, where the GL account's rule admits it;
-- in any other field, only when the document type marks the reference `[AllowsUnspecified]` (spec 0037
-  Part O).
+```ts
+tmEntity('gl.Supplier', { picker: { filter: 'Id >= 1000' } });
+```
+
+A field or a grid column that offers the record leaves this filter out with `pickerFilter: false` (spec 0037 Part O).
+Two examples:
+
+- **The supplier of a purchase paid on the spot** (spec 0054 §8.3).
+- **A journal line.** Its own filter follows the GL account's rule, and admits the record where the rule does.
+
+The filter only helps the user. The refusals of §9 stand on the server.
 
 ## 12. Balances on the page
 
 The page of a card or a party shows its balances. `CardBalanceService`, with the route `card-balances`,
-sums `gl.LedgerLine`, the view of all entries (spec 0047 §4). It does so in one query, under the user's
-own right to entries.
+sums the view `gl.LedgerLines`, which holds all entries (spec 0047 §4). It does so in one query, under the
+user's own right to entries (spec 0047 §12).
 
 ```csharp
-[ApiAction("get", Resource = "gl.Entry", Action = "Read", Mutation = false, Idempotent = true)]
+[ApiAction("get", Resource = "gl.LedgerLine", Action = "Read", Mutation = false, Idempotent = true)]
 public Task<CardBalances> GetAsync(CardBalancesRequest request);
 
-public sealed record CardBalancesRequest(int? CardId, int? PartyId, DateOnly? From, DateOnly? To, bool WithDrafts);
-public sealed record CardBalances(DateOnly? From, DateOnly To, IReadOnlyList<CardBalance> Rows, bool IsPartial);
+public sealed record CardBalancesRequest(int? CardId, int? PartyId, DateOnly? From, DateOnly? To, bool ShowPending);
+public sealed record CardBalances(DateOnly? From, DateOnly To, IReadOnlyList<CardBalance> Rows,
+    IReadOnlyList<ReportNotice> Notices);  // spec 0037 §M.1
 public sealed record CardBalance(int CardId, int GLAccountId, int CurrencyId,
-    CardFigures Amount, CardFigures BookValue, DateTimeOffset? DraftsWorkedOutAt);  // the oldest draft counted
-public sealed record CardFigures(  // Opening, Balance and Drafts: debit +, credit −
-    decimal Opening, decimal Debits, decimal Credits, decimal Balance, decimal? Drafts);
+    CardFigures Amount, CardFigures BookValue);
+public sealed record CardFigures(  // Opening, Balance and Pending: debit +, credit −
+    decimal Opening, decimal Debits, decimal Credits, decimal Balance, decimal? Pending);
 ```
 
 **The request**
 
-- One of `CardId` and `PartyId` is given. A party's rows cover those of its cards that the user may
+- One of `CardId` and `PartyId` is given. A party's rows and notices cover those of its cards that the user may
   read.
+- **A card that the user may not read,** and that none of the entries they may see names, answers 404 like an unknown
+  one. So nobody learns from the answer that a draft names such a card.
 - `To` is today in the company's time zone by default. An empty `From` means from the first entry.
 
 **The answer**
 
 - There is one row per card, GL account and currency. Rows whose figures are all zero are left out.
-- `Balance` = `Opening` + `Debits` − `Credits`, posted entries only.
-- `IsPartial` is true when the right has a filter. The page then shows "This report covers only the
-  entries you may see."
+- `Balance` = `Opening` + `Debits` − `Credits`, from the entries in the books only.
+- `Notices` has the sentences that also stand above a report. The first has a code and a text of its own, because these
+  balances are no report. The others have the codes and texts of spec 0051 §3.7, and come from
+  `IPendingChanges.Notices`, in the batch that reads the figures.
 
-**Example.** A till held 1,000.00 before March. In March it took in 500.00 and paid out 200.00, and a
-payment of 300.00 is a draft.
+| Notice | Comes when |
+|---|---|
+| `Gl.Cards.FilteredBalances` | the right to entries has a filter: "These balances cover only the entries you may see." «لا تشمل هذه الأرصدة سوى القيود التي يمكنك رؤيتها.» |
+| `Gl.Reports.OpenDocuments` | the balances hold entries of documents that are open for changes, whatever `ShowPending` says. The list of these documents comes with it. |
+| `Gl.Reports.DraftsIncluded` | `ShowPending` is on, and there are pending changes. It says how many documents have some, and when the oldest were worked out. |
+| `Gl.Reports.UnfinishedDrafts` | `ShowPending` is on, and documents have unfinished entries that name these cards. |
 
-| Opening | Debits | Credits | Balance | Drafts |
-|---:|---:|---:|---:|---:|
-| 1,000.00 | 500.00 | 200.00 | 1,300.00 | −300.00 |
+**Pending changes** are what the draft entries would add to the books (spec 0051 §3.4).
 
-**Drafts.** Posted and draft entries are rows of their own in the view, and a query sees the drafts only
-when it names `IsDraft`. The query of this service names it only with `WithDrafts`. The draft rows then
-give `Drafts` and `DraftsWorkedOutAt`, nothing else.
+- **With `ShowPending`** their sum up to `To` stands in `Pending`.
+- **Without it** the query of the figures says `IsDraft = 0`, so it never reads the draft half of the view.
+- **Unfinished entries** lack a GL account or a center, and are in no figure. The last notice counts their documents.
+
+**Example.** A till held 1,000.00 before March. In March it took in 500.00 and paid out 200.00. A payment of
+300.00 is a draft. A customer owes one invoice of 1,050.00, which is open for changes and was lowered to 840.00:
+
+| Card | Opening | Debits | Credits | Balance | Pending | With pending changes |
+|---|---:|---:|---:|---:|---:|---:|
+| The till | 1,000.00 | 500.00 | 200.00 | 1,300.00 | (300.00) | 1,000.00 |
+| The customer | 0.00 | 1,050.00 | 0.00 | 1,050.00 | (210.00) | 840.00 |
+
+For the customer the notice "Includes 1 document open for changes" lists the invoice, with the amount 1,050.00 and the
+change so far (210.00).
 
 **Only balances count.** An entry may name a card for information, without anything being owed. So the
 query takes only GL accounts that meet both conditions:
@@ -971,7 +1087,8 @@ Other party types stand in `administration`, order 38.
 - **No list of cards shows a balance** or a state that follows from one, such as Overdue. This holds for
   trade cards and invoice cards too.
 - **Balances of many cards** stand in reports. The ageing (spec 0052 §10) shows what is owed. A stored
-  report over `gl.LedgerLine` (spec 0033) shows what all bank accounts and tills hold.
+  report over `gl.LedgerLine` (spec 0033), with the filter `IsDraft = false`, shows what all bank accounts and
+  tills hold.
 
 ### 13.2 The page of a card
 
@@ -983,8 +1100,8 @@ Customers / C0031 - Gulf Paper LLC  (Active)             [Edit] [New] [Actions v
 | Gulf Paper LLC · P0012 · Registered · 100987654300003 · Dubai, AE  Open party > |
 +- Customer ----------------------------------------------------------------------+
 | Name Gulf Paper LLC   Code C0031   Payment terms 30 days   Use wallet: no       |
-+- Balances on 24 Dec 2026 --------------------------------- [date] [ ] Drafts ---+
-| Trade receivables   AED   2,100.00 debit                       Open statement > |
++- Balances on 24 Dec 2026 ------------------ [date] [ ] Show pending changes ----+
+| Trade receivables   2,100.00 AED debit                         Open statement > |
 +---------------------------------------------------------------------------------+
 ```
 
@@ -1011,7 +1128,7 @@ is hidden without `gl.Party × Read`.
 - **Required.** The mark stands on the name of the new party, not on the field "Party". When both
   are empty, the error stands at that name.
 - **Note.** When `find-similar` found something (§4.5), the box says "Already on file: Gulf Paper LLC,
-  supplier S0007", with its way out (§4). There is one line for each party.
+  supplier S0007", with its button (§4). There is one line for each party.
 
 **The card box** holds the name, the code and the fields of the kind. The name of a new card is not
 marked as required. It reads "Empty: the name of the party".
@@ -1028,12 +1145,16 @@ currency beside it.
   1 Oct – 24 Dec 2026". A calendar button beside it changes the date or the period. On a party, From and
   To stand open above the table.
 - **Form.** The rows stand in a table. A bank account or a till with one row shows its figures as tiles
-  instead, and a balance in credit names who is owed: "450.00 credit, owed to Omar Haddad".
-- **Drafts.** The switch adds the columns Draft and With drafts. On a party they take the place of
-  Opening, Debits and Credits; among tiles they form a second row. The switch also adds the line "Oldest
-  draft worked out 24 Dec 2026, 09:12".
-- **Open statement** leads to the statement of the card for the GL account, currency, dates and
-  drafts of the row (spec 0051 §6.4).
+  instead, and a balance in credit names who is owed: "450.00 AED credit, owed to Omar Haddad".
+- **The switch "Show pending changes",** in Arabic «إظهار التغييرات المعلقة», is off at first.
+  - Switched on, the column Balance reads "In the books", and "Pending changes" and "With pending changes"
+    follow it. The Arabic: «في الدفاتر», «التغييرات المعلقة», «مع التغييرات المعلقة».
+  - On a party these three take the place of Opening, Debits, Credits and Balance. Among tiles they form a second row.
+- **The notices of §12** stand above the figures, as above a report (spec 0037 §M.1). A click on "Includes 1 document
+  open for changes" opens the same window as in the reports (spec 0051 §3.7), with document, opened by, amount and
+  change so far.
+- **Open statement** leads to the statement of the card for the GL account, currency and dates of the row, with
+  the same switch (spec 0051 §6.4).
 
 The box loads after the card is drawn, and has these states:
 
@@ -1042,7 +1163,7 @@ The box loads after the card is drawn, and has these states:
 | Loading | Grey rows |
 | Loaded | The balances, or "No open balance" when no row is left (§12) |
 | Failed | "Balances could not be read" with "Try again" |
-| No right `gl.Entry × Read` | Nothing: the page has no such box |
+| No right `gl.LedgerLine × Read` | Nothing: the page has no such box |
 
 **The aside,** also of a party (spec 0031 §6.7), holds the discussion (spec 0040), and under it the
 history (spec 0039).
@@ -1078,38 +1199,92 @@ A kind of a distribution gets the parts of the card page through `tmPartyCard`:
 - **On demand.** `tmPartyCard` loads the layout `TmGlPartyCardDetails` from `@tellma/module-gl/cards`.
   That entry also exports its parts `tm-gl-party-box`, `tm-gl-card-fields` and `tm-gl-card-balances`.
 - **For the menu "Add as"** it declares `createValues: ['PartyId']` (spec 0037 §P.2).
+- **What the client knows of a kind.** The GL module writes the list `glCardKinds` into the Core chunk of the client
+  metadata (spec 0024 §3.2). It has one entry for each kind with a party, filled from its `[CardKind]` if it has one:
+
+  ```ts
+  interface TmGlCardKind {
+    readonly kind: string;  // 'gl.Till'
+    readonly newPartyKind: 'Person' | 'Organization';  // §10
+    readonly personsOnly: boolean;
+  }
+  ```
+
+- **Values of a new card.** Its `defaults` returns the next code (§7.3), and a new party with the starting kind of
+  §10. When the link names a party, there is no new one:
+
+  ```ts
+  defaults: async ({ values }) => ({ code: await nextCode(),
+    newParty: values.partyId ? null : { kind: card.newPartyKind } })  // card: the entry of this kind in glCardKinds
+  ```
+
 - **Order.** The layout shows the names, the code, then the fields that the kind declares, in its order.
 - **Label.** The kind sets the label of the party, such as "Bank" or "Held by".
-- **Places,** where a distribution adds fields, cards or tabs (spec 0037 Part P), are `header.end`,
-  `party.end`, `card.end` and `tabs`.
+
+**Places.** A module or a distribution adds fields, cards and tabs in the places of these pages (spec 0037 §P.1). Fills
+of one place stand below each other, so nobody replaces another by accident.
+
+| Place | Where it is | Example of a fill |
+|---|---|---|
+| `party.end` | the end of the party's fields, in the party box of a card and on the page of a party | the region of an address |
+| `header.end` | the end of the fields in the card box | a credit limit |
+| `card.end` | below the balances | the box "Owed and held" of the trade module, on customers and suppliers (spec 0052 §9.3) |
+| `tabs` | after the four tabs of a party; on a card, after a first tab "Details" with the three boxes. A card page without a fill has no tabs | the statement of a customer (spec 0051 §2) |
+
+**Example.** Acme's class of a party has a region (§2). One fill shows `NewParty.Region` in the party box of every kind
+of card, those of a distribution included. A second one, on `gl.Party`, shows `Region` on the page of a party:
+
+```ts
+places: [  // member of tmFeature
+  { place: 'party.end', on: (type) => type.requestOnly?.some((value) => value.name === 'NewParty') ?? false,
+    id: 'region', load: () => import('./new-party-region') },
+  { place: 'party.end', on: 'gl.Party', id: 'region', load: () => import('./party-region') },
+]
+```
 
 ### 13.4 Assistants
 
 An assistant can call every route of this spec (spec 0037 Part M).
 
 - The description of `newParty` says: "Search existing parties first; use this only for someone new."
-- On `Party.SimilarName` and `Party.SameTaxNumber` an assistant asks its user.
+- On `Party.SimilarName` and `Party.SameTaxNumber` an assistant asks its user. It sends the token, and with it the party
+  that the user chose (§4).
 
 ## 14. Errors
 
 `Party.SameTaxNumber` and `Party.SimilarName` are questions with the status 409, and the save passes
-after a yes. All others are refusals with 422.
+after the user's answer. All others are refusals with 422.
 
 | Code | When | Arguments | Text |
 |---|---|---|---|
 | `Party.TaxNumberNotExpected` | `NotRegistered` with a number, in the company's country | `country` | "A party in {country} that is not registered has no tax number." |
 | `Party.PersonNeeded` | The party of an employee becomes an organization | | "This party is an employee, so it stays a person." |
-| `Party.SameTaxNumber` | The question of §4.1 | `index`, `name`, `count`, `matches`, `hidden` | §4.1 |
-| `Party.SimilarName` | The question of §4.2 | `index`, `name`, `count`, `matches` | §4.2 |
+| `Party.SameTaxNumber` | The question of §4.1 | `kind`, `name`, `count`, `matches`, `hidden` | §4.1 |
+| `Party.SimilarName` | The question of §4.2 | `kind`, `name`, `count`, `matches` | §4.2 |
 | `Party.CardExists` | A second card against §7.1 | `properties` | "This party has such a card already." |
 | `Card.OnePartyOnly` | `NewParty` where it may not stand (§10) | | "A new card takes a party on file or a new one, not both. A saved card keeps its party." |
 | `Card.PersonExpected` | An employee's party is an organization | `name` | "{name} is an organization. An employee is a person." |
 | `Card.CurrencyNeeded` | An other-party card without a currency, while the party's cards of this type have one each (§8.5) | | "Choose a currency, as on the party's other cards of this type." |
 | `Card.UserTaken` | The user belongs to another active employee | `properties` | "Another active employee has this user." |
-| `Card.ReservedCode` | A user enters the code `0` | | "The code 0 belongs to the built-in record." |
-| `Card.BuiltIn` | An operation on the record "0" | | "This record is built in. It can't be changed or deleted." |
+| `Card.BuiltIn` | The record "0" is deleted or made inactive, or a Save changes more than its names (§9) | | "This record is built in. It can't be deleted or made inactive, and only its names can be changed." |
 | `Card.LeftBeforeJoined` | `LeftOn` is before `JoinedOn` | | "Can't be before the day the person joined." |
 | `Card.IbanInvalid` | The check digits do not fit | | "This IBAN is not valid. Check its digits." |
+| `Gl.Cards.NamedOneNeeded` | A document that needs a named card names the record "0" (§9) | `kind` | below |
+
+In Arabic the text of `Card.BuiltIn` is «هذا سجل ثابت، فلا يمكن حذفه ولا إلغاء تفعيله، ولا يُغيَّر فيه سوى أسمائه.»
+
+The text of `Gl.Cards.NamedOneNeeded` follows the `kind`:
+
+| `kind` | English | Arabic |
+|---|---|---|
+| `gl.Customer` | Choose a named customer. | اختر عميلًا محددًا بالاسم. |
+| `gl.Supplier` | Choose a named supplier. | اختر موردًا محددًا بالاسم. |
+| `gl.Employee` | Choose a named employee. | اختر موظفًا محددًا بالاسم. |
+| any other | Choose a named card. | اختر بطاقة محددة بالاسم. |
+
+**The Arabic follows the gender of the reader** (spec 0037 Part W). Where a text of this spec speaks to the reader, here
+or in §4.1, it is given in the form for a man. The string pack holds the form for a woman beside it, such as «اختاري
+عميلًا محددًا بالاسم.»
 
 In Delete, Activate and Deactivate a refusal stands at `ids[i]`. In a save it stands at the field to
 correct. The table gives the place for the codes whose text does not tell it:
@@ -1120,21 +1295,27 @@ correct. The table gives the place for the codes whose text does not tell it:
 | `Card.OnePartyOnly` | `newParty` |
 | `Card.PersonExpected` | `partyId`; for a new party `newParty.kind` |
 | `Card.CurrencyNeeded` | `typeId` |
-| `Card.BuiltIn` | `entities[i]` |
+| `Card.BuiltIn` | each field that was changed, such as `code` |
+| `Gl.Cards.NamedOneNeeded` | the field of the document that names the card, such as `supplierId` |
 
-No refusal names another party or card. The page looks for it with the user's own rights.
+- **No refusal names another party or card.** The page looks for it with the user's own rights.
+- **Two rules concern two columns of one row,** so the database holds them too, as a `[Check]` (spec 0037 Part B): a
+  registered party has a tax number, and `LeftOn` is not before `JoinedOn`.
 
 ## 15. Options, telemetry, composition
 
 `GlFeature` contributes all of this. There are no options.
 
 **Provisioning.** Two steps run in every environment, and again when their `ContentKey` changes (spec
-0037 §U.3). Neither changes a party or a card that exists.
+0037 §U.3). Neither changes what a user entered.
 
 | Step | Order | `ContentKey` | Does |
 |---|---:|---|---|
-| `gl.unspecified-cards` | 135 | A hash of the kinds with `HasUnspecified` | Adds each missing card "0" (§9) |
+| `gl.no-one-cards` | 135 | A hash of the `NoOneId` of all kinds | Names each record "0" that nobody has saved since the migration (§9) |
 | `gl.party-name-keys` | 138 | `IPartyNameKey.Rule` | Rebuilds the stored forms (§4.3) |
+
+**Startup** refuses a `NoOneId` that two kinds share, one outside 1 to 999, and one below 100 on a kind of another
+module. It also refuses a kind with a `NoOneId` whose registered class has a required column without a default value.
 
 **Telemetry.** The counter `tellma.gl.parties.similar` has `outcome` = `none`, `shown`, `hidden` or
 `confirmed`. No name and no number goes into a log or a metric.
@@ -1175,8 +1356,17 @@ No refusal names another party or card. The page looks for it with the user's ow
 - A second till of Sara Ahmed, in USD and without a name, is "Sara Ahmed (USD)".
 - A kind without party and name: two rows with the code 1001 are listed.
 - A reader of entries without a right to suppliers sees `S0007` with its name, and no `PartyId`.
-- Record "0": there is one per kind, also when the step runs twice. A new kind gets its own at the next
-  `migrate`. It heads its list; an edit gives `Card.BuiltIn`.
+- The record "0" of customers, suppliers and employees has the Id of `GlCardIds` in `gl.Cards` and in its own table,
+  and its name in the languages of the company. It heads its list.
+- A new kind of a distribution with `NoOneId = 500` gets its record at the next `migrate`. Acme's class of a customer,
+  with a column of its own, gets one too.
+- Deleting the record, making it inactive, or changing its code or a field that Acme adds is `Card.BuiltIn`. A new name
+  is saved, and stays when the step runs again.
+- The first customer that a user enters has the Id 1000 or a higher one. A till may have the code `0`; a second customer
+  with it is refused with `Unique`.
+- A card that is saved with raw SQL without a party fails on the check `PartyOrNoOne`; the record "0" does not.
+- A type that needs a named supplier refuses supplier "0" at the field, with the text of §14 in both languages.
+- Startup refuses each `NoOneId` of §15.
 - `Card.PersonExpected`: with a party on file, and with a new one.
 - `Card.OnePartyOnly`: with both parties sent, and with a new party on a saved card.
 - Each code of §14 that no other test covers, at its place and with its text.
@@ -1185,9 +1375,11 @@ No refusal names another party or card. The page looks for it with the user's ow
 
 - `NotRegistered` and a number in the company's country: neither row is written, and the error is at
   `newParty.taxNumber`.
+- The saved card has the Id of its new party in `PartyId`, and the answer has no `newParty`.
 - A user without rights on parties succeeds. A field of `AcmeParty` is stored.
 - A new party sent without a kind becomes a `Person` with a till and with an employee, and an
-  `Organization` with a customer. The page of each starts with the same value.
+  `Organization` with a customer. The page of each starts with the same value, and so does that of `acme.Shareholder`,
+  which has no `[CardKind]`: `Organization`.
 - An import of 1,000 customers whose rows 3 and 7 lack a party reports `Required` on both.
 - Customer and party `1001` exist: supplier `1001` with a new party is saved, with another party
   code.
@@ -1204,13 +1396,17 @@ No refusal names another party or card. The page looks for it with the user's ow
 - A visible party is named. Of a hidden one the question says only `hidden`, and `find-similar` only
   `TaxNumberOnFile`.
 - An equal number with a similar name asks once, with `Party.SameTaxNumber`.
+- `UseParty` for a party that the user may not see is `Fk.NotFound`, and nothing is written.
 - Two members of a tax group in one save, and in one import file, ask too.
 - Two saves in a race both pass, and the report has the pair.
 
 *Similar name*
 
-- A visible party gives 409, and the confirmed save passes, unless a further similar party came in
-  between.
+- A visible party gives 409. After a plain yes both rows are saved, unless a further similar party came in between: then
+  the question comes again.
+- After "Use this one" the card stands under the party on file, and no party was added. The party's own service asks
+  nothing more.
+- A party that is saved by itself takes only the plain yes.
 - A hidden party gives no warning, and the pair is in the report, also after a renaming.
 - Two similar new parties in one save, and in one import file: asked once, confirmed once, stored.
 - A user with rights on customers only is asked about `C0031`, and cannot select the street address
@@ -1219,12 +1415,20 @@ No refusal names another party or card. The page looks for it with the user's ow
 
 *Balances*
 
-- The balances of `P0012` net to −10,500.00.
+- The balances of `P0012` net to 10,500.00 AED credit.
 - An employee has accrued pay of 5,000.00 credit, and 3,000.00 debit on a prepaid visa, whose rule does
   not split by employee. The box shows 5,000.00 credit.
-- A till with 1,000.00 before March, +500.00 and −200.00 in March: balance 1,300.00. A draft payment
-  of 300.00 stands apart, with its time.
-- A bank fee of AED 25.00 on an expense that names a USD bank account posts.
+- The till and the customer of the example of §12, with `ShowPending` and without. Without it the plan of the figures
+  reads no draft table.
+- For the customer the notice `Gl.Reports.OpenDocuments` comes both times. Its list has one row: the invoice, who opened
+  it, 1,050.00 and (210.00).
+- A draft entry without a center is in no figure. With `ShowPending`, `Gl.Reports.UnfinishedDrafts` counts its document.
+- A reader without a right to employees, whose filter on entries is `Card.Kind = 'gl.Customer'`, asks for the card of an
+  employee that only an unfinished draft names. The answer is 404, as for an unknown Id. Asked for the party of that
+  employee, it has no row and no such notice.
+- A reader with a filter on entries has the notice `Gl.Cards.FilteredBalances` on the box of a card and on the tab
+  Balances of a party, and no notice that speaks of a report.
+- A bank fee of 25.00 AED on an expense may name a USD bank account.
 
 *Query plans*
 
@@ -1235,8 +1439,13 @@ No refusal names another party or card. The page looks for it with the user's ow
 **Client**
 
 - Component tests: the states of the party box and of the balances box; one similar party, and 7; the
-  balances as tiles, table and blocks; "Add as" for a party with a customer card; Clone on a till, and
-  none on a customer.
+  balances as tiles, table and blocks, with pending changes and without; the list that opens from "Includes 1 document
+  open for changes"; "Add as" for a party with a customer card; Clone on a till, and none on a customer.
+- The window of §4, which never has the button Continue: both codes for one new party, answered by one choice; a link in
+  place of "Use this one" for a party with a customer card; "This is someone else" alone when the only match is hidden.
+- A picker of suppliers leaves the record "0" out in search, in the advanced search and in a paste. A field with
+  `pickerFilter: false` offers it.
+- Two fills of `card.end` on a customer stand below each other. The page has tabs only when the place `tabs` is filled.
 - Playwright at 390, 768, 992 and 1440 px, in English and Arabic: a new customer named "Gulf Paper"
   is offered `P0012`, and "Use this one" saves the card under it; axe finds no violation.
 
@@ -1258,6 +1467,7 @@ No refusal names another party or card. The page looks for it with the user's ow
 | 4 | A card keeps its name when its party is renamed. | Lists do not change silently. |
 | 5 | A card never changes its party, not even a till. | A past balance must name who held it then. |
 | 6 | One tax number on two parties is a question. | The members of a tax group share a number. |
+| 7 | The record "0" is known by a fixed Id. | One constant holds in every company, table and language, without a lookup. |
 
 ## Review flags
 

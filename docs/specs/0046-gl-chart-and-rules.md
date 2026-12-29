@@ -1,7 +1,7 @@
 # Spec: GL Chart and Rules
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -243,11 +243,19 @@ It is a `TopLevelEntity` and `IActivatable`. With `[DisplayNameSource("Name", Pr
 | `UnitId` | int → `gl.Unit` | yes | unit of the quantity where the entry names no item |
 | `IsPostable` | bit | no | new entries allowed; on by default |
 | `ClosedToJournals` | bit | no | left out of the manual journal |
-| `OnlyFromType` | varchar(128), `[ResourceName]` | yes | the only document type that may post here |
+| `OnlyFromType` | varchar(128) | yes | the only document type that may post here; value set `gl.PostingDocument` |
 | `IsActive` | bit | no | server-owned; off = hidden (§3.3) |
 
 A change of `IsPostable`, `ClosedToJournals` or `OnlyFromType` holds for what is posted after it, reversals excepted,
-as in §6. So the last two can be lifted for one journal, and set again once it is posted.
+as in §6. So the last two can be lifted for one journal, and set again once it is closed.
+
+**Names of types.** Two value sets say which names a column may hold (spec 0037 Part V). So the page offers a list
+with labels, and any other name is refused with `Validation.ValueNotInSet`:
+
+- **`gl.PostingDocument`** has every document type that posts entries. It serves `OnlyFromType`.
+- **`gl.CardKind`** has every kind of card. It serves `CardKind` in §5.3 and §7.1.
+- **The GL module fills both** from the registered types, those of a distribution included. The names never change
+  (spec 0037 §C.4).
 
 ### 4.2 Changing the currency, the unit and the line
 
@@ -269,8 +277,8 @@ center, an asset the top center (§5.2). The same holds for a whole statement li
 - **Reports on earlier dates** still show the amount in the old place.
 
 **Example —** Acme opened 5210 "Rent deposits" under expenses by mistake, and posted 3,000 to it. Farah opens 1650
-"Rent deposits" on an asset line and posts a journal: debit 1650 and credit 5210, 3,000 each. She also puts 1650 into
-every row of a purpose that names 5210 (§7.1).
+"Rent deposits" on an asset line, and closes a journal voucher: debit 1650 and credit 5210, 3,000 each. She also puts
+1650 into every row of a purpose that names 5210 (§7.1).
 
 ## 5. The details that a GL account asks for
 
@@ -341,11 +349,12 @@ is unique by (`GLAccountId`, `Detail`). Clone copies it.
 
 **`gl.GLAccountDetailValue` → `gl.GLAccountDetailValues`** is a `ChildEntity` of the detail, with at most 500 rows.
 It has `DetailId`, the parent, and `IsExcept`, a bit that leaves the value out. Exactly one of these columns is
-filled (`[Check]`, spec 0037 Part B):
+filled. The program checks it (`ValueNotForDetail`, §5.4), and a `[Check]` in the database repeats it (spec 0037
+Part B):
 
 | Column | Type | Means |
 |---|---|---|
-| `CardKind` | varchar(128), `[ResourceName]` | any card of this kind |
+| `CardKind` | varchar(128), value set `gl.CardKind` | any card of this kind |
 | `OtherPartyTypeId` | int → `gl.OtherPartyType` | any other party of this type |
 | `CardId` | int → `gl.Card` | this one |
 | `ItemId` | int → `gl.Item` | this one |
@@ -368,8 +377,9 @@ The columns and values of §5.3 mean this:
   - An optional detail with one value stays empty until the user fills it.
 - **Label.** Where it is empty, the detail takes the label of the only card kind admitted ("Supplier"), else its own
   ("Card").
-- **Record "0"** stands for no one in particular (spec 0044 §9). Without a rule, and in a new one, it is admitted
-  on the income side only. A detail that admits it is never locked.
+- **Record "0"** stands for no one in particular. Its id tells it from other cards (`GlCardIds.IsNoOne`, spec 0044
+  §9). Without a rule, and in a new one, it is admitted on the income side only. A detail that admits it is never
+  locked.
 - **Splits.** When `SplitsBalance` is on, the GL account keeps one balance for each value of the detail. When it is
   off, the balance is kept without the detail.
 - **A new rule,** on the page or in a seed file, starts as Required, and splits where it may.
@@ -385,10 +395,9 @@ Save refuses a rule that cannot work. All codes begin with `Gl.GLAccounts.`:
 | `RuleNotAllowed` | a `MovementType` rule that lists no values, on a line without a movement root |
 | `RuleNotAllowed` | `ServicePeriod` Forbidden on the income side; `ValueQuantity` not Required on Statistical |
 | `SplitNotAllowed` | a split on the income side, on a forbidden detail, or on one that may not split |
-| `ValueNotForDetail` | a value of another detail, or any value on a forbidden one |
+| `ValueNotForDetail` | a value of another detail, any value on a forbidden one, or a row that fills no column of §5.3 or several |
 | `NothingAdmitted` | no value is left, or a listed movement type stands outside the line's movement root |
 | `UnitRequired` | `Item` is not required, but either `ControlQuantity` is, or `ValueQuantity` is while `UnitId` is empty |
-| `TypeUnknown` | `OnlyFromType` or `CardKind` is not a type of this program |
 
 `UnitRequired` counts what is required without a rule too (§5.2). So a Statistical GL account needs a unit, or a rule
 that requires the item: "Leave earned" is saved with the unit `WORKDAY`, and refused with neither.
@@ -438,7 +447,7 @@ that fits a change decides. *Free* means that no balance stands in the way:
   It is zero when its amount, its value and both quantities are.
 - **The refusal** is `Gl.GLAccounts.BalancesNotZero`. It gives the number of balances and no card's name: "Open a
   new GL account and move the balances there with a journal voucher." Where §4.1 keeps journals off, it adds that
-  both GL accounts must admit them until that voucher is posted.
+  both GL accounts must admit them until that voucher is closed.
 - **The warning** is `Gl.GLAccounts.BalancesOnRemovedValues`: "2 balances stand on values that this change takes
   away", with a link to the statement of the GL account.
 - **Only a detail that splits** has balances on its values. So a change of the admitted movement types asks nothing.
@@ -446,15 +455,16 @@ that fits a change decides. *Free* means that no balance stands in the way:
 **Example —** "Prepaid expenses" splits by purchase card. Its entries also name the employee, which does not split.
 On `PUR-0046` stand 100 debit for Farah and 100 credit for Omar, so its balance is zero.
 
-- Splitting by employee is refused: Farah would stand at 100 and Omar at −100. Once a journal has cleared both, the
-  change is accepted.
+- Splitting by employee is refused: Farah would stand at 100 debit and Omar at 100 credit. Once a journal has cleared
+  both, the change is accepted.
 - Making the employee optional, or taking its rule off, is refused too while 500 stand open on `PUR-0047`.
 
 **While others post.** The refusals here, in §3.3 and in §4.2 rest on posted entries, and somebody may post while
 the change is being saved:
 
-1. Validation reads the entries through `ILedgerReader` (spec 0047 §11), without a lock. A change that is refused ends
-   here, and so does one that asks first, until the user says yes. Nothing is written.
+1. Validation reads the entries through `ILedgerReader` (spec 0047 §11), without a lock. It counts every entry, also
+   those that the user may not see. A change that is refused ends here, and so does one that asks first, until the user
+   says yes. Nothing is written.
 2. The save then takes the lock `gl.posting` (spec 0037 Part E). Under it, `AssertUnmoved` compares what step 1 read
    with what stands there now (spec 0047 §11).
 3. If something was posted there since step 1, nothing is written, and the save runs again (`SaveAttempts = 3`, spec
@@ -502,8 +512,8 @@ it gives the answer.
 | `To` | date | yes | the first day on which the row does not hold (spec 0039 §3.3); empty = no end |
 | `Note` | nvarchar(255) | yes | |
 
-A condition has `RowId`, the parent, and one filled column. The columns form five **kinds**. All but `CurrencyId` are
-those of §5.3, with the same meaning:
+A condition has `RowId`, the parent, and exactly one filled column, checked as in §5.3 (`Gl.Purposes.KindNotAllowed`).
+The columns form five **kinds**. All but `CurrencyId` are those of §5.3, with the same meaning:
 
 | Kind | Columns |
 |---|---|
@@ -542,14 +552,17 @@ public sealed class PurposeAttribute(string code, PurposeConditions conditions =
   Startup refuses a bad or repeated code and a missing label.
 - **`Code`** carries `[ValueSet("gl.Purpose")]`, a set built from all catalogs (spec 0037 Part V).
 
-The GL module declares these in `GlPurposes`, without conditions:
+The GL module declares these in `GlPurposes`, without conditions. Pages and messages show the label. Its key is as
+in §2, such as `Purpose_gl_rounding`:
 
-| Purpose | Sections | For |
-|---|---|---|
-| `gl.rounding` | Income, Expense | differences below one minor unit (spec 0048); `OwnLine` |
-| `gl.exchange-gain`, `gl.exchange-loss` | Income, Expense | gains on one GL account, losses on another; `OwnLine` |
-| `gl.input-tax`, `gl.output-tax` | Asset, Liability | recoverable tax on purchases; tax on sales |
-| `gl.tax-settlement` | Asset, Liability | the net tax due to or from the authority (spec 0048 §9.4); `Optional` |
+| Purpose | Label | Sections | For |
+|---|---|---|---|
+| `gl.rounding` | Rounding differences «فروقات التقريب» | Income, Expense | differences below one minor unit (spec 0048); `OwnLine` |
+| `gl.exchange-gain` | Exchange gain «أرباح فروقات الصرف» | Income, Expense | gains on exchange; `OwnLine` |
+| `gl.exchange-loss` | Exchange loss «خسائر فروقات الصرف» | Income, Expense | losses on exchange; `OwnLine` |
+| `gl.input-tax` | Tax on purchases «ضريبة المشتريات» | Asset, Liability | recoverable tax on purchases |
+| `gl.output-tax` | Tax on sales «ضريبة المبيعات» | Asset, Liability | tax on sales |
+| `gl.tax-settlement` | Tax to pay or to recover «الضريبة المستحقة أو القابلة للاسترداد» | Asset, Liability | the net tax due to or from the authority (spec 0048 §9.4); `Optional` |
 
 **A tax GL account** is one that a row of `gl.input-tax` (side Purchase) or `gl.output-tax` (side Sale) names,
 whatever its dates. One GL account may be both. Spec 0048 §9.4 says when its entries need tax facts.
@@ -682,7 +695,7 @@ A tax code says how a sale or a purchase is taxed, and its rates say how much fr
 |---|---|---|---|
 | `TaxCodeId` | int → `gl.TaxCode` | no | parent |
 | `From` | date | no | first day |
-| `Rate` | decimal(9,6) | no | above 0, at most 2; 0.05 = 5% |
+| `Rate` | decimal(9,6) | no | `[Range]`: above 0, at most 2; 0.05 = 5% |
 
 - **Which codes have rates.** A `Standard` code has at least one (`Gl.TaxCodes.RateRequired`). The others have none
   (`Gl.TaxCodes.RateNotAllowed`), and their rate is 0.
@@ -720,7 +733,7 @@ public sealed record DetailsForm(int GLAccountId, IReadOnlyList<AskedDetail> Det
     IReadOnlyList<TaxSide> TaxSides);   // filled on a tax GL account (§7.2)
 public sealed record AskedDetail(EntryDetail Detail, DetailRule Rule,
     bool IsStated,   // a rule is stored, or the detail is required
-    string Label, DetailPicker? Picker, LockedValue? Locked, bool AllowsUnspecified, int? UnitId);
+    string Label, DetailPicker? Picker, LockedValue? Locked, int? UnitId);
 public sealed record DetailPicker(string Resource, string? Queryex, IReadOnlyDictionary<string, object?> Arguments);
 public sealed record LockedValue(object Value, string Display);
 public sealed record EntryGroup(string DocumentType, bool IsJournal, DateOnly PostingDate,
@@ -741,7 +754,11 @@ public sealed record EntryProblem(string Code, IReadOnlyDictionary<string, objec
   `tmGlLowestCenters` (spec 0045 §9).
 - **Pickers of cards.** For one card kind the resource is that kind. For several it is `gl.Card`, filtered by kind,
   type and id.
-- **A locked card** shows its name to every reader of the GL account.
+- **The record "0"** is offered only where the rule admits it. Otherwise the filter leaves it out by its id: for
+  suppliers, `Id != 2` (`GlCardIds.NoSupplier`). The pickers of cards also have a filter of their own that always
+  leaves it out, so the form switches that one off with `pickerFilter: false` (spec 0037 Part O).
+- **Only one value allowed.** Such a detail is locked (§5.4): the form fills in the value, and the user cannot change
+  it. A locked card shows its name to every reader of the GL account.
 - **The function** is locked when the center gives one (§3.2). That is the center in the request, or else the locked
   center.
 - **Shown as Optional.** On the income side, a required detail that may be empty by §9.3 has the rule Optional here,
@@ -764,13 +781,13 @@ public sealed record EntryProblem(string Code, IReadOnlyDictionary<string, objec
 
 - **The codes** are those of spec 0047 §7, from `Ledger.GLAccountNotPostable` to `Ledger.UnitNotAllowed`. The
   argument `detail` is the label of §5.4.
-- **An empty required detail** never stops the save of a draft. A value that is not admitted may stop it (spec 0050
-  §4.2).
+- **An empty required detail** never stops a Save. A value that is not admitted may stop it (spec 0050 §4.2).
 
 A required detail that is empty gives `Ledger.DetailRequired`, except in four cases:
 
-- **A card that only Post opens,** such as the card of an invoice that is a draft. Its mark on the entry, such as
-  `IsOwnInvoice`, counts as the filled detail (spec 0047 §3.3). Its `Owner` is compared at Post.
+- **A card that is added only when the document is closed,** such as the card of an invoice that is a draft. Its mark
+  on the entry, such as `IsOwnInvoice`, counts as the filled detail (spec 0047 §3.3). Its `Owner` is compared at that
+  moment.
 - **The `ServicePeriod` of an entry with a tax fact.** The supply date and the day of receipt in the fact give the tax
   period (spec 0048 §9.3). So where a tax GL account requires service dates, only an entry without a fact must have
   them, as when a return is settled.
@@ -793,10 +810,10 @@ declare class TmGlDetailsForm {
   readonly value: ModelSignal<TmGlDetails>;   // of @tellma/module-gl/journal-types (spec 0050 §6.3)
   readonly readonly: InputSignal<boolean>;
 }
-interface TmGlFilter { readonly queryex: string; readonly arguments: TmJsonObject }   // spec 0037 Part O
+// TmPickerFilter of @tellma/core: spec 0037 Part O
 declare function tmGlJournalGLAccounts(documentType: string, documentDate: string | null,
-    closesYear?: boolean): TmGlFilter;   // postable, open to this journal type, in the sections that the journal takes
-declare function tmGlMovementTypes(rootIds: readonly number[]): TmGlFilter; // assignable, not program-only
+    closesYear?: boolean): TmPickerFilter;   // postable, open to this journal type, in the sections that it takes
+declare function tmGlMovementTypes(rootIds: readonly number[]): TmPickerFilter;   // assignable, not program-only
 ```
 
 - **The sections that a journal type takes** stand in the list `glJournals` of the client metadata, by type and by day
@@ -842,10 +859,10 @@ An `…Info` record has the columns of its table. Three of them add something:
 - **When a chart is replaced.** Every entity of this spec and `gl.Center` carry `[BumpsVersionTag("gl.settings")]`, so
   a change of any of them makes the kept chart out of date.
 - **Facts of cards and items** are read by id, all unknown ones in one round trip, and kept for the request.
-  - Of a card: kind, type, owner, currency, and whether it is the record "0".
+  - Of a card: kind, type, owner and currency. The record "0" needs no fact, because its id tells it (§5.4).
   - Of an item: family and both units.
-- **`LoadFacts`** brings these facts by one statement in the first round of a Save or Post (spec 0049 §4.2). It covers
-  the ids given, and those that the stored documents name in a `[References]` column or a standing entry.
+- **`LoadFacts`** brings these facts by one statement in the first round of a Save or of closing (spec 0049 §4.2). It
+  covers the ids given, and those that the stored documents name in a `[References]` column or a standing entry.
 
 | Operation | Round trips | Target |
 |---|---:|---:|
@@ -881,7 +898,6 @@ with any of these lists; the package ships its JSON schema. Provisioning steps w
 | `gl.chart`, 170 | `glAccounts` | as in §2; `currency`, `unit`, `postable`, `onlyFromType`, `active`; in a detail `rule`, `splits`, `unspecified`, `label` (defaults: §5.4) |
 | `gl.chart`, 170 | `purposes` | as in §2; `when` takes `card`, `center`, `currency`, `item`, `movementType` |
 | those of spec 0045 | `units`, `centers`, `itemFamilies`, `items`, `paymentChannels` | spec 0045 §2 and §8 |
-| that of spec 0050 | `journalCategories` | spec 0050 §3.3, and `active` |
 
 **What a file may say**
 
@@ -969,8 +985,9 @@ Three of the details pages add one part each:
 - **Values** open in a window over the cell. Each row has Include or Except, the type and the value. Below them
   stand the number of records admitted and the first five of these.
 - **"A user is asked for"** shows the answer of §9.2 after each save.
-- **Posted by** is a tab. Spec 0048 §4.4 describes it.
-- **Open statement** leads to `gl-statement` (spec 0051 §6.2).
+- **What posts here** is a tab. Spec 0048 §4.4 describes it.
+- **Open statement** leads to `gl-statement` (spec 0051 §6.2). It shows to whoever may see entries (`Read` on
+  `gl.LedgerLine`, spec 0047 §12).
 - **The refusal `BalancesNotZero`** (§6) stands at the changed rows, with links to the statement and to Clone.
 
 **Purpose**
@@ -981,7 +998,7 @@ Three of the details pages add one part each:
   account 2320", and the outcome of each row. Below 768 px a button of the toolbar opens it in a sheet.
 - **No Create and no Delete:** purposes come from code. One that the program does not declare is listed by its
   code. Its page is read-only and has no "Try it".
-- **Without rows** the page says: "No GL account yet. A document that needs this purpose cannot be posted."
+- **Without rows** the page says: "No GL account yet. A document that needs this purpose cannot be closed."
 
 "Try it" words the outcomes of §7.5 like this:
 
@@ -1008,8 +1025,8 @@ Three of the details pages add one part each:
 | `purposes/explain` | `gl.Purpose` × `Read` | `PurposeExplainRequest` → `PurposeExplanation` |
 | `purposes/setup-check` | `gl.Purpose` × `Read` | nothing → the findings of §11.2 |
 
-The first two codes are warnings: the answer is 409 `confirmation-required`, and the user may say yes. The others
-are refusals, 422:
+The first two codes are warnings (`Require`, spec 0037 Part I): the answer is 409 `confirmation-required`, and the save
+goes through once the user says yes. The others are refusals, 422:
 
 | Code | Arguments |
 |---|---|
@@ -1017,7 +1034,7 @@ are refusals, 422:
 | `Gl.GLAccounts.BalancesOnRemovedValues` | `glAccount`, `detail`, `count` of balances |
 | `Gl.GLAccounts.BalancesNotZero` | `glAccount`, `details`, `count` of balances |
 | `Gl.GLAccounts.SideFixed`, `.CurrencyInUse`, `.UnitInUse` | `glAccount`; and `line`, `currencies` or `unit` |
-| `Gl.GLAccounts`, the codes of §5.4 | `detail`; `RuleNotAllowed` also `reason` (`side`, `required`, `forbidden`, `noValues`); `TypeUnknown` has `name` |
+| `Gl.GLAccounts`, the codes of §5.4 | `detail`; `RuleNotAllowed` also `reason` (`side`, `required`, `forbidden`, `noValues`) |
 | `Gl.StatementLines.SectionFixed` | `line`, `count` of GL accounts with entries on it or below |
 | `Gl.StatementLines.MovementRootNotTop`, `.CreditBalanceLineSide`: a column breaks §3.1 | `line` |
 | `Gl.Purposes.RowsOverlap`, `.SameConditions` | `rowA`, `rowB`, `conditions`, `from`, `through` |
@@ -1057,6 +1074,8 @@ are refusals, 422:
   - The same entry in the role `gl-line` gives one `Ledger.DetailRequired` for each of the two.
   - With `ClosesYear`, `FormsAsync` gives both as Optional and stated.
 - An entry on equity in the role `closing` is refused without a required card.
+- The pickers of `FormsAsync` leave out the record "0" where the rule does not admit it, for one kind of card and for
+  several, and offer it where the rule does.
 - On Trade payables, an invoice of another supplier is refused, and `IsOwnInvoice` counts as the invoice. Equipment
   takes `PUR-0046` without a supplier. "Hours worked" (Statistical) takes a supplier together with a customer's sale.
 - VAT payable requires service dates: an entry with a tax fact passes without them, one without a fact is refused.
@@ -1089,7 +1108,8 @@ are refusals, 422:
 - A seeded rule equals the one that the page proposes.
 - A release with changed seed files repeats no row, adds a GL account on a line that the company renamed, skips
   one on a line that it deleted, and adds a purpose declared in code only.
-- A renamed kind of card (`FormerNames`) resolves and posts as before.
+- `OnlyFromType` and `CardKind` take a type of Acme. A name outside their value sets is refused with
+  `Validation.ValueNotInSet`.
 - `NamedAsync` gives a GL account that a deleted row named. Each finding of §11.2 appears, and goes away
   once its cause is mended.
 - `purposes/explain` without `Rows` gives `OutOfDate` for a stored row that has ended. A purpose that the program does
@@ -1108,7 +1128,8 @@ are refusals, 422:
 
 **Client and end to end**
 
-- The form with each kind of picker, with tax fields, and after another GL account is picked.
+- The form with each kind of picker, with tax fields, and after another GL account is picked. A detail with only one
+  value allowed is filled in and cannot be changed.
 - The pages GL account and Purpose at 1200 and 390 px, in English and Arabic, with axe.
 - Farah types the rows of §7.4, reads the message, tries South with USD in May and sees 4300.
 

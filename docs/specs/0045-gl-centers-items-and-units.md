@@ -1,7 +1,7 @@
 # Spec: GL Centers, Items and Units
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -88,7 +88,7 @@ This table gives their bases and lengths. The tables of §3 to §5 give the othe
   past moment.
 - **Index for the pickers.** Centers and items have `[TableIndex(nameof(IsActive), nameof(Name1))]`.
 - **An inactive row is hidden, not barred.** Pickers show it after "Include inactive" (spec 0037 Part O), and a
-  document that names it can still be posted.
+  document that names it can still be closed.
 - **The tag `gl.settings`** tells a server that the chart it holds in memory is out of date (spec 0046 §10).
   - Every change of a center moves it. Of these five entities, only `gl.Center` carries
     `[BumpsVersionTag("gl.settings")]`.
@@ -208,7 +208,7 @@ flowchart TD
     C -->|"yes"| L
     C -->|"no"| D["Line that Tellma<br/>adds itself?"]
     D -->|"no"| U["From the document line,<br/>or picked by the user"]
-    D -->|"yes"| R["Refused at Post"]
+    D -->|"yes"| R["Refused at closing"]
 ```
 
 **A line that Tellma adds itself,** such as an exchange loss or rounding, has only sources 1 and 2, because
@@ -216,7 +216,7 @@ nobody picks a center for it.
 
 - So a company with several lowest centers names one center on those GL accounts. Acme names `HO` on its GL
   account for exchange losses.
-- Without it, a payment that leaves an exchange loss is refused at Post. The set-up check (spec 0046 §11.2)
+- Without it, a payment that leaves an exchange loss cannot be closed. The set-up check (spec 0046 §11.2)
   lists such GL accounts beforehand.
 
 **Income and expense never go to the top center,** even while it stands alone. Reports by center would miss
@@ -255,9 +255,9 @@ With the centers of §2, for example:
 - **On a grouping center** the function applies to no entry. It is proposed for a new center below it, so a
   third shop under `SHOP` starts with Selling.
 - **A change** of `FunctionId` holds for what is posted afterwards.
-- **Drafts and open documents.** When one is opened for editing, the page puts the center's present function in
-  place of an older one and marks the line as changed (`tmGlCenterFunction`, spec 0049 §7). The next Save keeps
-  the present one.
+- **Drafts and open documents.** When a user edits one, the page puts the center's present function in place of
+  an older one and marks the line as changed (`tmGlCenterFunction`, spec 0049 §7). The next Save keeps the present
+  one.
 
 ### 3.4 Changing the tree
 
@@ -309,8 +309,8 @@ the measures `Count` and `Share`, such as a piece or a month, are the exception:
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `Measure` | varchar(12) | no | Enum `UnitMeasure`, `[MaxLength(12)]`. Write-once. |
-| `Numerator` | bigint | no | 1 to 1,000,000,000. Write-once. |
-| `Denominator` | bigint | no | 1 to 1,000,000,000. Write-once. |
+| `Numerator` | bigint | no | `[Range]`: 1 to 1,000,000,000. Write-once. |
+| `Denominator` | bigint | no | `[Range]`: 1 to 1,000,000,000. Write-once. |
 | `UneceCode` | varchar(3) | yes | UN/ECE Recommendation 20 code: 2 or 3 of `A–Z`, `0–9`. Not unique. |
 
 One unit = `Numerator / Denominator` base units of its measure. So one `MIN` is 1 / 60 hour, and one `KM` is
@@ -337,6 +337,10 @@ One unit = `Numerator / Denominator` base units of its measure. So one `MIN` is 
 - **A month and a year** are `Count` units: no exact ratio links them to a day.
 - **`UneceCode` is optional** and may be filled at any time. An e-invoicing module of a distribution
   refuses a document whose unit has none.
+- **People see the code of a unit,** not its name: "40 BOX" in the lines of a document, in lists of lines, in questions
+  and messages, and on printed papers. These places read `Unit.Code`. A code needs no plural and no gender. The list
+  that opens when a unit is picked shows code and name, "BOX - Box". This is the display name of a unit:
+  `[DisplayNameSource("Name", Prefix = nameof(Code))]`. The page Units shows both, each in a column.
 
 ### 4.2 The standard units
 
@@ -505,8 +509,9 @@ The second is a check on the first, such as the kilometres of a van that is hire
   of the same measure (§9). A purchase or a sale proposes the unit of the price that it finds (spec 0053 §4.4).
 - **`Count` and `Share`.** For an item counted in such a unit, the line shows the unit as text, and no other is
   accepted.
-- **A unit that does not convert** to the unit of the table above is refused at Post with `Gl.Units.MeasureDiffers`.
-  This holds also for a contract and a price list, although they post no entry, because later lines take their unit.
+- **A unit that does not convert** to the unit of the table above is refused at closing with
+  `Gl.Units.MeasureDiffers`. This holds also for a contract and a price list, although they post no entry, because
+  later lines take their unit.
 - **The entry** holds the quantity converted to the unit of the table above, so all entries of an item add up.
 - **Sign.** As with money, a quantity on a debit adds to the balance and one on a credit takes away. A
   reversal has negative quantities (spec 0047 §8.1).
@@ -568,12 +573,14 @@ EXISTS (SELECT 1 FROM [gl].[Entries] WHERE [ItemId] = @id AND [ControlUnitId] IS
 EXISTS (SELECT 1 FROM [gl].[Entries] WHERE [CenterId] = @id)                                 -- center used
 ```
 
+- **Every entry counts,** also one that the user may not see. The questions read the internal table `gl.Entries`, and
+  the right to entries does not limit them (spec 0047 §12).
 - **Indexes** of `gl.Entries` (spec 0047 §5): `(ItemId, ControlUnitId)`, `(ValueUnitId)`, `(ControlUnitId)`
   and `(PaymentChannelId)`, each only for rows where its first column is filled, and `(CenterId)`.
 - **Delete.** The foreign keys use the same indexes, so a delete never scans `gl.Entries`. A used row is
   refused with `Fk.InUse` at `ids[i]` (spec 0015 §7.4), and so is one that a draft, a rule or a purpose names.
-- **Draft entries and lines of documents** hold these references without an index (specs 0047 §5, 0050 §3.2), so
-  that saving a document stays fast. A delete reads them all, which may take a second (§11).
+- **`gl.DraftEntries` and the lines of documents** hold these references without an index (specs 0047 §5,
+  0050 §3.2), so that saving a document stays fast. A delete reads them all, which may take a second (§11).
 
 **The guard.** A row may get its first entry while somebody is changing it. The saves for which this matters are
 called *guarded*. A save is guarded when it:
@@ -674,8 +681,8 @@ pages of other modules use.
 - **Layouts** are in `@tellma/module-gl/centers` and `/items`. Each exports a field group
   (`TmGlCenterFields`, `TmGlItemFields`, …), so a distribution's layout adds fields beside them.
 - **The aside** of a center and of an item links to the entries that name it (spec 0051 §4), for a reader who may
-  see entries. A center with others below it shows how many (`SubtreeCount` less one), as a link to the list
-  filtered to them.
+  see entries (`Read` on `gl.LedgerLine`, spec 0047 §12). A center with others below it shows how many
+  (`SubtreeCount` less one), as a link to the list filtered to them.
 - **Order.** Units are listed by measure, then code (`[Stack(DefaultOrderBy = "Measure, Code")]`), so units that
   convert to each other stand together. The other lists are in the order of their codes.
 - **Arabic.** The top center is "المركز الرئيسي", because "المركز الأعلى" is the label of Parent. An item family
@@ -781,7 +788,11 @@ know, such as "1 unit = Numerator / Denominator base units; both are set only at
 Each text says what is wrong and, where there is one, the way out.
 
 - **Answer.** Each is HTTP 422 `validation` at the field, or at `ids[i]` for a delete or a deactivation. Only
-  `Gl.Items.FamilyChanged` is a warning, which the user may confirm (409 `confirmation-required`).
+  `Gl.Items.FamilyChanged` is a warning (`Require`, spec 0037 Part I): the answer is 409 `confirmation-required`, and
+  the save goes through once the user says yes.
+- **Two columns of one row.** `Gl.Units.RatioNotExpected` and `Gl.Items.GoodsAreAtPoint` are checked in the program,
+  and a `[Check]` in the database repeats each of them (spec 0037 Part B). All other rules here stand in the program
+  alone.
 - **Texts** exist in English and Arabic. The arguments of a code are the names in braces.
 - **Hidden records.** A parent, unit, family or tax code that the caller may not read gives `Fk.NotFound` and
   nothing more (spec 0015 §7.4), so no text names a hidden record.
@@ -792,10 +803,9 @@ Each text says what is wrong and, where there is one, the way out.
 | `Gl.Centers.OnlyOneTop` | A second center without a parent | Choose the center above it. A company has only one top center. |
 | `Gl.Centers.ParentIsUsed` | A used lowest center gets its first child | Entries are posted to {center}. Add a center above it instead, and move it there. |
 | `Gl.Centers.FunctionNotAllowed` | `FunctionId` breaks §3.3 | Choose a function of expense that can be used in entries. |
-| `Gl.Units.RatioNotAllowed` | A number of the ratio is outside its range (§4.1) | Enter whole numbers from 1 to 1,000,000,000. |
 | `Gl.Units.RatioNotExpected` | A new `Count` or `Share` unit has a ratio other than 1 / 1 | A unit of this measure converts to no other. Leave the ratio empty. |
 | `Gl.Units.UneceCode` | The code's shape is wrong | Enter 2 or 3 capital letters or digits. |
-| `Gl.Units.MeasureDiffers` | A conversion §4.1 does not allow | {from} cannot be converted to {to}. |
+| `Gl.Units.MeasureDiffers` | A conversion §4.1 does not allow; `from` and `to` are the codes of the units | {from} cannot be converted to {to}. |
 | `Gl.Units.QuantityTooLarge` | The result exceeds `decimal(19,6)` | The quantity is too large in {to}. |
 | `Gl.Items.UnitIsFixed` | `UnitId` changed on a used item | Entries are counted in this unit. Make a new item for another one. |
 | `Gl.Items.ControlUnitIsFixed` | A filled `ControlUnitId` changed after a control quantity | Entries are checked in this unit. Make a new item for another one. |
@@ -804,10 +814,11 @@ Each text says what is wrong and, where there is one, the way out.
 | `Gl.Items.GoodsAreAtPoint` | Goods with `OverTime` | Goods are delivered at one date. |
 | `Gl.Items.TaxCodeSide` | A tax code of the other side | Choose a tax code for {side}. |
 
-Codes of other specs cover the rest: `WriteOnce`, `Fk.InUse`, `Fk.NotFound`, `Tree.Cycle`, `Tree.TooDeep`,
-`Gl.Centers.HasChildren`, and `Core.Busy` when a guarded save waits too long.
+Codes of other specs cover the rest: `Range` for the numbers of a ratio (§4.1), `WriteOnce`, `Fk.InUse`,
+`Fk.NotFound`, `Tree.Cycle`, `Tree.TooDeep`, `Gl.Centers.HasChildren`, and `Core.Busy` when a guarded save waits too
+long.
 
-A center, a function or a unit that an entry may not name is refused at Post, with the codes of spec 0047 §7.
+A center, a function or a unit that an entry may not name is refused at closing, with the codes of spec 0047 §7.
 
 ## 11. Options, telemetry, composition
 
@@ -845,21 +856,21 @@ The cases use the centers, items and units of Acme Trading from the sections abo
 - **Function of an entry.** Each row of the tables of §3.3 has a case, and so has a center whose function stands
   outside the root of the line. An old draft takes the new function when it is edited.
 - **Units.** Each ratio of §4.2 is valid and reduced. A new `Count` unit without a ratio is stored as 1 / 1, and
-  one of 12 / 1 is refused with `Gl.Units.RatioNotExpected`.
+  one of 12 / 1 is refused with `Gl.Units.RatioNotExpected`. A denominator of 0 is refused with `Range`.
 - **Conversion.** The fixture holds the rows of §4.3, the 1,150 miles of §6, 8 `HOUR` in `DAY`, negative
   quantities, a half at the seventh decimal and an overflow.
 - **Use.** A change of `UnitId`, `IsService` or `Delivery` is accepted before use, and while only a draft names the
-  item. It is refused after use, after a cancel, and after a transaction of source `Load` (spec 0047 §9).
+  item. It is refused after use, after a cancel, and after a transaction of source `Load` (spec 0047 §9). A user
+  without a right to entries gets the same refusal.
 - **Control unit.** A used item without a control unit gets `KM`, which is then changed to `MILE`. Both saves are
   accepted. After one control quantity the same change is refused.
 - **Family.** A change of the family of a used item warns, and is saved once the user confirms it.
 - **Import.** A file that gives a used lowest center a child, changes a ratio, or changes the unit of a used item is
   refused at the row.
-- **Races.** Two calls run at the same moment. Each case may end only as it says:
-  - A Post that names an item, against a change of that item's unit: the change is refused, or the entry is in
-    the new unit.
-  - A Post on a lowest center, against the save of its first child: one of the two is refused.
-  - A Post, against the delete of its item or center: `Fk.InUse` or `Fk.NotFound`, and nothing half written.
+- **Races.** One user closes a document while another saves or deletes. Each case may end only as it says:
+  - The unit of an item on the document changes: the change is refused, or the entry is in the new unit.
+  - The lowest center on the document gets its first child: one of the two is refused.
+  - The item or the center on the document is deleted: `Fk.InUse` or `Fk.NotFound`, and nothing half written.
 - **Waiting.** When a guarded save from a page waits more than 5 seconds, it answers `Core.Busy` and saves nothing.
   A rename of an item during a posting neither waits nor makes the posting work out again.
 - **Delete.** Tests of the query plan show that each question of §7 and each delete seeks in `gl.Entries`. Deleting
@@ -873,8 +884,8 @@ The cases use the centers, items and units of Acme Trading from the sections abo
   is inactive. Picking another item keeps a unit that converts to its own, and replaces any other.
 - **A stored line** of that test type offers its units without a request for the item. A user without a right to items
   gets the item's columns of §5.1 there, and no others.
-- **A unit that does not convert.** A line in `KM` for the days of `VAN-HIRE` is refused at Post at its unit. So is one
-  without a quantity, on a test type that posts nothing.
+- **A unit that does not convert.** A line in `KM` for the days of `VAN-HIRE` is refused at closing, at its unit. So is
+  one without a quantity, on a test type that posts nothing.
 - **A new company** posts an expense without setup. When its first language is French, `Name1` is the first text
   given.
 - **Steps that run again.** A second run writes nothing. A release with one more unit and one more center adds the

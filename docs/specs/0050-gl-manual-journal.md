@@ -1,7 +1,7 @@
 # Spec: GL: Manual journal
 
 - **Author:** Ahmad Akra
-- **Date:** 24 December 2026
+- **Date:** 29 December 2026
 
 **Status:** Proposed. Not implemented yet.
 
@@ -19,7 +19,7 @@ Much of what a journal does comes from other specs. Specs 0041 and 0049 give a d
 and correction. Spec 0046 says which details each GL account asks for, and spec 0048 checks the transaction. This spec
 adds:
 
-- the fields of a journal, and what Save and Post do with them, also for tax and the closing of a year (§3 to §5);
+- the fields of a journal, and what Save and Close do with them, also for tax and the closing of a year (§3 to §5);
 - the grid and the form in which a person types entries without knowing those rules (§6);
 - the stock type Journal voucher, and a base from which a distribution derives further journal types, each with its
   own numbers, rights and page (§2).
@@ -32,7 +32,7 @@ adds:
 - What is not allowed cannot be picked, and is refused at Save.
 - The balance shows while typing.
 - A tax typed by hand carries what a tax return asks for.
-- The auditor's adjustments and the closing of a year can be posted when all months are closed.
+- The auditor's adjustments and the closing entries of a year can be posted when all months are closed.
 - An assistant can prepare a complete draft.
 - A second journal type takes a few short classes and a small page.
 
@@ -40,7 +40,7 @@ adds:
 
 - **Recurring journals, and journals that reverse themselves.**
 - **Approval steps.**
-- **Transfers of money** — spec 0052.
+- **Payments and receipts** — spec 0052.
 - **Loading journals from an Excel file.**
 - **Reports** — spec 0051.
 
@@ -52,7 +52,7 @@ is in the module itself.
 | Piece | Location |
 |---|---|
 | Entities, base classes, `JournalShapes`, `Journal<…>()` | `Tellma.Module.Gl.Abstractions`, namespace `Tellma.Module.Gl.Journals` |
-| Service, checks, the operation `rates`, the seed step, the client metadata of §6.2 | `Tellma.Module.Gl`, the same namespace |
+| Service, checks, the operation `rates`, the client metadata of §6.2 | `Tellma.Module.Gl`, the same namespace |
 | `tmGlJournal`, `tmGlDetailColumn` and their types | `@tellma/module-gl/journal-types`, at most 1 KB, read by entity declarations |
 | `TmGlJournalKit`: `tm-gl-journal-fields`, `tm-gl-journal-lines` | `@tellma/module-gl/journals`, a lazy chunk |
 | The window of the Details cell, with the form of spec 0046 §9.4 | a chunk of its own, loaded when it or the form of a line first opens |
@@ -67,34 +67,27 @@ Code blocks are sketches with normative names. Documentation comments and cancel
 - **Tax line** — a line with a tax code (§5.5).
 - **Locked** — said of a detail with one possible value, which Tellma fills in.
 - **Value** — the amount of a line in the functional currency, in which the books are kept.
-- **Listed** — said of a finding that lets a Save pass. It stands under "Before posting" on the page, and holds up
-  only the Post (spec 0041 §6.2).
-- **Draft entries** — the entries that posting the document would add. Every Save works them out (spec 0049 §4.1).
+- **Closed** — a closed journal is final, and its entries stand in the books (spec 0041 §5.1). A closed month or
+  auditor's period takes no more entries (spec 0043 §7).
+- **Listed** — said of a finding that lets a Save pass. It stands under "Before closing" on the page, and only holds
+  up the closing of the journal (spec 0041 §6.2).
+- **Draft entries** — the entries that closing the journal would add. Every Save works them out (spec 0049 §4.1).
 - **Auditor's period** — the thirteenth period of a fiscal year, beside its twelve months. It has only the year's last
   day, and takes the entries of the audit (spec 0043 §1). That of 2026 has the code `2026-A`.
 
 **Terms of other specs:** posting date and peg (spec 0043); card (spec 0044); center, top center, item, unit, value
 quantity and control quantity (spec 0045); purpose, movement type, movement root, function and tax code (spec 0046);
-part key (spec 0047); shape, role, slot, minor unit, tax fact and tax GL account (spec 0048); Open and Post again (spec
-0049); invoice card and wallet (spec 0052).
+part key (spec 0047); shape, role, slot, minor unit, tax fact and tax GL account (spec 0048); open for changes (spec
+0041); invoice card and wallet (spec 0052).
 
 **In the examples,** Acme Trading keeps its books in AED. Dr is a debit and Cr a credit, and a figure in parentheses
 is negative.
 
 ## 2. What a distribution writes
 
-The journal voucher needs no code, only a list of categories. A further journal type needs a few short classes.
-
-**For the journal voucher,** a distribution writes its categories (§3.3) in a seed file (spec 0046 §11.1):
-
-```json
-{ "journalCategories": [
-    { "code": "ACCRUAL", "name": { "en": "Accrual", "ar": "استحقاق" } },
-    { "code": "CORRECTION", "name": { "en": "Correction", "ar": "تصحيح" } } ] }
-```
-
-**For a second journal type,** it writes classes that say how the type differs from the common base. Acme keeps the
-auditor's adjustments apart, with their own numbers and rights:
+The journal voucher is ready to use. For a further journal type, a distribution writes a few short classes, which say
+how the type differs from the common base. Acme keeps the auditor's adjustments apart, with their own numbers and
+rights:
 
 ```csharp
 [Table("AuditAdjustments", Schema = "acme"), DocumentType("AA")]
@@ -108,11 +101,7 @@ public class AuditAdjustmentLine : JournalLineEntity;
 
 public class AuditAdjustmentFields : JournalFields<AuditAdjustment, AuditAdjustmentLine>
 {
-    protected override void Define()
-    {
-        base.Define();
-        Needed(x => x.AuditorReference); Hidden(x => x.CategoryId);
-    }
+    protected override void Define() { base.Define(); Needed(x => x.AuditorReference); }
 }
 
 public class AuditAdjustmentPosting : JournalPosting<AuditAdjustment, AuditAdjustmentLine>
@@ -125,7 +114,7 @@ contribution.Journal<AuditAdjustment, AuditAdjustmentLine>(
 ```
 
 - **The two entities** are the tables of the type. `AA` is the prefix of its numbers.
-- **`AuditAdjustmentFields`** makes the auditor's reference a needed field, and hides the category.
+- **`AuditAdjustmentFields`** makes the auditor's reference a needed field.
 - **`AuditAdjustmentPosting`** says that a change of the reference changes no entry. Any field that a type adds feeds
   the entries, unless the rule names it with `Ignored` or it has `[FeedsNoEntry]` (spec 0049 §5.2).
 - **`Journal<…>()`** registers the type (§10).
@@ -172,15 +161,14 @@ of a journal voucher, and what it leaves in the ledger:
 
 ```mermaid
 erDiagram
-    JournalCategory |o--o{ JournalVoucher : "gives the kind of"
     JournalVoucher ||--o{ JournalVoucherLine : "has"
     GLAccount |o--o{ JournalVoucherLine : "is named by"
     JournalVoucher ||--o{ Transaction : "generates"
     Transaction ||--o{ Entry : "has"
-    JournalVoucherLine |o--o{ Entry : "is the source of"
+    JournalVoucherLine |o--o{ Entry : "is named by"
 ```
 
-A posted journal has one standing transaction, beside those that a module adds (§5.1). Any others are transactions that
+A closed journal has one standing transaction, beside those that a module adds (§5.1). Any others are transactions that
 a correction took back, and the reversals that did so.
 
 These are the base classes, and the journal voucher that derives from them:
@@ -211,18 +199,25 @@ public class JournalVoucherLine : JournalLineEntity;
 ### 3.1 The header: `gl.JournalVoucher` → `gl.JournalVouchers`
 
 The header has the columns of `DocumentEntity` (spec 0041 §3.1) and of `PostingDocumentEntity` (spec 0049 §3.1), and
-four of its own. **Needed to post** means that Save accepts the journal while the field is empty, and Post does not.
+three of its own. **Needed to close** means that Save accepts the journal while the field is empty, and Close does not.
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `CategoryId` | int → `gl.JournalCategory` | yes | `[Tracked]`. Needed to post. |
-| `Note` | nvarchar(2000) | yes | `[Tracked]`. What happened, in words. Needed to post. |
-| `InAuditorPeriod` | bit | no | `[Tracked]`, default 0. The entries go to the auditor's period of the year (§5.4). |
-| `ClosesYear` | bit | no | `[Tracked]`, default 0. The entries move the result of the year to equity (§5.4). |
+| `Description` | nvarchar(2000) | yes | `[Tracked, Searchable]`. What happened, in words. Needed to close. |
+| `InAuditorPeriod` | bit | no | `[NotCopied]`, default 0. The entries go to the auditor's period of the year (§5.4). |
+| `ClosesYear` | bit | no | `[NotCopied]`, default 0. The entries move the result of the year to equity (§5.4). |
 
-- **`DocumentDate`** is the day of the event. It picks the rate, the rules and the needed fields.
-- **`Remark`,** which every document has, is hidden on journals: `Note` is their one text.
+- **`DocumentDate`** is the day on which the thing happened. It picks the rate, the rules and the needed fields.
+- **`PostingDate`** is the day on which the entries count, when that is a later one (§5.4).
+- **`Remark`,** which every document has, is hidden on journals and stays empty: `Description` is their one text.
 - **The person who prepared the journal** is `CreatedById`.
+
+**The history of a journal** (spec 0039 §6) follows three fields: `DocumentDate`, `PostingDate` and `Description`. The
+base classes mark the two dates as tracked. For each change, the history shows the old value, the new value, who and
+when.
+
+- **Ticks and lines are not tracked.** What a changed line did to the books stands on the tab Entries (§7).
+- **A further type** may track a field of its own, as Acme does with the auditor's reference.
 
 ### 3.2 The line: `gl.JournalVoucherLine` → `gl.JournalVoucherLines`
 
@@ -232,9 +227,9 @@ Almost every column may be empty, because an unfinished journal can be saved too
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `VoucherId` | int → the journal | no | `[ParentKey]` |
-| `GLAccountId` | int → `gl.GLAccount` | yes | Needed to post. |
-| `Side` | varchar(8), `EntrySide` | yes | `Debit` or `Credit`. Needed to post. |
-| `CurrencyId` | int → `gl.Currency` | yes | Needed to post; filled by Save (§4.1). |
+| `GLAccountId` | int → `gl.GLAccount` | yes | Needed to close. |
+| `Side` | varchar(8), `EntrySide` | yes | `Debit` or `Credit`. Needed to close. |
+| `CurrencyId` | int → `gl.Currency` | yes | Needed to close; filled by Save (§4.1). |
 | `Amount` | decimal(19,4) | yes | In the currency of the line. May be negative. |
 | `BookValue` | decimal(19,4) | yes | The value, typed only where no amount gives it (§5.3). |
 | `ValueQuantity`, `ValueUnitId` | decimal(19,6), int → `gl.Unit` | yes | As typed, in the unit that the user chose. When the unit is empty, the one that spec 0045 §6 gives is meant. |
@@ -251,39 +246,12 @@ Almost every column may be empty, because an unfinished journal can be saved too
 | `PaperDate`, `ReceivedOn` | date | yes | date on the paper; day the paper was in hand |
 | `Text` | nvarchar(255) | yes | Stays on the journal, never on an entry. |
 
-- **Every column but `VoucherId`** is `[Tracked]`, so the history shows each value before and after.
-- **The detail columns** have the names and types of `gl.Entry` (spec 0047 §3.2).
+- **The detail columns** have the names and types of those of an entry (spec 0047 §3.2).
 - **On a tax line,** `ItemId`, `ValueQuantity`, `ValueUnitId`, `ServiceFrom` and `ServiceTo` say what was taxed (§5.5).
 - **References have `Index = false`** (spec 0037 Part B), because reports read entries, not lines. So the delete of a
   card or a unit, for example, scans the lines of every journal type (§10).
-
-### 3.3 Categories: `gl.JournalCategory` → `gl.JournalCategories`
-
-A category says what kind of event a journal records, such as an accrual. Its name is also the title of the
-transaction in the books (§5.1).
-
-The entity is a `TopLevelEntity` and `IActivatable`, with `[Cacheable]`, `[Temporal]` and `[ShowAsOf]`.
-
-| Column | Type | Null | Rules |
-|---|---|---|---|
-| `Code` | varchar(30) | no | natural key |
-| `Name` | nvarchar(255), one per language | no | |
-| `IsActive` | bit | no | server-owned; an inactive one is hidden from pickers |
-
-- **The first categories** come from the list `journalCategories` of the seed files. The step `gl.journal-categories`
-  (order 175) writes it, and its `ContentKey` is a hash of the list. It only adds, by the rules of spec 0046 §11.1.
-- **Operations.** `Save` adds and renames, `Activate` switches a category off and on, and `Delete` removes one that no
-  journal names. One in use answers `Fk.InUse`.
-- **The page "Journal categories"** (`administration`, order 39) is a list with Code, Name and Active, and a details
-  page with Name, then Code. The menu of a category has "Show as of…", and its aside links to its journal vouchers.
-
-**Without any category** no journal can be posted, unless its type hides the category (§2). So the pages say it early:
-
-- **The picker** says "No category yet.", with the link "Add one" for whoever may.
-- **The empty list** says "A journal that asks for a category can't be posted without one." (`emptyKey`, spec 0029 §3).
-
-**To see the journals of a month by kind,** a user filters their list by date and sorts it by Category. The list shows
-no amounts, because a journal stores no total.
+- **`[NotCopied]`** stands on what belongs to one paper or one month: `PaperNumber`, `PaperDate`, `ReceivedOn`,
+  `SupplyDate`, `ServiceFrom` and `ServiceTo` (§7).
 
 ## 4. What Save does
 
@@ -293,7 +261,8 @@ things:
 
 1. It fills in what has one answer (§4.1).
 2. It refuses wrong data (§4.2, §4.3).
-3. It stores the journal with its draft entries, and lists what is missing and all else that holds up the Post (§4.2).
+3. It stores the journal with its draft entries, and lists what is missing and all else that Close would refuse or ask
+   (§4.2).
 
 The diagram shows what a Save does with each line:
 
@@ -301,7 +270,7 @@ The diagram shows what a Save does with each line:
 flowchart TD
     A["Fill in what has one<br/>answer (§4.1)"] --> B{{"Is there a value that<br/>is not allowed?"}}
     B -->|"yes"| C{{"Does this Save<br/>change the line?"}}
-    B -->|"no"| D{{"Is there anything that<br/>Post would refuse or ask?"}}
+    B -->|"no"| D{{"Is there anything that<br/>Close would refuse or ask?"}}
     C -->|"yes"| R["The Save is refused<br/>with 422, at the cell"]
     C -->|"no"| L["Saved, and listed"]
     D -->|"yes"| L
@@ -334,13 +303,14 @@ stores the function of `WH`, which is Cost of sales.
 
 ### 4.2 What Save refuses, and what it lists
 
-What is wrong stops the Save, and what is missing does not. Post accepts neither. A refusal is an answer 422:
+What is wrong stops the Save, and what is missing does not. Close accepts neither. A refusal is an answer 422:
 
-| Found on a line | At Save | At Post |
+| Found | At Save | At Close |
 |---|---|---|
 | A needed field or a required detail is empty | saved, and listed | 422 |
 | A value, currency, amount or tax field that the GL account does not take; a GL account not open to this type | 422 at the cell | 422 |
 | The same on a line that this Save does not change, because a rule changed since | saved, and listed | 422 |
+| A posting date before the document date (§5.4) | 422 at the field | 422 |
 | The journal does not balance; a missing rate; a closed month; every other finding of specs 0047 to 0049 | saved, and listed | 422, or asked (409) |
 
 The third row lets the user save other lines without first mending one that was right when it was typed.
@@ -358,7 +328,7 @@ The third row lets the user save other lines without first mending one that was 
 **Example —** line 3 debits Office rent and names Noor Stores, but Office rent forbids a card and requires a center.
 
 1. Save answers 422 `Ledger.DetailForbidden` at `lines[2].cardId`: "Office rent takes no card. Clear it."
-2. Farah clears it and saves again. The journal is saved, with "Center is missing (line 3)" under "Before posting".
+2. Farah clears it and saves again. The journal is saved, with "Center is missing (line 3)" under "Before closing".
    The function is empty too and is not listed: `HO`, which she picks next, gives Administration.
 
 ### 4.3 Checks of the journal itself
@@ -376,23 +346,23 @@ A check at Save judges the changed lines of §4.2. On an untouched line, what it
 | A tax code of the other side, such as a sales code on Recoverable VAT, or one with the treatment `OutOfScope` | Save | `Ledger.TaxCodeNotAllowed` |
 | A GL account outside the target of its role (§5.1) | Save | `Ledger.EntryNotAllowed` at `glAccountId`; for the role `closing`: "Closing a year takes only income, expense and equity." |
 | A stored line changed or deleted, whose GL account the user may not read | Save | `Fk.NotFound` at `glAccountId`, or at `lines` |
-| A journal without a line | Post | `Gl.Journals.NoLines` at `lines` |
-| A line with no amount, no value, no quantity and no tax code | Post | `Document.FieldMissing` on `Amount` |
-| `ClosesYear` without `InAuditorPeriod` | Post | `Document.FieldMissing` on `InAuditorPeriod` |
-| Only one of the two service dates; on a tax GL account, a tax code without `TaxBase`, or another tax field without a tax code | Post | `Document.FieldMissing` on the empty one |
-| On a tax line, a quantity with neither a unit nor an item (§5.5) | Post | `Document.FieldMissing` on `ValueUnitId` |
-| A tax amount that differs from base × rate by more than one minor unit | Post | the warning `Gl.Journals.TaxAmountDiffers` |
-| The tick of the auditor's period changed alone, while the entries stand in a closed period (§5.4) | Post | `Gl.Journals.PeriodIsClosed` |
-| Entries that close a year, to be added or taken back while its auditor's period is closed (§5.4) | Post, Cancel | `Gl.Journals.PeriodIsClosed` |
+| A journal without a line | Close | `Gl.Journals.NoLines` at `lines` |
+| A line with no amount, no value, no quantity and no tax code | Close | `Document.FieldMissing` on `Amount` |
+| `ClosesYear` without `InAuditorPeriod` | Close | `Document.FieldMissing` on `InAuditorPeriod` |
+| Only one of the two service dates; on a tax GL account, a tax code without `TaxBase`, or another tax field without a tax code | Close | `Document.FieldMissing` on the empty one |
+| On a tax line, a quantity with neither a unit nor an item (§5.5) | Close | `Document.FieldMissing` on `ValueUnitId` |
+| A tax amount that differs from base × rate by more than one minor unit | Close | the warning `Gl.Journals.TaxAmountDiffers` |
+| The tick of the auditor's period changed alone, while the entries stand in a closed period (§5.4) | Close | `Gl.Journals.PeriodIsClosed` |
+| Entries that close a year, to be added or taken back while its auditor's period is closed (§5.4) | Close, Cancel | `Gl.Journals.PeriodIsClosed` |
 
 ## 5. Posting
 
-Post turns the lines of a journal into entries. This section says which entry a line makes, what must balance, when a
+Closing a journal turns its lines into entries. This section says which entry a line makes, what must balance, when a
 user types a value, in which period the entries count, and what a tax line needs.
 
 ### 5.1 The rule
 
-A journal is one transaction with the part key `main`. Each line makes one entry with its `LineNumber`. Only a
+A journal is one transaction with the part key `main`. Each line makes one entry, and the entry names its line. Only a
 rounding entry may join them (spec 0048 §5.2). What a module adds, such as money that returns from a wallet to an
 invoice (spec 0052 §8), is a transaction of its own.
 
@@ -416,7 +386,7 @@ public class JournalPosting<T, TLine> : PostingRule<T>
     public override IReadOnlyList<TransactionShape> Shapes => [JournalShapes.Journal];
     protected override void Define()
     {
-        Ignored(x => x.CategoryId); Ignored(x => x.Note);
+        Ignored(x => x.Description);
         Lines(x => x.Lines).Ignored(l => l.Text);
     }
     protected override Task WorkOutAsync(T document, PostingContext context);   // the table below, into Shapes[0]
@@ -441,17 +411,15 @@ What a line holds decides what its entry gets:
 | A quantity alone, and no tax code | `Amount` and value 0, in the functional currency, whatever the line's currency |
 | A tax code | the amount, which may be 0, and a tax fact, to which the quantity goes too (§5.5) |
 
-- **Details** are copied from the line. `e.From(line)` copies most of them (spec 0049 §3.3), and the rule copies the
+- **`e.From(line)`** names the line on the entry and copies most of its details (spec 0049 §3.3). The rule copies the
   others. On a tax line, §5.5 says which of them the entry gets.
 - **The journal has no draft entries** while a line lacks its GL account, side or currency, or a value that §4.3 calls
-  missing (spec 0049 §4.1). An empty category or note does not stop them.
-- **A changed category, note or line text** posts nothing: the journal is opened, changed and posted again, and its
+  missing (spec 0049 §4.1). An empty description does not stop them.
+- **A changed description or line text** posts nothing: the journal is opened, changed and closed again, and its
   entries stay (spec 0049 §5.2).
 
-**The title of the transaction** is the name of the category, read when it is shown. Without a category it is the
-label of the shape, "Journal" for the stock one. `Journal<…>()` registers this title for every journal type, with
-`TransactionTitle<T>("Category.Name")` (spec 0049 §7). So the tab Entries, the list of entries and the reports show
-the category of a distribution's type too.
+**The title of the transaction** is the label of its shape: "Journal" for the stock one. The books do not show the
+description, because whoever may read an entry may not always read its journal.
 
 **A rule derived for one type** adds to `Define`, and may override `Shapes`. Two things follow from a shape made with
 `Typed`:
@@ -468,7 +436,7 @@ the category of a distribution's type too.
   is refused (`Ledger.SameOnBothSides`). Spec 0048 §4.2 names the entries that are left out of this check.
 
 **A journal that changes one currency into another** is the exception to the first rule. The user is asked about it
-once before Post: `Ledger.CurrencyChanged` (spec 0048 §6.3, and example 3 of §8).
+once when the journal is closed: `Ledger.CurrencyChanged` (spec 0048 §6.3, and example 3 of §8).
 
 - **The gain or loss** is a line in the functional currency that the user types. It counts as the dealer's part: what
   the bank or the money changer took or gave, against the day's rate (spec 0048 §7.4).
@@ -493,7 +461,7 @@ or 0. Such a line changes what a balance is worth, not how much of the currency 
 
 Every line with a typed value names the foreign currency, also a line on gain or loss.
 
-**Example —** Deposits holds EUR 1,000.00, carried at 4,000.00. At the end of the year a euro is worth 4.05. The
+**Example —** Deposits holds 1,000.00 EUR, carried at 4,000.00. At the end of the year a euro is worth 4.05. The
 company revalues the balance to 4,050.00:
 
 | Line | GL account | EUR | Value |
@@ -507,36 +475,46 @@ Auditors ask for adjustments when the months of the year are closed. Their entri
 which stays open after the last month is closed. A journal says so with a tick, and a second tick marks the journal
 that closes the year.
 
-**The posting date,** `PostingDate`, may be empty, which means the document date. When its month is closed, Post asks
-for another day (spec 0049 §4.3).
+**The posting date,** `PostingDate`, is the day on which the entries count. Empty, it means the document date. When its
+month is closed, closing the journal asks for another day (spec 0049 §4.3).
+
+**It is never before the document date,** because nothing counts in the books before it happened. This holds for every
+document, and the refusal is `Gl.PostingDate.BeforeDocument` (spec 0043 §8.1). It comes:
+
+- **at Save,** when both dates are typed;
+- **at Close,** when the posting date comes from the answer about a closed month.
 
 **The tick "Auditor's period"** is `InAuditorPeriod`. With it, the entries count in the auditor's period.
 
-- **The day.** The tick needs a posting date that is the last day of a fiscal year. On any other day Post answers
+- **The day.** The tick needs a posting date that is the last day of a fiscal year. On any other day Close answers
   `Gl.PostingDate.AuditorDate`: "Only entries of 31 December 2026 go into the auditor's period. Change the posting
   date, or take the tick off."
-- **When the auditor's period is closed too,** Post asks for another day as well. The answer takes the tick off, and
-  the window says so: "The tick of the auditor's period comes off."
-- **Who may post with it** is decided by a filter on the right `Post`, such as `InAuditorPeriod = false` for a
-  bookkeeper. It is judged on the journal as posted, and a Post outside it is 403 `forbidden`.
-- **Whoever may save a journal may tick the box.** So a bookkeeper prepares the auditor's adjustments, and a manager
-  posts them.
-- **On a posted journal** the tick cannot change alone once the period of its entries is closed, because they would
-  stay there (spec 0047 §6.2). When amounts change too, the difference goes where the tick says.
+- **The document date** may be earlier. When the auditor corrects the cost of a repair of 15 November 2026, the journal
+  has this document date, and the posting date 31 December 2026. What happened in January 2027 cannot go into the
+  auditor's period of 2026.
+- **When the auditor's period is closed too,** closing the journal asks for another day as well. The answer takes the
+  tick off, and the window says so: "The tick of the auditor's period comes off."
+- **Who may close a journal with it** is decided by a filter on the right `Post`, such as `InAuditorPeriod = false` for
+  a bookkeeper. The filter is judged on the journal as the action leaves it (spec 0041 §9). So this bookkeeper can
+  neither close a journal that keeps the tick, nor open or cancel one: the answer is 403 `forbidden`.
+- **Whoever may save a journal may tick the box.** So a bookkeeper prepares the auditor's adjustments and forwards them
+  to a manager, who closes them (spec 0042 §4.2).
+- **On a journal that is open for changes** the tick cannot change alone once the period of its entries is closed,
+  because they would stay there (spec 0047 §6.2). When amounts change too, the difference goes where the tick says.
 
-**Example —** on 20 May 2027 the months up to March 2027 are closed. Sara posts a journal dated 31 December 2026:
+**Example —** on 20 May 2027 the months up to March 2027 are closed. Sara closes a journal dated 31 December 2026:
 
-| "Auditor's period of 2026" | `2026-A` | What Post does |
+| "Auditor's period of 2026" | `2026-A` | What Tellma does |
 |---|---|---|
 | ticked | open | posts it on 31 December 2026, in the period `2026-A` |
 | ticked | closed | proposes 1 April 2027, the first open day, and takes the tick off |
 | not ticked | open or closed | proposes 1 April 2027 |
 
 **The tick "Closes the year"** is `ClosesYear`. It marks the journal that moves the result of a year to equity, in the
-auditor's period only. So Post refuses such a journal without the tick "Auditor's period" (§4.3).
+auditor's period only. So Close refuses such a journal without the tick "Auditor's period" (§4.3).
 
 - **Its entries** have the role `closing` (§5.1), and the income statement leaves them out (spec 0051 §3.3).
-- **It never goes to a later day,** because its year would stay open. While the auditor's period is closed, Post and
+- **It never goes to a later day,** because its year would stay open. While the auditor's period is closed, Close and
   Cancel refuse to add or take back its entries: "The auditor's period of 2026 is closed. Open it first."
 - **A line on equity** names every detail that its GL account requires.
 - **A line on income or expense** needs its center, and its movement type where the GL account takes one. Any other
@@ -556,13 +534,13 @@ flowchart TD
     A -->|"yes"| Y{{"Posting date the last<br/>day of a fiscal year?"}}
     Y -->|"no"| R1["Refused: the auditor's<br/>period takes only that day"]
     Y -->|"yes"| O{{"Auditor's<br/>period open?"}}
-    O -->|"yes"| P2["Posted in the<br/>auditor's period"]
+    O -->|"yes"| P2["The entries stand in the<br/>auditor's period"]
     O -->|"no"| C{{"Closes the<br/>year ticked?"}}
-    C -->|"no"| Q2["Post asks for another day,<br/>and the tick comes off"]
+    C -->|"no"| Q2["The user is asked for another<br/>day, and the tick comes off"]
     C -->|"yes"| R2["Refused: that<br/>period is closed"]
 ```
 
-**In the code,** these rules are in a posting extension of `Journal<…>()` (spec 0049 §3.2). Its `Answers` names
+**In the code,** these rules are in a posting extension of `Journal<…>()` (spec 0049 §3.2). Its `Writes` names
 `InAuditorPeriod`, so the change is stored. `PrepareAsync` takes the tick off, and `JudgeAsync` refuses.
 
 ### 5.5 Tax lines
@@ -616,37 +594,39 @@ stands inside `tm-gl-journal-fields` and `tm-gl-journal-lines` registers with th
 
 ### 6.1 Wide and narrow
 
-On a wide screen the header stands above the grid, and "Before posting" beside it:
+On a wide screen the header stands above the grid, and "Before closing" beside it:
 
 ```text
-Journal vouchers / JV-0012  [Draft]      [Save] [Save and post] [Cancel]
-| Document date * [31 Dec 2026]   Category * [Accrual    v]  | Before posting
-| Note * [Electricity of December, not billed yet         ]  |  o Center is missing (line 1)
-| Posting date [           ]   [ ] Auditor's period of 2026  |
+Journal vouchers / JV-0012  [Draft]      [Save] [Save and close document] [Cancel]
+| Document date * [31 Dec 2026]   Posting date [          ]  | Before closing
+| Description * [Electricity of December, not billed yet  ]  |  o Center is missing (line 1)
+| [ ] Auditor's period of 2026                               |
 [Lines 2] [Entries] [Files] [Discussion] [History]
  #  GL account              Side       Amount  Currency  Details                  Text
  1  5230 Electricity        Debit    1,200.00  AED       Center?                  December
  2  2190 Accrued expenses   Credit   1,200.00  AED                                December
  .
-[Add line] [Swap debit and credit]   AED: Debit 1,200.00 · Credit 1,200.00 · Balanced
+[Swap debit and credit]              AED: Debit 1,200.00 · Credit 1,200.00 · Balanced
 ```
 
 Below 768 px each line has two lines of text, and a drawer holds the form of one line. Here it stands at the right:
 
 ```text
-JV-0012  [Draft]  [Save] [Save and post] [x]   Line 1 of 2   (drawer)
-Document date * [31 Dec 2026]                  GL account   [5230 Electricity  ]
-Category *      [Accrual   v]                  Side         (o) Debit  ( ) Credit
-Note *          [Electricity of Dec…]          Amount       [        1,200.00] AED
- 1  Electricity             1,200.00 AED       Center *     [SHOP-DXB          ]
-    Debit · SHOP-DXB · Selling · December      Function     Selling       locked
- 2  Accrued expenses        1,200.00 AED       Text         [December          ]
+JV-0012  [Draft]                                    Line 1 of 2   (drawer)
+[Save] [Save and close document] [x]                GL account   [5230 Electricity  ]
+Document date * [31 Dec 2026]                       Side         (o) Debit  ( ) Credit
+Posting date    [           ]                       Amount       [        1,200.00] AED
+Description *   [Electricity of Dec…]               Center *     [SHOP-DXB          ]
+ 1  Electricity             1,200.00 AED            Function     Selling       locked
+    Debit · SHOP-DXB · Selling · December           Text         [December          ]
+ 2  Accrued expenses        1,200.00 AED
     Credit · December
-[Add line] [Swap debit and credit]             [Previous] [Next]    [Cancel] [Done]
+    New line
+[Swap debit and credit]                             [Previous] [Next]    [Cancel] [Done]
 AED: Debit 1,200.00 · Credit 1,200.00 · Balanced
 ```
 
-- **`tm-gl-journal-fields`** holds the header.
+- **`tm-gl-journal-fields`** holds the header: the two dates, the description and the ticks.
 - **"Auditor's period of 2026"** shows only when the posting date, or the document date while that is empty, ends a
   fiscal year (from `TmGlBooks`), or when the box is ticked. Ticked, it shows a second box, "Closes the year 2026".
 - **Posting date** has the hint "Empty: the document date." In view mode it shows only when it is filled.
@@ -657,7 +637,7 @@ AED: Debit 1,200.00 · Credit 1,200.00 · Balanced
 
 **A printed journal** (spec 0042 §4.6) has three parts:
 
-- **The header:** number, dates, category, note, the ticks that are set, who prepared it and who posted it.
+- **The header:** number, dates, description, the ticks that are set, who prepared it and who closed it.
 - **The lines:** GL account, details with the text, currency, debit, credit, and "Value in AED" when a currency is
   foreign.
 - **The totals** of each currency.
@@ -739,6 +719,9 @@ sequenceDiagram
 - **`tmGlDetailColumn(detail)`** gives one detail a column of its own, with its picker, lock and paste. It is
   read-only on a line whose GL account does not take it, unless it is a tax field there (§5.5). The Details cell leaves
   out every detail that has a column.
+- **The picker of such a column** offers what the form offers, the record "0" (spec 0044 §9) only where the GL account
+  admits it. The filter that the server sends for the line says all of this. So the column has `pickerFilter: false`
+  (spec 0037 Part O), as the form has (spec 0046 §9.2).
 
 **A GL account that the user may not read** has no form, and shows as "#41" with the figures of its line.
 
@@ -749,7 +732,7 @@ sequenceDiagram
 ### 6.3 The Details cell and its window
 
 The cell sums up the details and tax fields of a line, and opens a small window in which they are typed. It shows the
-filled values in the order of the form: "SHOP-DXB · Selling · 40 each".
+filled values in the order of the form: "SHOP-DXB · Selling · 40 EA".
 
 - **Of the tax fields** it shows the code, the taxed amount as "on 100.00", the party or the name, and the paper
   number.
@@ -764,14 +747,16 @@ This is the window of a line on Prepaid postage:
 ```text
 1150 Prepaid postage
   Item        Prepaid postage label      locked
-  Quantity *  [            40 ] each
+  Quantity *  [            40 ] EA
                                 [Cancel] [Done]
 ```
 
 **The window**
 
 - **It opens** with Enter, F2, a letter or a click, with the focus in the first empty required field, else in the
-  first field. In view mode it shows what is filled, with Close.
+  first field. In view mode it shows what is filled, with Done.
+- **Its size.** With more than six fields it has two columns. It is never higher than the screen: its middle scrolls,
+  and its buttons stay in view.
 - **Done** writes all values in one step, also while a required one is empty. Done and Cancel lead back to the cell.
 - **An error or a missing detail** of a line, such as `lines[0].centerId`, belongs to this cell. `goTo` opens the
   window at that field, and below 768 px the form of the line (spec 0042 §3.4). There the same rules hold.
@@ -805,13 +790,16 @@ type TmGlDetails =   // the model of tm-gl-details-form: keys as in the JSON of 
   Record<'valueQuantity' | 'controlQuantity' | 'taxBase', TmDecimal | null> &
   Record<'serviceFrom' | 'serviceTo' | 'dueDate' | 'supplyDate' | 'paperDate' | 'receivedOn' | 'partyName' |
     'partyTaxNumber' | 'paperNumber', string | null>;
-declare function tmGlDetailColumn(detail: TmGlDetail): TmColumnInput<string>;
+declare function tmGlDetailColumn(detail: TmGlDetail): TmPlaceColumn;   // for a place or a layout
 declare function tmGlJournal<const N extends string>(name: N, type?: TmDocumentDeclaration<N>): TmEntityDeclaration;
 ```
 
-**`tmGlJournal`** is `tmDocument` with what journals share: the columns Category and Note, the note under the number
-of a tile, a filter by category, and the Copy of §7. The type's own columns follow. A type that hides Category at
-every date has neither its column nor its filter.
+**`tmGlJournal`** is `tmDocument` with what the lists of all journals share:
+
+- **The column Description** follows the date, then come the type's own columns. A tile has the description under the
+  number.
+- **The search box** finds a journal by its number, or by words of its description.
+- **There is no amount,** because a journal stores no total.
 
 ### 6.4 Values and the balance strip
 
@@ -827,7 +815,7 @@ journal balances.
   `limit-exceeded`.
 - **Without a rate** the cell reads "No rate", with the tooltip "No rate of JPY was entered for this day or any day
   before it." The strip then has no row "Value".
-- **In view mode** the values are those of the document's entries, by line number (action `entries`, spec 0049 §7).
+- **In view mode** the value of a line is that of the entry that names it (action `entries`, spec 0049 §7).
   They are read only when a line is in a foreign currency.
 - **The cell is editable** only where §5.3 lets the value be typed. Typing an amount, or choosing the functional
   currency, empties a typed value in the same step. Undo brings it back.
@@ -851,25 +839,30 @@ Value:  Debit 1,225.25 · Credit 1,225.26 · Difference 0.01, taken by a roundin
 - **Difference** is in the warning tone. "Taken by a rounding entry" shows while it is within the limit of spec 0048
   §5.2.
 - **When currencies do not balance but the value does,** within that limit, the journal changes one currency into
-  others. The row of a currency with more credit reads "Changes into USD and SAR. You will be asked at Post.", and one
-  with more debit "Comes from AED".
-- **On a posted or canceled journal** the row with more credit reads "Changed into USD and SAR".
+  others. The row of a currency with more credit reads "Changes into USD and SAR. You will be asked before the document
+  is closed.", and one with more debit "Comes from AED".
+- **On a closed or canceled journal** the row with more credit reads "Changed into USD and SAR".
 - **When no line has an amount or a value,** the strip reads "Quantities only", with the sum of each side and unit,
   such as "Credit 12.5 WORKDAY".
 - **Screen readers** hear the strip half a second after the last change.
 
 ## 7. Copy and correction
 
-A journal is often like that of the month before, so Copy starts a new one from it. A posted journal that is wrong is
+A journal is often like that of the month before, so Copy starts a new one from it. A closed journal that is wrong is
 corrected in place, under its own number.
 
-- **Copy** follows spec 0042 §4.5. It takes category, note, lines and details, but neither of the two ticks.
-- **What belongs to one paper or one month is emptied** on every line: number and date of the paper, received on,
-  supply date and service dates. "Before posting" then lists those that the new journal needs.
-- **To correct a posted journal:** Open, change, Post again (spec 0049 §5). Both states stand in the history.
+**Copy** (spec 0042 §4.5) takes description, lines and details.
+
+- **Left out of the header** are the posting date and the two ticks.
+- **Left out of every line** is what belongs to one paper or one month: number and date of the paper, received on,
+  supply date and service dates. "Before closing" then lists those that the new journal needs.
+
+**To correct a closed journal,** also one with a wrong date, the user opens it for changes, changes it and closes it
+again (spec 0049 §5). Both versions stay visible: the history has the old and the new dates and descriptions, and the
+tab Entries has the old and the new entries.
 
 **Example —** `JV-0012` accrued 1,200.00 of electricity for December. On 9 January the bill says 1,150.00. Farah opens
-it, changes both lines and posts. December is open, so all counts on 31 December 2026:
+it, changes both lines and closes it. December is not closed yet, so all counts on 31 December 2026:
 
 | Entries of `JV-0012` | Electricity | Accrued expenses |
 |---|---:|---:|
@@ -882,14 +875,14 @@ it, changes both lines and posts. December is open, so all counts on 31 December
 
 Each example is one journal, line by line. USD is pegged at 3.6725.
 
-**1. Accrual,** 31 December 2026, posted on 5 January 2027:
+**1. Accrual,** 31 December 2026, closed on 5 January 2027:
 
 | Line | GL account | Details | Debit | Credit |
 |---|---|---|---:|---:|
 | 1 | Electricity | center `SHOP-DXB`; function Selling, from the center | 1,200.00 | |
 | 2 | Accrued expenses | none, because it asks for nothing | | 1,200.00 |
 
-**2. Foreign currency.** A bill of USD 333.63 is split over three centers. Each line is rounded by itself, so the
+**2. Foreign currency.** A bill of 333.63 USD is split over three centers. Each line is rounded by itself, so the
 values differ by 0.01. The limit is half a minor unit for each of the four lines, 4 × 0.005 = 0.02 (spec 0048 §5.2).
 So Tellma adds the rounding entry.
 
@@ -901,19 +894,19 @@ So Tellma adds the rounding entry.
 | 4 | Accrued expenses | Cr 333.63 | Cr 1,225.26 |
 | – | Rounding differences | | Dr 0.01 |
 
-**3. Money changed at the bank.** USD 1,000.00 leaves one bank account, and AED 3,660.00 arrives in another. Post asks
-once whether the journal changes USD into AED (§5.2). Internal cash transfer is a movement type that Acme keeps under
-Cash flows, for money between its own banks and tills (spec 0046 §3.2).
+**3. Money changed at the bank.** 1,000.00 USD leaves one bank account, and 3,660.00 AED arrives in another. At Close
+the user is asked once whether the journal changes USD into AED (§5.2). Internal cash transfer is a movement type that
+Acme keeps under Cash flows, for money between its own banks and tills (spec 0046 §3.2).
 
 | Line | GL account | Amount | Value |
 |---|---|---:|---:|
-| 1 | Bank, card of the AED bank account, movement type Internal cash transfer | Dr AED 3,660.00 | Dr 3,660.00 |
-| 2 | Exchange loss, card of the AED bank account | Dr AED 12.50 | Dr 12.50 |
-| 3 | Bank, card of the USD bank account, movement type Internal cash transfer | Cr USD 1,000.00 | Cr 3,672.50 |
+| 1 | Bank, card of the AED bank account, movement type Internal cash transfer | Dr 3,660.00 AED | Dr 3,660.00 |
+| 2 | Exchange loss, card of the AED bank account | Dr 12.50 AED | Dr 12.50 |
+| 3 | Bank, card of the USD bank account, movement type Internal cash transfer | Cr 1,000.00 USD | Cr 3,672.50 |
 
 Line 2 is the dealer's part (§5.2), and its card says which bank took it.
 
-**4. A balance moves to another GL account and keeps its value.** Deposits holds EUR 1,000.00, carried at 4,000.00.
+**4. A balance moves to another GL account and keeps its value.** Deposits holds 1,000.00 EUR, carried at 4,000.00.
 The rate of the day is 4.05. Lines 3 and 4 have no amount, and their value is typed.
 
 | Line | GL account | EUR | Value |
@@ -923,7 +916,7 @@ The rate of the day is 4.05. Lines 3 and 4 have no amount, and their value is ty
 | 3 | Deposits | 0.00 | Dr 50.00 |
 | 4 | Long-term deposits | 0.00 | Cr 50.00 |
 
-Deposits stands at zero in both currencies. Long-term deposits holds EUR 1,000.00 at 4,000.00.
+Deposits stands at zero in both currencies. Long-term deposits holds 1,000.00 EUR at 4,000.00.
 
 **5. Quantity only.** The journal has one line, without an amount: Dr Leave earned, employee Sara Ahmed, 2.5
 `WORKDAY`.
@@ -956,14 +949,12 @@ Deposits stands at zero in both currencies. Long-term deposits holds EUR 1,000.0
 
 ## 9. Rights and assistants
 
-A journal has the rights of any document. An assistant may prepare one, but only a person posts it.
+A journal has the rights of any document. An assistant may prepare one, but only a person closes it.
 
-- **The rights** are `Read`, `Save` and `Post` on each journal type (spec 0041 §9), and `Read`, `Save`, `Delete` and
-  `Activate` on `gl.JournalCategory`.
-- **Whoever types a journal** also needs `Read` on `gl.GLAccount`, `gl.JournalCategory` and what is picked. A filter
-  on `gl.GLAccount` limits what can be typed. It hides no line (§6.2).
-- **Filters on `Post`** may use every column of the header, such as a `PostingDate` that is not too far back (spec
-  0043 §8.4).
+- **The rights** are `Read`, `Save` and `Post` on each journal type (spec 0041 §9).
+- **Whoever types a journal** also needs `Read` on `gl.GLAccount` and on what is picked. A filter on `gl.GLAccount`
+  limits what can be typed. It hides no line (§6.2).
+- **A filter** on these rights may use every column of the header, such as `InAuditorPeriod` (§5.4).
 
 **An assistant** prepares a journal in four calls:
 
@@ -971,7 +962,7 @@ A journal has the rights of any document. An assistant may prepare one, but only
 |---|---|
 | `gl-accounts/details-form` | what each GL account asks for: labels, what may be picked, locked values, tax fields |
 | Save | stores the draft, or returns each wrong value at its path |
-| `missing` | what is still empty, and what Post would refuse or ask |
+| `missing` | what is still empty, and what Close would refuse or ask |
 | `entries` | the draft entries with values, to compare with the paper |
 
 The text for Save that `tellma_describe` returns (`[SaveDescription]` on `JournalEntity`, spec 0037 Part V) tells the
@@ -990,19 +981,21 @@ Journals have a few error codes of their own, one startup check, and a time budg
 
 | Code | HTTP | When | Arguments |
 |---|---|---|---|
-| `Gl.Journals.NoLines` | 422 | Post of a journal without a line: "Write at least one line." | – |
+| `Gl.Journals.NoLines` | 422 | Close of a journal without a line: "Write at least one line." | – |
 | `Gl.Journals.BookValueNotAllowed` | 422 | §4.3: a value typed on a line that takes none | `line`, `currency`, `reason` (`amount`, `functionalCurrency`) |
 | `Gl.Journals.ServiceDatesReversed` | 422 | §4.3: "The service ends before it begins." | `line`, `from`, `to` |
 | `Gl.Journals.PeriodIsClosed` | 422 | §4.3 and §5.4: a tick, or the closing of a year, that a closed period does not admit | `period`, `reason` (`tick`, `closesYear`) |
 | `Gl.Journals.TaxAmountDiffers` | 409 | §4.3, a warning: "The tax is 6.00 AED, but 5% of 100.00 AED is 5.00 AED." | per line: `line`, `taxCode`, `rate`, `base`, `amount`, `expected`, `currency` |
 
-Two codes have a text for each `reason`:
+Two codes have a text for each `reason`. That of `tick` names the month or the auditor's period in which the entries
+stand:
 
 | Code | `reason` | Text |
 |---|---|---|
 | `Gl.Journals.BookValueNotAllowed` | `amount` | "Tellma works this value out. Clear it, or clear the amount." |
 | `Gl.Journals.BookValueNotAllowed` | `functionalCurrency` | "This line is in AED. Type the amount and clear the value." |
-| `Gl.Journals.PeriodIsClosed` | `tick` | "The entries stand in December 2026, which is closed. Leave the tick as it was, or open that period." |
+| `Gl.Journals.PeriodIsClosed` | `tick`, in a month | "The entries stand in December 2026, which is closed. Leave the tick as it was, or open that period." |
+| `Gl.Journals.PeriodIsClosed` | `tick`, in an auditor's period | "The entries stand in the auditor's period of 2026, which is closed. Leave the tick as it was, or open that period." |
 | `Gl.Journals.PeriodIsClosed` | `closesYear` | "The auditor's period of 2026 is closed. Open it first." |
 
 Codes of specs 0041 §11, 0043 §10, 0045 §10, 0047 §7, 0048 §4.2 and 0049 §11 cover the rest.
@@ -1018,7 +1011,7 @@ Codes of specs 0041 §11, 0043 §10, 0045 §10, 0047 §7, 0048 §4.2 and 0049 §
 
 ```csharp
 public static FeatureContribution Journal<T, TLine>(this FeatureContribution contribution,
-    Action<JournalSetup<T, TLine>>? set = null);   // includes PostingDocument, DocumentFields and TransactionTitle
+    Action<JournalSetup<T, TLine>>? set = null);   // includes PostingDocument and DocumentFields
 ```
 
 `JournalSetup` has `Fields<TFields>()`, `Posting<TRule>()` and `Service<TService>()`. Each takes a class derived from
@@ -1027,8 +1020,8 @@ one holds before that day.
 
 **Composition.** `GlFeature` registers:
 
-- both stacks, that of the journal voucher and that of the categories;
-- `Journal<JournalVoucher, JournalVoucherLine>()`, the seed step, the contributor of `glJournals` and the labels;
+- the stack of the journal voucher, and `Journal<JournalVoucher, JournalVoucherLine>()`;
+- the contributor of `glJournals`, and the labels;
 - the confirmation `Gl.Journals.TaxAmountDiffers`.
 
 There are no options. Telemetry is that of specs 0049 §12 and 0042 §13, by `document.type`.
@@ -1039,7 +1032,7 @@ There are no options. Telemetry is that of specs 0049 §12 and 0042 §13, by `do
 |---|---|---|
 | Save, 50 lines | 2, or 3 when Save fills in a card or an item | 200 ms |
 | Save, 500 lines | the same | 700 ms |
-| Post, up to 10 lines | 2 | 150 ms; ledger lock held 15 ms |
+| Close, up to 10 lines | 2 | 150 ms; ledger lock held 15 ms |
 | `rates`, 5 currencies | 0, or 1 when the rates are not in memory | 30 ms |
 | Edit pressed with 50 GL accounts | one call of `gl-accounts/details-form` | 50 ms in the service |
 | Delete of a card, with 1 million lines of journals | – | 1 s |
@@ -1067,14 +1060,15 @@ public class AuditAdjustmentTests(DeploymentFixture<Acme> fixture)
 ```
 
 - **The type gives** the codes of two GL accounts, and fills its own needed fields in `Complete(document)`.
-- **The suite fills** the note, the category where the type shows it, and every detail that these GL accounts require.
-  The details come from `IEntryRules.FormsAsync`, asked again once the center is there: the locked value, else the first
-  admitted.
+- **The suite fills** the description, and every detail that these GL accounts require. The details come from
+  `IEntryRules.FormsAsync`, asked again once the center is there: the locked value, else the first admitted.
 - **It adds these cases:**
-  - one entry per line, with its number;
-  - note, line text and, where the type shows it, category changed without an entry;
-  - a journal without lines;
-  - a side, a currency and a detail that are wrong, refused at Save and at Post alike.
+  - one entry per line, which names that line;
+  - description and line text changed without an entry;
+  - each date and the description changed on a closed journal: the history has the old and the new value;
+  - a journal without lines, and one without a description;
+  - a posting date before the document date, refused at Save;
+  - a side, a currency and a detail that are wrong, refused at Save and at Close alike.
 - **The page** has `tmDocumentPageSuite` (spec 0042 §14).
 
 **Unit** (`test/module/gl/Tellma.Module.Gl.Tests/Journals/`)
@@ -1091,52 +1085,60 @@ public class AuditAdjustmentTests(DeploymentFixture<Acme> fixture)
 - **To the figure, as C# tests.** Examples 3, 4 and 8, the correction of §7 and the tax settlement of spec 0048 §9.4
   ask a question or start from earlier entries. The loss of example 3 has the kind `DealersPart` and names the bank
   account.
-- Where a rule requires the return period, a settlement without it is listed at Save and refused at Post.
+- Where a rule requires the return period, a settlement without it is listed at Save and refused at Close.
 - A rule changed after the first Save: an untouched line is listed, a touched one refused. The same with a new locked
   detail, which Save fills on both.
 - A line moved from `SHOP-DXB` to `WH` by an assistant, with the old function: that of `WH` is stored.
 - A line on Electricity with neither center nor function lists the center only. With a center that has no function, it
   lists the function only.
-- 90 `MIN` on an item counted in `HOUR` gives 1.5; 90 `KG` is 422 at the unit. Both at Save and at Post.
+- 90 `MIN` on an item counted in `HOUR` gives 1.5; 90 `KG` is 422 at the unit. Both at Save and at Close.
 - A tax code on Office rent, and a sales code on Recoverable VAT: refused at Save, listed on an untouched line.
 - The cleaning of §5.5: item, 20 `HOUR` and both dates stand in the tax fact and not on the entry, also where a rule
   requires the return period.
 - The same line without the tax code: the item is refused at Save. With the code, but without item and unit: the
-  quantity is refused at Post.
+  quantity is refused at Close.
 - Each of these is refused with its code and path:
   - a card on Office rent, a center on Accrued expenses;
   - a GL account closed to journals, and one that `OnlyFromType` gives to `acme.AuditAdjustment`;
   - a movement type that only posting rules may write;
   - the record "0" (spec 0044 §9), on a GL account that does not admit it.
-- A copy of example 7 is not posted before paper number, date and received on are typed. A line that names the party
-  and no name on the paper is posted.
+- A copy of example 7 is not closed before paper number, date and received on are typed. A line that names the party
+  and no name on the paper is accepted.
 
 **Integration:** rights, periods and types
 
 - A user whose filter leaves out one GL account: not offered, and `Fk.NotFound` when an assistant sends it, or changes
   or deletes its line. A locked employee is saved without `Read` on `gl.Employee`.
-- `InAuditorPeriod` with the posting date 30 December is refused at Post, and with 31 December it is posted. A user with
-  the filter on `Post` saves the journal with the tick, and gets 403 at Post.
-- With `2026-A` closed: a new journal and one posted again take 1 April and lose the tick; the tick changed alone is
-  refused.
+- **Two dates.** The document date is 8 January 2027:
+  - with the posting date 5 January, Save is refused with `Gl.PostingDate.BeforeDocument`, and with nothing else;
+  - with 5 January as the answer about a closed month, Close is refused with the same code;
+  - when only the document date moves past the posting date, Save empties the posting date (spec 0049 §3.1).
+- **The auditor's period:**
+  - with the posting date 30 December, the tick is refused at Close;
+  - with 31 December and the document date 15 November 2026, the entries stand in `2026-A`, at the rate of 15 November;
+  - with 31 December and the document date 10 January 2027, Save is refused.
+- A user with the filter `InAuditorPeriod = false` on `Post` saves a journal with the tick, and gets 403 at Close. The
+  same user can neither open nor cancel a closed one.
+- With `2026-A` closed: a new journal and one that is closed again take 1 April and lose the tick; the tick changed
+  alone is refused, with the text that names the auditor's period of 2026.
 - A journal that closes 2026: every entry has the role `closing`. It is refused without the auditor's period, with a
   line on Bank, and with `2026-A` closed. Its Cancel is refused then too.
 - The same journal with a line on an income GL account that requires the item and the sales card:
-  - with the center alone, it is posted;
+  - with the center alone, it is closed;
   - without the center, it is refused, and so it is when a line on equity lacks a required card;
   - with the tick taken off, `missing` lists the item and the sales card.
-- The tab Entries has the name of the category as its title, also after the category of a posted journal was changed.
-  An audit adjustment, which has no category, reads "Journal" beside it in the list of entries.
+- The title "Journal" stands on the tab Entries and in the list of entries, for draft entries too. A reader of entries
+  without `Read` on the journal never sees its description.
+- The history of an open journal whose amounts, details and ticks were changed shows no value of them.
 - `rates` without `Read` on the type: 403; with 51 currencies: 413; hidden from assistants.
-- The seed step twice, with one code changed and one category deleted in between: neither comes back.
-- `acme.AuditAdjustment` beside the journal voucher: own numbers, own rights, category absent. A type limited to
+- `acme.AuditAdjustment` beside the journal voucher: own numbers, own rights, own needed field. A type limited to
   expenses has that section in `glJournals`, and refuses Bank at Save.
 
 **Browser,** in English and Arabic, at 390, 768 and 1440 px, with axe
 
 - **The examples of §8:**
-  - example 1 by keyboard alone, from New to Posted;
-  - examples 2 and 3 with the strip after each line, and after Post; one that changes AED into USD and SAR; example 5;
+  - example 1 by keyboard alone, from New to Closed;
+  - examples 2 and 3 with the strip after each line, and after Close; one that changes AED into USD and SAR; example 5;
   - example 7 in the window, and at 390 px in the drawer.
 - A block of 200 rows from a spreadsheet, with 3 unknown GL accounts and sides in words of both languages; Undo in one
   step; a failed call of the forms.
@@ -1144,32 +1146,32 @@ public class AuditAdjustmentTests(DeploymentFixture<Acme> fixture)
 - GL account, center and amount changed on a line with details and a typed value; Undo brings all of them back.
 - Another supplier on a line of Trade payables: only its invoices are offered. Another item: only units that convert to
   its own.
-- Copy, then Swap debit and credit. A journal of three lines, one of them on a GL account that the user may not read.
-- A line typed in the drawer at 390 px, and the two lines of text of its row.
+- Copy, then Swap debit and credit. The copy has neither the posting date nor the ticks.
+- A journal of three lines, one of them on a GL account that the user may not read.
+- At 390 px, a line added with "New line" and typed in the drawer, and the two lines of text of its row.
+- In the list, a journal found by a word of its description.
 - A type limited to expenses offers Bank only once the document date reaches a rule that also takes assets. With
   "Closes the year" ticked, the journal voucher does not offer it, and a line on income shows no "Item?".
 
 ## Definition of done
 
 - §3 to §10 are built and pinned by §11; the figures of §10 are measured each night.
-- The reference distribution has two categories, `acme.AuditAdjustment` as in §2, the posting files and the test
-  classes.
+- The reference distribution has `acme.AuditAdjustment` as in §2, the posting files and the test classes.
 
 ## Decisions record
 
 | # | Decision | Reason |
 |---:|---|---|
-| 1 | Category, date and note are fields of the journal. | No second record of the event to keep in step (§3.1). |
-| 2 | One text on the header: `Note`. | Two free texts leave people guessing which one is read (§3.1). |
+| 1 | Date and description are fields of the journal. | No second record of the event to keep in step (§3.1). |
+| 2 | One text on the header: `Description`. | Two free texts leave people guessing which one is read (§3.1). |
 | 3 | A wrong detail stops the Save, an empty one does not. | A mistake is corrected where it is typed, and unfinished work is kept (§4.2). |
 | 4 | Save fills what has one answer. | Journals of assistants and of people look the same afterwards (§4.1). |
 | 5 | Nobody types a rate on a line. | Every amount follows a recorded rate, and a wrong rate has one place (§5.3). |
 | 6 | All details stand in one cell. | GL accounts ask for different things; thirteen mostly empty columns would hide the figures (§6.3). |
+| 7 | In the books, a journal has the title "Journal". | Whoever may read an entry may not always read its journal (§5.1). |
 
 ## Review flags
 
 1. **One amount with a side** (§6.2) versus two columns, debit and credit. Flips if users mostly paste sheets with two
    columns.
-2. **Categories can be added by whoever has `Save`** (§3.3) versus only by a release. Flips if the list must be the
-   same in every company.
-3. **The tax amount may differ by one minor unit** (§4.3) before the user is asked. Flips if papers round each line.
+2. **The tax amount may differ by one minor unit** (§4.3) before the user is asked. Flips if papers round each line.
