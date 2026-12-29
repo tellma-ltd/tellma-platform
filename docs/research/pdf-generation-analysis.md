@@ -22,6 +22,9 @@ JavaScript PDF libraries — including the brief's own two proposals. Sources:
 
 Vendor-published numbers are flagged as such, and anything not verified says so.
 
+**Spike (29 December 2026):** Typst 0.15.1 was run against eight pass/fail criteria. The results, and
+what they could not cover, are in [5.5](#55-spike-results); figures marked *measured* come from it.
+
 **Anchoring facts** that constrain the choice:
 
 - **Distributions are closed-source and may be delivered on-premises.** Every component must be
@@ -33,9 +36,9 @@ Vendor-published numbers are flagged as such, and anything not verified says so.
   - on-premises Windows Server and Linux hosts.
 - **Arabic is first-class and Amharic is expected.** The server formats dates and numbers in the
   user's region and calendar: Gregorian, Umm al-Qura or Ethiopic.
-- **SkiaSharp and PDFium are specified, not yet shipped.**
-  [Spec 0017](../specs/0017-blob-storage.md) puts SkiaSharp 4.152.1 and PDFtoImage 5.4.0 in a
-  `Tellma.Core.Imaging` package that does not exist in source yet.
+- **SkiaSharp and PDFium already ship**, in the optional `Tellma.Core.Imaging` package
+  ([spec 0017](../specs/0017-blob-storage.md)): SkiaSharp 4.152.1, and PDFtoImage 5.4.0 in a separate
+  worker process that runs under operating-system memory, CPU and file limits.
 - **Rendering already has a call site.** In [spec 0022](../specs/0022-email-outbox.md), the invoice
   `send` action renders the PDF to bytes in memory and attaches it to an outbox email. Bulk runs
   belong to the job runtime of [spec 0020](../specs/0020-background-jobs-and-scheduler.md).
@@ -56,15 +59,16 @@ Vendor-published numbers are flagged as such, and anything not verified says so.
 - **Adopt Typst** (Apache-2.0) as the document engine, behind a Tellma-owned, engine-neutral renderer
   contract.
   - C# loads and shapes the data into a display-ready JSON view model.
-  - The template is Typst source. Packs ship trusted templates. Templates stored per tenant are
-    untrusted, so they compile in an isolated worker process with time and memory caps.
-  - Start with the official Typst command-line tool (CLI) run as a subprocess. Add an in-process
-    binding only if measured throughput requires it.
+  - The template is Typst source, written by Tellma and shipped in packs. Tenants do not write
+    templates in the first release.
+  - Every render runs in its own process, with a time limit and a memory cap.
+  - Run the official Typst command-line tool (CLI) as a subprocess. It is fast enough that no
+    in-process binding is needed.
   - Typst is the only surveyed engine that clears the licence gate and also has all of the
     following:
     - real templates;
-    - single-binary deployment with no system dependencies;
-    - compiles measured in milliseconds;
+    - single-binary deployment (Windows also needs the Visual C++ runtime);
+    - tens of milliseconds per document, process start included (measured);
     - Arabic shaping and bidirectional text;
     - native PDF/A-3 with embedded files — the exact output ZATCA mandates when an invoice is sent
       as PDF.
@@ -84,8 +88,8 @@ Vendor-published numbers are flagged as such, and anything not verified says so.
   - From .NET it reaches PDF/A-2b only, with no attachments and no tagging.
   - Per-tenant templates would mean writing a layout engine — re-building QuestPDF, which itself
     went commercial.
-  - Reusing an existing dependency counts for less than it seems. SkiaSharp is not yet shipped, and
-    what it lacks is the expensive part.
+  - Reusing an existing dependency counts for less than it seems: what SkiaSharp lacks is the
+    expensive part.
 - **Two licence changes in 2026 reshaped the .NET field.**
   - PDFsharp/MigraDoc moved from MIT to AGPL-3.0-or-commercial in 6.5.0 (14 October 2026).
   - QuestPDF moved to a revenue-conditional Community License 3.0 (July 2026).
@@ -93,16 +97,14 @@ Vendor-published numbers are flagged as such, and anything not verified says so.
 - **Typst's risks are real but bounded.**
   - It is pre-1.0, with a breaking release roughly every year. Stored templates need a
     compiler-version tag and a migration step.
-  - It has no fuel or timeout for runaway templates; hence the worker process.
-  - Its Arabic has open defects: no kashida justification, and text copied out of PDFs comes out
-    mis-ordered in common readers.
-  - A spike with pass/fail criteria ([5.5](#55-the-spike-that-confirms-it)) settles the open
-    questions before a spec is written:
-    - Arabic and Amharic fidelity;
-    - running on an App Service Windows plan;
-    - PDF/A-3b with embedded XML that passes veraPDF;
-    - carried-forward subtotals;
-    - batch throughput.
+  - It has no fuel or timeout for a runaway render; hence the separate process.
+  - Its Arabic has two open defects: no kashida justification, and garbled text when copying from or
+    searching the PDF. The printed page is right, and the right font (Amiri) avoids most of the garbling.
+- **The spike confirms the recommendation, with one check outstanding**
+  ([5.5](#55-spike-results)):
+  - **Passed:** Arabic and Amharic rendering, PDF/A-3b with embedded XML, throughput, carried-forward
+    subtotals, isolation, determinism, and hosting on App Service code plans, both Windows and Linux.
+  - **Not tested:** an on-premises Windows Server.
 
 ---
 
@@ -145,7 +147,7 @@ The brief listed five criteria and asked "anything else I forgot?". The addition
 
 | Option (version, date) | Family | Licence | Speed | App Service Win / Linux | On-prem Win / Linux | Templates | Arabic · Ethiopic | PDF/A-3 + attachment | Verdict |
 |---|---|---|---|---|---|---|---|---|---|
-| **Typst** 0.15.1 (2026-07-17) | typesetting language | ✅ Apache-2.0 | ✅ milliseconds (vendor) | ⚠️ unverified / ✅ | ✅ / ✅ | ✅ markup + scripting over JSON | ⚠️ shaping and bidi, no kashida · untested | ✅ native | **Recommended** |
+| **Typst** 0.15.1 (2026-07-17) | typesetting language | ✅ Apache-2.0 | ✅ ~25 ms Linux, ~45 ms Windows per payslip (measured) | ✅ / ✅ (measured) | ✅ / ✅ | ✅ markup + scripting over JSON | ⚠️ renders as Chromium does, but no kashida, and copied text depends on the font · ✅ | ✅ native | **Recommended** |
 | **PuppeteerSharp** 25.15.0 (2026-10-21) + Chromium | browser | ✅ MIT wrapper; ⚠️ Chromium BSD + third-party | ⚠️ ~0.2–0.3 s/doc | ❌ / ❌ | ✅ / ✅ | ✅ HTML via Fluid | ✅ · ✅ | ❌ post-process | **Fallback** |
 | **Gotenberg** 8.39.0 (2026-10-27) | browser as a service | ✅ MIT code; ⚠️ image bundles GPL/MPL tools | ⚠️ as above, plus HTTP | ❌ / ❌ | ❌ Linux containers only / ✅ | ✅ HTML | ✅ · font unverified | ⚠️ via LibreOffice, which rasterizes shaded cells | Fallback variant |
 | Playwright .NET 1.64.1 (2026-10-22) | browser | ✅ MIT | ⚠️ as above | ❌ / ❌ | ✅ / ✅ | ✅ HTML | ✅ · ✅ | ❌ | Dominated by PuppeteerSharp |
@@ -165,8 +167,8 @@ The brief listed five criteria and asked "anything else I forgot?". The addition
 
 **What the table says:** after the licence gate and complex scripts, three candidates remain:
 Typst, headless Chromium, and SkiaSharp as a foundation to build on.
-- **Typst** is the only one that is template-driven, ships as a plain file on every target (App
-  Service Windows pending the spike), and produces PDF/A-3 attachments natively.
+- **Typst** is the only one that is template-driven, ships as a plain file on every target,
+  App Service code plans included, and produces PDF/A-3 attachments natively.
 - **Chromium** wins on authoring familiarity and Arabic, but loses on deployment, speed and
   e-invoicing output.
 - **SkiaSharp** wins on deployment and raw speed, but has no templates and no layout.
@@ -178,16 +180,16 @@ Typst, headless Chromium, and SkiaSharp as a foundation to build on.
 | Criterion | Typst | Headless Chromium | SkiaSharp procedural |
 |---|---|---|---|
 | 1 Licence | ✅ Apache-2.0 throughout | ✅ wrapper; ⚠️ browser bundle | ✅ |
-| 2 Speed | ✅ millisecond compiles (vendor), plus 5–100 ms per CLI start | ⚠️ 0.2–0.3 s/doc warm; ~12 min per 5,000 per 4-vCPU node (extrapolated) | ✅ fastest at run time; slowest to build |
-| 3 Cross-platform | ✅ static binaries, no system dependencies (Windows sandbox to confirm) | ❌ containers only on Azure | ✅ |
+| 2 Speed | ✅ measured: 5,000 payslips take 131 s on a 4-vCPU App Service Windows plan | ⚠️ 0.2–0.3 s/doc warm; ~12 min per 5,000 per 4-vCPU node (extrapolated) | ✅ fastest at run time; slowest to build |
+| 3 Cross-platform | ✅ static on Linux; needs the VC++ runtime on Windows, which App Service has | ❌ containers only on Azure | ✅ |
 | 4 Templates | ✅ text templates with scripting | ✅✅ HTML/CSS + Fluid | ❌ unless we build an engine |
 | 5 Maturity | ⚠️ 0.x, breaking changes yearly; 57k★, sustainable company | ✅✅ | ✅ library / ❌ layout layer |
-| 6 Complex scripts | ⚠️ good shaping and bidi, open defects | ✅✅ | ❌ we build bidi, line breaking, fallback |
+| 6 Complex scripts | ⚠️ shaping and bidi match Chromium; Arabic text extraction depends on the font | ✅✅ | ❌ we build bidi, line breaking, fallback |
 | 7 PDF/A-3 + XML | ✅ native | ❌ post-processor needed | ❌ post-processor needed |
 | 8 Template trust | ⚠️ needs a worker process | ⚠️ SSRF lock-down, weekly patches | n/a (code) |
-| 9 Pagination | ✅ repeating headers/footers, page X of Y; carried-forward unproven | ⚠️ `thead` repeats, margin boxes; no per-page state | ❌ we build it |
+| 9 Pagination | ✅ repeating headers/footers, page X of Y; carried-forward proven | ⚠️ `thead` repeats, margin boxes; no per-page state | ❌ we build it |
 | 12 Accessibility | ✅ tagged by default, PDF/UA-1 | ⚠️ tagged, not PDF/UA | ❌ not exposed |
-| 13 Operations | ✅ ~40 MB binary | ❌ 0.5–0.7 GB image, redeploys weekly to monthly | ✅ |
+| 13 Operations | ✅ ~55 MB binary | ❌ 0.5–0.7 GB image, redeploys weekly to monthly | ✅ |
 
 1. **Typst** *(recommended)*. The surveyed engine with the fewest gaps against the brief:
    - Apache-2.0 throughout;
@@ -197,11 +199,11 @@ Typst, headless Chromium, and SkiaSharp as a foundation to build on.
    - native PDF/A-3 attachments;
    - tagged PDF by default.
 
-   Its costs are 0.x churn and the worker-process isolation it needs for untrusted templates.
-2. **Headless Chromium + Fluid, via PuppeteerSharp in a container** *(fallback)*. Choose it if the
-   spike shows Typst's Arabic or Amharic is not acceptable, or that Typst does not run on the
-   target hosts. Its costs are a container sidecar per distribution, a separate PDF/A-3
-   post-processor, and a weekly patch cadence.
+   Its costs are 0.x churn and a separate process for each render.
+2. **Headless Chromium + Fluid, via PuppeteerSharp in a container** *(fallback)*. Choose it if Typst
+   does not run on a target host. It is not a remedy for Arabic text extraction, where it does no
+   better ([Part 3A](#a-typst--the-recommendation)). Its costs are a container sidecar per
+   distribution, a separate PDF/A-3 post-processor, and a weekly patch cadence.
 3. **SkiaSharp + a home-grown layout layer.** Only if both of the above fail. It is a multi-month
    engine project with an Arabic long tail.
 4. **Apache FOP.** The closest runner-up on paper: Apache-2.0, mature, Arabic, PDF/A-3, PDF/UA. But
@@ -257,7 +259,9 @@ module plus one JSON payload.
   A ZATCA-style PDF/A-3b invoice carrying the cleared XML is therefore native.
 - Gaps:
   - attachments are refused under PDF/A-2;
-  - no API was found for the custom XMP extension schema that Factur-X requires;
+  - there is no API for the custom XMP extension schema that Factur-X requires (#5667, open);
+  - a PDF cannot be placed as an image under any PDF/A standard (#7665, open). Tenant logos and
+    letterheads must arrive as SVG or raster;
   - PDF/UA-2 is not supported.
 
 **Pagination.**
@@ -266,8 +270,14 @@ module plus one JSON payload.
 - `numbering: "1 / 1"` prints page *X* of *Y*.
 - Page headers and footers, grids and columns are built in, and layout runs in parallel at page
   breaks.
-- Per-page carried-forward subtotals are not built in. `state` plus `context` should express them,
-  but no published recipe exists, so the spike must prove it.
+- Per-page carried-forward subtotals are not built in, but a short recipe works (measured):
+  - C# puts each row's running balance, already formatted, in the view model;
+  - each table row does `balance.update(row.balance)` on a Typst `state`;
+  - the repeating header prints `context balance.get()` as "brought forward", and the repeating footer
+    prints the same as "carried forward".
+
+  The template does no arithmetic. Avoid the obvious alternative, a `query` over all rows from every
+  header: it is quadratic, and took over a minute on 5,000 rows where `state` took five seconds.
 
 **Complex scripts.** Strengths:
 - shaping through rustybuzz, a port of HarfBuzz;
@@ -279,37 +289,86 @@ module plus one JSON payload.
 Open defects relevant to invoices:
 - **No kashida justification** (#195, open since 2023, "not high on the priority list"). Use
   start-aligned Arabic.
-- **Arabic text extracted from the PDF comes out mis-ordered** for ligature clusters in pdf.js,
-  MuPDF and poppler, even when veraPDF passes (#4225, confirmed on 0.15.1 in October 2026). The page
-  looks right, but copy-paste, search and screen readers suffer. ZATCA reads the embedded XML, not
-  the text.
-- **PDF/A-3a rejects a digit followed by an Arabic combining mark** (#8489). Target PDF/A-3b.
-- **The compiler panics when an RTL span ends in a combining mark** (#8667). That is one more reason
-  the renderer runs out of process.
+- **Arabic copied or searched in the PDF can be garbled** (#4225, a confirmed bug, open since May
+  2024, with no fix scheduled). Printing is unaffected, and ZATCA reads the embedded XML, not the text.
+  - *Cause.* Some fonts draw a dotted letter as two glyphs, the body and its dots. Typst writes them as
+    separate pieces of text and labels each with the whole letter, so the letter is read twice. The
+    dots sit at their own heights, so a paste from Chrome also breaks one line into several, in the
+    wrong order. The Noto Arabic fonts do this for every dotted letter: they draw the 13 characters of
+    "فاتورة ضريبية" with 21 glyphs, where most fonts use 13.
+  - *Effect of the font.* Words that each reader can find, in the order PDFium (Chrome) / MuPDF /
+    pdftotext. All the fonts are OFL:
 
-There are no Ethiopic or Amharic issues or forum threads, good or bad. Ethiopic shapes without
-reordering, so it should work with Noto Sans Ethiopic, but it is untested.
+    | Font, in a Typst PDF | 25 ordinary words | 8 words with lam-alef |
+    |---|---|---|
+    | **Amiri** | 25 / 25 / 24 | **8 / 8 / 8** |
+    | Readex Pro, El Messiri | 25 / 25 / 25 | 0 / 0 / 8 |
+    | Vazirmatn, Almarai, Rubik, Changa, Tajawal | 24 / 24 / 25 | 0 / 0 / 8 |
+    | IBM Plex Sans Arabic | 22 / 22 / 25 | 0 / 0 / 8 |
+    | Cairo, Alexandria | 20–21 / 20–21 / 25 | 0 / 0 / 8 |
+    | Noto Naskh, Sans and Kufi Arabic; Mada | 6 / 6 / 4–5 | 1–2 / 2 / 2 |
 
-**Speed.** Typst's own figures:
-- compiles "commonly complete in milliseconds";
-- CLI start-up costs 5–100 ms depending on font loading; the library route avoids this.
+    Fonts that join lam and alef into one glyph have the two letters swapped by PDFium and MuPDF ("لا"
+    is read as "ال"). IBM Plex, Cairo and Alexandria join other pairs too, and turn "ضريبية" into
+    "رضيبية". Amiri joins neither.
+  - *Chromium is no better.* Its PDFs score within two words of Typst's on both counts, for the six
+    fonts compared (Amiri, Readex Pro, El Messiri, Vazirmatn, Almarai, IBM Plex).
+  - *What Amiri leaves.* The marks on vowelled words come back out of order, so an exact search misses all
+    13 tested. Ignoring the marks, PDFium and pdftotext find 12 and MuPDF none. A stray space can appear
+    inside a word ("التجار ية").
+  - *What no font fixes.* PDFium reorders Latin codes in Arabic lines, in Typst's and Chromium's PDFs
+    alike: "INV-2026-00418" pastes as "-2026-00418INV".
+  - *Tagging does not help.* A PDF/UA-1 file has the same fault, and veraPDF does not detect it. Screen
+    readers are probably affected too.
+- **Two reported crashes do not reproduce on 0.15.1** with the bundled Noto fonts: PDF/A-3a rejecting
+  a digit followed by an Arabic combining mark (#8489), and a panic on an RTL span ending in a
+  combining mark (#8667). Both issues are still open, so target PDF/A-3b and keep the renderer out of
+  process.
 
-No independent benchmark exists; the spike measures it.
+Authoring rules the spike established for right-to-left templates:
+- **Isolate every number, phone number and code.** In Arabic text, `-27,380.05` prints with its minus
+  sign on the wrong side and a spaced phone number prints in reverse. Chromium does the same: it is
+  the standard bidi algorithm. The host fixes it by wrapping such values in U+2066 … U+2069 when it
+  formats them, and Typst honours those characters.
+- **Do not use `text(dir: ltr)` for this.** When it covers a whole paragraph it also moves the
+  paragraph to the left edge.
+- **Set `top-edge` and `bottom-edge` explicitly.** The defaults come from each font, so Latin numbers
+  and Arabic text in one table row otherwise sit on different baselines.
+
+Ethiopic renders correctly with Noto Sans Ethiopic, including Ge'ez numerals, Ethiopic punctuation and
+labialised syllables. No Ethiopic defect was found in the spike or in the issue tracker.
+
+**Speed** (measured, bundled fonts only, one CLI process per document):
+
+| | Windows 11 laptop | Linux container, same laptop | App Service Linux F1 | App Service Windows P0v3 |
+|---|---|---|---|---|
+| Payslip, median | 46 ms | 23 ms | 114 ms | 68 ms |
+| Tax invoice, PDF/A-3b, median | 47 ms | 31 ms | 122 ms | 78 ms |
+| Process start alone | 33 ms | — | — | — |
+
+- Most of the Windows cost is starting the process. The compile itself is about 5 ms when the
+  compiler stays loaded in process (measured through typst-py).
+- **Always pass `--ignore-system-fonts`.** Scanning the host's fonts more than doubled the time.
+- A 5,000-row, 251-page ledger takes about 5 s.
 
 **Platforms.**
 - Official binaries exist for win-x64, win-arm64, macOS, and statically linked musl Linux (x64,
-  arm64, armv7). They need no glibc and no fontconfig, and weigh about 40 MB.
+  arm64, armv7), at 52–56 MB each on x64.
+- **Linux** needs nothing: the same file ran on Ubuntu and Alpine, and on an App Service Linux
+  code plan.
+- **Windows needs `VCRUNTIME140.dll`**, the Visual C++ runtime, which is not part of
+  Windows. Ship the DLL beside the binary, or make the redistributable an installation prerequisite.
 - Fonts are read from files (`--font-path`, `--ignore-system-fonts`).
-- No GDI or user32 path appears in its dependencies.
-- The App Service sandbox documentation lists subprocess-based PDF tools (Rotativa/wkhtmltopdf) as
-  working on Basic tier and above.
-- So the CLI should run on Windows code plans, but this is unverified until the spike runs it.
+- **App Service Windows code plans run it** (measured on P0v3 and P2v3 in West US 2): the sandbox
+  allows the subprocess, and Job Object memory limits work inside it. It ignores a lowered process
+  priority without reporting an error.
 
 **Embedding from .NET.** Three routes:
-1. **CLI subprocess.** Run `typst compile` with the template, `data.json`, assets and fonts in a
-   fresh temporary directory. JSON cannot go through `--input` because of Windows' command-line
-   length limit. This route is the simplest, needs no Rust toolchain, and is process-isolated, which
-   the untrusted tier needs anyway.
+1. **CLI subprocess.** Run `typst compile - -`: a small source text goes in on standard input, with the
+   JSON model embedded as a string literal, and the PDF comes back on standard output. Templates,
+   fonts and assets sit in a read-only directory. No temporary files are needed, and the Windows
+   command-line length limit does not apply. This route is the simplest, needs no Rust toolchain, and
+   is process-isolated, which the time and memory caps need anyway.
 2. **In-process binding.** A thin Rust native library (`cdylib`) over `typst` + `typst-pdf`, called
    through P/Invoke. The compiler reads files through a host-implemented interface (`World`); an
    in-memory implementation decides every file, font and package the compiler sees, and no network
@@ -325,6 +384,9 @@ No independent benchmark exists; the spike measures it.
    slower, and no one has hosted it from .NET before.
 
 **Sandboxing.**
+- **Verified caps.** A Job Object on Windows and `RLIMIT_AS` on Linux stopped every hostile template
+  tried ([5.5](#55-spike-results)); `Tellma.Core.Imaging` already runs its PDF worker under the same
+  kinds of limit.
 - **Built-in limits:**
   - `while` loops are capped at 10,000 iterations;
   - call, show-rule and layout depth are capped;
@@ -335,9 +397,14 @@ No independent benchmark exists; the spike measures it.
 - **The CLI's project-root check can be escaped through symlinks** (#5454, open). This does not
   matter when the host writes a fresh directory of its own files.
 - **The CLI downloads `@preview` packages on first import.** Vendor the allowed packages into the
-  local package directory, and reject other imports when a template is saved.
-- **Conclusion:** trusted templates can run anywhere. Tenant-authored ones need a process with a
-  wall-clock timeout and a memory cap.
+  local package directory, and fail the build of any template that imports another. No CLI option turns
+  the download off, so tenant templates would also need the process's network access denied.
+- **A character no bundled font covers disappears silently**: the CLI exits 0 with no warning. Under any
+  PDF/A standard the same text is a compile error. So compile every document to a PDF/A standard and
+  bundle broad fallback fonts; otherwise a customer name in an unexpected script goes missing.
+- **Conclusion:** every render needs a process with a wall-clock timeout and a memory cap, because a
+  legitimate document can exhaust memory too. Tenant-written templates would need more
+  ([4.3](#43-template-trust)).
 
 **Authoring and preview.**
 - Compile diagnostics point to the exact source location (a span) and include hints.
@@ -345,7 +412,9 @@ No independent benchmark exists; the spike measures it.
   writing by agents therefore needs a compile-check loop and version-matched docs; each release
   ships its documentation as a PDF.
 - typst.ts (Apache-2.0) compiles and renders Typst in the browser. That makes a live template
-  preview in the SPA possible, provided its bundled compiler matches the server's.
+  preview in the SPA possible, provided its bundled compiler matches the server's. It
+  lags: in December 2026 its latest stable release (0.7.0) carries Typst 0.14.2, and only a release
+  candidate carries 0.15.1.
 
 **QR codes.** Generate the code in C# with Net.Codecrete.QrCodeGenerator (MIT, no dependencies, SVG
 output), and hand the SVG to the template. That keeps ZATCA's TLV payload encoding in tested C#
@@ -574,26 +643,37 @@ supplied from outside.
   - Noto Sans, Noto Naskh/Kufi Arabic and Noto Sans Ethiopic are OFL-1.1. Embedding them (full or
     subset) and bundling them with proprietary software are allowed, provided the copyright notice
     and licence text ship too.
-  - Linux containers and NoDependencies Skia builds can lack fontconfig and system fonts. The
-    SkiaSharp 4.156 preview notes say it "restores Linux system-font discovery for NoDependencies
-    deployments".
+  - **Use Amiri for Arabic, not Noto.** It is the only font tested whose Arabic text copies and searches
+    well ([Part 3A](#a-typst--the-recommendation)). It is a traditional Naskh and looks smaller than Noto
+    at the same size. Vazirmatn is the modern sans-serif alternative, at the price of swapped lam-alefs.
+    Both render as Chromium renders them, and an invoice in either passes veraPDF as PDF/A-3b.
+  - **Test a font's Arabic extraction before adopting it**, tenant brand fonts included. The look of a
+    font does not reveal the fault.
 - **Tenant brand fonts need a licence check per tenant.** Commercial fonts can forbid embedding on a
   server.
-- **Pin the engine and fonts** so the same input produces the same bytes on Windows and Linux, and
-  fix the creation timestamp for golden tests.
+- **Pin the engine and fonts, and pass `--creation-timestamp`.** The same input then produces the same
+  bytes on Windows and Linux (measured on Intel and AMD x64; arm64 is untested). One known exception
+  is upstream: SVG images containing `<text>` can vary between runs (#6783). It did not recur in 12
+  runs, but convert text in logos to paths.
 
-### 4.3 Template trust tiers
+### 4.3 Template trust
 
-Tellma 1.0 let tenants author templates. If 2.0 keeps that, two tiers follow, whatever the engine:
-- **Package templates** (module, compliance, distribution) are reviewed code and may render
-  in-process.
-- **Tenant templates** (stored as data) are untrusted. They render in a worker process with a
-  wall-clock timeout and a memory cap, no network, and only files the host supplies.
-  - For Typst, the threat is resource exhaustion and crashes.
-  - For Chromium, it is SSRF and file reads.
+**The first release has Tellma's own templates only:** module, compliance and distribution templates,
+reviewed as code. Each render runs in its own process with a wall-clock timeout and a memory cap, and
+nothing more. The caps are needed even for trusted templates: a mistake can loop forever, a 5,000-row
+ledger needs 935 MB, and in-process neither could be stopped without risking the web process.
 
-Stored templates also need a compiler-version tag, and a validation pass whenever the engine is
-upgraded ([4.5](#45-engine-upgrades-and-stored-templates)).
+**Tenant-written templates** (stored as data, as in Tellma 1.0) are untrusted, and are deferred. They would
+add:
+- **Lock-down of the process:** no network, no package downloads, and only files the host supplies. For
+  Typst the main threat is resource exhaustion and crashes; for Chromium it is SSRF and file reads.
+- **A decision on Windows.** `Tellma.Core.Imaging` runs its PDF worker in production on Linux only, because
+  its Windows lock-down is not yet verified under hosting. The same bar would exclude Windows hosts here.
+  A lighter one may be justified, since Typst is written in a memory-safe language and reads templates
+  rather than uploaded files.
+- **More than one vCPU** on any plan that also serves users ([5.5](#55-spike-results)).
+- **A compiler-version tag** on each stored template, and a validation pass at every engine upgrade
+  ([4.5](#45-engine-upgrades-and-stored-templates)).
 
 ### 4.4 Shape data in C#, not in the template
 
@@ -602,7 +682,10 @@ upgraded ([4.5](#45-engine-upgrades-and-stored-templates)).
   - Chromium has `Intl`, but it would format differently from the server.
   - So format in C#, with the same CLDR data, calendars and `IAmountToText` that the rest of the
     server uses. Hand the template a display-ready JSON view model, with formatted text beside the
-    raw value where the template needs arithmetic.
+    raw value where the template needs arithmetic, and wrap numbers and codes in bidi isolates
+    (Part 3, A).
+  - Print Ethiopian dates in ordinary digits by default (ታኅሣሥ 20/2019). The Amharic reviewer advised
+    against Ge'ez numerals, which many readers find hard.
   - The template's job is layout.
 - **Queries move out of the template.** Spec 0008 envisages "templates that pull the data they print
   by issuing queries". A Typst template cannot call back into the host mid-render. So the template
@@ -615,7 +698,7 @@ Typst's yearly breaking releases make this the biggest ongoing cost of the recom
 process:
 - A platform release pins one compiler version.
 - Package templates are migrated with the code.
-- The migrator (or a job) compiles tenant templates against the new version and reports failures
+- Once tenants write templates, the migrator (or a job) compiles theirs against the new version and reports failures
   before the slot swap.
 - With the CLI route, keeping the previous binary for a transition window is cheap.
 
@@ -628,8 +711,16 @@ A 5,000-payslip run is a background job ([spec 0020](../specs/0020-background-jo
   ([spec 0022](../specs/0022-email-outbox.md)).
 
 Cost per document:
-- **Typst:** the compile plus 5–100 ms of process start-up (vendor figures, to be measured).
+- **Typst:** 23–46 ms per payslip on a laptop, process start included (measured). On four
+  of its CPUs, 5,000 payslips take 30 s on Linux and about 105 s on Windows. A
+  4-vCPU App Service Windows plan (P2v3) takes 131 s.
 - **Chromium:** about 0.2–0.3 s, plus a sidecar to scale.
+
+Pass `--jobs 1` and run one process per core: letting each process use several threads gained nothing.
+
+Typst 0.15 also has an experimental *bundle* export, in which one process writes many PDFs: 200 payslips
+in 1.4 s on the Windows laptop, using all its cores. It would remove most of the process-start cost
+without a Rust binding, but Typst advises against production use, and one bad document fails the batch.
 
 ### 4.7 Accessibility
 
@@ -670,20 +761,20 @@ Cost per document:
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Engine | Typst, pinned per platform release |
-| D2 | Integration | The official CLI as a subprocess first. An in-process binding only if measured throughput requires it, and only for package templates |
+| D2 | Integration | The official CLI as a subprocess, over standard input and output. Measured throughput does not call for an in-process binding |
 | D3 | Seam | An engine-neutral renderer contract in `Tellma.Core.Abstractions`, implemented in an optional Core-layer package |
 | D4 | Data | Declared queries → C# shapes and formats a view model → JSON; templates do layout only |
-| D5 | Trust | Package templates trusted; tenant templates rendered in a worker process with resource caps |
-| D6 | E-invoicing | PDF/A-3b, with the XML attached through `pdf.attach`; QR generated in C# |
-| D7 | Fonts | Bundled Noto families plus tenant brand fonts; system and embedded fonts ignored |
-| D8 | Fallback | Fluid + PuppeteerSharp in a container, behind the same contract, if the spike fails |
+| D5 | Trust | Tellma's own templates only in the first release; every render runs in its own process with a time limit and a memory cap set per document type; no further lock-down until tenants write templates (4.3) |
+| D6 | Output standard | PDF/A-3b for every document, so a missing glyph fails instead of vanishing; for e-invoices, the XML attached through `pdf.attach`; QR generated in C# |
+| D7 | Fonts | Bundled Noto families, with Amiri for Arabic (4.2), plus tenant brand fonts; system and embedded fonts ignored; broad fallback coverage |
+| D8 | Fallback | Fluid + PuppeteerSharp in a container, behind the same contract, if an outstanding check fails |
 
 ### 5.2 The pipeline
 
 ```
 template definition
   (Typst source, assets, declared queries, parameters,
-   PDF standard, compiler version, trust tier)
+   PDF standard, compiler version, memory cap)
         │
         ▼
 load     run the declared queries through the read pipeline (caller's permissions)
@@ -703,7 +794,7 @@ public interface IDocumentRenderer
 }
 
 public sealed record DocumentRenderRequest(
-    DocumentTemplate Template,                      // source files, assets, compiler version, trust tier
+    DocumentTemplate Template,                      // source files, assets, compiler version, memory cap
     ReadOnlyMemory<byte> Model,                     // the JSON view model
     PdfConformance Conformance,                     // None, PdfA3b, …
     IReadOnlyList<DocumentAttachment> Attachments); // e.g. the cleared ZATCA XML
@@ -722,35 +813,47 @@ becomes a module service that shapes the invoice and calls this contract.
   - depends on `Tellma.Core.Abstractions` only;
   - carries the Typst binary for each runtime identifier: win-x64, win-arm64, and linux-x64 and
     linux-arm64 musl (the static musl build runs on glibc hosts too);
+  - carries the Visual C++ runtime DLL beside the Windows binary, or documents it as a prerequisite;
+  - makes the Linux binary executable at start-up, since archives built on Windows carry no Unix
+    permissions;
   - is composed explicitly by distributions, like the imaging package.
 - Packs ship their templates and fonts as embedded resources.
 - Third-party notices cover Apache-2.0, Unicode-3.0 and OFL.
 
-### 5.5 The spike that confirms it
+### 5.5 Spike results
 
-Pass/fail criteria, run before the documents spec:
+Run on 29 December 2026 with the official Typst 0.15.1 binaries and Noto fonts. "Laptop" is an Intel
+i7-1370P, limited to four logical CPUs where stated.
 
-1. **Arabic:** an Arabic reader reviews a bilingual Arabic/English tax invoice as correct. It
-   includes an RTL table with LTR amounts and IDs, lam-alef ligatures, tanween, and Eastern-Arabic
-   digits.
-2. **Amharic:** a reader reviews a payslip in Amharic, set in Noto Sans Ethiopic, as correct.
-3. **PDF/A-3b:** the invoice, with an embedded UBL XML, passes veraPDF.
-4. **Hosting:** the CLI renders on an App Service Windows code plan, a Linux code plan, Windows
-   Server and a Linux container.
-5. **Throughput:**
-   - 5,000 payslips on one 4-vCPU instance within an agreed budget (proposed: 5 minutes);
-   - a single invoice within 300 ms end to end.
-6. **Carried-forward subtotals:** a multi-page ledger table prints "carried forward" and "brought
-   forward" on every page.
-7. **Isolation:** a memory-bomb template and an unbounded `for` loop are killed at their caps
-   without disturbing the host.
-8. **Determinism:** Windows and Linux produce identical bytes for the same input and timestamp.
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Arabic tax invoice reads correctly | ✅ **Pass** | A native reader found no fault in the Arabic documents, set in Noto Naskh Arabic, and approved the invoice set in Amiri. 55 renderings of 19 Arabic strings (lam-alef, tanween, shadda, Eastern-Arabic digits, mixed Latin and codes) match Chromium's with the same fonts: over 99% of the ink falls within a pixel |
+| 2 | Amharic payslip reads correctly | ✅ **Pass** | An Amharic-speaking accountant reviewed the payslip and questioned only its wording and numerals, not its rendering. 16 renderings of 8 Amharic strings match Chromium's in the same way |
+| 3 | PDF/A-3b with embedded UBL XML passes veraPDF | ✅ **Pass** | veraPDF 1.30.4 passes the invoice as PDF/A-3b, 3a, 4f and PDF/UA-1. The extracted XML is byte-identical, with an `/AF` relationship of `Alternative` |
+| 4 | Runs on every host | ⚠️ **Windows Server open** | ✅ App Service code plans on Windows (P0v3, P2v3) and Linux (F1), Ubuntu and Alpine containers, Windows 11. ❓ On-premises Windows Server not tested |
+| 5a | 5,000 payslips within 5 minutes on 4 vCPUs | ✅ **Pass** | 131 s on App Service Windows P2v3 (4 vCPUs) and 30 s in a Linux container on the laptop, both full runs. F1 Linux projects to 5 minutes from 150 |
+| 5b | One invoice within 300 ms | ✅ **Pass, warm** | 160–250 ms over HTTPS from App Service, Windows and Linux; the first request to F1 took 580 ms |
+| 6 | Carried-forward subtotals | ✅ **Pass** | Every page balances, checked against the model: 200 rows in English (10 pages) and Arabic (9 pages), and 5,000 rows (251 pages) |
+| 7 | Isolation | ✅ **Pass** | With a 512 MB, 10 s cap, memory bombs abort and an endless `for` loop is killed. The next render always succeeded. The host's heartbeat slipped by at most 16 ms, except on a one-vCPU plan (below) |
+| 8 | Determinism | ✅ **Pass** | Seven documents hash identically on Windows 11 and Ubuntu (Intel), and on App Service Windows and Linux (AMD) |
 
-What a failure means:
-- **Failing 1, 2 or 4 beyond repair** triggers the fallback (D8).
-- **Failing 5** triggers the in-process binding.
-- **Failing 6** means no surveyed free engine supports carried-forward subtotals; Chromium cannot
-  either. It then becomes a scope decision ([Part 7](#part-7--open-questions), question 3).
+**Limits of this evidence:**
+- **On-premises Windows Server** was not available. App Service Windows reported Windows build 20348,
+  the Server 2022 build, so the remaining unknown is mainly whether the Visual C++ runtime is
+  installed.
+- **App Service Linux** ran on the free F1 plan only, so it has no 4-vCPU figure of its own.
+- **The sample invoice's XML is a UBL fragment**, not a document that ZATCA has cleared.
+
+**Set the memory cap per document type.** Typical documents peak at 27–60 MB, but the 251-page ledger
+peaks at 935 MB, so one cap tight enough for payslips would kill a legitimate large report.
+
+**Do not render untrusted templates on a one-vCPU plan that also serves users.** On P0v3, a template in
+an endless loop stalled the web process for 0.7–1.9 s at a time, until the time cap killed it. Lowering
+the process priority had no effect, and a 50% CPU cap still left stalls of 0.6–1.0 s. On four vCPUs the
+heartbeat slipped by 12 ms at most.
+
+If the outstanding Windows Server check fails, install the Visual C++ runtime, or ship its DLL beside
+the binary.
 
 ---
 
@@ -760,8 +863,8 @@ ARCHITECTURE.md is a living document, not an authority. Each of these should be 
 one way or the other:
 
 1. **Native binaries.**
-   - ARCHITECTURE.md describes `Tellma.Core.Imaging` as the only package carrying native binaries. A
-     Typst-based renderer (or Chromium) would be a second.
+   - ARCHITECTURE.md describes `Tellma.Core.Imaging` as the only package, with its
+     worker, carrying native binaries. A Typst-based renderer (or Chromium) would be a second.
    - Proposed rule: native binaries are confined to optional, explicitly composed Core-layer
      packages, never `Tellma.Core`.
 2. **Document templates have no format.**
@@ -774,48 +877,50 @@ one way or the other:
    - Under this recommendation the template does not issue queries. Its definition declares them,
      and the host runs them before rendering ([4.4](#44-shape-data-in-c-not-in-the-template)).
 4. **The licence gate is stricter than current practice.**
-   - The brief requires MIT or Apache-2.0. But spec 0017 already specifies Skia (BSD-3-Clause) and
+   - The brief requires MIT or Apache-2.0. But spec 0017 already ships Skia (BSD-3-Clause) and
      PDFium (BSD-style), and any engine brings data or font licences that only require notices
      (Unicode-3.0, OFL-1.1).
    - Practice would be matched by stating the policy as: "permissive (MIT, Apache-2.0, BSD, ISC,
      Unicode; OFL for fonts); no copyleft; no licences conditional on revenue or use".
    - That wording would readmit WeasyPrint and PeachPDF. Neither changes the recommendation.
 5. **"SkiaSharp is already a dependency."**
-   - It is specified in spec 0017 but not yet built.
-   - Skia's PDF backend lacks the layout, shaping and PDF/A-3 features documents need.
+   - It is, for image processing (spec 0017).
+   - But Skia's PDF backend lacks the layout, shaping and PDF/A-3 features documents need.
    - So it should carry little weight in this choice.
 
 ---
 
 ## Part 7 — Open questions
 
-1. **Who authors templates in 2.0?** Engineers and agents only, per distribution? Or tenant
-   administrators too, as in 1.0? The answer decides two things:
-   - whether the untrusted tier, a template editor and live preview (typst.ts) are needed in the
-     first release;
-   - how heavily HTML familiarity should weigh against Typst.
+1. **Will tenants write templates after the first release**, as they did in 1.0? A yes brings:
+   - the lock-down in [4.3](#43-template-trust), and its decision on Windows;
+   - a template editor and live preview (typst.ts);
+   - more weight for HTML familiarity against Typst.
 2. **Do Tellma 1.0's tenant printing templates migrate?** Their HTML bodies would carry over to the
    Chromium path, but not to Typst. Their Templex expressions carry over to neither. How many are in
    production?
-3. **Are per-page carried-forward subtotals required** (payroll registers, statements, ledgers)? No
-   surveyed free engine guarantees them; Typst may be able to express them (spike item 6).
+3. **Are per-page carried-forward subtotals required** (payroll registers, statements, ledgers)?
+   Typst can produce them ([5.5](#55-spike-results)); Chromium cannot. A yes therefore weakens the
+   fallback.
 4. **Is Factur-X/EU in scope?** Typst lacks an API for custom XMP, so Factur-X would need a
    post-processing step. ZATCA does not.
 5. **How should the licence gate be worded?** See Part 6, item 4.
-6. **What is the Typst version policy?**
+6. **What is the Typst version policy, once tenants write templates?**
    - How long does a superseded compiler stay available for tenant templates?
    - Who fixes a tenant template that fails to compile after an upgrade?
 7. **Should documents also have an HTML rendition**, such as an invoice body inside the email, or an
    in-app preview without PDF? Typst's HTML export is experimental, so email bodies may stay a
    separate template.
-8. **Is a Rust toolchain in platform CI acceptable**, if the in-process binding becomes necessary?
-   It would need cross-compiling for each runtime identifier on Windows and Linux.
+8. **How well must Arabic text copy and search in the PDF?** With Amiri, ordinary
+   words are findable, but vowel marks and Latin codes still come back out of order
+   ([Part 3A](#a-typst--the-recommendation)). No engine and font tested would meet a strict
+   requirement from auditors or accessibility rules.
 
 ---
 
 ## Appendix — Sources
 
-All accessed 27 October 2026.
+All accessed 27 October 2026 unless noted.
 
 **Typst**
 - Releases and licence: <https://github.com/typst/typst/releases>,
@@ -831,7 +936,10 @@ All accessed 27 October 2026.
 - Issues: <https://github.com/typst/typst/issues/195>,
   <https://github.com/typst/typst/issues/3150>, <https://github.com/typst/typst/issues/4225>,
   <https://github.com/typst/typst/issues/5454>, <https://github.com/typst/typst/issues/8489>,
-  <https://github.com/typst/typst/issues/8667>
+  <https://github.com/typst/typst/issues/8667>, <https://github.com/typst/typst/issues/5667>,
+  <https://github.com/typst/typst/issues/6783>, <https://github.com/typst/typst/issues/7665>,
+  <https://github.com/LaurenzV/krilla/issues/411>, <https://github.com/LaurenzV/krilla/issues/501>
+  (all re-checked 29 December 2026)
 - Sandbox limits: <https://github.com/typst/typst/blob/v0.15.1/crates/typst-eval/src/flow.rs>,
   <https://github.com/typst/typst/blob/v0.15.1/crates/typst-library/src/engine.rs>
 - Embedding: <https://crates.io/crates/typst-as-lib>, <https://github.com/messense/typst-py>,
