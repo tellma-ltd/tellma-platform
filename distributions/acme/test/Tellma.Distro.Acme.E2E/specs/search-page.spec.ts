@@ -115,8 +115,7 @@ test.describe("Acme's search declarations", () => {
     await warmUp(page, '/1');
   });
 
-  // Quarantined: the app sometimes stalls on the offline screen at boot on Linux CI.
-  test('the customers show their declared columns in their declared order, the credit limit in its own cell @quarantine', async ({
+  test('the customers show their declared columns in their declared order, the credit limit in its own cell', async ({
     page,
   }) => {
     await settleRead(page, 'customers', () => page.goto('/1/customers'));
