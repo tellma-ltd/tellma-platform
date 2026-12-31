@@ -120,7 +120,9 @@ test.describe('an invoice line that holds no value to save', () => {
       let failed = 0;
       let down = true;
       await page.route(/\/chunk-[^/]+\.js(?:\?.*)?$/, async (route) => {
-        const response = await route.fetch();
+        // The fetch may go out on a kept connection just as the host closes it for being idle, and die
+        // with no answer. A second try, on another connection, gets the file.
+        const response = await route.fetch({ maxRetries: 1 });
         const text = await response.text();
         const editing = text.includes(EDITING_CODE);
         if (editing) {
