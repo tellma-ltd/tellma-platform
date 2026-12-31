@@ -3,25 +3,25 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
+using System.Globalization;
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
-using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
-using Tellma.Core.Abstractions.TableTypes;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
+using Tellma.Core.Crud;
 using Tellma.Core.Data;
 using Tellma.Core.Tests.Crud.Query;
-using Tellma.Core.Tests.Crud.Save;
+using Tellma.Core.Tests.Crud.Scripted;
 
 namespace Tellma.Core.Tests.Crud.Writes
 {
     /// <summary>
     ///     A delete or an entity action of a stack whose read is sensitive: each asks for the assurance
     ///     a direct read asks for, once and before it sends anything, whichever of its paths it takes;
-    ///     one that names no row asks for nothing; and a conflict names its modifier only to a caller
-    ///     who may read every user.
+    ///     one that names no row asks for nothing; and a conflict names its modifier to every caller,
+    ///     whatever they may read of users and at whatever assurance.
     /// </summary>
     public sealed partial class WriteOperationTests
     {
@@ -136,45 +136,32 @@ namespace Tellma.Core.Tests.Crud.Writes
         // --- The modifier's name ---
 
         [Theory]
-        [InlineData(true, false, "every", null)]
-        [InlineData(true, true, "every", "Bea")]
-        [InlineData(false, false, "every", "Bea")]
-        [InlineData(false, true, "none", null)]
-        [InlineData(false, true, "IsActive = true", "Bea")]
-        [InlineData(true, false, "IsActive = true", null)]
-        [InlineData(false, true, "IsActive = false", null)]
-        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_only_to_a_caller_who_may_read_that_user(bool sensitive, bool assured, string users, string? named)
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        public async Task A_conflict_of_a_delete_or_an_action_names_its_modifier_whatever_the_caller_may_read_of_users(bool readsUsers, bool sensitive)
         {
+            // --- A caller of each kind: with a read of users, without one, and below the assurance a sensitive read of users asks for ---
+            _rig.Grant([.. Grants().Where(grant => readsUsers || grant.Resource != CoreResources.User)]);
+            _rig.Assurance = null;
             if (sensitive)
             {
                 _ = _sensitiveReads.Add(CoreResources.User);
             }
 
-            if (users != "every")
-            {
-                _rig.Grant([
-                    .. Grants().Where(static grant => grant.Resource != CoreResources.User),
-                    .. users == "none" ? [] : new (string, string, string?)[] { (CoreResources.User, AccessActions.Read, users) },
-                ]);
-            }
-
-            _rig.Assurance = assured ? _rig.Assurance : null;
             FailPersist(new ConcurrencyConflictException([new ConflictRow(3, false, Stamp, 9, "Bea", null, null)], statementOrdinal: 1));
 
-            // --- Whether a filter on users admits the modifier is a read of its own, which finds nobody under the last ---
-            _ = _rig.Script.OnRows(static statement => new RowPage(
-                SaveOperationTests.Names(
-                    statement.Spec.Select.Split(','),
-                    QueryRig.Render(statement.Spec.Filter).Contains("IsActive = false", StringComparison.Ordinal) ? [] : statement.KeySet<IdList>().Select(static row => row.Id)),
-                null,
-                null,
-                null));
-
-            // --- The name alone is left out: neither operation asks for a step-up, or for a grant, to be answered ---
             ConcurrencyException deleting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeleteByIdsAsync([3], null, Token)));
             ConcurrencyException acting = await Assert.ThrowsAsync<ConcurrencyException>(() => LabelsAsync(labels => labels.DeactivateAsync([3], cancellationToken: Token)));
 
-            Assert.All([deleting, acting], refused => Assert.Equal((3L, 9, named), (Assert.Single(refused.Conflicts).Id, refused.Conflicts[0].ModifiedById, refused.Conflicts[0].ModifiedByName)));
+            // --- The failure brings the name and the time, so nothing reads users ---
+            Assert.All([deleting, acting], static refused => Assert.Equal(
+                new ConcurrencyConflict(3, Stamp.ToString(PersistFailures.StampFormat, CultureInfo.InvariantCulture), 9, "Bea", IsMissing: false),
+                Assert.Single(refused.Conflicts)));
+            Assert.DoesNotContain(
+                _rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows)),
+                static statement => statement.Spec.Root.Name == CoreResources.User);
         }
 
         /// <summary>The resource an operation runs over.</summary>

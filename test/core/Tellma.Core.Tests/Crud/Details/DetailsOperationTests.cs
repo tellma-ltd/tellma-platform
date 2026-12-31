@@ -121,85 +121,46 @@ namespace Tellma.Core.Tests.Crud.Details
         }
 
         [Theory]
-        [InlineData(null, true, new int[0])]
-        [InlineData("Id > 0", false, new[] { 6 })]
-        [InlineData("denied", false, new[] { 5, 6 })]
-        public async Task Who_created_and_last_modified_a_row_is_read_for_a_caller_who_may_read_every_user_and_else_where_it_is_the_caller_or_their_filter_admits_them(
-            string? users, bool everyone, int[] unnamed)
+        [InlineData(null, false)]
+        [InlineData("Id > 0", false)]
+        [InlineData("denied", false)]
+        [InlineData(null, true)]
+        [InlineData("denied", true)]
+        public async Task Who_created_and_last_modified_a_row_is_read_with_it_for_every_caller_who_may_read_the_row(string? users, bool sensitive)
         {
+            // --- A caller of each kind: any read of users, none, and one below the assurance a sensitive read of users asks for ---
+            await using QueryRig rig = new(DetailsModel.Compose, services => services
+                .Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(provider => new MarkedSecurables(
+                    ActivatorUtilities.CreateInstance<SecurableRegistry>(provider),
+                    sensitive ? new HashSet<string> { CoreResources.User } : []))));
             (string, string, string?) orders = (DetailsModel.Orders, AccessActions.Read, null);
-            _rig.Grant(users == "denied" ? [orders] : [orders, (CoreResources.User, AccessActions.Read, users)]);
-            DmOrder order = Order(1, "A");
-            (order.CreatedById, order.ModifiedById) = (5, 6);
-            Script(main: [1], orders: [order], admitted: users == "Id > 0" ? 5 : null);
-
-            await using AsyncServiceScope scope = _rig.Scope();
-            EntitiesResult<DmOrder> read = await Orders(scope).GetByIdAsync(1, new DetailsRequest(), Token);
-
-            // --- The row's own read: the ids for everyone, the names for whoever may read every user ---
-            ScriptedBatch batch = Assert.Single(_rig.Script.Batches);
-            string[] select = Assert.Single(batch.Of(ScriptedKind.Query)).Query<DmOrder>().Select!.Split(", ");
-            Assert.Contains("CreatedById", select);
-            Assert.Contains("ModifiedById", select);
-            Assert.Equal(everyone, select.Contains("CreatedBy.Name1"));
-            Assert.Equal(everyone, select.Contains("ModifiedBy.Name1"));
-
-            // --- Else a read per column of the rows that hold the caller, or a user the caller's own filter
-            // admits, in the same round trip ---
-            QuerySpec[] own = [.. batch.Of(ScriptedKind.Rows).Select(static statement => statement.Spec).Where(static spec => spec.Aggregate && spec.Root.Name == DetailsModel.Orders)];
-            string[] filters = everyone ? []
-                : users == "denied" ? ["CreatedById = me()", "ModifiedById = me()"]
-                : [
-                    "or(CreatedById = me() | via CreatedBy(neutral(or(Id > 0 | Id = me()))))",
-                    "or(ModifiedById = me() | via ModifiedBy(neutral(or(Id > 0 | Id = me()))))",
-                ];
-            Assert.Equal(filters, own.Select(static spec => QueryRig.Render(spec.Filter)));
-            Assert.Equal(everyone ? [] : ["CreatedBy", "ModifiedBy"], own.Select(static spec => Assert.Single(spec.Select.Split(", ").Select(static item => item.Split('.')[0]).Distinct())));
-            Assert.All(own, static spec => Assert.Equal("Id", Assert.Single(spec.Restrictions).Path));
-            Assert.Equal(1, _rig.Script.RoundTrips);
-
-            // --- The result says who stayed unnamed: nobody when the caller may be named everyone ---
-            Assert.Equal(unnamed, read.UnnamedUsers ?? []);
-            Assert.Equal(unnamed.Length == 0, read.UnnamedUsers is null);
-        }
-
-        [Theory]
-        [InlineData(null)]
-        [InlineData("Id > 0")]
-        public async Task A_caller_below_the_bar_of_a_sensitive_read_of_users_is_named_themself_alone_and_not_told_that_the_others_are_withheld(string? users)
-        {
-            await using QueryRig rig = new(DetailsModel.Compose, static services => services
-                .Replace(ServiceDescriptor.Singleton<ISecurableRegistry>(static provider => new MarkedSecurables(ActivatorUtilities.CreateInstance<SecurableRegistry>(provider), new HashSet<string> { CoreResources.User }))));
-            rig.Grant((DetailsModel.Orders, AccessActions.Read, null), (CoreResources.User, AccessActions.Read, users));
+            rig.Grant(users == "denied" ? [orders] : [orders, (CoreResources.User, AccessActions.Read, users)]);
             rig.Assurance = null;
+
             DmOrder order = Order(1, "A");
             (order.CreatedById, order.ModifiedById) = (5, 6);
             _ = rig.Script.OnRows(static statement => statement.Options is RowQueryOptions { CaptureKeys: true } ? QueryRig.Page(1) : Targets(statement.Spec.Select)).OnQuery<DmOrder>(_ => [order]);
 
             await using AsyncServiceScope scope = rig.Scope();
-            EntitiesResult<DmOrder> read = await Orders(scope).GetByIdAsync(1, new DetailsRequest(), Token);
-
-            // --- A read after a step-up may still name them, so the result does not settle it ---
-            Assert.Null(read.UnnamedUsers);
-            Assert.Equal(
-                ["CreatedById = me()", "ModifiedById = me()"],
-                rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows)).Where(static statement => statement.Spec.Aggregate && statement.Spec.Root.Name == DetailsModel.Orders).Select(static statement => QueryRig.Render(statement.Spec.Filter)));
-        }
-
-        [Fact]
-        public async Task A_read_recomposed_for_a_caller_who_lost_the_read_of_users_no_longer_reads_who_created_and_modified_the_row()
-        {
-            _rig.Grant((DetailsModel.Orders, AccessActions.Read, null), (CoreResources.User, AccessActions.Read, null));
-            _rig.GrantOnRecompose((DetailsModel.Orders, AccessActions.Read, null));
-            Script(main: [1], orders: [Order(1, "A")]);
-
-            await using AsyncServiceScope scope = _rig.Scope();
             _ = await Orders(scope).GetByIdAsync(1, new DetailsRequest(), Token);
 
-            // --- The refused batch was composed for the cached grants, the second for the fresh ones ---
-            Assert.Equal([true, false], _rig.Script.Batches.Select(static batch => batch.IsRefused));
-            Assert.Equal([true, false], _rig.Script.Batches.Select(static batch =>
-                Assert.Single(batch.Of(ScriptedKind.Query)).Query<DmOrder>().Select!.Contains("CreatedBy.Name1", StringComparison.Ordinal)));
+            // --- The row's own read joins both users' display fields, and no other field of theirs ---
+            ScriptedBatch batch = Assert.Single(rig.Script.Batches);
+            string[] select = Assert.Single(batch.Of(ScriptedKind.Query)).Query<DmOrder>().Select!.Split(", ");
+            string[] display = ["Id", "Name1", "ImageId"];
+            Assert.All(["CreatedBy", "ModifiedBy"], navigation =>
+            {
+                Assert.Contains(navigation + "Id", select);
+                Assert.Equal(
+                    display.Order(StringComparer.Ordinal),
+                    select.Where(item => item.StartsWith(navigation + ".", StringComparison.Ordinal)).Select(item => item[(navigation.Length + 1)..]).Order(StringComparer.Ordinal));
+            });
+
+            // --- Nothing else reads a user ---
+            Assert.All(
+                batch.Of(ScriptedKind.Rows).Where(static statement => statement.Spec.Aggregate),
+                static statement => Assert.Equal(DetailsModel.Orders + "Line", statement.Spec.Root.Name));
+            Assert.Equal(1, rig.Script.RoundTrips);
         }
 
         [Fact]
@@ -570,12 +531,11 @@ namespace Tellma.Core.Tests.Crud.Details
         /// <summary>Answers the plan's reads: the main ids, the rows, and the lines' targets: customers 7 and 8 shipped to (7 twice over, as two reads would), 9 billed.</summary>
         /// <param name="main">The visible ids the main read admits, in its order.</param>
         /// <param name="orders">The rows the entity query reads.</param>
-        /// <param name="admitted">The creator the caller's filter on users admits; null for none.</param>
-        private void Script(int[] main, DmOrder[] orders, int? admitted = null)
+        private void Script(int[] main, DmOrder[] orders)
         {
             _ = _rig.Script
                 .OnRows(statement => statement.Options is RowQueryOptions { CaptureKeys: true } ? QueryRig.Page(main)
-                    : statement.Spec.Aggregate ? Targets(statement.Spec.Select, admitted)
+                    : statement.Spec.Aggregate ? Targets(statement.Spec.Select)
                     : QueryRig.Render(statement.Spec.Filter).Contains(SaveFilter, StringComparison.Ordinal) ? QueryRig.Page(1)
                     : QueryRig.Page(main))
                 .OnQuery(_ => orders);
@@ -583,14 +543,11 @@ namespace Tellma.Core.Tests.Crud.Details
 
         /// <summary>The distinct targets a level's grouped read returns, by the navigation its select reads through.</summary>
         /// <param name="select">The read's select.</param>
-        /// <param name="admitted">The creator the caller's filter on users admits; null for none.</param>
         /// <returns>The page.</returns>
-        private static RowPage Targets(string select, int? admitted = null)
+        private static RowPage Targets(string select)
         {
-            // The caller created and changed none of the orders, so the reads of their own name are empty
-            // but for a creator their filter admits.
             string navigation = select.Split('.')[0];
-            int?[][] ids = navigation == "ShipTo" ? [[7], [8], [7]] : navigation == "BillTo" ? [[9]] : navigation == "CreatedBy" && admitted is not null ? [[admitted]] : [];
+            int?[][] ids = navigation == "ShipTo" ? [[7], [8], [7]] : navigation == "BillTo" ? [[9]] : [];
             return new RowPage(PathRows([$"{navigation}.Id"], ids), null, null, null);
         }
 

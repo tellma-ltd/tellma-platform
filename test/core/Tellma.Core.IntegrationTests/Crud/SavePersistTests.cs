@@ -109,23 +109,27 @@ namespace Tellma.Core.IntegrationTests.Crud
             DateTimeOffset createdAt = stored.CreatedAt;
             (stored.Name1, stored.IsActive, stored.CreatedAt, stored.CreatedById) = ("Delta 2", false, createdAt.AddDays(-1), 999);
 
-            // --- The read-back names the caller as the modifier, and nobody as the creator, whom they may not read ---
+            // --- The read-back names the caller as the modifier and the system user as the creator, though the caller may not read users ---
             EntitiesResult<Widget> saved = await WidgetService(scope).SaveAsync([stored], new SaveOptions(), Token);
             Widget committed = Assert.Single(saved.Entities);
             Assert.Equal(userId, committed.ModifiedById);
-            Assert.Equal([userId], saved.Related!.Sets.Values.SelectMany(static set => set.Entities).OfType<User>().Select(static user => user.Id));
-            Assert.Equal([WellKnownIds.SystemUserId], saved.UnnamedUsers);
+            User[] named = [.. saved.Related!.Sets.Values.SelectMany(static set => set.Entities).OfType<User>()];
+            Assert.Equal([WellKnownIds.SystemUserId, userId], named.Select(static user => user.Id).Order());
+            Assert.All(named, static user => Assert.False(string.IsNullOrEmpty(user.Name1)));
 
             Assert.Equal(("Delta 2", true, createdAt, WellKnownIds.SystemUserId), (committed.Name1, committed.IsActive, committed.CreatedAt, committed.CreatedById));
             Assert.True(await fixture.Connect.ScalarAsync<bool>(ConnectDatabase.TenantA, "SELECT [IsActive] FROM [fixture].[Widgets] WHERE [Id] = 4;"));
         }
 
         [Theory]
-        [InlineData(null)]
-        [InlineData("Id > 0")]
-        public async Task A_row_another_caller_changes_or_deletes_before_the_commit_is_a_conflict_naming_its_modifier_or_not_found(string? users)
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_row_another_caller_changes_or_deletes_before_the_commit_is_a_conflict_naming_its_modifier_and_the_time_or_not_found(bool readsUsers)
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, users));
+            // --- The saver, with a read of users and without one, and the other user the conflict names ---
+            (string, string, string?)[] parcels = [(Parcels, AccessActions.Read, null), (Parcels, AccessActions.Save, null)];
+            (_, string subject) = await fixture.SeedCallerAsync(readsUsers ? [.. parcels, (CoreResources.User, AccessActions.Read, null)] : parcels);
+            (int otherId, _) = await fixture.Connect.SeedCallerAsync("Sara");
             int id = await CreateParcelAsync(subject, "conflicted");
 
             // --- Changed on another connection between the two round trips: the stamp the payload echoes moved ---
@@ -133,12 +137,14 @@ namespace Tellma.Core.IntegrationTests.Crud
             {
                 Parcel stale = await ParcelAsync(scope, id);
                 stale.Name = "mine";
-                SaveOptions options = new() { OnPersist = Meanwhile(Invariant($"UPDATE [fixture].[Parcels] SET [Name] = N'theirs', [ModifiedAt] = DATEADD(SECOND, 1, [ModifiedAt]) WHERE [Id] = {id};")) };
+                SaveOptions options = new() { OnPersist = Meanwhile(Invariant($"UPDATE [fixture].[Parcels] SET [Name] = N'theirs', [ModifiedAt] = DATEADD(SECOND, 1, [ModifiedAt]), [ModifiedById] = {otherId} WHERE [Id] = {id};")) };
+                DateTimeOffset theirs = stale.ModifiedAt.AddSeconds(1);
 
                 ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => ParcelService(scope).SaveAsync([stale], options, Token));
 
                 ConcurrencyConflict only = Assert.Single(conflict.Conflicts);
-                Assert.Equal((id, "Caller", false), (only.Id, only.ModifiedByName, only.IsMissing));
+                Assert.Equal((id, otherId, "Sara", false), (only.Id, only.ModifiedById, only.ModifiedByName, only.IsMissing));
+                Assert.Equal(theirs, DateTimeOffset.Parse(only.ModifiedAt!, CultureInfo.InvariantCulture));
             }
 
             // --- Deleted on another connection in the window: no concurrency conflict, the row is not found ---

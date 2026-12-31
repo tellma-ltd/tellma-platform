@@ -20,7 +20,7 @@ namespace Tellma.Core.Users
         public const string SelfReason = "self";
 
         /// <summary>The criterion's filter: the caller's own row.</summary>
-        internal const string OwnRowFilter = "Id = me()";
+        private const string OwnRowFilter = "Id = me()";
 
         /// <summary>The one criterion, built once: it depends on the caller only through <c>me()</c>.</summary>
         private static readonly IReadOnlyList<AccessCriterion> OwnRow =
