@@ -927,6 +927,31 @@ describe('TmEntityActions', () => {
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-5');
     });
 
+    it("words a read-only action's lost answer as offline when the error presenter's code cannot load", async () => {
+      const preview = action('preview', {
+        labelFallback: 'Preview',
+        mutation: false,
+        arguments: { type: 'object' },
+        fields: [{ name: 'notify', labelKey: 'Preview_Notify', labelFallback: 'Notify', required: true, value: { type: 'bool', nullable: false } }],
+      });
+      const failed = new TmApiError({ kind: 'offline', code: 'network', message: 'chunk load failed' });
+      const { rig, actions } = await start(DECLARATIONS, {
+        actions: [preview],
+        providers: [{ provide: ɵTM_ACTION_DIALOG_ERRORS, useValue: () => Promise.reject(failed) }],
+      });
+      rig.api.respond('customers/preview', () => {
+        throw new TmApiError({ kind: 'offline', code: 'outcome-unknown', traceId: 'trace-3' });
+      });
+      void actions.dialog('acme.Customer', 'preview', [1]);
+      await tmSettleUntil(() => modals().length === 1);
+      await click('Preview');
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null, 'the alert shows');
+      const alert = top().querySelector('tm-alert')!;
+      expect(alert.textContent).toContain("You're offline");
+      expect(alert.textContent).toContain('Check your connection, then try again.');
+      expect(alert.textContent).not.toContain('tm.errors.');
+    });
+
     it("words the server's failure as the error table does, in the language the user switches to, with the call's reference", async () => {
       const { rig, actions } = await start(DECLARATIONS, { languages: 2, arabic: { errors: { outcomeUnknown: { title: 'تعذر التأكد', action: 'تحقق أولا.' } } } });
       rig.api.respond('customers/invite', () => {

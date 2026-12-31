@@ -244,11 +244,11 @@ export class TmErrorPresenter {
       return { ...this.#refused(error), tone: 'warning' };
     }
     const save = context.kind === 'save';
-    if (error.code === 'commit-unknown' && !save) {
+    const writes = context.mutation ?? context.kind !== 'read';
+    if (error.code === 'commit-unknown' && writes && !save) {
       return { ...this.#unconfirmed(context), message: this.#refused(error).message };
     }
     // An action's dropped connection has words of its own below.
-    const writes = context.mutation ?? context.kind !== 'read';
     if (writes && (save || error.kind !== 'offline') && ɵtmSaveMayHaveCommitted(error)) {
       return this.#unconfirmed(context);
     }
@@ -257,7 +257,8 @@ export class TmErrorPresenter {
         if (error.code === 'not-sent') {
           return this.#entry('warning', 'wifi-off', 'offline.title', 'notSent.message', ['close']);
         }
-        if (error.code === 'outcome-unknown') {
+        // A call that only reads has no outcome to confirm, so its lost answer reads as any lost connection.
+        if (error.code === 'outcome-unknown' && writes) {
           return this.#entry('warning', 'wifi-off', 'outcomeUnknown.title', 'outcomeUnknown.message', ['close']);
         }
         // Only a host that reads again by itself may promise it; anywhere else the message asks for Try again.

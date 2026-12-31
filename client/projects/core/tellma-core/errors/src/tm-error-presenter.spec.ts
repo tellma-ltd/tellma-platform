@@ -266,6 +266,15 @@ describe('TmErrorPresenter', () => {
     });
 
     it.each([
+      ['a lost answer', new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), "You're offline", 'Check your connection, then try again.'],
+      ['an unknown commit', new TmApiError({ kind: 'unavailable', status: 503, code: 'commit-unknown' }), 'Acme is busy', 'Try again in a moment.'],
+    ])('offers Try again for an action that only reads, with nothing to confirm: %s', async (_, error, title, message) => {
+      const { presenter } = await setUp();
+      const view = presenter.describe(error, { kind: 'action', mutation: false });
+      expect([view.title(), view.message(), view.actions()]).toEqual([title, message, ['retry']]);
+    });
+
+    it.each([
       ['a dependency that stayed down', new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }), 'Acme is busy'],
       ['a timeout before the write was sent', new TmApiError({ kind: 'unavailable', status: 504, code: 'timeout' }), 'Acme is busy'],
       ['a refused request', new TmApiError({ kind: 'server', status: 403, code: 'csrf-rejected' }), 'Something went wrong'],

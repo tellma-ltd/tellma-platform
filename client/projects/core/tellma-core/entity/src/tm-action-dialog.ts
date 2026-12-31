@@ -616,11 +616,16 @@ export class ɵTmActionDialog {
     const text = api?.problem ? this.#serverText.problem(api.problem) : null;
     // A write that may have gone through is worded apart from one never sent or refused, and from an action that only reads.
     const unproven = api && mutation && ɵtmSaveMayHaveCommitted(api);
-    const words = unproven ? 'tm.actionDialog.outcomeUnknown' : api?.kind === 'offline' ? 'tm.errors.offline' : null;
+    // The offline message is the presenter's own string, which has not loaded here; the retry line is in the primary table.
+    const words = unproven
+      ? { title: 'tm.actionDialog.outcomeUnknown.title', message: 'tm.actionDialog.outcomeUnknown.message' }
+      : api?.kind === 'offline'
+        ? { title: 'tm.errors.offline.title', message: 'tm.errors.offline.retry' }
+        : null;
     const failed = this.#localization.ɵtext('tm.actionDialog.failed');
     return {
-      heading: words !== null ? this.#localization.ɵtext(`${words}.title`) : computed(() => text?.().title ?? failed()),
-      detail: words !== null ? this.#localization.ɵtext(`${words}.message`) : computed(() => text?.().detail ?? ''),
+      heading: words !== null ? this.#localization.ɵtext(words.title) : computed(() => text?.().title ?? failed()),
+      detail: words !== null ? this.#localization.ɵtext(words.message) : computed(() => text?.().detail ?? ''),
     };
   }
 }
