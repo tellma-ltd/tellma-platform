@@ -31,6 +31,9 @@ interface AcmeCustomer {
   readonly names: readonly string[];
 }
 
+/** The user documents every launch reads once by itself, the last of them when the browser is first idle. */
+const LAUNCH_READS: readonly string[] = ['/api/distribution-info', '/bff/user'];
+
 /**
  * A pattern that matches the text exactly.
  *
@@ -116,6 +119,13 @@ test.describe('cold deep link', () => {
     await recordHeadings(page.context());
     await recordMissingTexts(page.context());
     await signInAs(page, cast.user);
+    const launchReads = new Set<string>();
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (LAUNCH_READS.includes(path)) {
+        launchReads.add(path);
+      }
+    });
     await page.goto(`/1/customers/${customer.id}`);
 
     // The title is the record's display name: its code, then its name in the user's language.
@@ -140,6 +150,11 @@ test.describe('cold deep link', () => {
       await expect(edit).toBeDisabled();
       return;
     }
+    // The launch's own reads wait for an idle browser, which on a busy machine can come after the
+    // card's run: they are sent before the recording starts, so none is taken for the round trip's.
+    await expect
+      .poll(() => [...launchReads].sort(), { timeout: 15_000 })
+      .toEqual([...LAUNCH_READS]);
     // Every request for data counts, whatever its route: the round trip sends
     // none. The launch documents' sync is left out: the cache refresher runs
     // it on its own schedule (a response header, the leader, a poll), not for

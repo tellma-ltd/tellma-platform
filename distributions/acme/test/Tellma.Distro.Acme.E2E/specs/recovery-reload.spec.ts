@@ -483,8 +483,12 @@ test.describe('the recovery reload', () => {
     expect(navigations).toBe(1);
 
     // --- The press: one reload, after which the bell opens ---
+    // The new document is awaited, not the request for it: until it lands, a read of the mark runs
+    // in the old document and fails when the reload replaces that.
+    const reloaded = page.waitForEvent('domcontentloaded', { timeout: 15_000 });
     await attentionButton(page, 'bell').click();
-    await expect.poll(() => navigations, { timeout: 15_000 }).toBe(2);
+    await reloaded;
+    expect(navigations).toBe(2);
     await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
     await attentionButton(page, 'bell').click();
     await expect(attentionPanel(page, 'bell')).toBeVisible();
