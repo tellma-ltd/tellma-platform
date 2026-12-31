@@ -1111,7 +1111,8 @@ Every bulk action follows the same steps:
 4. **Failure.** The selection stays.
    - A 404 (ids gone or hidden) or a 422 `Fk.InUse` at `ids[i]` is all-or-nothing (spec 0015
      §10.1). `TmErrorDialog` lists the affected rows' display names (`TmDisplayNames.label`).
-   - Other errors go to `TmErrorPresenter` with `kind: 'action'`.
+   - Other errors go to `TmErrorPresenter` with `kind: 'action'` and the action's `mutation` (spec
+     0024 §11).
 5. **Warnings.** Every bulk action runs through `TmConfirmations.run` with the selection's `ids`
    (spec 0031 §9.3). A `confirmation` opens its dialog, which offers "Continue without these {n}"
    when the warnings name fewer rows than the selection, and resends without them. A decline (the

@@ -46,7 +46,7 @@ import {
   type TmStringTree,
   type TmValueDescriptor,
 } from '@tellma/core';
-import { tmSplitErrorPath, tmWalkErrorPath } from '@tellma/core/error-paths';
+import { tmSplitErrorPath, tmWalkErrorPath, ɵtmSaveMayHaveCommitted } from '@tellma/core/error-paths';
 import { TM_UI_TRANSLATE } from '@tellma/core-ui';
 import { TmAlert } from '@tellma/core-ui/alert';
 import { TmBusyOverlay } from '@tellma/core-ui/busy-overlay';
@@ -92,7 +92,7 @@ export const ɵTM_ACTION_DIALOG_STRINGS_EN = {
   item: '{label}: {message}',
   outcomeUnknown: {
     title: "We couldn't confirm this",
-    message: 'The connection dropped before the action finished. Check whether it went through before you run it again.',
+    message: 'Check whether it ran before you run it again.',
   },
 } as const satisfies TmStringTree;
 
@@ -592,12 +592,12 @@ export class ɵTmActionDialog {
     const view =
       api !== null
         ? await this.#errors().then(
-            (errors) => this.#injector.get(errors.TmErrorPresenter).describe(api, { kind: 'action', entity }),
+            (errors) => this.#injector.get(errors.TmErrorPresenter).describe(api, { kind: 'action', entity, mutation: action.mutation }),
             () => null,
           )
         : null;
     this.#failure.set({
-      ...(view === null ? this.#localText(api) : { heading: view.title, detail: view.message }),
+      ...(view === null ? this.#localText(api, action.mutation) : { heading: view.title, detail: view.message }),
       items,
       traceId: api?.traceId ?? '',
       code: api?.code ?? 'error',
@@ -609,13 +609,14 @@ export class ɵTmActionDialog {
    * title and detail, else a generic heading.
    *
    * @param api - The server's failure; `null` for the app's own error.
+   * @param mutation - Whether the action may write.
    * @returns The heading and detail, which follow the language.
    */
-  #localText(api: TmApiError | null): Pick<TmShownFailure, 'heading' | 'detail'> {
+  #localText(api: TmApiError | null, mutation: boolean): Pick<TmShownFailure, 'heading' | 'detail'> {
     const text = api?.problem ? this.#serverText.problem(api.problem) : null;
-    const offline = api?.kind === 'offline';
-    // A write whose answer never came may have gone through: it is worded apart from one never sent.
-    const words = offline ? (api.code === 'outcome-unknown' ? 'tm.actionDialog.outcomeUnknown' : 'tm.errors.offline') : null;
+    // A write that may have gone through is worded apart from one never sent or refused, and from an action that only reads.
+    const unproven = api && mutation && ɵtmSaveMayHaveCommitted(api);
+    const words = unproven ? 'tm.actionDialog.outcomeUnknown' : api?.kind === 'offline' ? 'tm.errors.offline' : null;
     const failed = this.#localization.ɵtext('tm.actionDialog.failed');
     return {
       heading: words !== null ? this.#localization.ɵtext(`${words}.title`) : computed(() => text?.().title ?? failed()),

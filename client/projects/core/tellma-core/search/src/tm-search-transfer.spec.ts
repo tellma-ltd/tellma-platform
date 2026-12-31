@@ -470,6 +470,40 @@ describe('the search page’s Export controls', () => {
       expect(events(rig, 'tm.search.export')).toEqual([{ kind: 'grid', scope: 'query', mode: 'sync', outcome: 'error' }]);
     });
 
+    it("presents a download's gateway error as a call that only read, which offers Try again", async () => {
+      const { api } = await open();
+      exportingToasts();
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+      const error = new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' });
+      api.respond('customers/export', () => {
+        throw error;
+      });
+
+      await contexts().invoke('search.export', { kind: 'grid' });
+      await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+      expect(presented).toHaveBeenCalledWith(error, { kind: 'action', entity: 'acme.Customer', mutation: false });
+    });
+
+    it("presents a background start's gateway error as one that may have started its job", async () => {
+      const { api } = await open();
+      exportingToasts();
+      const { TmErrorPresenter } = await import('@tellma/core/errors');
+      const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+      const error = new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' });
+      // Over the row limit, so the export goes on to its background start.
+      api.respond('customers/export', () => {
+        throw rowLimit('export/start');
+      });
+      api.respond('customers/export/start', () => {
+        throw error;
+      });
+
+      await contexts().invoke('search.export', { kind: 'grid' });
+      await tmSettleUntil(() => presented.mock.calls.length === 1, 'the failure is presented');
+      expect(presented).toHaveBeenCalledWith(error, { kind: 'action', entity: 'acme.Customer', mutation: true });
+    });
+
     it('stops when the page is left, saving nothing', async () => {
       const { api, rig } = await open();
       const names = saves();

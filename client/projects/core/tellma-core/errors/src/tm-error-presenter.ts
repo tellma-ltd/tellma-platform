@@ -239,13 +239,18 @@ export class TmErrorPresenter {
     const args = argumentsOf(error);
     const tenant = (): string => this.#tenantName(context.tenantId ?? this.#urls.tenantId());
     // --- A write that committed and only lost its result, or that may have committed: nothing offers to run it again ---
-    const lost = error.code === 'committed-result-lost';
-    if (!lost && context.kind === 'save' && ɵtmSaveMayHaveCommitted(error)) {
-      return this.#unknownSave(context);
+    // The server's own words say what happened, or to check first.
+    if (error.code === 'committed-result-lost') {
+      return { ...this.#refused(error), tone: 'warning' };
     }
-    if (lost || error.code === 'commit-unknown') {
-      // The server's own words say what happened, or to check first.
-      return { ...this.#refused(error), tone: 'warning', ...(!lost && { title: this.#l10n.ɵtext('tm.errors.outcomeUnknown.title') }) };
+    const save = context.kind === 'save';
+    if (error.code === 'commit-unknown' && !save) {
+      return { ...this.#unconfirmed(context), message: this.#refused(error).message };
+    }
+    // An action's dropped connection has words of its own below.
+    const writes = context.mutation ?? context.kind !== 'read';
+    if (writes && (save || error.kind !== 'offline') && ɵtmSaveMayHaveCommitted(error)) {
+      return this.#unconfirmed(context);
     }
     switch (error.kind) {
       case 'offline':
@@ -289,13 +294,14 @@ export class TmErrorPresenter {
   }
 
   /**
-   * A save that may have gone through: Close alone, since saving again
+   * A write that may have gone through: Close alone, since sending it again
    * could write it twice, and where to look first. A create points to its
-   * entity's list, as its record has no page the user knows of.
+   * entity's list, as its record has no page the user knows of; an action
+   * may have changed anything, so its words name no place.
    */
-  #unknownSave(context: TmErrorContext): TmErrorRow {
+  #unconfirmed(context: TmErrorContext): TmErrorRow {
     const list = context.create && context.entity ? this.#injector.get(TmEntities).label(context.entity, true) : null;
-    return this.#entry('warning', 'circle-alert', 'outcomeUnknown.title', list ? 'outcomeUnknown.create' : 'outcomeUnknown.save', ['close'], () => ({
+    return this.#entry('warning', 'circle-alert', 'outcomeUnknown.title', `outcomeUnknown.${list ? 'create' : context.kind}`, ['close'], () => ({
       entities: list?.(),
     }));
   }

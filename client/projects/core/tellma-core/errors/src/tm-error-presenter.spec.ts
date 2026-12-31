@@ -223,7 +223,7 @@ describe('TmErrorPresenter', () => {
       expect([view.tone, view.title(), view.message(), view.actions()]).toEqual(['warning', "We couldn't confirm this", problem.detail, ['close']]);
       const lost = presenter.describe(new TmApiError({ kind: 'offline', code: 'outcome-unknown' }), { kind: 'action' });
       expect(lost.message()).toContain('The connection dropped before Acme answered.');
-      expect(presenter.describe(new TmApiError({ kind: 'server', status: 500, code: 'internal' }), { kind: 'action' }).actions()).toEqual(['retry']);
+      expect(presenter.describe(new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }), { kind: 'action' }).actions()).toEqual(['retry']);
 
       // The dialog offers no retry even to a caller that brings one.
       const shown = presenter.present(unknown, { kind: 'action', retry: () => undefined });
@@ -231,6 +231,48 @@ describe('TmErrorPresenter', () => {
       expect(dialog.open?.primary).toBeUndefined();
       dialog.answer('close');
       await shown;
+    });
+
+    it.each([
+      ["a gateway's 502", new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' })],
+      ["a gateway's 504", new TmApiError({ kind: 'server', status: 504, code: 'unexpected-response' })],
+      ["a gateway's 503", new TmApiError({ kind: 'unavailable', status: 503, code: 'unavailable' })],
+      ['an unreadable success', new TmApiError({ kind: 'server', status: 200, code: 'unexpected-response' })],
+      ['an internal error', new TmApiError({ kind: 'server', status: 500, code: 'internal' })],
+    ])('says an action that may have gone through is unconfirmed, with Close alone even to a caller that brings a retry: %s', async (_, error) => {
+      const { presenter, dialog } = await setUp();
+      const view = presenter.describe(error, { kind: 'action', entity: 'test.Center' });
+      expect([view.tone, view.title(), view.message(), view.actions()]).toEqual([
+        'warning',
+        "We couldn't confirm this",
+        'Check whether it went through before you try again.',
+        ['close'],
+      ]);
+
+      const retry = vi.fn();
+      const shown = presenter.present(error, { kind: 'action', retry });
+      expect(dialog.open?.title).toBe("We couldn't confirm this");
+      expect(dialog.open?.primary).toBeUndefined();
+      dialog.answer('close');
+      await shown;
+      expect(retry).not.toHaveBeenCalled();
+
+      // --- An action that only reads, and a read, have nothing to confirm: both still offer Try again ---
+      for (const context of [{ kind: 'action', mutation: false }, { kind: 'read' }] as const) {
+        const harmless = presenter.describe(error, context);
+        expect(harmless.title()).not.toBe("We couldn't confirm this");
+        expect(harmless.actions()).toEqual(['retry']);
+      }
+    });
+
+    it.each([
+      ['a dependency that stayed down', new TmApiError({ kind: 'unavailable', status: 503, code: 'dependency-unavailable' }), 'Acme is busy'],
+      ['a timeout before the write was sent', new TmApiError({ kind: 'unavailable', status: 504, code: 'timeout' }), 'Acme is busy'],
+      ['a refused request', new TmApiError({ kind: 'server', status: 403, code: 'csrf-rejected' }), 'Something went wrong'],
+    ])('offers Try again for an action the server proves it never wrote: %s', async (_, error, title) => {
+      const { presenter } = await setUp();
+      const view = presenter.describe(error, { kind: 'action' });
+      expect([view.title(), view.actions()]).toEqual([title, ['retry']]);
     });
 
     it("words each kind as the table does, with the server's items and the problem's own title", async () => {
@@ -292,7 +334,8 @@ describe('TmErrorPresenter', () => {
       const { presenter, dialog, fakeTelemetry } = await setUp();
       const retry = vi.fn();
       const error = new TmApiError({ kind: 'server', status: 500, code: 'internal', traceId: '4bf92f3577b34da6a3ce929d0e0e4736' });
-      const presented = presenter.present(error, { kind: 'action', retry });
+      // An action that only reads, since a write's internal error may follow its commit.
+      const presented = presenter.present(error, { kind: 'action', mutation: false, retry });
       expect(dialog.open).toMatchObject({
         title: 'Something went wrong',
         reference: '4bf92f3577b34da6a3ce929d0e0e4736',

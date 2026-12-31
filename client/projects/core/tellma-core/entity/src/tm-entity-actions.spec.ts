@@ -591,9 +591,27 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
       expect(field()).not.toContain('Must be at most');
       const alert = top().querySelector('tm-alert')!;
-      expect(alert.textContent).toContain('Something went wrong');
-      expect(alert.textContent).toContain("Acme couldn't finish this.");
+      expect(alert.textContent).toContain("We couldn't confirm this");
+      expect(alert.textContent).toContain('Check whether it went through before you try again.');
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-9');
+    });
+
+    it('never says an action that only reads may have gone through', async () => {
+      const preview = action('preview', {
+        labelFallback: 'Preview',
+        mutation: false,
+        arguments: { type: 'object' },
+        fields: [{ name: 'notify', labelKey: 'Preview_Notify', labelFallback: 'Notify', required: true, value: { type: 'bool', nullable: false } }],
+      });
+      const { rig, actions } = await start(DECLARATIONS, { actions: [preview] });
+      rig.api.respond('customers/preview', () => {
+        throw serverError('trace-4');
+      });
+      void actions.dialog('acme.Customer', 'preview', [1]);
+      await tmSettleUntil(() => modals().length === 1);
+      await click('Preview');
+      await tmSettleUntil(() => top().querySelector('tm-alert') !== null, 'the alert shows');
+      expect(top().querySelector('tm-alert')!.textContent).toContain("Acme couldn't finish this. Try again.");
     });
 
     it('sends a required yes/no argument left at no', async () => {
@@ -754,7 +772,7 @@ describe('TmEntityActions', () => {
       // Any other failure lists in the alert atop the dialog, worded as the error table words it.
       expect(await context.run({ message: 'Hi' }, { keepOpen: true, rethrow: ['partial-failure'] })).toBeNull();
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
-      expect(top().querySelector('tm-alert')!.textContent).toContain("Acme couldn't finish this.");
+      expect(top().querySelector('tm-alert')!.textContent).toContain('Check whether it went through before you try again.');
 
       // Closed with its X, the dialog still reports the run that succeeded, so the page re-reads.
       top().querySelector<HTMLButtonElement>('.tm-modal__close')!.click();
@@ -871,7 +889,14 @@ describe('TmEntityActions', () => {
       const { rig, actions } = await start(DECLARATIONS, { providers: [{ provide: ɵTM_ACTION_DIALOG_ERRORS, useValue: () => Promise.reject(failed) }] });
       const answers = [
         new TmApiError({ kind: 'offline', code: 'outcome-unknown', traceId: 'trace-7' }),
-        serverError('trace-5'),
+        serverError('trace-6'),
+        new TmApiError({
+          kind: 'unavailable',
+          status: 503,
+          code: 'dependency-unavailable',
+          traceId: 'trace-5',
+          problem: { code: 'dependency-unavailable', status: 503, instance: 'trace-5', title: 'The database is busy' },
+        }),
       ];
       rig.api.respond('customers/invite', () => {
         throw answers.shift()!;
@@ -883,20 +908,27 @@ describe('TmEntityActions', () => {
       expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
       let alert = top().querySelector('tm-alert')!;
-      expect(alert.textContent).toContain('before the action finished');
+      expect(alert.textContent).toContain('Check whether it ran before you run it again.');
       expect(alert.textContent).not.toContain('before Acme answered');
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-7');
 
-      // A server error: the problem's own title, with the reference.
+      // An internal error may follow the commit: the same pair, not the problem's title.
       expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
-      await tmSettleUntil(() => top().querySelector('tm-alert')!.textContent!.includes('on our side'), 'the alert shows the problem');
+      await tmSettleUntil(() => top().querySelector('tm-reference')?.textContent?.includes('trace-6') === true, 'the alert shows the next failure');
       alert = top().querySelector('tm-alert')!;
-      expect(alert.textContent).not.toContain("Acme couldn't finish this.");
+      expect(alert.textContent).toContain('Check whether it ran before you run it again.');
+      expect(alert.textContent).not.toContain('on our side');
+
+      // A failure that proves nothing was written: the problem's own title, with the reference.
+      expect(await invite!.run({ message: 'Hi' }, { keepOpen: true })).toBeNull();
+      await tmSettleUntil(() => top().querySelector('tm-alert')!.textContent!.includes('The database is busy'), 'the alert shows the problem');
+      alert = top().querySelector('tm-alert')!;
+      expect(alert.textContent).not.toContain('Check whether it ran before you run it again.');
       expect(alert.querySelector('tm-reference')!.textContent).toContain('trace-5');
     });
 
     it("words the server's failure as the error table does, in the language the user switches to, with the call's reference", async () => {
-      const { rig, actions } = await start(DECLARATIONS, { languages: 2, arabic: { errors: { server: { title: 'حدث خطأ ما', message: 'تعذر إكمال هذا.' } } } });
+      const { rig, actions } = await start(DECLARATIONS, { languages: 2, arabic: { errors: { outcomeUnknown: { title: 'تعذر التأكد', action: 'تحقق أولا.' } } } });
       rig.api.respond('customers/invite', () => {
         throw serverError('trace-5');
       });
@@ -907,14 +939,14 @@ describe('TmEntityActions', () => {
       await tmSettleUntil(() => top().querySelector('tm-alert') !== null);
       const alert = (): HTMLElement => top().querySelector('tm-alert')!;
       // The table's words, not the problem's own title.
-      expect(alert().textContent).toContain("Acme couldn't finish this.");
+      expect(alert().textContent).toContain('Check whether it went through before you try again.');
       expect(alert().textContent).not.toContain('on our side');
 
       // The alert follows a switch of language as it stands, its reference unchanged.
       const l10n = TestBed.inject(TmLocalization);
       l10n.setLanguage('ar');
-      await tmSettleUntil(() => alert().textContent!.includes('حدث خطأ ما'), 'the alert rewords in Arabic');
-      expect(alert().textContent).toContain('تعذر إكمال هذا.');
+      await tmSettleUntil(() => alert().textContent!.includes('تعذر التأكد'), 'the alert rewords in Arabic');
+      expect(alert().textContent).toContain('تحقق أولا.');
       expect(alert().querySelector('tm-reference')!.textContent).toContain('trace-5');
       l10n.setLanguage('en');
       await tmSettleUntil(() => document.documentElement.dir === 'ltr', 'English applies again');

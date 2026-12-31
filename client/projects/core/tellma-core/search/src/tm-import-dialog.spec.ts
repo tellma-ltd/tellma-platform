@@ -829,6 +829,17 @@ describe('the search page’s import dialog', () => {
     expect(presented).not.toHaveBeenCalled();
   });
 
+  it('says a first inspection answered by a gateway error failed, never that an import may have gone through', async () => {
+    const opened = await open(() => {
+      throw new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' });
+    });
+    const dialog = await openDialog(opened);
+    await dialog.chooseFile(FILE);
+    await tmSettleUntil(() => document.querySelector('[data-tm-import-problem]') !== null, 'the problem shows');
+    expect(await dialog.getProblem()).toContain("couldn't finish this. Try again.");
+    expect(await dialog.getStep()).toBe('file');
+  });
+
   it('presents the step-up a first inspection asks for, so Continue signs in again, and keeps the file step', async () => {
     const opened = await open(() => {
       throw new TmApiError({ kind: 'step-up', status: 401, code: 'step-up-required' });

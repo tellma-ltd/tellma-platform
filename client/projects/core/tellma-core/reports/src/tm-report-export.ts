@@ -121,7 +121,8 @@ export async function ɵtmReportExport(run: ɵTmReportExportRun): Promise<void> 
       return;
     }
     record('error');
-    await injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: run.entity });
+    // The tab's download only reads; a background start may have started its job.
+    await injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: run.entity, mutation: mode === 'background' });
   }
 }
 
