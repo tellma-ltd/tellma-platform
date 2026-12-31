@@ -51,6 +51,12 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         /// <summary>The started host.</summary>
         internal TellmaTestHost Host => _host ?? throw new InvalidOperationException("The host has not started.");
 
+        /// <summary>
+        ///     Counts the runs of <see cref="FaultyTools.BadRequest" /> on this host alone: each class
+        ///     starts its own host, and the classes run side by side.
+        /// </summary>
+        internal ReadCounter BadRequestRuns => Host.Services.GetRequiredService<ReadCounter>();
+
         /// <summary>A tenant server's resource, the audience its tokens carry.</summary>
         /// <param name="tenantId">The tenant.</param>
         /// <returns>The resource.</returns>
@@ -115,6 +121,7 @@ namespace Tellma.Core.Mcp.Tests.Hosting
                 options.ComposeWeb = static tellma =>
                 {
                     _ = tellma.AddMcp(static mcp => mcp.ToolTypes.Add(typeof(FaultyTools)));
+                    _ = tellma.Services.AddSingleton<ReadCounter>();
                     _ = tellma.Services.AddScoped<IRequestContextInitializer, ColdDoorInitializer>();
                     _ = tellma.Services.AddSingleton<ISecurableContributor, SensitiveReads>();
                 };
@@ -177,9 +184,6 @@ namespace Tellma.Core.Mcp.Tests.Hosting
     [McpServerToolType]
     internal static class FaultyTools
     {
-        /// <summary>Counts the runs of <see cref="BadRequest" />.</summary>
-        internal static ReadCounter Runs { get; } = new();
-
         /// <summary>Refuses the caller as an ungranted read refuses them.</summary>
         /// <returns>Never returns.</returns>
         /// <exception cref="ForbiddenException">Always.</exception>
@@ -190,12 +194,14 @@ namespace Tellma.Core.Mcp.Tests.Hosting
         }
 
         /// <summary>Refuses the call as a malformed argument refuses it.</summary>
+        /// <param name="runs">Counts the runs; the host's own, so no argument of the tool.</param>
         /// <returns>Never returns.</returns>
         /// <exception cref="BadRequestException">Always.</exception>
         [McpServerTool(Name = "faulty_bad_request"), Description("Refuses the call.")]
-        public static string BadRequest()
+        public static string BadRequest(ReadCounter runs)
         {
-            Runs.Count();
+            ArgumentNullException.ThrowIfNull(runs);
+            runs.Count();
             throw new BadRequestException("The widget is unknown.");
         }
 

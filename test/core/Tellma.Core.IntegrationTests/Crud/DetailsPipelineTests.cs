@@ -121,52 +121,44 @@ namespace Tellma.Core.IntegrationTests.Crud
             Assert.Equal(["N11", "N12"], nodes.Entities.Cast<Node>().Select(static related => related.Code).Order(StringComparer.Ordinal));
         }
 
-        [Fact]
-        public async Task Who_created_and_last_modified_a_row_is_named_to_a_caller_whose_read_of_users_admits_them_and_to_that_user_the_others_listed_as_unnamed()
+        [Theory]
+        [InlineData(77, false, null)]
+        [InlineData(78, true, null)]
+        [InlineData(79, true, "Id = 0")]
+        public async Task Who_created_and_last_modified_a_row_is_named_to_every_reader_of_the_row_in_one_round_trip_with_no_other_field_of_theirs(int id, bool readsUsers, string? users)
         {
+            // --- A reader of widgets with no read of users, one who may read every user, and one whose filter admits no other user ---
             (string Resource, string Action, string? Filter) widgets = (Widgets, AccessActions.Read, null);
-            (int ownId, string own) = await fixture.SeedCallerAsync(widgets);
-            (_, string some) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, string.Create(CultureInfo.InvariantCulture, $"Id = {ownId}")));
-            (_, string all) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, "Id > 0"));
-            (_, string none) = await fixture.SeedCallerAsync(widgets);
-            (_, string reader) = await fixture.SeedCallerAsync(widgets, (CoreResources.User, AccessActions.Read, null));
+            (int modifierId, _) = await fixture.SeedCallerAsync(widgets);
+            (_, string reader) = await fixture.SeedCallerAsync(readsUsers ? [widgets, (CoreResources.User, AccessActions.Read, users)] : [widgets]);
 
-            // --- A widget the first caller changed last and the system user created ---
-            const int id = 77;
+            // --- A widget another caller changed last and the system user created ---
             await fixture.Connect.ExecuteAsync(
                 ConnectDatabase.TenantA,
                 [
-                    DataQueryDatabase.Stamped("fixture.Widgets", "[Id], [Code], [Kind], [Name1], [Subject], [Price]", $"({id}, 'W77', 'Plain', N'Own', N's77', 1)"),
-                    string.Create(CultureInfo.InvariantCulture, $"UPDATE [fixture].[Widgets] SET [ModifiedById] = {ownId} WHERE [Id] = {id};"),
+                    DataQueryDatabase.Stamped("fixture.Widgets", "[Id], [Code], [Kind], [Name1], [Subject], [Price]", string.Create(CultureInfo.InvariantCulture, $"({id}, 'W{id}', 'Plain', N'Own', N's{id}', 1)")),
+                    string.Create(CultureInfo.InvariantCulture, $"UPDATE [fixture].[Widgets] SET [ModifiedById] = {modifierId} WHERE [Id] = {id};"),
                 ]);
 
-            // --- Unrestricted: both. Filtered: whom the filter admits. Not at all: none but the caller's own.
-            // The ids stay for everyone, and the result lists those without a name ---
-            await ReadsAsync(reader, named: [WellKnownIds.SystemUserId, ownId], unnamed: null);
-            await ReadsAsync(all, named: [WellKnownIds.SystemUserId, ownId], unnamed: null);
-            await ReadsAsync(some, named: [ownId], unnamed: [WellKnownIds.SystemUserId]);
-            await ReadsAsync(own, named: [ownId], unnamed: [WellKnownIds.SystemUserId]);
-            await ReadsAsync(none, named: [], unnamed: [WellKnownIds.SystemUserId, ownId]);
-
-            // The users a details read names, by id, once each has a name, and those it lists as unnamed:
-            // in one round trip for every caller, once the caches are warm.
-            async Task ReadsAsync(string subject, int[] named, int[]? unnamed)
+            // --- Once the caches are warm, the names come with the row ---
+            await using (AsyncServiceScope cold = await fixture.ScopeAsync(reader))
             {
-                await using (AsyncServiceScope cold = await fixture.ScopeAsync(subject))
-                {
-                    _ = await WidgetService(cold).GetByIdAsync(id, new DetailsRequest(), Token);
-                }
-
-                await using AsyncServiceScope scope = await fixture.ScopeAsync(subject);
-                (EntitiesResult<Widget> read, int roundTrips) = await MeasureAsync(scope, () => WidgetService(scope).GetByIdAsync(id, new DetailsRequest(), Token));
-                Assert.Equal(1, roundTrips);
-                Widget widget = Assert.Single(read.Entities);
-                Assert.Equal((WellKnownIds.SystemUserId, ownId), (widget.CreatedById, widget.ModifiedById));
-                User[] users = [.. read.Related!.Sets.Values.Where(static set => typeof(User).IsAssignableFrom(set.EntityType)).SelectMany(static set => set.Entities).Cast<User>()];
-                Assert.All(users, static user => Assert.False(string.IsNullOrEmpty(user.Name1)));
-                Assert.Equal(named.Order(), users.Select(static user => user.Id).Order());
-                Assert.Equal(unnamed?.Order(), read.UnnamedUsers);
+                _ = await WidgetService(cold).GetByIdAsync(id, new DetailsRequest(), Token);
             }
+
+            await using AsyncServiceScope scope = await fixture.ScopeAsync(reader);
+            (EntitiesResult<Widget> read, int roundTrips) = await MeasureAsync(scope, () => WidgetService(scope).GetByIdAsync(id, new DetailsRequest(), Token));
+            Assert.Equal(1, roundTrips);
+            Widget widget = Assert.Single(read.Entities);
+            Assert.Equal((WellKnownIds.SystemUserId, modifierId), (widget.CreatedById, widget.ModifiedById));
+
+            // --- Both users by name, with the display fields and nothing else of theirs ---
+            RelatedEntitySet related = Assert.Single(read.Related!.Sets.Values, static set => typeof(User).IsAssignableFrom(set.EntityType));
+            User[] named = [.. related.Entities.Cast<User>()];
+            Assert.Equal([WellKnownIds.SystemUserId, modifierId], named.Select(static user => user.Id).Order());
+            Assert.All(named, static user => Assert.False(string.IsNullOrEmpty(user.Name1)));
+            Assert.Subset(new HashSet<string> { "Id", "Name1", "Name2", "Name3", "ImageId" }, new HashSet<string>(related.Projection));
+            Assert.All(named, static user => Assert.Null(user.Email));
         }
 
         // --- The rows of a tree by parent ---

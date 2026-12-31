@@ -29,7 +29,6 @@ namespace Tellma.Core.Crud.Details
     /// <param name="securables">The registered securables.</param>
     /// <param name="services">The scope's services, which hold the details contributors.</param>
     /// <param name="projections">The details projections.</param>
-    /// <param name="reads">The rule of which users the caller is named.</param>
     /// <param name="schemas">The tenant schemas and their maps.</param>
     /// <param name="materializer">The entity materializer.</param>
     /// <param name="metadata">The tenant model's entity metadata.</param>
@@ -40,7 +39,6 @@ namespace Tellma.Core.Crud.Details
         ISecurableRegistry securables,
         IServiceProvider services,
         DetailsProjections projections,
-        TargetReads reads,
         QueryexSchemaProvider schemas,
         EntityMaterializer materializer,
         IEntityMetadataProvider metadata,
@@ -126,16 +124,6 @@ namespace Tellma.Core.Crud.Details
 
             // --- Steps 1 and 2: the main ids, the rows, their collections and what they point at ---
             DetailsProjection projection = projections.For(stack, map.Schema, map.Declared(entity));
-            NamedModifiers named = reads.ModifiersToName(user);
-            IReadOnlyList<ReferenceMetadata> audited = [];
-            if (!named.Everyone)
-            {
-                // The creator and the last modifier stay as ids, as a save conflict leaves them, but where
-                // the caller is that user or may read them, and where another navigation of the record names
-                // them. The result says who stayed unnamed, so its reader does not ask for them again.
-                audited = named.IsFinal ? [.. projection.Audit.Select(static audit => audit.Reference)] : [];
-                projection = projection with { RootSelect = projection.UnnamedSelect, Targets = [.. projection.Targets, .. projection.Audit.Select(audit => audit.For(named))] };
-            }
 
             // The producers decide what their extras show from the same set and at the same instant.
             DetailsComposition<TEntity, TKey> composition = new(
@@ -147,7 +135,6 @@ namespace Tellma.Core.Crud.Details
                 read.Filter,
                 idsSource,
                 projection,
-                audited,
                 new DetailsMaterials(map, root, materializer, metadata),
                 (resource, action) => Decide(user, resource, action, now));
 

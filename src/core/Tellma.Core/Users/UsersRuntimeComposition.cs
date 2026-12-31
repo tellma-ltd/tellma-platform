@@ -63,7 +63,6 @@ namespace Tellma.Core.Users
                 provider.GetRequiredService<IEntityMetadataProvider>(),
                 provider.GetRequiredService<QueryexSchemaProvider>(),
                 provider.GetRequiredService<IScopeConnection>(),
-                provider.GetRequiredService<TargetReads>(),
                 provider.GetRequiredService<IEmailOutbox>(),
                 provider.GetRequiredService<ILocalizationNegotiator>(),
                 provider.GetRequiredService<IStringLocalizerFactory>(),

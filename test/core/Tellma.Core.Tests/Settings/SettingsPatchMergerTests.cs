@@ -13,7 +13,6 @@ using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Settings;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
-using Tellma.Core.Crud;
 using Tellma.Core.Settings;
 using static Tellma.Core.Tests.Settings.SettingsTestHost;
 
@@ -580,8 +579,7 @@ namespace Tellma.Core.Tests.Settings
                 typed ?? Typed(Row()),
                 entries ?? new Dictionary<string, StoredEntry>(StringComparer.Ordinal),
                 protect ? SettingSecrets.For(host.Protection, TenantId) : null,
-                languageIndex,
-                NamedModifiers.All);
+                languageIndex);
         }
     }
 }

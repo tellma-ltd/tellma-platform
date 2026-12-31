@@ -462,16 +462,11 @@ export class TmDisplayNames {
 
   /**
    * Holds the related rows a details read or a save returned, by entity
-   * name, and the users it says the user may not read: those show by id,
-   * such as "#7", and are not asked for again. A name already held stays.
+   * name.
    *
    * @param related - The related rows, such as an entities result's `related`.
-   * @param unnamedUsers - The ids of the users left unnamed, such as an entities result's `unnamedUsers`.
    */
-  rememberRelated(related: Readonly<Record<string, readonly TmJson[]>>, unnamedUsers?: readonly number[]): void {
-    if (unnamedUsers) {
-      this.#hold('core.User', [], unnamedUsers.map(String));
-    }
+  rememberRelated(related: Readonly<Record<string, readonly TmJson[]>>): void {
     for (const [entity, rows] of Object.entries(related)) {
       this.remember(entity, rows);
     }

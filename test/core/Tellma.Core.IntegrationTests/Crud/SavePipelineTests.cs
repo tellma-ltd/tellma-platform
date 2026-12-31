@@ -79,7 +79,7 @@ namespace Tellma.Core.IntegrationTests.Crud
         [Fact]
         public async Task A_unique_value_another_row_holds_is_refused_as_the_collation_meets_it_and_a_stale_stamp_names_its_modifier()
         {
-            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null), (CoreResources.User, AccessActions.Read, null));
+            (_, string subject) = await fixture.SeedCallerAsync((Widgets, AccessActions.Read, null), (Widgets, AccessActions.Save, null));
 
             // --- Widget 1's code and widget 2's subject, in another case ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
@@ -90,7 +90,7 @@ namespace Tellma.Core.IntegrationTests.Crud
                 Assert.Equal(["[0].Code Unique", "[0].Subject Unique"], refused.Errors.Select(static error => $"{error.Path} {error.Code}").Order(StringComparer.Ordinal));
             }
 
-            // --- A stamp the stored row moved past ---
+            // --- A stamp the stored row moved past: the modifier is named, though the caller may not read users ---
             await using (AsyncServiceScope scope = await fixture.ScopeAsync(subject))
             {
                 Widget stale = Assert.Single((await WidgetService(scope).GetByIdAsync(2, new DetailsRequest(), Token)).Entities);

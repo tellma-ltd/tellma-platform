@@ -200,7 +200,7 @@ export class ɵTmFilterReview {
 
     // --- The page takes the role: over the server copy in view mode, under the unsaved edits in edit mode ---
     const names = this.#injector.get(TmDisplayNames);
-    names.rememberRelated(related ?? {}, outcome.result.unnamedUsers);
+    names.rememberRelated(related ?? {});
     names.remember(ROLE, [entity]);
     const editing = untracked(record.mode) !== 'view';
     if (editing) {
