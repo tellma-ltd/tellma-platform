@@ -732,11 +732,28 @@ describe("the search page's selection bar and bulk actions", () => {
       await run(page, 'Refresh terms');
       await tmSettleUntil(() => calls(api, 'customers/query').length === before + 1, 'the page reads again');
       await tmSettleUntil(() => present.mock.calls.length === 1, 'the failure shows');
-      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer' });
+      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer', mutation: true });
       expect(await page.getSelectionText()).toBeNull();
       expect(stale).toHaveBeenCalledWith({ tenantId: TestBed.inject(TmUrls).tenantId(), entity: 'acme.Customer' });
       expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Refresh terms'), 'polite');
       expect(events(rig, 'tm.search.bulk')).toEqual([{ action: 'acme.customer.refresh-terms', count: '2-10', outcome: 'error' }]);
+    });
+
+    it('say a run answered by a gateway error may have gone through, with no Try again, and keep the selection', async () => {
+      const { api, page } = await openWithActions();
+      api.respond('customers/refresh-terms', () => {
+        throw new TmApiError({ kind: 'server', status: 504, code: 'unexpected-response' });
+      });
+      await select(page, 0, 1);
+
+      await run(page, 'Refresh terms');
+      // The real presenter shows its dialog.
+      const shown = (): string => document.querySelector('tm-modal-shell')?.textContent ?? '';
+      await tmSettleUntil(() => shown().includes("We couldn't confirm this"), 'the error dialog opens');
+      expect(shown()).toContain('Check whether it went through before you try again.');
+      expect(shown()).not.toContain('Try again');
+      expect(calls(api, 'customers/refresh-terms')).toHaveLength(1);
+      expect(await page.getSelectionText()).not.toBeNull();
     });
 
     it('ask a destructive one\'s default question first, "Run “Archive” on 2 items?"', async () => {

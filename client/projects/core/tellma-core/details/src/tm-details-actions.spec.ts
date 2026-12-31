@@ -914,6 +914,25 @@ describe("the details page's record actions", () => {
       expect(telemetry('tm.details.action')).toEqual([{ action: 'details.delete', outcome: 'not-found' }]);
     });
 
+    it("says a delete answered by a gateway error may have gone through, with no Try again, and stays on the record", async () => {
+      await start();
+      const page = await openCustomer(5);
+      rig.api.respond('customers/delete', () => {
+        throw new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' });
+      });
+
+      await (await page.openActions()).clickItem('Delete');
+      await (await confirmation()).choose('Delete');
+      // The real presenter shows its dialog.
+      const shown = (): string => document.querySelector('tm-modal-shell')?.textContent ?? '';
+      await tmSettleUntil(() => shown().includes("We couldn't confirm this"), 'the error dialog opens');
+
+      expect(shown()).toContain('Check whether it went through before you try again.');
+      expect(shown()).not.toContain('Try again');
+      expect(TestBed.inject(Router).url).toBe('/17/customers/5');
+      expect(calls('customers/delete')).toHaveLength(1);
+    });
+
     it("presents any other refusal as the action's failure, and stays on the record", async () => {
       await start();
       const page = await openCustomer(5);
@@ -928,7 +947,7 @@ describe("the details page's record actions", () => {
       await (await confirmation()).choose('Delete');
       await tmSettleUntil(() => present.mock.calls.length === 1, 'the presenter shows the failure');
 
-      expect(present).toHaveBeenCalledWith(refusal, { kind: 'action', entity: 'acme.Customer' });
+      expect(present).toHaveBeenCalledWith(refusal, { kind: 'action', entity: 'acme.Customer', mutation: true });
       expect(TestBed.inject(Router).url).toBe('/17/customers/5');
       expect(calls('customers/get')).toHaveLength(1);
       expect(telemetry('tm.details.action')).toEqual([{ action: 'details.delete', outcome: 'error' }]);
@@ -1244,7 +1263,7 @@ describe("the details page's record actions", () => {
       // --- At once ---
       await (await page.openActions()).clickItem('Run now');
       await tmSettleUntil(() => present.mock.calls.length === 1 && calls('customers/get').length === 2 && !actionsDisabled(), 'the failure shows over a new read');
-      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer' });
+      expect(present).toHaveBeenCalledWith(lost, { kind: 'action', entity: 'acme.Customer', mutation: true });
       expect(stale).toHaveBeenCalledWith({ tenantId: 17, entity: 'acme.Customer' });
 
       // --- From a dialog, which closes first ---

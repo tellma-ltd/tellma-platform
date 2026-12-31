@@ -312,7 +312,7 @@ describe("Acme's credit-review page", () => {
     const result = await TestBed.inject(TmPageActions).invoke(RUN, {}, 'user');
 
     expect(result).toEqual({ outcome: 'failed', error });
-    expect(present).toHaveBeenCalledWith(error, { kind: 'action', entity: 'acme.Customer' });
+    expect(present).toHaveBeenCalledWith(error, { kind: 'action', entity: 'acme.Customer', mutation: false });
     const context = TestBed.inject(TmPageContexts).current()!;
     expect(context.status()).toBe('error');
     expect(context.errors()).toEqual([

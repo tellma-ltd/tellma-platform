@@ -141,7 +141,7 @@ export async function ɵtmSearchBulkRun(host: ɵTmSearchBulkHost, id: string, re
       }
     }
   } catch (error) {
-    const result = failed(injector, entity, sent, error, track);
+    const result = failed(injector, entity, sent, error, request.kind !== 'entity' || request.action.mutation, track);
     if (error instanceof TmApiError && error.code === 'committed-result-lost') {
       settle(host, true);
       host.settled();
@@ -187,11 +187,19 @@ function settle({ injector, context }: ɵTmSearchBulkHost, refresh: boolean): vo
  * @param entity - The entity's name.
  * @param sent - The rows of the last send.
  * @param error - The failure.
+ * @param mutation - Whether the action may write.
  * @param track - Records how the action ended.
  * @returns The dispatcher's result.
  * @throws The failure, when it is not an API error.
  */
-function failed(injector: Injector, entity: string, sent: readonly TmId[], error: unknown, track: (outcome: TmBulkOutcome) => void): TmActionResult {
+function failed(
+  injector: Injector,
+  entity: string,
+  sent: readonly TmId[],
+  error: unknown,
+  mutation: boolean,
+  track: (outcome: TmBulkOutcome) => void,
+): TmActionResult {
   if (!(error instanceof TmApiError)) {
     throw error;
   }
@@ -220,7 +228,7 @@ function failed(injector: Injector, entity: string, sent: readonly TmId[], error
       return { outcome: 'failed', error };
     }
   }
-  void present(injector, error, entity);
+  void present(injector, error, entity, mutation);
   track('error');
   return { outcome: 'failed', error };
 }
@@ -253,10 +261,11 @@ async function list(injector: Injector, entity: string, error: TmApiError, rows:
  * @param injector - The host's injector.
  * @param error - The failure.
  * @param entity - The entity the action ran on.
+ * @param mutation - Whether the action may write.
  */
-async function present(injector: Injector, error: TmApiError, entity: string): Promise<void> {
+async function present(injector: Injector, error: TmApiError, entity: string, mutation: boolean): Promise<void> {
   const { TmErrorPresenter } = await import('@tellma/core/errors');
-  await injector.get(TmErrorPresenter).present(error, { kind: 'action', entity });
+  await injector.get(TmErrorPresenter).present(error, { kind: 'action', entity, mutation });
 }
 
 /**

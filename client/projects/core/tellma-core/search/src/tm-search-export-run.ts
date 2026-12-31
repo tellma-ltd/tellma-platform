@@ -134,7 +134,8 @@ export async function ɵtmSearchExport(
       return { outcome: 'cancelled' };
     }
     record('error');
-    void present(injector, error, context.descriptor.name);
+    // The tab's download only reads; a background start may have started its job.
+    void present(injector, error, context.descriptor.name, mode === 'background');
     return { outcome: 'failed', error };
   }
 }
@@ -239,8 +240,9 @@ function save(injector: Injector, file: TmDownload): void {
  * @param injector - The search host's injector.
  * @param error - The failure.
  * @param entity - The entity exported.
+ * @param mutation - Whether the call may have started a job, rather than only read.
  */
-async function present(injector: Injector, error: TmApiError, entity: string): Promise<void> {
+async function present(injector: Injector, error: TmApiError, entity: string, mutation: boolean): Promise<void> {
   const { TmErrorPresenter } = await import('@tellma/core/errors');
-  await injector.get(EnvironmentInjector).get(TmErrorPresenter).present(error, { kind: 'action', entity });
+  await injector.get(EnvironmentInjector).get(TmErrorPresenter).present(error, { kind: 'action', entity, mutation });
 }

@@ -743,8 +743,9 @@ export class ɵTmImportDialog {
     }
     const { TmErrorPresenter } = await import('@tellma/core/errors');
     const presenter = this.data.injector.get(EnvironmentInjector).get(TmErrorPresenter);
-    // An unproven import is worded as an unproven create, which points to the entity's list.
-    const context = { kind: unproven ? 'save' : 'action', create: unproven, entity: this.#entity } as const;
+    // An unproven import is worded as an unproven create, which points to the entity's list. An upload or an
+    // inspection writes none of the file's rows, so its failure is never worded as one that may have.
+    const context = { kind: unproven ? 'save' : 'action', create: unproven, mutation: imported, entity: this.#entity } as const;
     // With a plan in hand (an import's write, or a choice's inspection), the check stays, so the step can be tried again.
     if (unproven || untracked(this.answer) !== null) {
       if (!unproven) {
