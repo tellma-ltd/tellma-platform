@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Locator, Page } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, type AcmeText, expect, test } from '../support/acme';
 import {
@@ -58,7 +58,7 @@ async function serveFirstCustomerAs(page: Page, parts: Parts): Promise<void> {
   await page.context().route(
     (url) => url.pathname === '/1/api/web/sales-invoices/query',
     async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       // Every string of the answer, wherever the plan put it.
       const replace = (value: unknown): unknown =>
         typeof value === 'string'

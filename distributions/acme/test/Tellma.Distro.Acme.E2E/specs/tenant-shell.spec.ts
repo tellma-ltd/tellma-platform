@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page } from '@playwright/test';
-import { goOffline, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
+import {
+  goOffline,
+  signInAs,
+  tmFetchRoute,
+  tmIsServerPath,
+  warmUp,
+} from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { SHELL_TEXT, openAbout, sessionButton } from '../support/shell';
@@ -42,7 +48,7 @@ async function reportServerBuild(page: Page, build: 'newer' | 'older'): Promise<
   await page.context().route(
     (url) => tmIsServerPath(url.pathname) && !url.pathname.includes('/hub'),
     async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       await route.fulfill({
         response,
         headers: { ...response.headers(), 'tellma-build': reported },

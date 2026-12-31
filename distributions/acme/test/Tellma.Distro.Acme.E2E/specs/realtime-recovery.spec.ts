@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page, Route } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { attentionButton, attentionPanel } from '../support/attention';
@@ -57,7 +57,7 @@ async function loseFile(page: Page, marker: string): Promise<LostFile> {
   await page.route(
     (url) => CHUNK.test(url.pathname),
     async (route: Route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const body = await response.text();
       if (lost && body.includes(marker)) {
         failures++;

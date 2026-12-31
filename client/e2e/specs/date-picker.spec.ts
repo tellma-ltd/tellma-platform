@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { expect, test, type Page } from '@playwright/test';
+import { tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { expectNoAxeViolations } from '../support/axe';
 import { storyUrl } from '../support/story-map';
@@ -54,7 +55,7 @@ test.describe('the first open on a slow connection', () => {
   /** Fails the calendar's code. */
   async function failCalendar(page: Page): Promise<void> {
     await page.route(/\.js(\?.*)?$/, async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       if (CALENDAR.test(await response.text())) {
         return route.abort('internetdisconnected');
       }
@@ -67,7 +68,7 @@ test.describe('the first open on a slow connection', () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route(/\.js(\?.*)?$/, async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       if (CALENDAR.test(await response.text())) {
         await held;
       }

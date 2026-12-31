@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type Page, type Route } from '@playwright/test';
+import { tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import {
@@ -85,7 +86,8 @@ test.describe('details reload', () => {
     let committed!: (route: Route) => void;
     const reached = new Promise<Route>((resolve) => (committed = resolve));
     await page.context().route(SAVE_ROUTE, async (route) => {
-      await route.fetch();
+      // Sent twice, the save would still count once: the second meets the version the first saved, and is refused.
+      await tmFetchRoute(route);
       committed(route);
     });
     await page.locator(DETAILS.save).click();

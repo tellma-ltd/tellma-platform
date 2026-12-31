@@ -5,7 +5,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
@@ -120,9 +120,7 @@ test.describe('an invoice line that holds no value to save', () => {
       let failed = 0;
       let down = true;
       await page.route(/\/chunk-[^/]+\.js(?:\?.*)?$/, async (route) => {
-        // The fetch may go out on a kept connection just as the host closes it for being idle, and die
-        // with no answer. A second try, on another connection, gets the file.
-        const response = await route.fetch({ maxRetries: 1 });
+        const response = await tmFetchRoute(route);
         const text = await response.text();
         const editing = text.includes(EDITING_CODE);
         if (editing) {

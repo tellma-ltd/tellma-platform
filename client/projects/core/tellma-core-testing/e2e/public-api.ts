@@ -42,6 +42,7 @@ export {
   fakeProblem,
   goOffline,
   holdNetwork,
+  tmFetchRoute,
   type TmHeldRequest,
   type TmNetworkHold,
 } from './tm-network';

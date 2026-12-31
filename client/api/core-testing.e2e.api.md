@@ -4,8 +4,10 @@
 
 ```ts
 
+import { APIResponse } from '@playwright/test';
 import { BrowserContext } from '@playwright/test';
 import { Page } from '@playwright/test';
+import { Route } from '@playwright/test';
 
 // @public
 export function expectNoAxeViolations(page: Page, selector?: string): Promise<void>;
@@ -134,6 +136,9 @@ export interface TmFakeProblem {
     readonly status: number;
     readonly title?: string;
 }
+
+// @public
+export function tmFetchRoute(route: Route): Promise<APIResponse>;
 
 // @public
 export interface TmHeldRequest {

@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { fakeProblem, signInAs, tmIsServerPath, warmUp } from '@tellma/core-testing/e2e';
+import {
+  fakeProblem,
+  signInAs,
+  tmFetchRoute,
+  tmIsServerPath,
+  warmUp,
+} from '@tellma/core-testing/e2e';
 
 import {
   ACME_PERF_MULTIPLIER,
@@ -137,7 +143,7 @@ async function patchJson<T>(
     (url) => url.pathname === path,
     async (route) => {
       try {
-        const response = await route.fetch();
+        const response = await tmFetchRoute(route);
         const body = (await response.json()) as T;
         patch(body);
         await route.fulfill({ response, json: body });
