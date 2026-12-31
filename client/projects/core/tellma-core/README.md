@@ -743,8 +743,10 @@ was lost (`committed-result-lost`) shows the server's words, that an action succ
 Close alone: no context's `retry` runs it again. A save that may have gone through reads as
 unconfirmed, with Close alone too: the server could not tell (`commit-unknown`), the answer never
 came or could not be read, or a 5xx does not prove that nothing committed. It says to check the
-record or, for a create (`create` in the context), the entity's list. Another write's
-`commit-unknown` shows the server's words with Close alone. A step-up asks before it signs in again. On
+record or, for a create (`create` in the context), the entity's list. An action or a delete that may
+have gone through is unconfirmed on the same terms, and says to check before trying again; its
+`commit-unknown` shows the server's words. An action that only reads, such as a download, passes
+`mutation: false` in the context and keeps Try again. A step-up asks before it signs in again. On
 any call, a tenant that is gone sweeps its data and goes to the picker, and a suspended tenant
 replaces the shell's main area with the tenant-state page. A cancelled call and an ended session
 show nothing.

@@ -18,6 +18,7 @@ export interface TmErrorContext {
     readonly create?: boolean;
     readonly entity?: string;
     readonly kind: 'action' | 'read' | 'save';
+    readonly mutation?: boolean;
     readonly rereads?: boolean;
     readonly tenantId?: number;
 }

@@ -1321,6 +1321,8 @@ declare function injectTmActionDialog<A = TmJsonObject>(): TmActionDialogContext
     before it signs in again, and an ended session shows its own expiry dialog. The dialog stays as
     it was. The action is never replayed after authentication; the user runs it again. Only when
     the presenter's code fails to load does the alert show the error.
+  - *An unknown outcome.* A failure that leaves open whether the action ran says so in the alert, in
+    the presenter's words (spec 0024 §11), unless the action's metadata declares `mutation: false`.
   - *A lost result.* After `committed-result-lost`, the action has run, so the dialog closes and
     never offers to run it again. The page shows the error.
   - *Outcomes.* `keepOpen` keeps the dialog to show the outcome; `ids` retries a subset (spec 0032's

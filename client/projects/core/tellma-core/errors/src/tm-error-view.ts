@@ -45,6 +45,12 @@ export interface TmErrorContext {
   readonly entity?: string;
   /** For a save, whether it created the record: an unknown outcome then points to the entity's list. */
   readonly create?: boolean;
+  /**
+   * For an action, whether it may write; `true` when omitted. A failure that
+   * leaves a write's outcome unknown says so and offers no Try again, which
+   * an action that only reads, such as a download, rules out with `false`.
+   */
+  readonly mutation?: boolean;
   /** Whether the host reads again by itself once the app is back online, so that an offline view may say so. */
   readonly rereads?: boolean;
   /** The tenant the call went to; the routed tenant when omitted. */

@@ -618,7 +618,7 @@ describe("the import page's delete", () => {
     await (await loader.getHarness(TmConfirmHarness)).choose('Delete');
     await tmSettleUntil(() => present.mock.calls.length === 1, 'the refusal is presented');
 
-    expect(present).toHaveBeenCalledWith(refused, { kind: 'action', entity: 'core.Import' });
+    expect(present).toHaveBeenCalledWith(refused, { kind: 'action', entity: 'core.Import', mutation: true });
     expect(rig.router.url).toBe('/17/imports/9');
   });
 });

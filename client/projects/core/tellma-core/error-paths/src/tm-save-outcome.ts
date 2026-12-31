@@ -8,7 +8,9 @@ import type { TmApiError } from '@tellma/core';
 // Whether a failed save may have gone through (spec 0031 §8.6). A save sent
 // twice can write a record twice, so Try again is offered only for a failure
 // that proves nothing committed. The details page's save reads the verdict
-// for its draft, and the error presenter for its words, so both agree.
+// for its draft, and the error presenter for its words, so both agree. The
+// server answers an action's or a delete's write with the same codes, so the
+// presenter and the action dialog ask the same of those (spec 0024 §11).
 
 /**
  * The codes of a 5xx answer that prove the save committed nothing: the
@@ -22,10 +24,11 @@ const NOTHING_COMMITTED = /^(dependency-unavailable|stale-context|tenant-schema-
  * Whether a save's failure leaves open that the save went through: its
  * answer was lost or unreadable, or the server could not tell or did not
  * say. A refusal (a 4xx the server worded) and the server's codes for work
- * it never wrote prove that nothing committed. Internal.
+ * it never wrote prove that nothing committed. An action's or a delete's
+ * write is judged the same way. Internal.
  *
- * @param error - The save's failure.
- * @returns Whether the save may have committed.
+ * @param error - The failure of the save, or of another write.
+ * @returns Whether the write may have committed.
  */
 export function ɵtmSaveMayHaveCommitted(error: TmApiError): boolean {
   if (error.kind === 'offline') {

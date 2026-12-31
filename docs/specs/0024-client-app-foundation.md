@@ -2292,6 +2292,7 @@ interface TmErrorView {
 interface TmErrorContext {
   readonly kind: 'read' | 'save' | 'action'; readonly entity?: string;
   readonly create?: boolean;                               // a save that creates: an unknown outcome points to the entity's list
+  readonly mutation?: boolean;                             // whether an action may write; default true, false for one that only reads
   readonly rereads?: boolean;                              // the page reads again by itself once the server is in reach
   readonly tenantId?: number;                              // default: the routed tenant
 }
@@ -2320,6 +2321,7 @@ declare class TmErrorPresenter {
 | `client-outdated` (`client-outdated`) | "{displayName} was updated" | "Reload to continue. Your unsaved changes come back after the reload." | reload |
 | `client-outdated` (`server-outdated`) | "{displayName} is being updated" | "Try again in a minute." | retry |
 | `server` (`committed-result-lost`) | "An action succeeded, but its result was lost", the problem's own title | "Its changes were saved. Refresh the page or check the records to see what changed before you run anything again.", its detail | close |
+| `unavailable` or `server` on any other write, unless the server proves that nothing committed (0031 §8.6) | "We couldn't confirm this" | "Check whether it went through before you try again." | close |
 | `server` | "Something went wrong" | "{displayName} couldn't finish this. Try again. If it keeps happening, send this reference to support." | retry |
 
 - **`forbidden` names the permission** from the 403's `arguments` (spec 0016 §7.1).
@@ -2342,8 +2344,13 @@ declare class TmErrorPresenter {
   page shows it as a sticky toast, and the picker's modal in place, beside Close.
 - **`outcome-unknown` and `commit-unknown` never offer a retry**, since the first try may have gone
   through. Nor does `committed-result-lost`: the action did go through, and only its result is
-  missing. On a save, `unavailable` and `server` offer one only when the server proves that nothing
-  committed (0031 §8.6).
+  missing. On a save, an action or a delete, `unavailable` and `server` offer one only when the
+  server proves that nothing committed (0031 §8.6): a gateway's 502 or 504, or an internal error, may
+  follow a commit.
+- **An action that only reads** says so with `mutation: false`: an export's download, an import's
+  inspection, an entity action whose metadata declares `mutation: false`. Nothing of it can have gone
+  through, so its `unavailable` and `server` failures keep the ordinary rows. Any other action counts
+  as a write.
 - **`read-only` names the tenant** as the shell shows it (spec 0027 §7.4). Pages disable such
   writes ahead with the same words (spec 0029 §7), so the dialog meets only a state that changed
   under an open page.
@@ -2521,7 +2528,7 @@ The client job runs on Ubuntu and Windows. The nightly launch measurements run i
 | `TmLocalization`, `TmUpdates` | unit, PR | §7.1's table; §7.7's resolution and locale strings, and the browser check's fallback, which leaves `Accept-Language` unchanged; switch atomicity; the locale write's coalescing (two changes within 600 ms send one write, a reset member goes in `reset`), adoption and retry; a language definition with a loader per feature, whose switch shows no raw key and no English, and which a lost feature table does not stop; a picked language that does not load: the reload into it, the message, Try again, offline, and a pick replaced or left behind meanwhile; one nobody picked: silence and one reload at a navigation; code that waits for the tables of the features it names, and for no others; `strings()` over a feature's table in either order; `check()` per result and `update()` with a fake `SwUpdate`; §5.6's precedence cases, the unordered case with its 3 s cap, and the rollback tie-break under the same cap |
 | The features' strings | unit, PR | over the sources: each `import()` that leads into a platform feature names the features whose strings the code behind it registers, and each Arabic table holds its own feature's scopes alone |
 | `TmDeviceZone`, the zone dialog | unit; harness, PR | each step of §7.8's check with a fake clock, locks and store, a `Frozen` and a `ReadOnly` tenant among them: two tabs and one dialog, Keep with the box ticked, each failure; the dialog in `en` and `ar`, both themes, 390 and 1440 px, focus, Escape and axe |
-| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
+| `TmErrorPresenter` | unit, PR | each `forbidden` reason with its labels and raw pair; `tenant-read-only` and `tenant-frozen` with the tenant's name; both `offline` messages; `outcome-unknown` on a save, a create and another write; `commit-unknown` on a save and another write, and `committed-result-lost`, each with Close alone; a gateway's page and an internal error on an action, with Close alone, and on one that only reads, with Try again; no reference on a `validation` refusal; Reload's busy state, the download failure and "Reload anyway", as the dialog's `primary` and `secondary` (0023 §5.6); `tenant-not-found` on an automatic entry and on a chosen one |
 | Offered pairs | unit, `@cross-engine`, PR | every offered (language, region) pair resolves exactly in each engine, apart from the known gap list (`om`, `ti` and `so` on Chromium) |
 | C# emit and hosting | unit; integration, PR | deterministic bytes and names with no database; `Tellma-Build` equals `distribution.version`; headers per response class; metadata chunks anonymous and `public`; the fallback matrix (navigate or fetch, reserved words, `/17/api/x` → `route-not-found`) |
 | Playwright, Acme host | e2e, PR | the flows listed below |

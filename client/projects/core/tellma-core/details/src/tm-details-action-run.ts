@@ -211,7 +211,7 @@ export async function ɵtmDetailsEntityAction<T>(
       }
     }
   } catch (error) {
-    return failed(host, record, id, error, false);
+    return failed(host, record, id, error, false, action.mutation);
   }
 
   // --- The outcome: nothing on a dismissed dialog or a declined warning ---
@@ -278,7 +278,7 @@ async function write<T, R = unknown>(
   try {
     answer = await injector.get(TmBusyOverlay).run(send, { ...(label !== undefined && { label }), immediate: true });
   } catch (error) {
-    return { written: false, result: failed(host, record, id, error, deleting) };
+    return { written: false, result: failed(host, record, id, error, deleting, true) };
   } finally {
     host.busy(false);
   }
@@ -300,10 +300,18 @@ async function write<T, R = unknown>(
  * @param id - The page action's id.
  * @param error - The failure.
  * @param deleting - Whether a 404 means the record is gone.
+ * @param mutation - Whether the action may write.
  * @returns The dispatcher's result.
  * @throws The failure, when it is not an API error.
  */
-function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>, id: string, error: unknown, deleting: boolean): TmActionResult {
+function failed<T>(
+  host: TmDetailsActionHost<T>,
+  record: TmDetailsRecordState<T>,
+  id: string,
+  error: unknown,
+  deleting: boolean,
+  mutation: boolean,
+): TmActionResult {
   if (!(error instanceof TmApiError)) {
     throw error;
   }
@@ -322,7 +330,7 @@ function failed<T>(host: TmDetailsActionHost<T>, record: TmDetailsRecordState<T>
     return { outcome: 'failed', error };
   }
   host.wrote(error);
-  void tmPresentError(injector, error, { kind: 'action', entity: record.descriptor.name });
+  void tmPresentError(injector, error, { kind: 'action', entity: record.descriptor.name, mutation });
   track(injector, id, 'error');
   return { outcome: 'failed', error };
 }
