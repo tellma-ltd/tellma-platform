@@ -252,7 +252,8 @@ namespace Tellma.Core.Mcp.Tests.Tools
             Assert.EndsWith(" (Acme ERP)", ServerTitle(active), StringComparison.Ordinal);
 
             // --- Deactivated while the host still holds the connection: the answer of a missing tenant, which names none ---
-            int runs = FaultyTools.Runs.Reads;
+            int runs = fixture.BadRequestRuns.Reads;
+            Assert.True(tool != "faulty_bad_request" || runs > 0, "The active member's call was not counted.");
             _ = fixture.Host.Users.Deactivated.TryAdd((tenantId, subject), true);
             CallToolResult gone = await client.CallToolAsync(tool, Arguments(arguments), cancellationToken: Token);
             Assert.True(gone.IsError, Text(gone));
@@ -260,7 +261,7 @@ namespace Tellma.Core.Mcp.Tests.Tools
             Assert.Equal("Acme ERP", ServerTitle(gone));
 
             // --- A distribution's tool did not run for them ---
-            Assert.Equal(runs, FaultyTools.Runs.Reads);
+            Assert.Equal(runs, fixture.BadRequestRuns.Reads);
         }
 
         [Fact]
