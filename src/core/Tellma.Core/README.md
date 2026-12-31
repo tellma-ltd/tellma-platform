@@ -1666,11 +1666,8 @@ composes one guarded round trip:
    is read by one grouped read per collection level and leading navigation, keyed back to the
    visible ids, so each target is read once however many rows point at it, and merged into the
    related entities, each entity once (`DetailsProjections`, cached per stack and schema). The users
-   who created and last modified a row are named by the rule a save conflict names them by
-   (`TargetReads.ModifiersToName`): to a caller who may read that user, by their own filter on users
-   in the same batch, and to that user. Anyone else gets their ids, which the result's `UnnamedUsers`
-   lists so that no reader asks for them again. An entity whose creator is part of what it says, such as a support request,
-   lists `CreatedBy` in its `[DetailsExpand]`, and then every reader is named them.
+   who created and last modified a row are references like any other: whoever may read the row reads
+   their display fields, whatever they may read of users, and no other field of theirs.
 3. **The extras**: the service's `ContributeDetails` when it declares a requested extra, then each
    `IDetailsContributor<T>` given the requested extras it declares. A class that leaves a requested
    extra absent on purpose (its caller may not read what the extra shows) omits it with
@@ -1864,19 +1861,18 @@ failure and exhausted retries translate as the query's do.
    `NotFoundException` naming the ids, one outside the save filter `ForbiddenException`
    (`OutsideFilter`); under `ConcurrencyMode.Check`, an update without a stamp is
    `Concurrency.StampRequired` and one the stored row moved past fails the save at once
-   (`ConcurrencyException`, the modifier's name read in a round trip of its own, and left out,
-   unless the modifier is the caller, for a caller whose `Read` of `core.User` does not admit the
-   modifier or who is below the step-up it asks for, and when that read fails); the before images
-   are matched to the payload (an omitted collection is untouched, a present one matches its
-   children by id and deletes the rest) and primed into the loader; server-owned values are
-   restored, a write-once value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
+   (`ConcurrencyException`, naming the modifier to every caller; the name is read in a round trip of
+   its own, `ModifierNames`, and left out only when that read fails); the before images are matched
+   to the payload (an omitted collection is untouched, a present one matches its children by id and
+   deletes the rest) and primed into the loader; server-owned values are restored, a write-once
+   value is kept or refused as `WriteOnce`, and a prefix holding `" - "` is
    `DisplayName.PrefixSeparator`; an update child its parent does not hold is `Entity.NotFound`; a
    new or changed reference to a target read under a sensitive securable asks for the step-up a
    direct read asks for, and one the caller cannot see is `Fk.NotFound`; a unique value repeated in
    the payload (per parent for a child) or held by another stored row is `Unique`, unless the
    persist frees it first: a child the synchronisation deletes, or a row the payload updates to
-   another value when the row taking it is an update or a child (a new root's insert runs before
-   the roots' update); a tree's cycles and depth are judged.
+   another value when the row taking it is an update or a child (a new root's insert runs before the
+   roots' update); a tree's cycles and depth are judged.
 6. **The validators' rounds**, then the value sets (a new or changed value outside its set is
    `Validation.ValueNotInSet` unless an error is already recorded at its path), then
    `ValidationOutcome.Raise`. A save that does not persist returns its ids to the buffer.
@@ -1928,19 +1924,17 @@ failure and exhausted retries translate as the query's do.
    `crud.tag`): the runner notes the cause in the scope's `RecomposeLog`, and the operation's frame
    counts it.
 10. **The translation** of the persist's failures (`PersistFailures`): the emitter's conflict rows
-    name each modifier in the content language, falling back to the primary name; a caller whose
-    `Read` of `core.User` is denied, or who is below the step-up it asks for, is told no name but
-    their own, a filtered one also those their filter admits, by one more read (`ModifierNames`;
-    a conflict in an open frame's own batch does without), and the platform's own work every one
-    (`ConcurrencyException`), unless every row is missing (`NotFoundException`); the post-check is
-    `ForbiddenException` (`OutsideFilter`); `50404` is `NotFoundException` with the ids the batch
-    found missing; `50422` and a distribution's `50600` to `50699` are `ValidationException` at the
-    root with the assertion's code (`Blob.NotAttachable` with `reason` `persist`); a cycle or a depth
-    the tree fence finds is `Tree.Cycle` or `Tree.TooDeep` at the root; a unique index of the stack's
-    tables is `Unique` (`Blob.NotAttachable` for a blob reference's, `Assignments.Concurrent` for the
-    open assignment's) at the one payload row carrying the value, else at the root naming the
-    property; a foreign key violation names its side (`ForeignKeyViolationException.Conflict`, read
-    from the server's message: a write conflicts with the `FOREIGN KEY` constraint, a delete with the
+    name each modifier in the content language, falling back to the primary name, to every caller,
+    whatever they may read of users (`ConcurrencyException`), unless every row is missing
+    (`NotFoundException`); the post-check is `ForbiddenException` (`OutsideFilter`); `50404` is
+    `NotFoundException` with the ids the batch found missing; `50422` and a distribution's `50600`
+    to `50699` are `ValidationException` at the root with the assertion's code (`Blob.NotAttachable`
+    with `reason` `persist`); a cycle or a depth the tree fence finds is `Tree.Cycle` or
+    `Tree.TooDeep` at the root; a unique index of the stack's tables is `Unique`
+    (`Blob.NotAttachable` for a blob reference's, `Assignments.Concurrent` for the open
+    assignment's) at the one payload row carrying the value, else at the root naming the property; a
+    foreign key violation names its side (`ForeignKeyViolationException.Conflict`, read from the
+    server's message: a write conflicts with the `FOREIGN KEY` constraint, a delete with the
     `REFERENCE` one, else the table the conflict occurred in decides what it can): a write of the
     stack's tables is `Fk.NotFound` the same way, and a delete, which only the save's child
     synchronisation makes, is `Fk.InUse` naming the referencing entity and property, at the payload
@@ -1950,13 +1944,13 @@ failure and exhausted retries translate as the query's do.
     kind (`tellma.crud.concurrency.conflicts`: `stamp`, `missing`, `cycle`). A commit whose response
     was lost and that the executor's probe proved is read back as a plain read over the final ids,
     whatever the caller's read filter admits: the roots' stamp, and the rows in details shape when
-    asked for. A failure of that read never answers the committed save with an error a caller
-    might retry: it is logged (`ProvenCommitReadFailed`) and the save answers its ids alone. The
+    asked for. A failure of that read never answers the committed save with an error a caller might
+    retry: it is logged (`ProvenCommitReadFailed`) and the save answers its ids alone. The
     post-commit phase runs either way; the lost batch's commit callbacks do not run, and a
     participant's recorded result there stays unanswered. Any other ambiguous end, an update-only
     save's, which no inserted row can prove, is `DependencyUnavailableException.CommitUnknown`
-    (`database`, under the code `commit-unknown`, naming no wait): nothing retries it, and the caller
-    reloads to learn whether it committed.
+    (`database`, under the code `commit-unknown`, naming no wait): nothing retries it, and the
+    caller reloads to learn whether it committed.
 11. **The post-commit phase**, after the commit and outside any transaction, before the response
     is assembled (whose extras run contributor code that may fail): the saved rows are recorded
     (`tellma.crud.save.entities`, at every depth) and a committed override counted when an updated
@@ -2009,8 +2003,7 @@ no row and every id is not found.
   an action, each naming at least one id, and every delete by query, ask for that read's step-up
   beside their own grant's check, before any round trip: their refusals tell which rows exist and
   what they hold. Nothing asks again once the write is sent.
-- **A conflict** names its modifier as a save's does, and leaves the name out for the same callers;
-  neither pipeline refuses for that.
+- **A conflict** names its modifier as a save's does, to every caller.
 - **Activate and deactivate** that nothing validates are one SQL-only round trip: one stamped
   update of `IsActive` under the read filter and the Activate grant, which leaves rows already in the
   state unstamped. Otherwise they take the general path, and answer alike.
@@ -2907,7 +2900,7 @@ Every member reaches their own row without a role grant, through the users' memb
 | Action | Round trips | What it does |
 |---|---|---|
 | `me` | 1 | the caller's profile (from the connected user), preference bag, access summary (every registered securable decided over the set the round trip validated, with its `HasFilter` and `HasDirectGrant`, problems and next boundary) and the four client tags, the summary under the composite permissions tag |
-| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), another modifier's name left out for a caller whose `Read` of `core.User` is not unrestricted or who is below the step-up it asks for, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
+| `me/save` | 3 | loads the caller's row with every mapped column and the last modifier's names, refuses a moved stamp as a conflict before anything is enlisted (unless `Override`), naming the modifier whatever the caller may read of users, copies the request's eight members onto the stored row with the memberships left out, and enlists it through the action's open frame, its paths without the row index, so the users' rules run and no `Save` grant is asked |
 | `me/locale` | 1 | validates in memory (`Users.LocaleEmpty` at `language`, `Users.LocaleResetConflict` at `reset`, then the save's locale rules, each value stored as its set spells it), then one persist batch: the access guards' lock, the update of the caller's row (each member set, `NULL` for each reset; an unchanged value writes no row), the invariants and the stored values; a read-only tenant admits it |
 | `me/preferences/set`, `me/preferences/delete` | 1 | checks the keys and values in memory (paths `items[i].key`, `keys[i]`), then the bag's statement with the key cap asserted inside it (`Users.TooManyPreferenceKeys` at the request), then the bag; the answer carries the caller's moved preferences tag; a read-only tenant admits them |
 | `me/test-notification` | 0 | refuses the `inbox` (`Users.ChannelNotTestable`) and an unregistered channel (`Notifications.UnknownChannel`), both at `channel`; answers `NotConfigured` for a channel with no sender, else the sender's `SendTestAsync` from the connected user (a due connect prologue runs alone first); each answer and each unavailable transport is counted on `tellma.users.test_notifications` (tags `channel`, `outcome`: `Sent`, `NoContactAddress`, `NotConfigured`, `Rejected` and `Unavailable`) |

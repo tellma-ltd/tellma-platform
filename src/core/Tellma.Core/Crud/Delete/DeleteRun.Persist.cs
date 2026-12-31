@@ -207,12 +207,12 @@ namespace Tellma.Core.Crud.Delete
                         throw;
                     }
 
-                    throw await WithModifierNamesAsync(grouped).ConfigureAwait(false);
+                    throw grouped;
                 }
 
                 if (PersistFailures.Translate(failure, FailureContext(), Services.Metrics) is Exception translated)
                 {
-                    throw await WithModifierNamesAsync(translated).ConfigureAwait(false);
+                    throw translated;
                 }
 
                 throw;
@@ -224,14 +224,6 @@ namespace Tellma.Core.Crud.Delete
             List<TKey> deleted = Deleted(handle.Receipt.Value);
             await AfterCommitAsync(outcome, deleted).ConfigureAwait(false);
             return new AffectedResult(deleted.Count);
-        }
-
-        /// <summary>Adds to a conflict the persist found the names of the modifiers the caller's filter on users admits.</summary>
-        /// <param name="failure">What the persist's failure was translated to.</param>
-        /// <returns>The exception to raise.</returns>
-        private Task<Exception> WithModifierNamesAsync(Exception failure)
-        {
-            return ModifierNames.CompleteAsync(failure, Services.Runner, Services.Accessor, Services.Reads, _map, _cancellationToken);
         }
 
         // Spec 0015 §10: the fixed prefix and suffix are the executor's; between them the delete
@@ -433,7 +425,6 @@ namespace Tellma.Core.Crud.Delete
                 Model = Services.Metadata.All,
                 Drops = [.. Aggregate(_root).Select(entity => new DroppedRows(entity, at))],
                 DeleteCounts = _counts,
-                Modifiers = Services.Reads.ModifiersToName(),
             };
         }
 

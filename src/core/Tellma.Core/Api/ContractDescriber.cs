@@ -429,9 +429,8 @@ namespace Tellma.Core.Api
         }
 
         /// <summary>
-        ///     Writes an entities result: its ids in the entity's key type, its entities, its extras,
-        ///     the related projection of each entity the entity's stack expands to, and the ids of the
-        ///     users it leaves unnamed.
+        ///     Writes an entities result: its ids in the entity's key type, its entities, its extras and
+        ///     the related projection of each entity the entity's stack expands to.
         /// </summary>
         /// <param name="writer">The writer.</param>
         /// <param name="entity">The result's entity type.</param>
@@ -466,12 +465,6 @@ namespace Tellma.Core.Api
             writer.WriteStartObject("related");
             writer.WritePropertyName("nullable");
             WriteRelated(writer, entity, path);
-            writer.WriteEndObject();
-
-            writer.WriteStartObject("unnamedUsers");
-            writer.WriteStartObject("nullable");
-            writer.WriteString("array", Scalars[typeof(int)]);
-            writer.WriteEndObject();
             writer.WriteEndObject();
 
             writer.WriteEndObject();

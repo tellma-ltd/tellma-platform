@@ -71,7 +71,7 @@ namespace Tellma.Core.Settings
                 RequestContext context = accessor.Current;
                 int tenantId = context.RequireTenant().Id;
                 IDataProtector? protector = protection is null ? null : SettingSecrets.For(protection, tenantId);
-                SettingsMerge merge = merger.Merge(patch, fields, typed, entries, protector, context.ContentLanguageIndex, reads.ModifiersToName());
+                SettingsMerge merge = merger.Merge(patch, fields, typed, entries, protector, context.ContentLanguageIndex);
 
                 // --- Step 4: the persist and its closing reads; step 6's mirror after its commit ---
                 PersistVerdict.Ensure(context, mutation: true, allowWhenReadOnly: false, frames.Open);
@@ -380,14 +380,13 @@ namespace Tellma.Core.Settings
             // The runner may have refreshed the context: the modifier is named in the request's language.
             accessor.Current.ApplyCultures();
             int language = accessor.Current.ContentLanguageIndex;
-            NamedModifiers modifiers = reads.ModifiersToName();
             return failure switch
             {
                 ConcurrencyConflictException conflict => new ConcurrencyException(
                     PersistFailures.ConflictCode,
                     [.. conflict.Conflicts.Select(row => row.IsMissing || row.ModifiedAt is not DateTimeOffset stamp
                         ? new ConcurrencyConflict(row.Id, null, null, null, IsMissing: true)
-                        : SettingsPatchMerger.Conflict(row.Id, stamp, row.ModifiedById ?? 0, row.Name1 is null || !modifiers.Include(row.ModifiedById) ? null : new StoredModifier(row.Name1, row.Name2, row.Name3), language))]),
+                        : SettingsPatchMerger.Conflict(row.Id, stamp, row.ModifiedById ?? 0, row.Name1 is null ? null : new StoredModifier(row.Name1, row.Name2, row.Name3), language))]),
                 UniqueConstraintViolationException unique when string.Equals(unique.IndexName, EntryKeyIndex, StringComparison.OrdinalIgnoreCase) =>
                     new ConcurrencyException(PersistFailures.ConflictCode, [new ConcurrencyConflict(0, null, null, null, IsMissing: false)]),
                 BatchAssertionFailedException assertion when assertion.Number == TellmaSqlErrors.NotFound =>

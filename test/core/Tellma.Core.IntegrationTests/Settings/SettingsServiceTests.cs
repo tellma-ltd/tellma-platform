@@ -139,10 +139,9 @@ namespace Tellma.Core.IntegrationTests.Settings
         }
 
         [Theory]
-        [InlineData(true, false, null)]
-        [InlineData(true, true, "Sara")]
-        [InlineData(false, true, null)]
-        public async Task A_settings_conflict_names_its_modifier_only_to_a_caller_who_may_read_every_user_at_the_assurance_that_read_asks_for(bool readsUsers, bool assured, string? named)
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_settings_conflict_names_its_modifier_whatever_the_caller_may_read_of_users_even_below_the_assurance_that_read_asks_for(bool readsUsers)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: static services => services.AddSingleton<ISecurableContributor>(new SensitiveUsers()));
             string admin = readsUsers ? await AdminAsync() : (await AdminWithIdAsync()).Subject;
@@ -162,12 +161,11 @@ namespace Tellma.Core.IntegrationTests.Settings
             ConcurrencyException early = await Assert.ThrowsAsync<ConcurrencyException>(SaveAsync);
 
             // --- An entry's category asks for no step-up, so both conflicts reach a caller below the bar ---
-            Assert.All([late, early], refused => Assert.Equal((saraId, named), (Assert.Single(refused.Conflicts).ModifiedById, refused.Conflicts[0].ModifiedByName)));
+            Assert.All([late, early], refused => Assert.Equal((saraId, "Sara"), (Assert.Single(refused.Conflicts).ModifiedById, refused.Conflicts[0].ModifiedByName)));
 
             async Task SaveAsync()
             {
-                AuthenticationAssurance? assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) : null;
-                await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(admin, services: sensitive, assurance: assurance);
+                await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(admin, services: sensitive);
                 _ = await InvokeAsync(scope, "save", patch);
             }
         }

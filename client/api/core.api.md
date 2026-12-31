@@ -772,7 +772,7 @@ export class TmDisplayNames {
     of(entity: string, row: TmJson): Signal<string>;
     parts(entity: string, row: TmJson): Signal<TmDisplayNameParts>;
     remember(entity: string, rows: TmQueryRowSet | readonly TmJson[]): void;
-    rememberRelated(related: Readonly<Record<string, readonly TmJson[]>>, unnamedUsers?: readonly number[]): void;
+    rememberRelated(related: Readonly<Record<string, readonly TmJson[]>>): void;
     resolve(entity: string, ids: readonly TmId[]): void;
     select(entity: string, navigation?: string): readonly string[];
     static ɵfac: i0.ɵɵFactoryDeclaration<TmDisplayNames, never>;

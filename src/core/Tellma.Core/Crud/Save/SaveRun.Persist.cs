@@ -102,12 +102,12 @@ namespace Tellma.Core.Crud.Save
                         throw;
                     }
 
-                    throw await WithModifierNamesAsync(grouped).ConfigureAwait(false);
+                    throw grouped;
                 }
 
                 if (TranslateFailure(failure) is Exception translated)
                 {
-                    throw await WithModifierNamesAsync(translated).ConfigureAwait(false);
+                    throw translated;
                 }
 
                 throw;
@@ -119,14 +119,6 @@ namespace Tellma.Core.Crud.Save
             SaveHandle handle = _handle ?? throw new InvalidOperationException("A committed persist composed the emitter's statement.");
             await AfterCommitAsync(outcome, handle.Receipt.Value.Stamp).ConfigureAwait(false);
             return _readBack?.Complete() ?? IdsOnly();
-        }
-
-        /// <summary>Adds to a conflict the persist found the names of the modifiers the caller's filter on users admits.</summary>
-        /// <param name="failure">What the persist's failure was translated to.</param>
-        /// <returns>The exception to raise.</returns>
-        private Task<Exception> WithModifierNamesAsync(Exception failure)
-        {
-            return ModifierNames.CompleteAsync(failure, _operation.Runner, _operation.Accessor, _operation.Reads, _map, _cancellationToken);
         }
 
         // Spec 0015 §6.7: the fixed prefix and suffix are the executor's; between them the pipeline
@@ -476,7 +468,6 @@ namespace Tellma.Core.Crud.Save
             {
                 Model = _operation.Services.GetRequiredService<IEntityMetadataProvider>().All,
                 Drops = [.. _drops],
-                Modifiers = _operation.Reads.ModifiersToName(),
             };
         }
 

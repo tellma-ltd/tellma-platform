@@ -10,7 +10,7 @@ import { tmGregorianCalendar } from '@tellma/core-ui/l10n';
 
 import { TmApiError } from '../api/tm-api-error';
 import type { TmDecimal, TmJsonObject } from '../json/tm-json';
-import { TM_T17, tmSettleUntil, tmUnhandled } from '../routes/tm-app.testing.util';
+import { TM_T17, tmSettle, tmSettleUntil, tmUnhandled } from '../routes/tm-app.testing.util';
 import type { TmAccessSummary } from '../state/launch/tm-launch-docs';
 import { TmCacheRefresher } from '../state/sync/tm-cache-refresher';
 import golden from './display-name-golden.json';
@@ -255,22 +255,14 @@ describe('display names', () => {
         expect(names.label('acme.Currency', 4)()).toBe('EUR');
       });
 
-      it('names by id the users a read leaves unnamed, asks for none of them, and keeps a name it holds', async () => {
-        const { names, api } = await start({ access: { securables: [{ resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: true }] } });
-        api.respond('users/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false }], rows: [] } });
-        names.remember('core.User', [{ id: 3, name1: 'Farah' }]);
+      it('names the users a read brings to a user who may read none, asking for nothing', async () => {
+        const { names, api } = await start();
 
-        names.rememberRelated({ 'core.User': [{ id: 1, name1: 'Admin' }] }, [3, 7]);
-        expect([1, 3, 7].map((id) => names.label('core.User', id)())).toEqual(['Admin', 'Farah', '#7']);
-
-        // Another part of the app that shows a user the read said nothing of still asks, for that user alone.
-        names.resolve('core.User', [7, 9]);
-        await tmSettleUntil(() => names.label('core.User', 9)() !== null, 'the user nothing was said of is asked for');
-        expect(api.calls().filter((call) => call.route === 'users/query').map((call) => (call.body as { filters: unknown }).filters)).toEqual([['Id in (9)']]);
-
-        // A read that names the user later, as after a wider grant, is what shows.
-        names.rememberRelated({ 'core.User': [{ id: 7, name1: 'Bilal' }] });
-        expect(names.label('core.User', 7)()).toBe('Bilal');
+        names.rememberRelated({ 'core.User': [{ id: 1, name1: 'Admin' }, { id: 7, name1: 'Bilal' }] });
+        names.resolve('core.User', [1, 7]);
+        await tmSettle();
+        expect([1, 7].map((id) => names.label('core.User', id)())).toEqual(['Admin', 'Bilal']);
+        expect(api.calls().filter((call) => call.route === 'users/query')).toEqual([]);
       });
 
       it('holds at most 5,000 rows per entity, the least recently used going first', async () => {

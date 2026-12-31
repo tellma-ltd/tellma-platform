@@ -784,13 +784,16 @@ describe('the role page', () => {
     /** When the role was last modified once the filter is confirmed. */
     const CONFIRMED_AT = '2026-11-20T06:00:00.0000000+00:00';
 
+    /** The rows a confirmation's answer relates to the role: the user who confirmed it. */
+    const RELATED = { 'core.User': [{ id: 7, name1: 'Bilal' }] };
+
     /**
      * Answers a confirmation with the role as it then stands.
      *
      * @param problems - The problems left.
      */
     function answer(problems: TmJson = []): void {
-      rig.api.respond('roles/confirm-filters', { entities: [role({ modifiedAt: CONFIRMED_AT })], related: {}, unnamedUsers: [7], extras: { problems } });
+      rig.api.respond('roles/confirm-filters', { entities: [role({ modifiedAt: CONFIRMED_AT })], related: RELATED, extras: { problems } });
     }
 
     /**
@@ -840,10 +843,10 @@ describe('the role page', () => {
       expect(await (await grid.getFilterEditor()).getValue()).toBe(STALE);
       expect(confirmations()).toEqual([]);
 
-      // The answer leaves a user unnamed, whom the display names then never ask for.
+      // The answer names the user who confirmed the filter, whom the display names then never ask for.
       const remembered = vi.spyOn(rig.names, 'rememberRelated');
       await confirm(grid);
-      expect(remembered.mock.calls).toEqual([[{}, [7]]]);
+      expect(remembered.mock.calls).toEqual([[RELATED]]);
       expect(confirmations()).toEqual([
         expect.objectContaining({ ids: [5], arguments: { filters: [{ permissionId: 51, resource: 'acme.Customer', action: 'Read', isPublic: false, filter: STALE, modifiedAt: '2026-11-02T08:00:00.0000000+00:00' }] }, returnEntities: true }),
       ]);

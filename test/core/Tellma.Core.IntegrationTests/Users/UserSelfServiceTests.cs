@@ -20,7 +20,6 @@ using Tellma.Core.Abstractions.Localization;
 using Tellma.Core.Abstractions.Notifications;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Abstractions.Validation;
-using Tellma.Core.Access;
 using Tellma.Core.IntegrationTests.Access;
 using Tellma.Core.Jobs;
 using Tellma.Core.Testing.Blobs;
@@ -205,12 +204,9 @@ namespace Tellma.Core.IntegrationTests.Users
         }
 
         [Theory]
-        [InlineData("every", false, null)]
-        [InlineData("every", true, "Ann")]
-        [InlineData("none", true, null)]
-        [InlineData("Id = me()", true, null)]
-        [InlineData("IsActive = true", true, null)]
-        public async Task A_stale_profile_edit_names_its_modifier_only_to_a_member_who_may_read_every_user_at_the_assurance_that_read_asks_for(string users, bool assured, string? named)
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task A_stale_profile_edit_names_its_modifier_whatever_the_member_may_read_of_users_even_below_the_assurance_that_read_asks_for(bool readsUsers)
         {
             await using ServiceProvider sensitive = fixture.CreateInstance(configure: services =>
             {
@@ -219,21 +215,20 @@ namespace Tellma.Core.IntegrationTests.Users
             });
             (int ann, _) = await fixture.SeedCallerAsync("Ann");
             (int dee, string member) = await fixture.SeedCallerAsync("Dee");
-            if (users != "none")
+            if (readsUsers)
             {
-                await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, users == "every" ? null : users)));
+                await fixture.SeedMembershipAsync(dee, await fixture.SeedRoleAsync((CoreResources.User, AccessActions.Read, null)));
             }
 
             DateTimeOffset read = (await ProfileAsync(dee)).ModifiedAt;
             await fixture.ExecuteAsync(ConnectDatabase.TenantA, Invariant($"UPDATE [core].[Users] SET [ModifiedAt] = DATEADD(SECOND, 5, [ModifiedAt]), [ModifiedById] = {ann} WHERE [Id] = {dee};"));
 
-            // --- The profile is the member's own, and asks for no step-up; the other user's name does ---
-            AuthenticationAssurance? assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) : null;
-            await using AsyncServiceScope scope = await fixture.ScopeAsync(member, services: sensitive, assurance: assurance);
+            // --- The profile is the member's own and asks for no step-up, and nor does the other user's name ---
+            await using AsyncServiceScope scope = await fixture.ScopeAsync(member, services: sensitive);
             ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => InvokeAsync(scope, "me/save", Edit(read, "Dee L.")));
 
             ConcurrencyConflict only = Assert.Single(conflict.Conflicts);
-            Assert.Equal((dee, ann, named), (only.Id, only.ModifiedById, only.ModifiedByName));
+            Assert.Equal((dee, ann, "Ann"), (only.Id, only.ModifiedById, only.ModifiedByName));
         }
 
         [Fact]
