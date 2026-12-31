@@ -71,8 +71,7 @@ test.describe('the warm shell', () => {
     await warmUp(page, '/1');
   });
 
-  // Quarantined: main and chunk-*.js ERR_ABORTED boot stall on the Linux runner, seen in chromium.
-  test('a warm launch draws the app bar and the pinned bar with every server request held @quarantine', async ({
+  test('a warm launch draws the app bar and the pinned bar with every server request held', async ({
     page,
     lang,
   }) => {

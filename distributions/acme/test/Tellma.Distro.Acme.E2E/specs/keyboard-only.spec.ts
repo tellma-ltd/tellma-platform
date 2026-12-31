@@ -120,9 +120,7 @@ test.describe('keyboard only', () => {
       await closeHeld(page);
     });
 
-    // Quarantined: main and chunk-*.js ERR_ABORTED boot stall on the Linux runner, seen in chromium;
-    // the app never boots, so the flow waits a minute for its read and fails with its page closed.
-    test("Alt+ArrowDown opens a header's filter, and the editor's handles move a column @quarantine", async ({
+    test("Alt+ArrowDown opens a header's filter, and the editor's handles move a column", async ({
       page,
       lang,
     }) => {

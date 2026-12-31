@@ -150,10 +150,7 @@ test.describe('the tenant shell', () => {
     });
   }
 
-  test('About opens offline, with the versions from the device @quarantine', async ({
-    page,
-    lang,
-  }) => {
+  test('About opens offline, with the versions from the device', async ({ page, lang }) => {
     await page.goto('/1');
     await expect(sessionButton(page, lang)).toBeVisible();
     const online = await goOffline(page);
