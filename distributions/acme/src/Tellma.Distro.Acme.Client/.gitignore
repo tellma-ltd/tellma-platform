@@ -4,5 +4,8 @@
 /.angular/
 /node_modules/
 /obj/
+# On Linux the JavaScript SDK takes the backslash in `obj\Debug` as part of the folder's name, so its
+# package.g.props lands beside /obj/ rather than in it.
+/obj\\*/
 /bin/
 /out-tsc/
