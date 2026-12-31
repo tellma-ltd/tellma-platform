@@ -1708,7 +1708,7 @@ describe('the details host', () => {
       return rig.api.calls().filter((call) => call.route === 'users/query').map((call) => (call.body as { readonly filters: unknown }).filters);
     }
 
-    it("show by name from the record's own read, to a user who may read no user", async () => {
+    it("show by name from the record's own read, without a link for a session that holds no read of users", async () => {
       await openAudited([BILAL, FARAH]);
       expect(shown()).toEqual([
         ['Bilal', null],
@@ -1717,7 +1717,7 @@ describe('the details host', () => {
       expect(asked()).toEqual([]);
     });
 
-    it('link to their pages for a user who may read users, and are asked for in no read of their own', async () => {
+    it('link to their pages under any read of users, even one of the own row alone, and are asked for in no read of their own', async () => {
       await openAudited([BILAL, FARAH], SOME_USERS);
       expect(shown()).toEqual([
         ['Bilal', '/17/users/7'],
