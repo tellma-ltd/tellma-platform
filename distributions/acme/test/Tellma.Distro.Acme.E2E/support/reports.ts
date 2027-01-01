@@ -188,6 +188,15 @@ export function tableRows(host: Locator): Locator {
   return host.locator('tm-report-table .tm-grid__row');
 }
 
+// --- The share dialog ---
+
+/**
+ * The input of the share dialog's people picker. The dialog's roles have a
+ * picker of the same kind, and either can show first: the first picker in the
+ * dialog is the roles' while the people's is still loading.
+ */
+export const PEOPLE_PICKER = 'tm-share-dialog [data-tm-people] tm-sharing-picker input';
+
 // --- The pivot ---
 
 /**

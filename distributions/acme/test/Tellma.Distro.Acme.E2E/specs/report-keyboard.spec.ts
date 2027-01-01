@@ -10,6 +10,7 @@ import { expect, test } from '../support/acme';
 import { customerId } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
+  PEOPLE_PICKER,
   CREDIT_EXPOSURE_PATH,
   CREDIT_EXPOSURE_RUN,
   REPORT_TEXT,
@@ -554,8 +555,8 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
     await enterAction(page, 'report.share');
     const dialog = page.locator('tm-share-dialog');
-    await expect(dialog.locator('tm-sharing-picker input').first()).toBeVisible();
-    await tabTo(page, 'tm-share-dialog tm-sharing-picker input');
+    await expect(page.locator(PEOPLE_PICKER)).toBeVisible();
+    await tabTo(page, PEOPLE_PICKER);
     await page.keyboard.type('sales');
     await expect(page.getByRole('option').filter({ hasText: /sales/i }).first()).toBeVisible();
     // The first match is active as the list opens.
