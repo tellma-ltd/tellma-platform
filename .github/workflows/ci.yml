@@ -64,7 +64,7 @@ jobs:
         run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
       - name: Upload the build evidence
         if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/build-evidence
@@ -239,7 +239,7 @@ jobs:
           global-json-file: global.json
       - run: dotnet build test/apps/Tellma.Identity.E2E -c Release
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('Directory.Packages.props') }}
@@ -252,7 +252,7 @@ jobs:
       - run: dotnet test test/apps/Tellma.Identity.E2E -c Release --no-build --filter "Category=E2E&Category!=Nightly&Category!=Quarantine" --logger "console;verbosity=normal" -- xUnit.DiagnosticMessages=true
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright-traces
@@ -357,7 +357,7 @@ jobs:
         run: node client/scripts/e2e.mjs --project chromium --project touch --grep-invert "@nightly|@perf|@quarantine|@visual"
       - name: Upload the Playwright report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: client-e2e-report
           path: client/.artifacts/e2e
@@ -517,7 +517,7 @@ jobs:
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/smoke.mjs --global-timeout 720000
       - name: Upload the Acme Playwright report on failure
         if: failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: acme-e2e-report-shard-${{ matrix.shard }}
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
@@ -567,7 +567,7 @@ jobs:
         run: node distributions/acme/test/Tellma.Distro.Acme.E2E/scripts/dev-server.mjs --global-timeout 1200000
       - name: Upload the development server's report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: acme-dev-server-report
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/dev-server
