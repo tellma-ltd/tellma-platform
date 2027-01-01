@@ -1,20 +1,20 @@
 name: CI
 
-# Pull requests and pushes to main run the whole PR tier.
+# Only pull requests run the PR tier. Nothing runs again on main after a merge: main's ruleset takes
+# only a pull request that passed this tier and is up to date with main, so what lands is the same
+# tree the pull request tested. Should main ever accept an out-of-date pull request, run this tier
+# on pushes to main again, or two changes that pass apart could break main together unseen.
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-# One group per branch or pull request and commit, never cancelled: every push gets its own
-# verdict, even when a later push to the same branch or pull request lands while it is still
-# running, and a run on one branch never waits behind or replaces a run on another, even at the
-# same commit. Only a second run of the same commit for the same ref (a reopen, or
-# ready-for-review) waits for the first. The event name keeps a push and a pull request at the
-# same commit from queueing behind each other.
+# One group per pull request and commit, never cancelled: every push gets its own verdict, even when
+# a later push to the same pull request lands while it is still running, and a run of one pull
+# request never waits behind or replaces a run of another, even at the same commit. Only a second
+# run of the same commit for the same pull request (a reopen, or ready-for-review) waits for the
+# first.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.head.sha }}
   cancel-in-progress: false
 
 # The Node.js release every job installs. Node 24.24.0 fails a fresh HTTPS request with "socket

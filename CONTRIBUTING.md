@@ -3,12 +3,12 @@
 ## Test tiers
 
 Tests run in two tiers. The **PR tier** gates every pull request and every push to one
-(`.github/workflows/ci.yml`). It also runs on every push to `main`. The **nightly tier** holds what
-is too slow, too broad or too timing-sensitive for that: full viewport and language matrices,
-Firefox and WebKit, performance budgets, soaks and long waits
-(`.github/workflows/nightly-tier.yml`). It also runs three integration suites on Windows, which the
-PR tier runs on Linux only. Tests reach the nightly tier only through the tags below; everything
-untagged is PR tier.
+(`.github/workflows/ci.yml`). It does not run again on `main` after a merge, since `main` takes only
+pull requests that are up to date with it. The **nightly tier** holds what is too slow, too broad or
+too timing-sensitive for that: full viewport and language matrices, Firefox and WebKit, performance
+budgets, soaks and long waits (`.github/workflows/nightly-tier.yml`). It also runs three integration
+suites on Windows, which the PR tier runs on Linux only. Tests reach the nightly tier only through
+the tags below; everything untagged is PR tier.
 
 Before tagging a slow test nightly, try to make it fast: a wall-clock wait (a watchdog, a poll
 interval, an expiry) is driven by a fake clock or a test `TimeProvider` wherever that is possible.
