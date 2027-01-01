@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import { deleteIds, openReadingClient, queryIds } from '../support/entity';
 
 // The entity picker's round trips through its modal pages (spec 0029 §14,
@@ -22,6 +22,9 @@ import { deleteIds, openReadingClient, queryIds } from '../support/entity';
 const WHOLESALE: Readonly<Record<AcmeLanguage, string>> = { en: 'Wholesale', ar: 'الجملة' };
 
 test.describe('entity picker', () => {
+  // The edit side's and the modal pages' chunks load here, which the worker's install would hold.
+  blockServiceWorker();
+
   test('New… creates a center in its modal page, and the field takes it', async ({
     page,
     cast,

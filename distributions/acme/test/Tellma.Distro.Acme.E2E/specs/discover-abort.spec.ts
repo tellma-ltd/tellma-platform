@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   ENTITY_TEXT,
   expressionEditor,
@@ -24,6 +24,9 @@ import {
 // let through, is the one the status line applies.
 
 test.describe('discover abort', () => {
+  // The Filters popup's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test('three keys, each after its check went out: two checks aborted, the third applied', async ({
     page,
     cast,

@@ -6,7 +6,7 @@
 import type { Locator } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { animationsFinished, openColumnFilter, settleSearch } from '../support/entity';
 
 // The column filter's fixed geometry (spec 0029 §13.3, §18 stable layout),
@@ -31,6 +31,9 @@ async function inline(locator: Locator): Promise<{ x: number; width: number }> {
 }
 
 test.describe('column filter geometry', () => {
+  // The grid's and the filter's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test('keeps its width across operators, and its Apply in place, disabled while the value is incomplete or invalid', async ({
     page,
     cast,

@@ -6,7 +6,7 @@
 import type { Route } from '@playwright/test';
 import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import {
   FIRST_CUSTOMER,
   columnHeaders,
@@ -62,6 +62,10 @@ function isLocaleWrite(route: Route): boolean {
 }
 
 test.describe('entity language switch', () => {
+  // The session menu's chunk loads on its first press, and each page's on its first visit, which the
+  // worker's install would hold. These flows are not about the worker.
+  blockServiceWorker();
+
   /** The shared principal's stored language as the flow found it; `undefined` until it is read. */
   let language: string | null | undefined;
   /** The user writes the flow's page sent, held unanswered. */
