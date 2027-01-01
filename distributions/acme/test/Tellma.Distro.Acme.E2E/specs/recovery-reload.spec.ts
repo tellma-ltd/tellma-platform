@@ -18,6 +18,7 @@ import { openTenant } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { chooseLanguage } from '../support/reports';
 import { restoreLanguage, storedLanguage } from '../support/shell';
+import { storeScriptsAfresh } from '../support/worker-scripts';
 
 // The recovery reload (spec 0024 §4.4): a script the service worker fails
 // to answer while the browser is online, with no newer version to blame,
@@ -41,8 +42,9 @@ import { restoreLanguage, storedLanguage } from '../support/shell';
 // sixth loses every file a switch of the language needs, the code of its own
 // message among them: the document reloads once, in the language picked.
 // The real bug can strike these flows too, and take a script none of them
-// dropped. The four that open a new document to lose a chunk therefore store
-// the worker's scripts afresh first, in a form the bug cannot touch.
+// dropped: one it took first would use up the one reload the flow is about.
+// The four that open a new document to lose a chunk therefore store the
+// worker's scripts afresh first, in a form the bug cannot touch.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -121,38 +123,6 @@ function dropUnloadedChunks(page: Page): Promise<number> {
     }
     return dropped;
   }, CHUNK.source);
-}
-
-/**
- * Stores every script in the worker's asset caches afresh, without the
- * compiled code the browser keeps beside it. The browser's own bug loses only
- * a script that has some, so the next document loses the chunks a flow
- * drops and no other: a script the bug took first would use up the one
- * reload the flow is about.
- *
- * @param page - A page the worker controls.
- * @returns How many scripts were stored.
- */
-function storeScriptsAfresh(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    let stored = 0;
-    for (const name of (await caches.keys()).filter((key) => key.includes(':assets:'))) {
-      const cache = await caches.open(name);
-      for (const request of await cache.keys()) {
-        const answer = new URL(request.url).pathname.endsWith('.js')
-          ? await cache.match(request)
-          : undefined;
-        if (answer) {
-          // A response made from the bytes: the cached one, put back as it is, may keep its compiled code.
-          const { status, statusText, headers } = answer;
-          const body = await answer.arrayBuffer();
-          await cache.put(request, new Response(body, { status, statusText, headers }));
-          stored++;
-        }
-      }
-    }
-    return stored;
-  });
 }
 
 /** A class name only the studio's Definition panel holds, which finds its file. */
