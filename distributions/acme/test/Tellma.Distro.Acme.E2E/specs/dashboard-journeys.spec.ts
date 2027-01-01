@@ -36,7 +36,13 @@ import {
 } from '../support/dashboards';
 import { firstRow, openTenant } from '../support/details';
 import { FIRST_CUSTOMER, holdUserWrites, releaseUserWrites } from '../support/entity';
-import { REPORT_TEXT, SALES_BY_CENTER, freshTitle, reportId } from '../support/reports';
+import {
+  PEOPLE_PICKER,
+  REPORT_TEXT,
+  SALES_BY_CENTER,
+  freshTitle,
+  reportId,
+} from '../support/reports';
 
 // The Acme "Sales overview" journeys (spec 0035 §10.2, §17), over the real
 // server: the dashboard of §10.2, its parameters Customer (optional) and
@@ -446,10 +452,9 @@ test.describe('the Sales overview journeys', () => {
     await dashboardAction(page, 'dashboard.share').click();
     const dialog = page.locator('tm-share-dialog');
     await expect(dialog.locator('[data-tm-people]')).toBeVisible();
-    const picker = dialog.locator('tm-sharing-picker input').first();
     // The field shows once the dialog's reads land, and the dialog reads nothing again while it
     // is open, so the first search is answered: a plain wait for its option.
-    await picker.fill(cast.auditor.split('@')[0]!);
+    await page.locator(PEOPLE_PICKER).fill(cast.auditor.split('@')[0]!);
     await page.getByRole('option').filter({ hasText: cast.auditor }).click();
     await expect(dialog.locator('[data-tm-people] [data-tm-grant]')).toHaveCount(1);
     // The picker's list stays open for more people; a click on the section's heading closes it.

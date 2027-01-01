@@ -10,6 +10,7 @@ import { blockServiceWorker, expect, test } from '../support/acme';
 import { DETAILS_TEXT } from '../support/details';
 import { animationsFinished } from '../support/entity';
 import {
+  PEOPLE_PICKER,
   EMPTY_YEAR,
   REPORT_TEXT,
   SALES_BY_CENTER,
@@ -330,7 +331,7 @@ for (const theme of ['light', 'dark'] as const) {
         const dialog = page.locator('tm-share-dialog');
         await expect(dialog.locator('[data-tm-people]')).toBeVisible();
         await scan(page, 'the share dialog');
-        await dialog.locator('tm-sharing-picker input').first().fill('sales');
+        await page.locator(PEOPLE_PICKER).fill('sales');
         await expect(page.getByRole('option').first()).toBeVisible();
         await scan(page, "the share dialog's people list");
         // One Escape closes the list, the next the dialog.

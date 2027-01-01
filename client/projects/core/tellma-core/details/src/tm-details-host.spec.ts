@@ -1672,18 +1672,25 @@ describe('the details host', () => {
     /** A read of users under a filter, as every member holds. */
     const SOME_USERS = { resource: 'core.User', action: 'Read', hasFilter: true, hasDirectGrant: true } as const;
 
+    /** The user who created the record. */
+    const BILAL = { id: 7, name1: 'Bilal', name2: null };
+
+    /** The user who last modified the record. */
+    const FARAH = { id: 17, name1: 'Farah', name2: null };
+
     /**
      * Opens customer 5, created by user 7 and last modified by user 17.
      *
-     * @param answer - What the read says of the two.
+     * @param users - The rows of users the record's read brings.
+     * @param more - The grants beyond those on customers; none by default.
      */
-    async function openAudited(answer: TmJsonObject): Promise<void> {
+    async function openAudited(users: readonly TmJsonObject[], ...more: readonly (typeof SOME_USERS)[]): Promise<void> {
       tmLoadTestPage.mockImplementation(() => Promise.resolve(TmTestAuditPageLayout));
-      await start(['Read', 'Save'], {}, [], [SOME_USERS]);
+      await start(['Read', 'Save'], {}, [], more);
       rig.api.respond('users/query', { rows: { columns: [{ name: 'Id', type: 'Numeric', nullable: false, path: ['Id'], groupingKey: false }], rows: [] } });
       const read = customer(5);
       const [entity] = read['entities'] as TmJsonObject[];
-      rig.api.respond('customers/get', () => ({ ...read, entities: [{ ...entity, createdById: 7, modifiedById: 17 }], ...answer }));
+      rig.api.respond('customers/get', () => ({ ...read, entities: [{ ...entity, createdById: 7, modifiedById: 17 }], related: { 'core.User': users } }));
       await open('/17/customers/5');
       await tmSettleUntil(() => shown().length === 2 && shown().every(([name]) => name !== ''), 'both users show');
     }
@@ -1701,21 +1708,26 @@ describe('the details host', () => {
       return rig.api.calls().filter((call) => call.route === 'users/query').map((call) => (call.body as { readonly filters: unknown }).filters);
     }
 
-    it('are asked for in no read of their own: one the record leaves unnamed shows by id, without a link', async () => {
-      await openAudited({ related: { 'core.User': [{ id: 17, name1: 'Farah', name2: null }] }, unnamedUsers: [7] });
+    it("show by name from the record's own read, without a link for a session that holds no read of users", async () => {
+      await openAudited([BILAL, FARAH]);
       expect(shown()).toEqual([
-        ['#7', null],
-        ['Farah', '/17/users/17'],
+        ['Bilal', null],
+        ['Farah', null],
       ]);
-
-      // A read of a third user, asked for after them, is the only one sent.
-      rig.names.resolve('core.User', [99]);
-      await tmSettleUntil(() => rig.names.label('core.User', 99)() !== null, 'the third user is asked for');
-      expect(asked()).toEqual([['Id in (99)']]);
+      expect(asked()).toEqual([]);
     });
 
-    it("are asked for when the record's read neither names them nor says they are unnamed", async () => {
-      await openAudited({ related: { 'core.User': [{ id: 17, name1: 'Farah', name2: null }] } });
+    it('link to their pages under any read of users, even one of the own row alone, and are asked for in no read of their own', async () => {
+      await openAudited([BILAL, FARAH], SOME_USERS);
+      expect(shown()).toEqual([
+        ['Bilal', '/17/users/7'],
+        ['Farah', '/17/users/17'],
+      ]);
+      expect(asked()).toEqual([]);
+    });
+
+    it("are asked for when the record's read does not name them", async () => {
+      await openAudited([FARAH], SOME_USERS);
       expect(asked()).toEqual([['Id in (7)']]);
     });
   });

@@ -10,6 +10,7 @@ import { expect, test } from '../support/acme';
 import { customerId } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import {
+  PEOPLE_PICKER,
   CREDIT_EXPOSURE_PATH,
   CREDIT_EXPOSURE_RUN,
   REPORT_TEXT,
@@ -407,10 +408,7 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
   });
 
-  // Quarantined: on the Windows runner, in chromium-ar, a chunk the service worker answered for the
-  // saved report's page failed with net::ERR_ABORTED before any answer began (a Chromium
-  // service-worker bug), and the page showed the offline view.
-  test('a text and a Guid parameter are set from their keys @quarantine', async ({ page }) => {
+  test('a text and a Guid parameter are set from their keys', async ({ page }) => {
     const id = await saveReport(page, client, {
       title: freshTitle('Keyboard text'),
       root: 'acme.SalesInvoiceLine',
@@ -557,8 +555,8 @@ test.describe('report keyboard', () => {
     await reportSettled(page);
     await enterAction(page, 'report.share');
     const dialog = page.locator('tm-share-dialog');
-    await expect(dialog.locator('tm-sharing-picker input').first()).toBeVisible();
-    await tabTo(page, 'tm-share-dialog tm-sharing-picker input');
+    await expect(page.locator(PEOPLE_PICKER)).toBeVisible();
+    await tabTo(page, PEOPLE_PICKER);
     await page.keyboard.type('sales');
     await expect(page.getByRole('option').filter({ hasText: /sales/i }).first()).toBeVisible();
     // The first match is active as the list opens.

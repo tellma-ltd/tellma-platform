@@ -382,11 +382,15 @@ namespace Tellma.Core.IntegrationTests.Excel
             (int userId, string subject) = await WidgetCallerAsync();
             (byte[] workbook, ImportPlan plan) = await ExportPlannedAsync(userId, subject, Widgets, [tenth]);
             int fileId = await StageAsync(userId, workbook);
-            await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [ModifiedAt] = DATEADD(second, 1, [ModifiedAt]) WHERE [Id] = {tenth};");
+            (int saraId, _) = await fixture.Connect.SeedCallerAsync("Sara");
+            await fixture.Connect.ExecuteAsync(TenantA, $"UPDATE [fixture].[Widgets] SET [ModifiedAt] = DATEADD(second, 1, [ModifiedAt]), [ModifiedById] = {saraId} WHERE [Id] = {tenth};");
 
             ImportException refused = await Assert.ThrowsAsync<ImportException>(() => ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = ImportMode.Update }));
             ImportError conflict = Assert.Single(refused.Errors);
             Assert.Equal((ExcelErrorCodes.ImportConcurrencyConflict, plan.Sheets[0].Sheet, 2, Letter(plan, 0, "Stamp")), (conflict.Code, conflict.Sheet, conflict.Row, conflict.Column));
+
+            // --- It names who changed the row and when, though the importer may not read users ---
+            Assert.Equal("Sara", conflict.Arguments["modifiedBy"]);
             Assert.NotNull(conflict.Arguments["modifiedAt"]);
 
             ImportOutcome outcome = await ImportAsync(subject, Widgets, new ImportRequest { FileId = fileId, Mode = ImportMode.Update, IgnoreSheetStamps = true });

@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 
 // Saving a customer on its details page (spec 0031 §8, §9.1) against the
 // real server: an edit's Save writes the record and shows the saved copy in
@@ -125,6 +125,9 @@ async function editLimit(
 }
 
 test.describe('details save', () => {
+  // The edit side's chunks load here, in both contexts, which the worker's install would hold.
+  blockServiceWorker();
+
   test('saves an edit, showing the saved record in view mode with focus on Edit', async ({
     page,
     text,

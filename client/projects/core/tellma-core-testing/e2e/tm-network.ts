@@ -3,7 +3,7 @@
 // This source code is licensed under the Apache-2.0 license found in the
 // LICENSE file in the root directory of this source tree.
 
-import { type BrowserContext, type Page, type Route } from '@playwright/test';
+import { type APIResponse, type BrowserContext, type Page, type Route } from '@playwright/test';
 
 import { tmCallsRoute, tmIsServerPath, type TmFakeProblem, tmProblemResponse } from './tm-e2e-wire';
 
@@ -111,4 +111,23 @@ export async function fakeProblem(
     answering = false;
     return Promise.resolve();
   };
+}
+
+/**
+ * Fetches the server's answer to an intercepted request, for a route's
+ * handler that reads or changes the answer before the page gets it. Use it in
+ * place of Playwright's `route.fetch()`, which sends its request on a kept
+ * connection and never tries again: sent just as the server closes that
+ * connection for being idle, the request dies with no answer ("socket hang
+ * up") and fails the test. This one sends it once more, on another connection.
+ * Any other failure is not retried. A server that took the request before the
+ * connection was lost gets it twice, so the handler of a write must allow for
+ * a second one.
+ *
+ * @param route - The intercepted request's route.
+ * @returns The server's answer.
+ */
+export function tmFetchRoute(route: Route): Promise<APIResponse> {
+  // Playwright retries only a connection that was reset, whatever the count.
+  return route.fetch({ maxRetries: 1 });
 }

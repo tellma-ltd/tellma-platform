@@ -111,7 +111,6 @@ namespace Tellma.Core.Tests.Users
                 Harness.Services.GetRequiredService<IEntityMetadataProvider>(),
                 Harness.Services.GetRequiredService<QueryexSchemaProvider>(),
                 Connection,
-                _scope.ServiceProvider.GetRequiredService<TargetReads>(),
                 Outbox,
                 new LocalizationNegotiator(Languages, calendars, ValueSets, meters),
                 Localizers,

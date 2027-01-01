@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BrowserContext, Locator, Page, Route, WebSocketRoute } from '@playwright/test';
-import { tmBootFacts } from '@tellma/core-testing/e2e';
+import { tmBootFacts, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { ACME_PRINCIPALS, type AcmeLanguage, expect } from './acme';
 import { callWeb } from './tabs';
@@ -290,7 +290,7 @@ export async function serveNewerVersion(
         await route.continue();
         return;
       }
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const manifest = (await response.json()) as { appData?: Record<string, unknown> };
       await route.fulfill({
         response,

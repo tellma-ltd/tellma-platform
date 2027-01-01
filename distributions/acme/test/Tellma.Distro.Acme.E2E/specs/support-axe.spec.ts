@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { expectNoAxeViolations, fakeProblem, goOffline, signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import { animationsFinished, gridRows } from '../support/entity';
 import { openSessionMenu, SHELL_TEXT } from '../support/shell';
 import {
@@ -46,6 +46,9 @@ async function scan(page: Page, selector?: string): Promise<void> {
 }
 
 test.describe('the support tools pass axe', () => {
+  // The dialog's, the panel's and the pages' chunks load here, which the worker's install would hold.
+  blockServiceWorker();
+
   for (const theme of THEMES) {
     test.describe(theme, () => {
       test.use({ colorScheme: theme });

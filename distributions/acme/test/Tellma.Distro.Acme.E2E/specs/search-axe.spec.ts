@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Locator, Page, Route } from '@playwright/test';
-import { expectNoAxeViolations, fakeProblem, signInAs, warmUp } from '@tellma/core-testing/e2e';
+import {
+  expectNoAxeViolations,
+  fakeProblem,
+  signInAs,
+  tmFetchRoute,
+  warmUp,
+} from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { animationsFinished } from '../support/entity';
@@ -196,7 +202,7 @@ test.describe('the search page under axe', () => {
 
         // --- No data: the server's page, emptied in the browser ---
         const empty = async (route: Route): Promise<void> => {
-          const response = await route.fetch();
+          const response = await tmFetchRoute(route);
           const body = (await response.json()) as {
             rows: { rows: unknown[] };
             count?: number;
@@ -272,8 +278,7 @@ test.describe('the search page under axe', () => {
         await scanThenClose(page, page.getByRole('menu'));
       });
 
-      // Quarantined: chunk-*.js ERR_ABORTED boot stall on the Linux runner, seen in chromium-ar.
-      test('a search tree and the tiles pass axe @quarantine', async ({ page }) => {
+      test('a search tree and the tiles pass axe', async ({ page }) => {
         // --- The centers' search tree, its ancestors muted ---
         await settleRead(page, 'centers', () => page.goto('/1/centers?q=SL-RTL-JED'));
         await expect(page.locator('tm-search-host [data-tm-tree-legend]')).toBeVisible();

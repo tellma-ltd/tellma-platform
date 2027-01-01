@@ -83,6 +83,9 @@ namespace Tellma.Core.Tests.Jobs
         /// <summary>Released once per poll begun.</summary>
         private readonly SemaphoreSlim _polled = new(0);
 
+        /// <summary>Guards a poll's number and its place in <see cref="Plans" />, so the two agree.</summary>
+        private readonly Lock _gate = new();
+
         /// <summary>The polls begun, so each concurrent poll draws a number of its own.</summary>
         private int _begun;
 
@@ -132,9 +135,15 @@ namespace Tellma.Core.Tests.Jobs
         /// <inheritdoc />
         public async Task<JobPollResult> PollAsync(JobPollPlan plan, Action<JobPollResult> onExecuted, CancellationToken cancellationToken)
         {
-            int number = Interlocked.Increment(ref _begun);
-            Plans.Enqueue(plan);
-            Tokens.Enqueue(cancellationToken);
+            // One step: a poll that drew its number and then stalled would let the polls after it record their plans first.
+            int number;
+            lock (_gate)
+            {
+                number = ++_begun;
+                Plans.Enqueue(plan);
+                Tokens.Enqueue(cancellationToken);
+            }
+
             _ = _polled.Release();
             JobPollResult result = await Answer(plan, number).ConfigureAwait(false);
             onExecuted(result);
@@ -172,8 +181,9 @@ namespace Tellma.Core.Tests.Jobs
         /// <inheritdoc />
         public void Release(JobPolledClaim polled)
         {
-            Released.Enqueue(polled);
+            // The slot first: a test that waits for the claim here then reads the slots must find it free.
             polled.Reservation?.Dispose();
+            Released.Enqueue(polled);
         }
     }
 

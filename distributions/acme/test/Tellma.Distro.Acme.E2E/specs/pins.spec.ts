@@ -6,7 +6,7 @@
 import type { Page, Response } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import {
   SHELL_TEXT,
   activeOption,
@@ -73,6 +73,8 @@ function chipHrefs(page: Page): Promise<string[]> {
 
 test.describe('pins and the account', () => {
   test.describe.configure({ mode: 'serial' });
+  // The menus' and dialogs' chunks load on their first use, which the worker's install would hold.
+  blockServiceWorker();
 
   test.beforeEach(async ({ page, cast, lang }) => {
     await signInAs(page, cast.pins);

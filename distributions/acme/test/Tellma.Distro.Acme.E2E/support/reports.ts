@@ -188,6 +188,15 @@ export function tableRows(host: Locator): Locator {
   return host.locator('tm-report-table .tm-grid__row');
 }
 
+// --- The share dialog ---
+
+/**
+ * The input of the share dialog's people picker. The dialog's roles have a
+ * picker of the same kind, and either can show first: the first picker in the
+ * dialog is the roles' while the people's is still loading.
+ */
+export const PEOPLE_PICKER = 'tm-share-dialog [data-tm-people] tm-sharing-picker input';
+
 // --- The pivot ---
 
 /**
@@ -445,7 +454,8 @@ export async function tabTo(
 
 /**
  * Takes an item of the open menu from the keyboard: Home, then the arrows
- * to the item, then Enter.
+ * to the item, then Enter, which closes the menu. Returns once the menu is
+ * gone from the page.
  *
  * @param page - The page.
  * @param name - The item's text.
@@ -465,6 +475,9 @@ export async function chooseMenuItem(page: Page, name: string): Promise<void> {
     'true',
   );
   await page.keyboard.press('Enter');
+  // The choice hands the focus back at once, but the menu leaves the page with the next render. Keys
+  // pressed before that could open another menu and read this one's items as its own.
+  await expect(menu).toBeHidden();
 }
 
 /**

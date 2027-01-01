@@ -228,7 +228,7 @@ describe('a report export', () => {
       throw rowLimit(remedy);
     });
     await mounted.test.host().export();
-    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer', mutation: false });
     expect(calls(mounted.rig).map((call) => call.route)).toEqual(['reports/export']);
   });
 
@@ -239,7 +239,7 @@ describe('a report export', () => {
       throw rowLimit(null);
     });
     await mounted.test.host().export();
-    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer', mutation: false });
     expect(calls(mounted.rig).map((call) => call.route)).toEqual(['reports/export']);
 
     // Cancel aborts the download, which ends silently.
@@ -253,6 +253,20 @@ describe('a report export', () => {
       { kind: 'list', mode: 'sync', outcome: 'error' },
       { kind: 'list', mode: 'sync', outcome: 'cancelled' },
     ]);
+  });
+
+  it.each([
+    ['the download, which only reads', false, 'reports/export', false],
+    ['the background start, which may have started its job', true, 'reports/export/start', true],
+  ])('presents a gateway error by whether the call may have written: %s', async (_, capped, route, mutation) => {
+    const mounted = await mount(result('List', capped));
+    const presented = vi.spyOn(TestBed.inject(TmErrorPresenter), 'present').mockResolvedValue(undefined as never);
+    const error = new TmApiError({ kind: 'server', status: 502, code: 'unexpected-response' });
+    mounted.rig.api.respond(route, () => {
+      throw error;
+    });
+    await mounted.test.host().export();
+    expect(presented).toHaveBeenCalledWith(error, { kind: 'action', entity: 'acme.Customer', mutation });
   });
 
   it("downloads a coded report's own export even past the capped count, and presents its refusal over the row limit", async () => {
@@ -269,7 +283,7 @@ describe('a report export', () => {
       throw rowLimit('export/start');
     });
     await mounted.test.host().export();
-    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer' });
+    expect(presented).toHaveBeenCalledWith(expect.objectContaining({ kind: 'limit' }), { kind: 'action', entity: 'acme.Customer', mutation: false });
     expect(calls(mounted.rig)).toEqual([
       { kind: 'download', route: 'reports/export' },
       { kind: 'download', route: 'reports/export' },

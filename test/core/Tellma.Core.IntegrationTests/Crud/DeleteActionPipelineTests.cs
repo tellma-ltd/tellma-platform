@@ -349,15 +349,20 @@ namespace Tellma.Core.IntegrationTests.Crud
                 stamps = (await LookupService(scope).GetByIdsAsync([241, 242], new DetailsRequest(), Token)).Entities.ToDictionary(static lookup => lookup.Id, static lookup => lookup.ModifiedAt);
             }
 
-            // --- Another connection changes 242 after it was read ---
-            await fixture.Connect.ExecuteAsync(ConnectDatabase.TenantA, "UPDATE [fixture].[Lookups] SET [Name] = N'Theirs', [ModifiedAt] = DATEADD(SECOND, 1, [ModifiedAt]) WHERE [Id] = 242;");
+            // --- Another user changes 242 after it was read ---
+            (int saraId, _) = await fixture.Connect.SeedCallerAsync("Sara");
+            await fixture.Connect.ExecuteAsync(
+                ConnectDatabase.TenantA, Invariant($"UPDATE [fixture].[Lookups] SET [Name] = N'Theirs', [ModifiedAt] = DATEADD(SECOND, 1, [ModifiedAt]), [ModifiedById] = {saraId} WHERE [Id] = 242;"));
 
             (AffectedResult deleted, _) = await CountedAsync(subject, scope => LookupService(scope).DeleteByIdsAsync([241], [stamps[241]], Token));
             (ConcurrencyException conflict, _) = await RefusedAsync<ConcurrencyException>(subject, scope => LookupService(scope).DeleteByIdsAsync([242], [stamps[242]], Token));
             (ValidationException unstamped, _) = await RefusedAsync<ValidationException>(subject, scope => LookupService(scope).DeleteByIdsAsync([242], [null], Token));
 
+            // --- The conflict names who changed it and when, though the caller may not read users ---
             Assert.Equal(1, deleted.Count);
-            Assert.Equal(242, Assert.Single(conflict.Conflicts).Id);
+            ConcurrencyConflict only = Assert.Single(conflict.Conflicts);
+            Assert.Equal((242L, saraId, "Sara", false), (only.Id, only.ModifiedById, only.ModifiedByName, only.IsMissing));
+            Assert.Equal(stamps[242].AddSeconds(1), DateTimeOffset.Parse(only.ModifiedAt!, CultureInfo.InvariantCulture));
             Assert.Equal($"Ids[0] {ValidationCodes.ConcurrencyStampRequired}", Assert.Single(unstamped.Errors) is { } error ? $"{error.Path} {error.Code}" : null);
             Assert.Equal(0, await CountAsync("[fixture].[Lookups] WHERE [Id] = 241"));
             Assert.Equal(1, await CountAsync("[fixture].[Lookups] WHERE [Id] = 242"));

@@ -18,6 +18,7 @@ import { openTenant } from '../support/details';
 import { holdUserWrites, releaseUserWrites } from '../support/entity';
 import { chooseLanguage } from '../support/reports';
 import { restoreLanguage, storedLanguage } from '../support/shell';
+import { storeScriptsAfresh } from '../support/worker-scripts';
 
 // The recovery reload (spec 0024 §4.4): a script the service worker fails
 // to answer while the browser is online, with no newer version to blame,
@@ -40,6 +41,10 @@ import { restoreLanguage, storedLanguage } from '../support/shell';
 // tiles fail together, and the document reloads once for all of them. A
 // sixth loses every file a switch of the language needs, the code of its own
 // message among them: the document reloads once, in the language picked.
+// The real bug can strike these flows too, and take a script none of them
+// dropped: one it took first would use up the one reload the flow is about.
+// The four that open a new document to lose a chunk therefore store the
+// worker's scripts afresh first, in a form the bug cannot touch.
 
 /** The window with the mark the test sets on a document. */
 interface AcmeRecoveryWindow {
@@ -346,6 +351,7 @@ test.describe('the recovery reload', () => {
         return route.abort('aborted');
       },
     );
+    expect(await storeScriptsAfresh(page)).toBeGreaterThan(0);
     const dropped = await dropStudioAndUpdates(page);
     expect(dropped.onDemand.length).toBeGreaterThan(0);
     expect(dropped.updates).toHaveLength(1);
@@ -424,6 +430,7 @@ test.describe('the recovery reload', () => {
         return route.abort('aborted');
       },
     );
+    expect(await storeScriptsAfresh(page)).toBeGreaterThan(0);
     expect(await dropChunksWith(page, DEFINITION_MARKER)).toBe(1);
     // The studio's own document is the first navigation; the reload is the second.
     let navigations = 0;
@@ -467,6 +474,7 @@ test.describe('the recovery reload', () => {
         return route.abort('aborted');
       },
     );
+    expect(await storeScriptsAfresh(page)).toBeGreaterThan(0);
     expect(await dropChunksWith(page, BELL_MARKER)).toBe(1);
     // A document of its own, which loads the panel's chunk ahead of any press: it fails, and nothing says so.
     let navigations = 0;
@@ -483,8 +491,12 @@ test.describe('the recovery reload', () => {
     expect(navigations).toBe(1);
 
     // --- The press: one reload, after which the bell opens ---
+    // The new document is awaited, not the request for it: until it lands, a read of the mark runs
+    // in the old document and fails when the reload replaces that.
+    const reloaded = page.waitForEvent('domcontentloaded', { timeout: 15_000 });
     await attentionButton(page, 'bell').click();
-    await expect.poll(() => navigations, { timeout: 15_000 }).toBe(2);
+    await reloaded;
+    expect(navigations).toBe(2);
     await expect.poll(() => recoveryMark(page)).toMatchObject({ kind: 'lazy', sent: true });
     await attentionButton(page, 'bell').click();
     await expect(attentionPanel(page, 'bell')).toBeVisible();
@@ -518,6 +530,7 @@ test.describe('the recovery reload', () => {
           return route.abort('aborted');
         },
       );
+      expect(await storeScriptsAfresh(page)).toBeGreaterThan(0);
       expect(await dropChunksWith(page, TILE_MARKER)).toBe(1);
       // The dashboard's own document is the first navigation; the reload is the second.
       let navigations = 0;

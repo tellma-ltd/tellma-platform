@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
+import { tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { ACME_TEXT, type AcmeLanguage, expect } from './acme';
 import { call, freshTitle, reportId, SALES_BY_CENTER } from './reports';
@@ -758,7 +759,7 @@ export async function pinAssignmentTimes(context: BrowserContext, tenantId = 1):
   await context.route(
     (url) => url.pathname === `/${tenantId}/api/web/assignments/summary`,
     async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       if (!response.ok()) {
         await route.fulfill({ response });
         return;

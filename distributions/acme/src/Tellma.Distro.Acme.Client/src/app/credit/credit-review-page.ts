@@ -495,7 +495,7 @@ export default class AcmeCreditReviewPage {
         { source: 'request', code: error.code, message: this.#text.message('Acme_CreditReview_Failed')(), ...(error.traceId !== '' && { traceId: error.traceId }) },
       ]);
       const { TmErrorPresenter } = await import('@tellma/core/errors');
-      await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: CUSTOMER });
+      await this.#injector.get(TmErrorPresenter).present(error, { kind: 'action', entity: CUSTOMER, mutation: false });
       return { outcome: 'failed', error };
     }
   }

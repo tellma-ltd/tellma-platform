@@ -5,7 +5,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
@@ -120,7 +120,7 @@ test.describe('an invoice line that holds no value to save', () => {
       let failed = 0;
       let down = true;
       await page.route(/\/chunk-[^/]+\.js(?:\?.*)?$/, async (route) => {
-        const response = await route.fetch();
+        const response = await tmFetchRoute(route);
         const text = await response.text();
         const editing = text.includes(EDITING_CODE);
         if (editing) {

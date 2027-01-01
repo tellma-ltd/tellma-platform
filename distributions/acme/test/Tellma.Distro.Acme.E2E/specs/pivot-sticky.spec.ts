@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page, Route } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { blockServiceWorker, expect, test } from '../support/acme';
 import { describeShifts, recordShifts, settledShifts } from '../support/layout';
@@ -76,7 +76,7 @@ type WireCell = string | number | boolean | null;
  */
 async function serveExposure(page: Page, count: number): Promise<void> {
   await page.route(CREDIT_EXPOSURE_RUN, async (route: Route) => {
-    const response = await route.fetch();
+    const response = await tmFetchRoute(route);
     const result = (await response.json()) as {
       table: {
         rows: { columns: { type: string; scale?: number }[]; rows: WireCell[][] };

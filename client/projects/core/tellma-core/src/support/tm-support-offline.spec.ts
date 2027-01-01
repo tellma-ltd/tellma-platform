@@ -12,7 +12,7 @@ import { TM_SUPPORT_STRINGS_AR } from '@tellma/locale-ar/support-strings';
 
 import type { TmStringTree } from '../app/tm-app-config';
 import { tmEnglish } from '../l10n/tm-english';
-import { TM_T17_DOCS, tmAppRig, tmNavigate, tmSettle, tmSettleUntil } from '../routes/tm-app.testing.util';
+import { TM_T17_DOCS, tmAppRig, tmNavigate, tmSettleUntil } from '../routes/tm-app.testing.util';
 import { ɵTmSupportOffline, TM_SUPPORT_HOST_STRINGS_EN } from './tm-support-offline';
 
 // The strings the support dialog shows before the support tools load, against
@@ -89,7 +89,10 @@ describe("the Diagnostics tab's offline line", () => {
       await tmNavigate('/17');
       await tmSettleUntil(() => document.documentElement.lang === language);
       const fixture = TestBed.createComponent(TmOfflineHost);
-      await tmSettle();
+      // The support strings load when the browser is idle. A line created before that moment starts their load itself
+      // and shows an ellipsis until they are in.
+      const host = fixture.nativeElement as HTMLElement;
+      await tmSettleUntil(() => host.textContent !== '' && !host.textContent.includes('…'), "the line's strings to load");
       const line = await TestbedHarnessEnvironment.harnessForFixture(fixture, TmSupportOfflineHarness);
       const keys = await line.getKeys();
       expect(keys.length).toBeGreaterThan(1);

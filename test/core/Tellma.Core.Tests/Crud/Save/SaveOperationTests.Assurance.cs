@@ -6,7 +6,6 @@
 using Tellma.Core.Abstractions.Access;
 using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
-using Tellma.Core.Abstractions.Data;
 using Tellma.Core.Abstractions.Errors;
 using Tellma.Core.Abstractions.Tenancy;
 using Tellma.Core.Access;
@@ -19,8 +18,8 @@ namespace Tellma.Core.Tests.Crud.Save
     /// <summary>
     ///     A save of a stack whose read is sensitive: one that updates a stored row or returns the
     ///     rows it saved asks for the assurance a direct read asks for, before it sends anything; one
-    ///     that does neither asks for nothing; and a conflict leaves out its modifier's name for a
-    ///     caller below the assurance that reading users asks for.
+    ///     that does neither asks for nothing; and a conflict names its modifier to every caller,
+    ///     whatever they may read of users and at whatever assurance.
     /// </summary>
     public sealed partial class SaveOperationTests
     {
@@ -108,137 +107,64 @@ namespace Tellma.Core.Tests.Crud.Save
         // --- The modifier's name ---
 
         [Theory]
-        [InlineData(true, false, "every", null)]
-        [InlineData(true, true, "every", "Bea")]
-        [InlineData(false, false, "every", "Bea")]
-        [InlineData(false, true, "none", null)]
-        [InlineData(false, true, "IsActive = true", "Bea")]
-        [InlineData(true, false, "IsActive = true", null)]
-        [InlineData(false, true, AdmitsNobody, null)]
-        public async Task A_conflict_names_its_modifier_only_to_a_caller_who_may_read_that_user_on_either_path(bool sensitive, bool assured, string users, string? named)
+        [InlineData("every", false)]
+        [InlineData("IsActive = false", false)]
+        [InlineData("none", false)]
+        [InlineData("every", true)]
+        [InlineData("none", true)]
+        public async Task A_conflict_names_its_modifier_whatever_the_caller_may_read_of_users_whether_it_is_found_before_the_persist_or_by_it(string users, bool sensitive)
         {
+            // --- A caller of each kind: any read of users, none, and one below the assurance a sensitive read of users asks for ---
             Store(5);
-            if (users != "every")
-            {
-                _rig.Grant([
-                    .. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User),
-                    .. users == "none" ? [] : new (string, string, string?)[] { (CoreResources.User, AccessActions.Read, users) },
-                ]);
-            }
-
+            _rig.Grant([
+                .. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User),
+                .. users == "none" ? [] : new (string, string, string?)[] { (CoreResources.User, AccessActions.Read, users == "every" ? null : users) },
+            ]);
+            _rig.Assurance = null;
             if (sensitive)
             {
                 _ = _sensitiveReads.Add(CoreResources.User);
             }
 
-            _rig.Assurance = assured ? new AuthenticationAssurance(StepUpBar.DefaultAcr, QueryRig.Now, QueryRig.Now) : null;
+            ConcurrencyConflict expected = new(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, "Bea", IsMissing: false);
 
-            // --- Found on round trip 1, whose names a read of their own loads: not sent when it is known whom
-            // they are withheld from, and under the caller's filter on users when they have one ---
-            bool met = assured || !sensitive;
-            bool filtered = met && users is not ("every" or "none");
+            // --- Found on round trip 1: one read more, of the names alone and under no filter ---
             PsDocument outdated = Update(5, "A");
             outdated.ModifiedAt = Stamp.AddDays(-1);
             ConcurrencyException early = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated));
-            Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(early.Conflicts));
-            Assert.Equal(filtered || named is not null ? 2 : 1, _rig.Script.RoundTrips);
-            Assert.Equal(filtered ? [$"or(Id = me() | neutral(or({users} | Id = me())))"] : [], Filters());
+            Assert.Equal(expected, Assert.Single(early.Conflicts));
+            Assert.Equal(2, _rig.Script.RoundTrips);
+            ScriptedStatement names = Assert.Single(ReadsOfUsers());
+            Assert.Null(names.Spec.Filter);
+            Assert.Equal("Id,Name1", names.Spec.Select);
 
-            // --- Found by the persist, whose failure brings the names: only a filter asks for them again ---
+            // --- Found by the persist, whose failure brings the names: no read of users ---
             FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1));
             ConcurrencyException late = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
-            Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, named, IsMissing: false), Assert.Single(late.Conflicts));
-            Assert.Equal(filtered ? 2 : 0, Filters().Length);
+            Assert.Equal(expected, Assert.Single(late.Conflicts));
+            _ = Assert.Single(ReadsOfUsers());
 
-            // The filters of the reads of users sent so far, those of an unfiltered read aside.
-            string[] Filters()
+            // The reads of users sent so far.
+            ScriptedStatement[] ReadsOfUsers()
             {
-                return [.. _rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows))
-                    .Where(static statement => statement.Spec.Root.Name == CoreResources.User && statement.Spec.Filter is not null)
-                    .Select(static statement => QueryRig.Render(statement.Spec.Filter))];
+                return [.. _rig.Script.Batches.SelectMany(static batch => batch.Of(ScriptedKind.Rows)).Where(static statement => statement.Spec.Root.Name == CoreResources.User)];
             }
-        }
-
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task A_grant_on_users_taken_away_before_the_names_are_read_names_nobody_on_either_path(bool early)
-        {
-            Store(5);
-            (string Resource, string Action, string? Filter)[] others = [.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)];
-            _rig.Grant([.. others, (CoreResources.User, AccessActions.Read, "IsActive = true")]);
-
-            // --- The first batch that reads users finds the grant gone, so the runner composes another without it ---
-            bool taken = false;
-            ConcurrencyConflictException moved = new([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1);
-            _ = _rig.Script.OnExecute((batch, _) =>
-            {
-                if (!taken && (batch.Purpose == BatchPurpose.Persist || early))
-                {
-                    taken = true;
-                    _rig.GrantOnRecompose(others);
-                }
-
-                return batch.Purpose == BatchPurpose.Persist ? Task.FromException(moved) : Task.CompletedTask;
-            });
-
-            PsDocument update = Update(5, "A");
-            if (early)
-            {
-                update.ModifiedAt = Stamp.AddDays(-1);
-            }
-
-            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), update));
-
-            Assert.Equal((Modifier, null), (Assert.Single(conflict.Conflicts).ModifiedById, conflict.Conflicts[0].ModifiedByName));
         }
 
         [Fact]
         public async Task A_conflict_whose_modifiers_name_cannot_be_read_is_still_the_answer_by_id()
         {
             Store(5);
-            _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User), (CoreResources.User, AccessActions.Read, "IsActive = true")]);
             DataAccessRetryExhaustedException lost = new(new IOException("The connection was lost."), attempts: 3);
-            ConcurrencyConflictException moved = new([new ConflictRow(5, false, Stamp, Modifier, "Bea", null, null)], statementOrdinal: 1);
-            _ = _rig.Script.OnExecute((batch, _) => batch.Purpose == BatchPurpose.Persist ? Task.FromException(moved)
-                : batch.Of(ScriptedKind.Rows).Any(static statement => statement.Spec.Root.Name == CoreResources.User) ? Task.FromException(lost)
+            _ = _rig.Script.OnExecute((batch, _) => batch.Of(ScriptedKind.Rows).Any(static statement => statement.Spec.Root.Name == CoreResources.User)
+                ? Task.FromException(lost)
                 : Task.CompletedTask);
 
-            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")));
+            PsDocument outdated = Update(5, "A");
+            outdated.ModifiedAt = Stamp.AddDays(-1);
+            ConcurrencyException conflict = await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated));
 
-            Assert.Equal((Modifier, null), (Assert.Single(conflict.Conflicts).ModifiedById, conflict.Conflicts[0].ModifiedByName));
-        }
-
-        [Fact]
-        public async Task A_conflict_names_the_caller_to_themselves_with_no_permission_to_read_users_and_everyone_to_the_platforms_own_work()
-        {
-            Store(5, configure: static stored => stored.ModifiedById = QueryRig.UserId);
-            _rig.Grant([.. Grants(categories: null).Where(static grant => grant.Resource != CoreResources.User)]);
-            _ = _sensitiveReads.Add(CoreResources.User);
-            _rig.Assurance = null;
-
-            Assert.Equal((QueryRig.UserId, "Bea"), await EarlyAsync());
-            Assert.Equal((QueryRig.UserId, "Bea"), await LateAsync(QueryRig.UserId));
-            Assert.Equal((Modifier, null), await LateAsync(Modifier));
-
-            // --- The platform's own work holds no grant and never steps up ---
-            _rig.Kind = PrincipalKind.System;
-            Assert.Equal((Modifier, "Bea"), await LateAsync(Modifier));
-
-            async Task<(int?, string?)> EarlyAsync()
-            {
-                PsDocument outdated = Update(5, "A");
-                outdated.ModifiedAt = Stamp.AddDays(-1);
-                ConcurrencyConflict conflict = Assert.Single((await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), outdated))).Conflicts);
-                return (conflict.ModifiedById, conflict.ModifiedByName);
-            }
-
-            async Task<(int?, string?)> LateAsync(int modifier)
-            {
-                FailPersist(new ConcurrencyConflictException([new ConflictRow(5, false, Stamp, modifier, "Bea", null, null)], statementOrdinal: 1));
-                ConcurrencyConflict conflict = Assert.Single((await Assert.ThrowsAsync<ConcurrencyException>(() => SaveAsync(IdsOnly(), Update(5, "A")))).Conflicts);
-                return (conflict.ModifiedById, conflict.ModifiedByName);
-            }
+            Assert.Equal(new ConcurrencyConflict(5, "2026-11-16T08:30:00.1230000+03:00", Modifier, null, IsMissing: false), Assert.Single(conflict.Conflicts));
         }
     }
 }

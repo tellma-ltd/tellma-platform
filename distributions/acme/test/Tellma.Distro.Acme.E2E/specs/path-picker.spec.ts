@@ -5,7 +5,7 @@
 
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { expect, test } from '../support/acme';
+import { blockServiceWorker, expect, test } from '../support/acme';
 import {
   columnKeys,
   holdUserWrites,
@@ -25,6 +25,9 @@ import {
 // user's stored preferences.
 
 test.describe('path picker', () => {
+  // The column editor's chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
     await holdUserWrites(page.context());

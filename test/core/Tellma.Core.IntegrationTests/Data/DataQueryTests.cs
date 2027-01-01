@@ -278,27 +278,36 @@ namespace Tellma.Core.IntegrationTests.Data
         [Fact]
         public async Task Two_pages_of_one_query_share_one_plan()
         {
-            for (int skip = 0; skip < 2; skip++)
+            // The server drops cached plans when it is short of memory, and the suites run beside this test load it, so
+            // the plan may be gone before it is counted. Finding none says nothing about sharing: the pages run again.
+            // Two plans are the fault this looks for, and never run again.
+            const int Attempts = 5;
+            int plans = 0;
+            for (int attempt = 0; attempt < Attempts && plans == 0; attempt++)
             {
-                await using AsyncServiceScope scope = fixture.CreateScope();
-                IDataBatch batch = Batch(scope);
-                BatchResult<RowPage> page = batch.Rows(
-                    new QuerySpec { Root = Entity(scope, "fixture.Shipment"), Select = "Id, State", OrderBy = "Id", Skip = skip, Take = 1 }, null, null);
-                _ = await batch.ExecuteAsync(Token);
-                Assert.Equal([skip == 0 ? DataQueryDatabase.FirstShipmentId : DataQueryDatabase.SecondShipmentId], Longs(page.Value.Rows, 0));
+                for (int skip = 0; skip < 2; skip++)
+                {
+                    await using AsyncServiceScope scope = fixture.CreateScope();
+                    IDataBatch batch = Batch(scope);
+                    BatchResult<RowPage> page = batch.Rows(
+                        new QuerySpec { Root = Entity(scope, "fixture.Shipment"), Select = "Id, State", OrderBy = "Id", Skip = skip, Take = 1 }, null, null);
+                    _ = await batch.ExecuteAsync(Token);
+                    Assert.Equal([skip == 0 ? DataQueryDatabase.FirstShipmentId : DataQueryDatabase.SecondShipmentId], Longs(page.Value.Rows, 0));
+                }
+
+                // Skip and take are parameters, so both batches are one text and one cached plan.
+                plans = await SqlServerFixture.ScalarAsync<int>(
+                    fixture.Tenant.ConnectionString,
+                    """
+                    SELECT COUNT(DISTINCT [s].[plan_handle])
+                    FROM sys.dm_exec_query_stats AS [s]
+                    CROSS APPLY sys.dm_exec_sql_text([s].[sql_handle]) AS [t]
+                    CROSS APPLY sys.dm_exec_plan_attributes([s].[plan_handle]) AS [a]
+                    WHERE [a].[attribute] = N'dbid' AND CAST([a].[value] AS int) = DB_ID()
+                      AND [t].[text] LIKE N'%FROM ![fixture!].![Shipments!]%FETCH NEXT%' ESCAPE N'!';
+                    """);
             }
 
-            // Skip and take are parameters, so both batches are one text and one cached plan.
-            int plans = await SqlServerFixture.ScalarAsync<int>(
-                fixture.Tenant.ConnectionString,
-                """
-                SELECT COUNT(DISTINCT [s].[plan_handle])
-                FROM sys.dm_exec_query_stats AS [s]
-                CROSS APPLY sys.dm_exec_sql_text([s].[sql_handle]) AS [t]
-                CROSS APPLY sys.dm_exec_plan_attributes([s].[plan_handle]) AS [a]
-                WHERE [a].[attribute] = N'dbid' AND CAST([a].[value] AS int) = DB_ID()
-                  AND [t].[text] LIKE N'%FROM ![fixture!].![Shipments!]%FETCH NEXT%' ESCAPE N'!';
-                """);
             Assert.Equal(1, plans);
         }
 

@@ -4,12 +4,9 @@
 // LICENSE file in the root directory of this source tree.
 
 using System.Collections.Concurrent;
-using Tellma.Core.Abstractions.Api;
 using Tellma.Core.Abstractions.Crud;
 using Tellma.Core.Abstractions.Data;
-using Tellma.Core.Abstractions.Entities;
 using Tellma.Core.Crud.Query;
-using Tellma.Core.Data;
 using Tellma.Core.Queryex;
 
 namespace Tellma.Core.Crud.Details
@@ -17,9 +14,9 @@ namespace Tellma.Core.Crud.Details
     // The projection is spec 0015 §5.3 step 2 with spec 0016's related projection; what children
     // point at is loaded through a grouped read per collection and leading navigation, keyed to the
     // visible ids, because an entity query selects declared columns only below its root (spec 0012
-    // §5.2); one read per navigation groups by that navigation's targets alone. The creator and the
-    // last modifier are named by the rule a save conflict names them by (§5.3, §8), so the projection
-    // keeps their columns apart for a caller who may not read every user.
+    // §5.2); one read per navigation groups by that navigation's targets alone. Unlike §5.3, the creator
+    // and the last modifier are references like any other: whoever may read the row is given the related
+    // projection of both, whatever they may read of users.
     /// <summary>
     ///     What a stack's details read selects under one tenant schema: every mapped property of the
     ///     root, every child collection at any depth, and the related projection of every navigation
@@ -65,29 +62,9 @@ namespace Tellma.Core.Crud.Details
 
             // --- The expansion: each path's leading collections pick its level, its navigations what is read there ---
             Dictionary<string, Level> levels = new(StringComparer.Ordinal);
-            string[] audit = AuditNavigations(entity);
-            foreach (string path in stack.DetailsExpand.Except(audit, StringComparer.Ordinal))
+            foreach (string path in stack.DetailsExpand)
             {
                 Expand(path.Split('.', StringSplitOptions.TrimEntries), entity, root, stack.Limits.MaxExpandDepth, schema, rootSelect, levels);
-            }
-
-            // --- The creator and the last modifier: in the whole select, and each in a read of its own
-            // for a caller who may not read every user, through the rows that hold a user they may name ---
-            string unnamed = string.Join(", ", rootSelect);
-            List<DetailsAudit> audited = [];
-            foreach (string navigation in stack.DetailsExpand.Intersect(audit, StringComparer.Ordinal))
-            {
-                SelectItems named = new([]);
-                Expand([navigation], entity, root, stack.Limits.MaxExpandDepth, schema, named, levels);
-                foreach (string item in named)
-                {
-                    rootSelect.Add(item);
-                }
-
-                ReferenceMetadata reference = entity.References.First(reference => reference.Navigation == navigation);
-                audited.Add(new DetailsAudit(
-                    reference,
-                    new DetailsTargets(string.Empty, entity, root, entity.Key.Name, string.Join(", ", named), FilterTree.Leaf($"{reference.ForeignKey.Name} = me()"))));
             }
 
             // --- Each level below the root: one grouped read per leading navigation, so each reads the
@@ -101,23 +78,7 @@ namespace Tellma.Core.Crud.Details
                 }
             }
 
-            return new DetailsProjection(string.Join(", ", rootSelect), unnamed, audited, children, targets);
-        }
-
-        /// <summary>
-        ///     The navigations of the entity's audit columns, whose users only some callers are named.
-        ///     None for an entity that declares its own expansion: the creator it lists there is part
-        ///     of what the record says, such as who sent a request.
-        /// </summary>
-        /// <param name="entity">The stack's entity.</param>
-        /// <returns>The navigations.</returns>
-        private static string[] AuditNavigations(EntityMetadata entity)
-        {
-            return EntityShapes.GetAttribute<DetailsExpandAttribute>(entity.ClrType) is null
-                ? [.. entity.References
-                    .Where(static reference => reference.ForeignKey.Name is nameof(TopLevelEntity.CreatedById) or nameof(TopLevelEntity.ModifiedById))
-                    .Select(static reference => reference.Navigation)]
-                : [];
+            return new DetailsProjection(string.Join(", ", rootSelect), children, targets);
         }
 
         /// <summary>Adds an expansion path's projection to the root's select or to the grouped read of its level's leading navigation.</summary>
@@ -351,37 +312,15 @@ namespace Tellma.Core.Crud.Details
 
     /// <summary>What a stack's details read selects under one tenant schema.</summary>
     /// <param name="RootSelect">The root's select: every declared property, then the related projection of each navigation the root's expansion follows.</param>
-    /// <param name="UnnamedSelect">The same without the users who created and last modified the row, for a caller who may not read every user.</param>
-    /// <param name="Audit">The users <paramref name="UnnamedSelect" /> leaves out, each with the read that names the caller where the caller is that user.</param>
     /// <param name="Children">Every child collection at any depth, dotted, parents first.</param>
     /// <param name="Targets">One grouped read per collection level and leading navigation its rows point through.</param>
-    internal sealed record DetailsProjection(
-        string RootSelect, string UnnamedSelect, IReadOnlyList<DetailsAudit> Audit, IReadOnlyList<string> Children, IReadOnlyList<DetailsTargets> Targets);
+    internal sealed record DetailsProjection(string RootSelect, IReadOnlyList<string> Children, IReadOnlyList<DetailsTargets> Targets);
 
-    /// <summary>One user a record's audit columns point at, the creator or the last modifier, read apart from the row.</summary>
-    /// <param name="Reference">The root's reference to the user.</param>
-    /// <param name="Own">The read that names the caller where the caller is that user.</param>
-    internal sealed record DetailsAudit(ReferenceMetadata Reference, DetailsTargets Own)
-    {
-        /// <summary>The read of every user of the column the caller may be named.</summary>
-        /// <param name="named">Whom the caller may be named, who are not everyone.</param>
-        /// <returns>The read: where the user is the caller, or one the caller's filter on users admits.</returns>
-        public DetailsTargets For(NamedModifiers named)
-        {
-            // The filter is the caller's own on users, seen through the column, so the read names nobody a read
-            // of users itself would leave out.
-            return named.Filter is FilterTree filter && Own.Filter is FilterTree own
-                ? Own with { Filter = FilterTree.Or([own, FilterTree.Via(Reference.Navigation, filter)]) }
-                : Own;
-        }
-    }
-
-    /// <summary>The grouped read of the distinct related entities one level, a collection or the root, points at through one leading navigation.</summary>
-    /// <param name="Collection">The collection's dotted path from the root; empty for the root itself.</param>
-    /// <param name="Child">The level's entity.</param>
-    /// <param name="Root">Its schema entity, the read's root.</param>
-    /// <param name="KeyPath">The path from the level's rows to the root's key, which the visible ids restrict.</param>
+    /// <summary>The grouped read of the distinct related entities one collection level points at through one leading navigation.</summary>
+    /// <param name="Collection">The collection's dotted path from the root.</param>
+    /// <param name="Child">The collection's child entity.</param>
+    /// <param name="Root">The child's schema entity, the read's root.</param>
+    /// <param name="KeyPath">The path from the child's rows to the root's key, which the visible ids restrict.</param>
     /// <param name="Select">The read's items: the related projections reached through the navigation, which group it.</param>
-    /// <param name="Filter">Which of the level's rows are read through; null for all.</param>
-    internal sealed record DetailsTargets(string Collection, EntityMetadata Child, EntityDescriptor Root, string KeyPath, string Select, FilterTree? Filter = null);
+    internal sealed record DetailsTargets(string Collection, EntityMetadata Child, EntityDescriptor Root, string KeyPath, string Select);
 }

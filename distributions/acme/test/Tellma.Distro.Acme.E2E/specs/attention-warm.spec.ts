@@ -20,6 +20,7 @@ import {
   servedAssignment,
   servedNotice,
 } from '../support/attention';
+import { storeScriptsAfresh } from '../support/worker-scripts';
 
 // The attention surfaces' warm launch (spec 0028 §5, §6, §7, §13 Instant
 // warm launch): once the device holds the inbox and the assignments, an
@@ -52,16 +53,16 @@ test.describe('the attention surfaces, warm', () => {
     await attentionStored(page, { unseen: ROWS, open: ROWS });
   });
 
-  // Quarantined: chunk-*.js ERR_ABORTED just after an offline launch, on the Linux runner in chromium (a
-  // Chromium service-worker bug): the bell's panel never loads in that document, and the recovery
-  // reload runs only online.
-  test('offline, the badges, both panels and the home lists show from the device @quarantine', async ({
+  test('offline, the badges, both panels and the home lists show from the device', async ({
     page,
     text,
   }) => {
     const online = await goOffline(page);
     for (const width of ATTENTION_WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
+      // A Chromium bug can lose a script the worker answers, and the app's recovery reload runs only
+      // online: the scripts are stored in a form the bug cannot touch before each launch.
+      expect(await storeScriptsAfresh(page)).toBeGreaterThan(0);
       await page.goto('/1');
 
       // --- Both badges, from the stored copies ---

@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import { type Locator, type Page, type Request } from '@playwright/test';
-import { fakeProblem, goOffline, signInAs, warmUp } from '@tellma/core-testing/e2e';
+import { fakeProblem, goOffline, signInAs, tmFetchRoute, warmUp } from '@tellma/core-testing/e2e';
 
 import { blockServiceWorker, expect, test } from '../support/acme';
 import { BIDI_CONTROLS, gridRows } from '../support/entity';
@@ -254,7 +254,7 @@ test.describe('support', () => {
       cast,
     }) => {
       await page.context().route('**/api/distribution-info', async (route) => {
-        const response = await route.fetch();
+        const response = await tmFetchRoute(route);
         const json = (await response.json()) as { telemetry: Record<string, unknown> };
         await route.fulfill({
           response,

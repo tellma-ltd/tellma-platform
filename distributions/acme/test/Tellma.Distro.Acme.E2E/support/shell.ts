@@ -11,6 +11,7 @@ import {
   type Route,
   expect,
 } from '@playwright/test';
+import { tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, type AcmeTestOutcome, leaveHeldWrites, quietDepartures } from './acme';
 
@@ -621,7 +622,7 @@ export async function servePins(
   await page.context().route(
     (url) => url.pathname === `/${tenant}/api/web/client/sync`,
     async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const body = (await response.json()) as {
         me?: { preferences: Readonly<Record<string, string>> };
       };

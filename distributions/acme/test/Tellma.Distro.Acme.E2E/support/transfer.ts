@@ -4,6 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { BrowserContext, Download, Locator, Page, Response } from '@playwright/test';
+import { tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect } from './acme';
 import { gridRows, settleRead } from './search';
@@ -242,7 +243,7 @@ export async function startBackgroundImport(
       if (route.request().method() !== 'POST') {
         return route.fallback();
       }
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const plan = (await response.json()) as Record<string, unknown>;
       return route.fulfill({ response, json: { ...plan, requiresBackground: true } });
     },
@@ -387,7 +388,7 @@ export async function landWhileRunning(
       if (!held || route.request().method() !== 'POST') {
         return route.fallback();
       }
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const answer = (await response.json()) as {
         entities: Record<string, unknown>[];
         related?: Record<string, Record<string, unknown>[]>;
