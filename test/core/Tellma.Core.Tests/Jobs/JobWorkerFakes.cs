@@ -172,8 +172,9 @@ namespace Tellma.Core.Tests.Jobs
         /// <inheritdoc />
         public void Release(JobPolledClaim polled)
         {
-            Released.Enqueue(polled);
+            // The slot first: a test that waits for the claim here then reads the slots must find it free.
             polled.Reservation?.Dispose();
+            Released.Enqueue(polled);
         }
     }
 

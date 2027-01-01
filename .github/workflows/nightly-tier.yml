@@ -112,7 +112,7 @@ jobs:
         run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
       - name: Upload the build evidence
         if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/build-evidence
@@ -137,14 +137,14 @@ jobs:
         run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
       - name: Upload the report performance figures
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-figures-reports
           path: ${{ runner.temp }}/figures/figures.json
           if-no-files-found: ignore
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-playwright-traces
           path: test/apps/Tellma.Identity.E2E/bin/Release/net10.0/playwright-traces
@@ -170,7 +170,7 @@ jobs:
         run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
       - name: Upload the build evidence
         if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/build-evidence
@@ -254,7 +254,7 @@ jobs:
         run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
       - name: Upload the build evidence
         if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-evidence-quarantine-${{ runner.os }}
           path: ${{ runner.temp }}/build-evidence
@@ -270,7 +270,7 @@ jobs:
         run: node client/scripts/dotnet-quarantine-summary.mjs "${{ runner.temp }}/quarantine"
       - name: Upload the quarantined-test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-quarantine-dotnet-linux
           path: |
@@ -309,7 +309,7 @@ jobs:
         run: bash eng/dotnet-build/build-with-evidence.sh --timeout 12m --evidence "$RUNNER_TEMP/build-evidence" -- Tellma.slnx -c Release --no-restore
       - name: Upload the build evidence
         if: always() && (steps.build.outcome == 'failure' || steps.build.outcome == 'cancelled')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-evidence-quarantine-${{ runner.os }}
           path: ${{ runner.temp }}/build-evidence
@@ -350,7 +350,7 @@ jobs:
         run: node client/scripts/dotnet-quarantine-summary.mjs "${{ runner.temp }}/quarantine"
       - name: Upload the quarantined-test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-quarantine-dotnet-windows
           path: ${{ runner.temp }}/quarantine
@@ -395,7 +395,7 @@ jobs:
       # Uploaded before the runs below, whose host rewrites the host's log in the same folder.
       - name: Upload the Playwright report on failure
         if: ${{ !cancelled() && steps.gates.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-acme-e2e-report
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
@@ -420,7 +420,7 @@ jobs:
         run: node client/scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
       - name: Upload the launch figures
         if: ${{ !cancelled() && steps.launch.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-figures-launch
           path: ${{ runner.temp }}/figures/figures.json
@@ -428,7 +428,7 @@ jobs:
       # Its own results and report, with the host's log of its run.
       - name: Upload the launch probe's report on failure
         if: ${{ !cancelled() && steps.launch.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-acme-launch-report
           path: |
@@ -452,7 +452,7 @@ jobs:
       # Its own results and report, with the host's log of its run.
       - name: Upload the cross-engine report on failure
         if: ${{ !cancelled() && steps.cross-engine.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-acme-cross-engine-report
           path: |
@@ -646,7 +646,7 @@ jobs:
       # Each leg's own report, named for its leg: artifact names are unique within a run.
       - name: Upload the Playwright report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-acme-e2e-windows-report-${{ matrix.artifact }}
           path: distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts
@@ -697,7 +697,7 @@ jobs:
         run: node scripts/e2e.mjs --project chromium --grep "@visual" --grep-invert "@quarantine" --update-snapshots=all
       - name: Upload the visual baselines
         if: ${{ inputs.visual-baselines }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-baselines
           path: client/e2e/specs/*-snapshots
@@ -720,14 +720,14 @@ jobs:
         run: node scripts/performance-figures-summary.mjs "${{ runner.temp }}/figures"
       - name: Upload the rendering figures
         if: ${{ !cancelled() && steps.probes.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-figures-rendering
           path: ${{ runner.temp }}/figures/figures.json
           if-no-files-found: ignore
       - name: Upload the Playwright report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-client-e2e-report
           path: client/.artifacts/e2e
@@ -780,7 +780,7 @@ jobs:
         run: node scripts/e2e-quarantine-summary.mjs .artifacts/e2e-quarantine/report.json
       - name: Upload the quarantined-test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-quarantine-e2e-report
           path: client/.artifacts/e2e-quarantine
@@ -835,7 +835,7 @@ jobs:
         run: node client/scripts/e2e-quarantine-summary.mjs distributions/acme/test/Tellma.Distro.Acme.E2E/.artifacts/quarantine/report.json
       - name: Upload the quarantined-test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-acme-quarantine-report
           path: |

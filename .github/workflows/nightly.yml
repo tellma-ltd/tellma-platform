@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ vars.ACS_TEST_CLIENT_ID }}
           tenant-id: ${{ vars.ACS_TEST_TENANT_ID }}
@@ -132,7 +132,7 @@ jobs:
       # is how a hand-authored vector gets replaced by a capture, and how a failure is read at all.
       - name: Upload the live transcript and response bodies
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: marminae-live-transcript
           path: artifacts/marminae-live
