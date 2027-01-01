@@ -43,6 +43,7 @@ Tellma.Distro.Acme.E2E/
 ├── support/new-tab.ts        # follows a tab a click opens, which Playwright may never announce
 ├── support/control-plane.ts # the Migrator's settings and the table lock tool, as the host writes them for the helpers
 ├── support/table-lock.ts    # holds a table of a tenant's database, so the job that writes it next stands still
+├── support/worker-scripts.ts # stores the service worker's scripts afresh, so a Chromium bug cannot lose one of them
 ├── support/workbook.ts      # writes a one-sheet workbook of plain cells, as the import flows' large files are, and reads a downloaded one's parts, cells and number formats
 ├── support/reports.ts       # the report pages' and the studio's texts, parts, saves, drags, menus, runs and telemetry
 ├── support/dashboards.ts    # the dashboard pages' texts, parts and editor; saved dashboards; tile runs held, failed and recorded
