@@ -126,8 +126,7 @@ test.describe('path picker rtl', () => {
     }
   });
 
-  // Quarantined: the Filters popup, once shown, closed before its editor was filled, in chromium-ar.
-  test('an expression stays left to right, and its status line follows the page @quarantine', async ({
+  test('an expression stays left to right, and its status line follows the page', async ({
     page,
     lang,
   }) => {
@@ -208,8 +207,7 @@ test.describe('content direction', () => {
     );
   });
 
-  // Quarantined: the Filters popup, once shown, held no applied filter's chip, in chromium-ar.
-  test("a filter's argument is isolated in a <bdi> @quarantine", async ({ page }) => {
+  test("a filter's argument is isolated in a <bdi>", async ({ page }) => {
     await settleSearch(page, 'customers', () => page.goto('/1/customers?f.Code=contains:C-00'));
     await openFilters(page);
     const chip = page.locator(
