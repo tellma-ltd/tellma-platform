@@ -6,7 +6,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, type AcmeText, expect, test } from '../support/acme';
+import {
+  type AcmeLanguage,
+  type AcmeText,
+  blockServiceWorker,
+  expect,
+  test,
+} from '../support/acme';
 import {
   BIDI_CONTROLS,
   FIRST_CUSTOMER,
@@ -158,6 +164,9 @@ function firstName(lang: AcmeLanguage): string {
 }
 
 test.describe('display name bidi', () => {
+  // Each page's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   for (const { title, parts } of CASES) {
     test(`${title} keeps its code first in the page's direction, each part isolated`, async ({
       page,

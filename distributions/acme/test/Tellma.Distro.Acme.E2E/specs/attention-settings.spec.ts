@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import { ASSIGNMENT_CASTS, ATTENTION_TEXT, openPreferences, userIdOf } from '../support/attention';
 
 // The Notifications section against the real server (spec 0028 §10.3,
@@ -82,6 +82,9 @@ async function openOwn(page: Page): Promise<Locator> {
 }
 
 test.describe('the Notifications section', () => {
+  // The section's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   // One after the other: both flows switch the same user's setting.
   test.describe.configure({ mode: 'default' });
 

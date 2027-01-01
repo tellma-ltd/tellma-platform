@@ -6,7 +6,7 @@
 import type { Locator } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import {
   columnHeaders,
   expressionEditor,
@@ -49,6 +49,9 @@ async function span(locator: Locator): Promise<{ left: number; right: number }> 
 }
 
 test.describe('path picker rtl', () => {
+  // The editors' chunks load on the first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.user);
     await holdUserWrites(page.context());
@@ -154,6 +157,9 @@ test.describe('path picker rtl', () => {
 });
 
 test.describe('content direction', () => {
+  // Each page's chunks load on its first visit, which the worker's install would hold.
+  blockServiceWorker();
+
   test.beforeEach(async ({ page, cast }) => {
     await signInAs(page, cast.admin);
     await holdUserWrites(page.context());

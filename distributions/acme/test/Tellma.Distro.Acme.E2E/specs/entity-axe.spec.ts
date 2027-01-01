@@ -6,7 +6,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expectNoAxeViolations, signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 import {
   animationsFinished,
   expressionEditor,
@@ -67,6 +67,9 @@ async function problemsOpen(page: Page, lang: AcmeLanguage): Promise<Locator> {
 }
 
 test.describe('the entity parts under axe', () => {
+  // Each part's chunks load on its first use, which the worker's install would hold.
+  blockServiceWorker();
+
   for (const theme of THEMES) {
     test.describe(theme, () => {
       test.use({ colorScheme: theme });

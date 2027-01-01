@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { signInAs } from '@tellma/core-testing/e2e';
 
-import { type AcmeLanguage, expect, test } from '../support/acme';
+import { type AcmeLanguage, blockServiceWorker, expect, test } from '../support/acme';
 
 // An edit on a customer's details page survives a reload (spec 0031 §11)
 // against the real server: the draft goes to the tab's session storage as
@@ -88,6 +88,9 @@ function drafted(page: Page, value: string): Promise<boolean> {
 }
 
 test.describe('details draft', () => {
+  // The edit side's chunks load here, which the worker's install would hold.
+  blockServiceWorker();
+
   test('reload during edit restores the draft', async ({ page, text, cast, lang }) => {
     const code = CUSTOMERS[lang];
     const client = await openTenant(page, cast.editor);
