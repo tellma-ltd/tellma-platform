@@ -192,9 +192,9 @@ namespace Tellma.Core.IntegrationTests.Reports
 
             // --- The run, the heap sampled throughout ---
             await using AsyncServiceScope scope = await fixture.Connect.ScopeAsync(subject);
-            using HeapSampler sampler = new();
+            using HeapSampler sampler = new(HeapBudget);
             ReportResult result = await ReportRunDatabase.RunAsync(scope, Inline(document));
-            (long peak, int samples) = sampler.Stop();
+            (long peak, int collections) = sampler.Stop();
 
             // --- The cube is at the caps, and the heap stayed under its budget ---
             ReportCube cube = Assert.IsType<ReportCube>(result.Cube);
@@ -203,12 +203,12 @@ namespace Tellma.Core.IntegrationTests.Reports
             Assert.Equal(cube.RowMembers.Count * cube.ColumnMembers.Count, cube.Cells.Count);
             Assert.InRange(cube.Cells.Count, 1, caps.MaxPivotCells);
             Assert.InRange((long)cube.Cells.Count * CapPartials, caps.MaxPivotCellPartials * 95L / 100, caps.MaxPivotCellPartials);
-            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Pivot at the caps: {cube.Cells.Count} cells, {peak / (1024 * 1024)} MB of managed heap in use at the peak of {samples} samples, budget {HeapBudget / (1024 * 1024)} MB."));
+            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Pivot at the caps: {cube.Cells.Count} cells, at most {peak / (1024 * 1024)} MB of managed heap in use, {collections} collections forced, budget {HeapBudget / (1024 * 1024)} MB."));
             Assert.Multiple(
                 () => PerformanceFigures.Write(
                     "Report pivot at the caps",
                     conditions,
-                    [new PerformanceFigure("Managed heap in use, peak", "MB", [peak / Megabyte], new FigureLimit(HeapBudget / Megabyte, FigureRule.Enforced))]),
+                    [new PerformanceFigure("Managed heap in use, at most", "MB", [peak / Megabyte], new FigureLimit(HeapBudget / Megabyte, FigureRule.Enforced))]),
                 () => Assert.True(peak < HeapBudget, string.Create(CultureInfo.InvariantCulture, $"The managed heap in use peaked at {peak / (1024 * 1024)} MB, over the budget of {HeapBudget / (1024 * 1024)} MB.")));
         }
 
@@ -269,19 +269,18 @@ namespace Tellma.Core.IntegrationTests.Reports
         }
 
         /// <summary>
-        ///     Samples the memory in use on the managed heap, on a thread of its own until stopped,
-        ///     keeping the peak. Every sample collects the whole heap first, so garbage never counts
-        ///     and the peak does not depend on when the collector would have run by itself.
+        ///     Samples the managed heap on a thread of its own until stopped, and holds the memory in
+        ///     use on it to a budget. A reading counts garbage not yet collected, so one under the
+        ///     budget shows that the memory in use is under it too. Any other is taken again after a
+        ///     full collection, which leaves only what is in use.
         /// </summary>
-        /// <remarks>
-        ///     The collections slow the measured code down, so nothing may be timed while this samples.
-        /// </remarks>
         private sealed class HeapSampler : IDisposable
         {
-            // The most is held for a moment only: gaps of 10 and 25 ms read 306 and 285 MB where this one
-            // reads 317 to 320 MB, run after run.
             /// <summary>How long the measured code runs between one sample and the next.</summary>
             private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(2);
+
+            /// <summary>The budget, in bytes.</summary>
+            private readonly long _budget;
 
             /// <summary>Stops the sampling.</summary>
             private readonly CancellationTokenSource _stop = new();
@@ -289,26 +288,31 @@ namespace Tellma.Core.IntegrationTests.Reports
             /// <summary>The sampling thread.</summary>
             private readonly Thread _thread;
 
-            /// <summary>The most memory found in use, in bytes.</summary>
+            /// <summary>The highest sample, in bytes.</summary>
             private long _peak;
 
-            /// <summary>The samples taken.</summary>
-            private int _samples;
+            /// <summary>The collections forced.</summary>
+            private int _collections;
 
             /// <summary>Starts sampling.</summary>
-            public HeapSampler()
+            /// <param name="budget">The budget, in bytes.</param>
+            public HeapSampler(long budget)
             {
+                _budget = budget;
                 _thread = new Thread(Sample) { IsBackground = true, Name = "Heap sampler" };
                 _thread.Start();
             }
 
             /// <summary>Stops sampling, after one last sample of what is still held.</summary>
-            /// <returns>The most memory found in use, in bytes, and the samples it was found in.</returns>
-            public (long Peak, int Samples) Stop()
+            /// <returns>
+            ///     The most memory that may have been in use, in bytes, garbage included while that is
+            ///     under the budget; and the collections forced.
+            /// </returns>
+            public (long Peak, int Collections) Stop()
             {
                 _stop.Cancel();
                 _thread.Join();
-                return (_peak, _samples);
+                return (_peak, _collections);
             }
 
             /// <inheritdoc />
@@ -329,17 +333,23 @@ namespace Tellma.Core.IntegrationTests.Reports
                 do
                 {
                     stopped = _stop.Token.WaitHandle.WaitOne(Interval);
-                    _peak = Math.Max(_peak, InUse());
-                    _samples++;
+                    _peak = Math.Max(_peak, Read());
                 }
                 while (!stopped);
             }
 
-            /// <summary>Collects the whole heap and reads what survived.</summary>
-            /// <returns>The memory in use, in bytes.</returns>
-            private static long InUse()
+            /// <summary>Reads the heap, and again without its garbage when it is not under the budget.</summary>
+            /// <returns>The reading, in bytes.</returns>
+            private long Read()
             {
+                long size = GC.GetTotalMemory(forceFullCollection: false);
+                if (size < _budget)
+                {
+                    return size;
+                }
+
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+                _collections++;
 
                 // What the collection itself found, rather than the heap's size now: the measured code
                 // is running again and allocating. The free space between the survivors is not in use.
