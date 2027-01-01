@@ -2202,8 +2202,10 @@ run on PR except the performance suite, which runs nightly.
     raises a warning, and it never fails the gate. It is the first report its process runs, so it covers
     compiling the reports' code, reading their metadata and the first plans. It does not measure reading
     the rows from disk, since the server may still hold them in memory from writing them.
-  - **Memory.** A pivot at the caps keeps the managed heap under 512 MB: 250,000 leaf rows, a 6-deep
-    tree × 3 column dimensions, and cells × partials at `MaxPivotCellPartials`.
+  - **Memory.** A pivot at the caps keeps the memory in use on the managed heap under 512 MB:
+    250,000 leaf rows, a 6-deep tree × 3 column dimensions, and cells × partials at
+    `MaxPivotCellPartials`. Garbage does not count: a reading over the budget is taken
+    again after a full collection.
   - A timing override is a diagnostic for a developer's machine. On CI it has no effect: the 2 s stay in
     force, and the results name the override that was refused.
 

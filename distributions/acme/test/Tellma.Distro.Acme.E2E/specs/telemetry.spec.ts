@@ -41,7 +41,20 @@ test.describe('telemetry and support never block', () => {
     await run.click();
     await expectReviewed(page);
     await openCustomers(page);
-    await expect.poll(() => held.length).toBeGreaterThan(0);
+
+    // --- A call of the open page is held: the one a page sends as it unloads may never reach the route ---
+    const left = held.length;
+    await expect
+      .poll(async () => {
+        if (held.length === left) {
+          // A synthetic pagehide sends the page's queue with the page still open.
+          await page.evaluate(() =>
+            window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })),
+          );
+        }
+        return held.length;
+      })
+      .toBeGreaterThan(left);
 
     // The page works as ever: no toast, no dialog, no busy region, and its next page loads.
     await expect(page.locator('.tm-toast')).toHaveCount(0);
