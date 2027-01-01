@@ -8,6 +8,7 @@ import {
   signInAs,
   tmBootFacts,
   tmBootRecord,
+  tmFetchRoute,
   tmIsServerPath,
   tmSignInToIdentityAs,
   warmUp,
@@ -109,7 +110,7 @@ test.describe('launch', () => {
       await page.context().route(
         (url) => url.pathname === '/bff/user',
         async (route) => {
-          const response = await route.fetch();
+          const response = await tmFetchRoute(route);
           const user = (await response.json()) as {
             tenants: { category: string; liveTenantId: number | null }[];
           };

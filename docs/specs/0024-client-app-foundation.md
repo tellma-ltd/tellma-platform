@@ -90,7 +90,7 @@ documentation comments, bodies and cancellation tokens are omitted.
 `@tellma/core-testing` holds `provideTellmaTesting()` (a fake `TmApi`, a fake clock in place of
 `TM_NOW`, an in-memory store, test metadata), `TmFakeApi`, `tmTestMetadata()` and
 `tmTestEntities()`. Its Node entry point `/e2e`, with the optional peer `@playwright/test`, holds
-`warmUp`, `holdNetwork`, `goOffline`, `openTabs`, `signInAs`, `fakeProblem` and
+`warmUp`, `holdNetwork`, `goOffline`, `openTabs`, `signInAs`, `fakeProblem`, `tmFetchRoute` and
 `expectNoAxeViolations` (§13).
 
 `tmTestEntities()` holds core's own entities and accepts more as recordings: entity summaries,

@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Route } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import {
@@ -186,7 +186,7 @@ test.describe('entity language switch', () => {
       await page.route(
         (url) => url.pathname === '/1/api/web/client/sync',
         async (route) => {
-          const response = await route.fetch();
+          const response = await tmFetchRoute(route);
           const answer = (await response.json()) as {
             me?: { user: { preferredLanguage?: string } };
           };

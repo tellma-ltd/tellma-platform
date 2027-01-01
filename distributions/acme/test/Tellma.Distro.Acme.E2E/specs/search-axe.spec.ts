@@ -4,7 +4,13 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Locator, Page, Route } from '@playwright/test';
-import { expectNoAxeViolations, fakeProblem, signInAs, warmUp } from '@tellma/core-testing/e2e';
+import {
+  expectNoAxeViolations,
+  fakeProblem,
+  signInAs,
+  tmFetchRoute,
+  warmUp,
+} from '@tellma/core-testing/e2e';
 
 import { expect, test } from '../support/acme';
 import { animationsFinished } from '../support/entity';
@@ -196,7 +202,7 @@ test.describe('the search page under axe', () => {
 
         // --- No data: the server's page, emptied in the browser ---
         const empty = async (route: Route): Promise<void> => {
-          const response = await route.fetch();
+          const response = await tmFetchRoute(route);
           const body = (await response.json()) as {
             rows: { rows: unknown[] };
             count?: number;

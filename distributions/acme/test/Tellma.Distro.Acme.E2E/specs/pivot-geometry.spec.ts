@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { blockServiceWorker, expect, test } from '../support/acme';
 import {
@@ -95,7 +95,7 @@ test.describe('pivot geometry', () => {
       // --- A refresh whose values are a billion times larger: wider than their columns ---
       // The context's route, which sees the runs of every tab of the context.
       await page.context().route('**/1/api/web/reports/run', async (route) => {
-        const response = await route.fetch();
+        const response = await tmFetchRoute(route);
         const result = (await response.json()) as { cube: { cells: unknown[][] } };
         // A value comes as a number, or as a decimal's text, which keeps its precision.
         for (const cell of result.cube.cells) {

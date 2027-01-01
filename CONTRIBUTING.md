@@ -105,6 +105,10 @@ the clock:
   `timestamp`s, as `tapTwice()` in `grid-touch.spec.ts` does. For a window the page measures
   with a timer (a hover grace, a long-press delay), pause Playwright's clock (`page.clock`) around
   the gesture and advance it explicitly.
+- In a route handler that reads the server's answer, call `tmFetchRoute(route)`
+  (`@tellma/core-testing/e2e`), never `route.fetch()`. A server closes a connection that has been
+  idle for a while, and a request sent on it at that moment dies with "socket hang up", which
+  `route.fetch()` does not retry.
 - Run one axe scan per test (`expectNoAxeViolations`). A test that walks through several states
   replays the steps to each state in a test of its own, so no test carries several scans against
   its timeout.

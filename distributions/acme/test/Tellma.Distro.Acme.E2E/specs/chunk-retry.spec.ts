@@ -4,7 +4,7 @@
 // LICENSE file in the root directory of this source tree.
 
 import type { Page, Route } from '@playwright/test';
-import { signInAs } from '@tellma/core-testing/e2e';
+import { signInAs, tmFetchRoute } from '@tellma/core-testing/e2e';
 
 import { type AcmeLanguage, expect, test } from '../support/acme';
 import { attentionButton, attentionPanel } from '../support/attention';
@@ -129,7 +129,7 @@ const DEFINITION_PANEL = 'selectors:[["tm-studio-definition"]]';
 async function failChunksWith(page: Page, marker: string): Promise<readonly string[]> {
   const failed: string[] = [];
   await page.route(CHUNK, async (route) => {
-    const response = await route.fetch();
+    const response = await tmFetchRoute(route);
     if ((await response.text()).includes(marker)) {
       failed.push(route.request().url());
       return route.abort('internetdisconnected');
@@ -450,7 +450,7 @@ test.describe('a chunk that fails to load', () => {
     // --- The chunk that holds the bar's deferred view fails; every other chunk loads ---
     const failed: string[] = [];
     await page.route(CHUNK, async (route) => {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       if ((await response.text()).includes(BAR_VIEW)) {
         failed.push(route.request().url());
         return route.abort('internetdisconnected');

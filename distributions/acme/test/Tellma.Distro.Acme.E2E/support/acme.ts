@@ -15,6 +15,7 @@ import {
 import {
   tmCspWatch,
   tmExpireSession,
+  tmFetchRoute,
   tmWatchPage,
   type TmCspWatch,
   type TmPageWatch,
@@ -667,7 +668,7 @@ export async function holdChunks(page: Page, marker: string): Promise<ChunksHold
   let holding = true;
   await page.route('**/*.js', async (route) => {
     try {
-      const response = await route.fetch();
+      const response = await tmFetchRoute(route);
       const body = await response.text();
       const answer = () => route.fulfill({ response, body });
       if (holding && body.includes(marker)) {
