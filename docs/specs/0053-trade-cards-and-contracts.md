@@ -1529,7 +1529,7 @@ Later papers may rely on an invoice. The table says what may be done with the in
 - less taken off from a prepayment invoice, at a tax code, than its memos gave back.
 
 `Trade.CreditStands` (`documents`, `more`, `credited`) says "PCM-0008 credits AED 500.00 of this line. Keep at least
-that much, or cancel the memo first." Without a figure it says "PCM-0008 stands on this invoice. Cancel it first."
+that much, or cancel the memo first." Without a figure it says "PCM-0008 stands on this document. Cancel it first."
 
 A memo that lowered a price is not canceled or made smaller when later memos have credited every unit of the line, and
 an amount would be left on it. The code is `Trade.CreditStands` too, and names the later memos.
@@ -1816,7 +1816,7 @@ column for lines of its own:
 | WH         -              -                 5 x |
 |                                                 |
 | [Equal shares] [Change from a day…]             |
-| 10 of 10                        [Cancel] [Done] |
+| Shared out 10 of 10             [Cancel] [Done] |
 ```
 
 - **There is one kind of row:** a center, and at most one of employee and sale. While one of these two is filled in, the

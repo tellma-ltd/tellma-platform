@@ -745,7 +745,7 @@ rate. Nobody changes money exactly at that rate. So a difference within limits i
     or a loss.
 11. **The page gives the reason** (`Value`, `Margin`):
     - "123-A is paid in full. The difference of AED 22.50 from its value at the rate of the day, AED 3,672.50, is the
-      part of the bank."
+      part of the bank." With a money changer it says "is the part of the money changer."
     - "123-A is paid in part: AED 36,000.00 is AED 725.00 less than its value of AED 36,725.00 at the rate of the day.
       Up to AED 100.00 less counts as paid in full."
 
