@@ -1,7 +1,7 @@
 # Spec: Trade: Purchases
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -21,9 +21,10 @@ in wallets. Spec 0053 compares what was received with what was invoiced, and wor
 
 **Goals**
 
-- Five vouchers take every paper of a supplier, and no paper enters twice.
+- Six vouchers take every paper of a purchase, and no paper enters twice.
 - The figures are those of the paper, and Tellma asks when they do not add up.
-- A closed voucher can be corrected, whatever was paid or received since.
+- A closed voucher can be corrected, whatever was paid or received since. An invoice that was too low is followed by one
+  for the difference, and one that was too high by a credit memo.
 - A distribution adds a field, or a cash voucher of its own, in a few lines.
 
 **Non-goals**
@@ -34,19 +35,23 @@ in wallets. Spec 0053 compares what was received with what was invoiced, and wor
 
 ## 1. Placement and vocabulary
 
-There are five document types, one for each kind of paper:
+There are six document types, one for each kind of paper:
 
 | Document type | Prefix | Page in `purchasing` | The paper |
 |---|---|---|---|
 | `trade.PurchaseInvoice` | `PI` | 30 Purchase invoices | a supplier's invoice, also a final one |
 | `trade.PurchasePrepaymentInvoice` | `PPI` | 31 Prepayment invoices | a bill for an advance |
 | `trade.PurchaseCreditMemo` | `PCM` | 32 Credit memos | a supplier's credit note |
-| `trade.PurchaseReceipt` | `PR` | 33 Receipts | what came or went back, apart from the invoice |
+| `trade.PurchaseReceipt` | `PR` | 33 Receipts | what came, apart from the invoice |
 | `trade.SpotPurchase` | `SP` | 34 Spot purchases | papers that were paid when they were received |
+| `trade.PurchaseReturn` | `PRT` | 35 Returns to suppliers | goods that went back |
 
 - **The prefixes** are defaults, and a distribution may set others (§2).
-- **All but the receipt** have `ExpectsPaper = true`. So closing warns when an assistant made the voucher and no file is
-  attached (spec 0041 §6.3).
+- **Three optional parts** bring four of the types: `trade.prepayment-invoices` the prepayment invoice,
+  `trade.spot-purchases` the spot purchase, and `trade.receipts-and-deliveries` the receipt and the return. The purchase
+  invoice and the credit memo belong to the feature `trade`. Spec 0053 §1 says what exists without a part.
+- **A missing paper.** All but the receipt and the return have `ExpectsPaper = true`. While such a voucher has no file,
+  closing warns everybody, and the user may close it all the same (spec 0041 §6.3).
 
 Two kinds of cards hold the vouchers together. A *purchase card* is one purchase from one supplier, and an *invoice
 card* is what is owed on one invoice of it. The diagram shows how the vouchers meet there:
@@ -59,6 +64,7 @@ flowchart LR
     PCM["Credit memo"] -->|"credits one"| IC
     IC -->|"belongs to"| PC["Purchase card"]
     PR["Receipt"] -->|"names it"| PC
+    RT["Return to supplier"] -->|"names it"| PC
 ```
 
 The other words are those of §1 of specs 0052 and 0053. These are used most:
@@ -70,20 +76,21 @@ The other words are those of §1 of specs 0052 and 0053. These are used most:
 | Accrued | Received and not invoiced yet: accrued expense. |
 | Supplier advance | Invoiced and not received yet. It names its invoice card. |
 | Supplier prepayment | Billed by a prepayment invoice, which names no item. |
-| Move | What a line of a paper in force says was received or invoiced (spec 0053 §7.1). |
+| Move | What a line of a paper in force says was received, invoiced or sent back (spec 0053 §7.1). |
 | Split row | Who bears the cost of a line: a center, an employee or a sale (spec 0053 §5). |
 | Part | One transaction of a voucher, such as `main` (spec 0049 §3.2). |
-| Booked by, booked for | The document that posted a transaction, and the document that it belongs to (spec 0047 §1). They differ when one paper corrects another. |
+| Booked for, booked by | The document that a transaction belongs to, and the other document that booked it. "Booked by" is empty when a document books its own entries (spec 0047 §1). |
 | Supplier "0" | The record "No one in particular", `GlCardIds.NoSupplier`, for a purchase such as a taxi (spec 0044 §9). |
 
 Closing either *refuses* a voucher, or *asks* about it. The user then says yes, for some questions with a value (spec
-0037 Part I). In the examples Dr is a debit, Cr a credit, and an amount in parentheses is negative.
+0037 Part I). In the examples Dr is a debit, Cr a credit, and an amount in parentheses is negative. An amount without a
+currency is in AED, the currency of the books there.
 
 | Piece | Location |
 |---|---|
 | Entities, base classes, `PurchaseFigures`, `SpotPurchase<T>()` | `Tellma.Module.Trade.Abstractions` |
 | Services, rules, checks | `Tellma.Module.Trade` |
-| The five pages, `TmSpotPurchaseKit` | `@tellma/module-trade/purchases`, one lazy chunk for each |
+| The six pages, `TmSpotPurchaseKit` | `@tellma/module-trade/purchases`, one lazy chunk for each |
 | `tmSpotPurchase` (§8.2) | `@tellma/module-trade/purchase-types`, at most 1 KB, read by entity declarations |
 
 - **Tables** have the plural of the entity: `trade.PurchaseInvoiceLine` → `trade.PurchaseInvoiceLines`.
@@ -91,10 +98,21 @@ Closing either *refuses* a voucher, or *asks* about it. The user then says yes, 
 
 ## 2. What a distribution writes
 
-**Nothing.** The five vouchers work once the chart has rows for the purposes of specs 0052 and 0053 and for
-`trade.personal-funds` (§8.5). A purpose is the name by which a posting finds its GL account (spec 0046 §7).
+**One line for each optional part** that the company wants:
 
-A distribution writes code only to change something. A prefix of its own is one line,
+```csharp
+tellma.AddFeature<TradePrepaymentInvoicesFeature>();       // trade.prepayment-invoices: §5
+tellma.AddFeature<TradeReceiptsAndDeliveriesFeature>();    // trade.receipts-and-deliveries: §7
+tellma.AddFeature<TradeSpotPurchasesFeature>();            // trade.spot-purchases: §8
+```
+
+- **The base class of §8.1,** its rule and its checks belong to the feature `trade`. So a petty cash voucher of a
+  distribution (§11) needs no optional part. The shape `trade.spot-purchase`, the purpose `trade.personal-funds` and the
+  route `spot-purchases/propose` come with the first `SpotPurchase<…>()`.
+- **The chart** needs rows for the purposes of specs 0052 and 0053, and for `trade.personal-funds` where it exists
+  (§8.5). A purpose is the name by which a posting finds its GL account (spec 0046 §7).
+
+Any other code only changes something. A prefix of its own is one line,
 `.DocumentType<PurchaseInvoice>(prefix: "PIN", firstNumber: 2051)`. §11 shows the rest, up to a petty cash voucher.
 
 ## 3. What the vouchers share
@@ -104,14 +122,16 @@ here once. §4 to §8 add what belongs to one voucher.
 
 - **History.** Every column that a user types is `[Tracked]` (spec 0039 §6.1), on headers, lines and rows, except
   `Text`, `ExpectedOn` and `IsProposed` (spec 0052 §7.3).
-- **What "Save fills".** `PurchaseWork<T>`, a validator registered with each type, does all that is described below with
-  these words, at Save and at closing. It runs after the first round trip, which brings the lines as last saved, and
-  before the checks and the posting rule.
+- **"Save fills"** in this spec names the work of `PurchaseWork<T>`, a validator registered with each type. It runs at
+  Save and at closing, after the first round trip, which brings the lines as last saved. The checks and the posting rule
+  come after it.
 - **Moves.** `ToMoves()` of each type uses the factories of spec 0053 §7.2. When closing opens a card for a line,
   `Opened` writes the id of the card on the voucher.
 - **Storing that id.** `static string? IDeliveryDocument.OpensInto` names the member that is then stored:
   `PurchaseCardId` on `SupplierInvoiceEntity`, `Lines` on the receipt. A spot purchase needs neither, because §8.3
-  writes the ids on its lines.
+  writes the ids on its lines. A return opens no card.
+- **No day after tomorrow.** Document date, supply date with `ReceivedNow` and "Received on" end at `LatestDay`, the day
+  after today (spec 0043 §8.1). A new voucher still proposes today.
 
 ### 3.1 Columns
 
@@ -129,9 +149,9 @@ It implements `IDeliveryDocument` and `IInvoiceDocument`.
 | `InvoiceCardId` | int → `trade.InvoiceCard` | yes | `[ServerOwned]`. Opened by closing. |
 | `PaperNumber` | nvarchar(50) | yes | Needed. As printed, else a reference that the user types. |
 | `PartMark` | nvarchar(10) | yes | Tells two vouchers of one paper apart, such as `A` and `B`. |
-| `ReceivedOn` | date | yes | Needed. The day the paper was in hand. Proposed: today. A later day is refused: `Trade.ReceivedInFuture` (`date`). |
-| `DueDate` | date | yes | Proposed (spec 0053 §4.4). Empty = the invoice date. |
-| `CurrencyId` | int → `gl.Currency` | yes | Needed. Proposed: that of the purchase card, else the functional one. |
+| `ReceivedOn` | date | yes | Needed. The day the paper was in hand. Proposed: today. A day after `LatestDay` is refused: `Trade.ReceivedInFuture` (`date`, `latestDay`). |
+| `DueDate` | date | yes | Proposed from the contract (spec 0053 §4.4). Without one the user types it. Empty = the invoice date. |
+| `CurrencyId` | int → `gl.Currency` | yes | Needed. Proposed: that of the purchase card, else that of the contract, else the functional one. |
 | `SupplierName`; `SupplierTaxNumber` | nvarchar(255); nvarchar(50) | yes | As printed. Closing fills empty ones from the party (spec 0044 §3.3). |
 | `Total` | decimal(19,4) | no | `[Derived]`. With tax. On a purchase invoice, less advances taken off. |
 
@@ -143,16 +163,18 @@ It implements `IDeliveryDocument` and `IInvoiceDocument`.
 - **When the supplier changes,** the two printed fields are emptied, unless the same save sends others.
 
 **`PurchaseLineEntity : DocumentLineEntity`** is the *item line*. The lines of the invoice, the receipt and the spot
-purchase are built on it.
+purchase are built on it. Those of a return are not, because they have no price (§7.2).
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `ItemId` | int → `gl.Item` | yes | Needed. |
 | `Text` | nvarchar(500) | yes | As printed. Feeds no entry, so every rule names it as `Ignored` (spec 0049 §5.2). |
 | `Quantity`; `UnitId` | decimal(19,6); int → `gl.Unit` | yes | Needed for goods. A service may have neither (spec 0053 §7.1). |
-| `Net` | decimal(19,4) | yes | Needed, except on a return (§7). Before tax, after all discounts. |
+| `Net` | decimal(19,4) | yes | Needed, except for days that did not come (§7.1). Before tax, after all discounts. |
 | `ServiceFrom`, `ServiceTo` | date | yes | Needed for an item `OverTime`, such as rent (spec 0045 §5.1). Proposed: the month of the document date. |
 | `MovementTypeId` | int → `gl.MovementType` | yes | Hidden by default. For a cost such as equipment (see below). |
+| `SetMark` | nvarchar(10) | yes | `Ignored`. Lines with one mark were bought as one set (§3.5). |
+| `IsMerged` | bit | no | `Ignored`, hidden on a receipt. The line stands for several lines of the paper. A credit memo on it then proposes "Lower price" (§6). |
 
 - **For whom.** The rows in `Splits` say who bears the cost. Spec 0053 §5 says when a row is needed.
   - `PurchaseLineEntity<TSplit>` and `SpotPurchaseLineEntity<TSplit>` have the list.
@@ -165,7 +187,7 @@ purchase are built on it.
     and the role `cost`.
   - For the money that pays, see §4.3 and §8.5.
 - **`FillCost(EntryDraft entry)`,** a virtual method of the line, fills the cost entry. A distribution may override it
-  (§11).
+  (§11). A GL account that it fills in holds, and the purpose `trade.cost` is not asked (spec 0053 §7.2).
 - **`Lines` is needed** on every voucher, else `Document.FieldMissing`.
 
 ### 3.2 The figures of the paper
@@ -189,7 +211,7 @@ the rest. The page does the same after each value that is typed, and one file of
   once for all lines. When it is more than one minor unit off (0.01 in AED), closing asks `Trade.FigureDiffers`
   (`lines`: `line`, `property`, `worked`, `typed`).
 - **A free line** has `Net` 0. A `Net`, `Tax` or `Total` below zero is refused with `Trade.AmountNegative`
-  (`property`), except on a receipt (§7).
+  (`property`). Only a service that did not come has a `Net` below zero, on a receipt (§7.1).
 
 **Example —** a line has 10 `PALLET` at 1,000.00 with 5% tax, and Save fills in 10,000.00 and 500.00. Farah corrects the
 price to 1,050.00 and leaves the rest alone, so the next Save writes 10,500.00 and 525.00. If she types a tax of 524.00
@@ -205,10 +227,13 @@ the wrong place. So Tellma proposes the tax code, and closing asks when the pape
 
 | Closing asks | When |
 |---|---|
-| `Trade.SupplierNotRegistered` (`supplier`, `taxState`, `tax`) | A `Standard` code stands on a paper of a party that is not `Registered`, or on a paper of "0" without a typed tax number. |
-| `Trade.SupplierDiffers` (`supplier`, `expected`, `printed`) | The printed tax number is not that of the party, compared as in spec 0052 §3.2. A name that differs is only shown. |
+| `Trade.SupplierNotRegistered` (`papers`: `number`, `supplier`, `taxState`, `tax`) | A `Standard` code stands on a paper of a party that is not `Registered`, or on a paper of "0" without a typed tax number. |
+| `Trade.SupplierDiffers` (`papers`: `number`, `supplier`, `expected`, `printed`) | The printed tax number is not that of the party, compared as in spec 0052 §3.2. A name that differs is only shown. |
 | `Trade.PurchaseNotNamed` (`supplier`; `purchases`: `id`, `code`, `name`, `reason`; `more`) | The voucher, or a line of a receipt, names no purchase, and an open one of the supplier has something for it. |
 | `Trade.TaxChanged` (`supplier`, `taxes`, before and after) | A voucher is closed again with another supplier, or another base or tax at any tax code. |
+
+**One question for the whole voucher.** A code asks at most once for one voucher (spec 0037 Part I). So `papers` and
+`lines` list all that it concerns, such as three papers of a spot purchase, and the window has a sentence for each.
 
 **`Trade.PurchaseNotNamed`** is asked because a new purchase beside an open one could count the cost twice.
 
@@ -267,10 +292,41 @@ Its paper is the invoice or the memo that posts the row, never the prepayment in
 | Paper number and date, received on, party | as on the lines of this invoice | as on the lines of the memo |
 | Item, quantity, unit, service dates | none | none |
 
+**A paper that comes late,** of any type here that has tax, counts on its own date while that month is open. So its cost
+stays in its month. Only its tax may move: to the period in which the paper was received, or to the next one when the
+return of that period is filed already (spec 0048 §9.3).
+
 **Example —** an invoice is dated and received on 28 May, and entered on 12 June. Its goods came on 10 June, which is
 their supply date. It bills 10,000.00 plus 500.00, less a prepayment of 5,000.00 plus 250.00. Both the 500.00 and the
-250.00 taken off count on 10 June. So a tax return up to 31 May has neither. Entered before 10 June, the goods would be
-still to come (§4.2), and both amounts would count on 28 May.
+250.00 taken off count on 10 June. So a tax return up to 31 May has neither. Entered on 1 June, the goods would be still
+to come (§4.2), and both amounts would count on 28 May.
+
+### 3.5 Pieces too cheap to be equipment
+
+A keyboard for AED 90.00 lasts for years, but nobody wants to depreciate it. So a company sets a limit. A cheaper piece
+is an expense, and the user picks an item of that kind. A distribution states the limit in one line:
+
+```csharp
+contribution.EquipmentLimit("property", 200m);   // the statement line; the limit, in the functional currency
+```
+
+Without this line, nothing is judged. With it, closing refuses equipment below the limit with
+`Trade.BelowEquipmentLimit` (`lines`: `line`, `item`, `cost`; `limit`), on every voucher that reports goods: invoice,
+receipt, spot purchase and a cash voucher of a distribution.
+
+- **Equipment** is a line whose cost stands on a GL account below that statement line (spec 0046 §3.1).
+- **The cost of one piece** is the book value of the line divided by its quantity, with tax that is not recovered.
+- **A set** is measured as one piece. Lines with the same `SetMark`, such as `A`, are one set, and so is a single line
+  with a mark. Its cost is that of all its lines together.
+- **Judged is what is new.** A line whose item, mark and cost of one piece are those of the last closing passes. So does
+  a cost that another paper lowers later.
+
+| Bought | Cost of one piece | Closing |
+|---|---:|---|
+| 1 laptop for 200.00 | 200.00 | accepts it |
+| 3 keyboards for 450.00 | 150.00 | refuses it |
+| 1 screen for USD 50.00, at 3.6725 | 183.63 | refuses it |
+| a computer for 900.00 and its screen for 150.00, both with the mark `A` | 1,050.00 for the set | accepts both |
 
 ## 4. Purchase invoice
 
@@ -288,12 +344,13 @@ decimal(9,6) and `DiscountAmount` decimal(19,4), both nullable. `trade.PurchaseI
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `UnitPrice` | decimal(19,6) | yes | Before tax. Proposed (spec 0053 §4.4). |
+| `UnitPrice` | decimal(19,6) | yes | Before tax. Proposed (spec 0053 §4.4). On a line that raises a price, the whole difference. |
 | `DiscountPercent`; `DiscountAmount` | decimal(9,6); decimal(19,4) | yes | Of this line. |
 | `TaxCodeId`; `Tax` | int → `gl.TaxCode`; decimal(19,4) | yes | Needed. |
 | `SupplyDate` | date | yes | When it differs from the invoice date. With `ReceivedNow`, goods count on this day. |
-| `Receipt` | varchar(16) | yes | Needed. `ReceivedNow`, `RecordedEarlier`, `StillToCome` (§4.2). |
+| `Receipt` | varchar(16) | yes | Needed, but empty on a line that raises a price. `ReceivedNow`, `RecordedEarlier`, `StillToCome` (§4.2). |
 | `ExpectedOn` | date | yes | With `StillToCome`. The move of the line has it too, for cards and reports (spec 0053 §7.1). |
+| `RaisesLineType`, `RaisesLineId` | varchar(128); int | yes | Only on a line that raises a price (§4.5): the line of the earlier invoice, by its entity name and its Id. |
 
 Two more kinds of rows stand under `InvoiceId`:
 
@@ -313,11 +370,14 @@ totals for each purchase and item (spec 0053 §7).
 | `RecordedEarlier` | A receipt has reported it before. | `Invoiced` |
 | `StillToCome` | It is billed ahead, and a receipt follows. | `Invoiced` |
 
+A line that raises a price (§4.5) bills nothing that could come. Its `Receipt` stays empty, and nothing of this section
+concerns it.
+
 **Left empty,** the field is filled by Save. As on a sale (spec 0055 §4.3), the first rule that holds decides:
 
 1. `RecordedEarlier`, when all of it is accrued on the purchase.
 2. `StillToCome`, when some of it lies ahead: a service that runs into a month after the invoice, or a supply date
-   after today, which `ExpectedOn` then takes.
+   after `LatestDay`, which `ExpectedOn` then takes.
 3. `RecordedEarlier`, when some of it is accrued.
 4. `ReceivedNow` in every other case, on the days that `DeliveryDay.Of` answers (spec 0053 §7.2).
 
@@ -339,6 +399,9 @@ flowchart LR
   Save.
 - **A service that runs on** gets a receipt for each month. With `ReceivedNow` the invoice itself reports the months
   up to its own, and only the later ones need a receipt.
+- **While the part for receipts is off** (§2), Save fills in `ReceivedNow`, and the page does not show the column. No
+  later voucher could report what is still to come. So closing refuses a line of which some part lies ahead, with
+  `Trade.ComesLater`.
 
 **When the answers do not fit the books.** For each card and item, closing compares the lines with what the books hold
 without this invoice, and asks `Trade.ReceiptDiffers` (`lines`: `line`, `reason`, `recorded`, `invoiced`, `unit`, as in
@@ -371,6 +434,7 @@ and the engine of spec 0053 works its entries out. Their shape is `trade.purchas
 | `ReceivedNow` | `trade.cost`, one for each split row | | item, quantity, purchase card, center, employee, sale, service dates |
 | `RecordedEarlier` | `trade.accrued-expense` | | supplier, purchase card, item, quantity |
 | `StillToCome` | `trade.supplier-advance` | | supplier, purchase card, item, quantity, invoice card, service dates, and the employee when all split rows name one |
+| Raises a price | `trade.supplier-advance`, or `trade.accrued-expense` for units that came (spec 0053 §7.3) | | as above |
 | Tax | `gl.input-tax` | | the tax fact |
 | Advance taken off | | `trade.supplier-prepayment`, `gl.input-tax` | supplier, purchase card, and the invoice card of the prepayment invoice; on the tax, its own tax fact (§3.4) |
 | `Total` | | `trade.payable` | supplier, invoice card |
@@ -383,7 +447,8 @@ and the engine of spec 0053 works its entries out. Their shape is `trade.purchas
 **An invoice that corrects a receipt.** The price on a receipt is agreed or estimated. When the invoice then has another
 price, the cost of the receipt changes, on the day of the receipt (spec 0053 §7.4):
 
-- **The transaction** is booked by the invoice, for the receipt. The receipt is neither opened nor reversed.
+- **The transaction** is booked by the invoice, for the receipt. The receipt is neither opened nor reversed. Its page
+  shows the correction too (spec 0047 §8.3).
 - **Each entry names two lines:** that of the receipt, and that of the invoice.
 - **What is taken back** stays on its side as a negative amount, as in example 4. What is added is an ordinary entry.
 
@@ -392,8 +457,12 @@ the invoice prepares the movement type of the money:
 
 - Each line proposes a type as in §8.5, also when its cost came before or is still to come. The default is that of a
   payment voucher (spec 0052 §4.1).
-- When all lines agree on another type than the default, it stands on the invoice card (spec 0052 §7.2). So equipment
-  bought on credit is an investing cash flow when it is paid.
+- The invoice card keeps the amount with tax of each type (`Parts`, spec 0052 §3.1). So equipment bought on credit is
+  an investing cash flow when it is paid.
+- A payment is split in proportion to these amounts (spec 0052 §4.1).
+
+**Example —** an invoice has a printer for 1,500.00 plus 75.00 and printing paper for 200.00 plus 10.00. A payment of
+892.50, half of the 1,785.00, leaves the bank as 787.50 for equipment and 105.00 to suppliers.
 
 **Example 1, received with the invoice —** `PI-0044` is invoice 5107 of 8 April 2026 from Gulf Paper LLC. It has 10
 `PALLET` of printing paper at 1,000.00 with 5% tax, half for `SHOP-DXB` and half for `WH`, and freight of 500.00,
@@ -434,17 +503,26 @@ Cr Trade payables 12,600.00.
 **Example 4, received before at a higher price —** 8 `PALLET` came on 20 March at an agreed 1,000.00. The invoice of 10
 April bills them at 950.00, plus 380.00 tax. So the cost of the receipt falls by 400.00:
 
-| Day | Booked by | Booked for | Debit | Credit |
+| Day | Booked for | Booked by | Debit | Credit |
 |---|---|---|---|---|
-| 20 March | the receipt | the receipt | Paper cost 8,000.00 | Accrued expense 8,000.00 |
-| 20 March | the invoice | the receipt | Paper cost (400.00) | Accrued expense (400.00) |
-| 10 April | the invoice | the invoice | Accrued expense 7,600.00, VAT 380.00 | Trade payables 7,980.00 |
+| 20 March | the receipt | – | Paper cost 8,000.00 | Accrued expense 8,000.00 |
+| 20 March | the receipt | the invoice | Paper cost (400.00) | Accrued expense (400.00) |
+| 10 April | the invoice | – | Accrued expense 7,600.00, VAT 380.00 | Trade payables 7,980.00 |
 
 At 1,050.00 the second transaction would be an ordinary one: Dr Paper cost 400.00, Cr Accrued expense 400.00.
 
-**A private share** of a bill, such as the private calls of an employee, is a line of its own: tax included,
-`OutOfScope`, and with the employee on its split row. A purpose row leads its item to a GL account such as "Due from
-employees".
+**A private share** of a bill is a line of the invoice itself, because the company pays it and then gets it back. No
+journal is needed.
+
+- **The line** has the share with its tax as `Net`, and an `OutOfScope` code. So none of this tax is claimed back.
+- **An employee,** as for private calls, stands on the split row. A purpose row leads the item of the line to a GL
+  account such as "Due from employees".
+- **Another related party,** such as a shareholder, stands in a column that the distribution adds, and `FillCost` puts
+  this party's card on the entry (§11). The GL account is then one such as "Due from related parties".
+
+**Example —** a telephone bill of 1,000.00 plus 50.00 has private calls of Omar for 100.00 plus 5.00. One line has
+900.00 plus 45.00. The other has 105.00 and names Omar. The entries are Dr Telephone 900.00, VAT 45.00, Due from
+employees 105.00; Cr Trade payables 1,050.00.
 
 ### 4.4 The page
 
@@ -452,18 +530,29 @@ This is a draft on a wide screen. The card "Before closing" names what is still 
 
 ```text
 Purchase invoices / PI-0044  [Draft]    [Save] [Save and close document] [Cancel]
-| Supplier *     S0007 Gulf Paper LLC  Invoice number *      5107       | Before closing
-| Invoice date * 8 Apr 2026            Invoice received on * 9 Apr 2026 |  For whom is missing (line 2)
-| Purchase       -                     Due date              8 May 2026 | As printed
-| Currency *     AED                   Discount              5%         |  Name -  Tax number -
-| Lines 2 | Wallet | Entries | Files 1 | …
-| # Item           Quantity Unit      Price      Net Tax code    Tax Receipt        For whom
-| 1 Printing paper       10 PALLET 1,000.00 9,500.00 S5       475.00 Received 8 Apr SHOP-DXB 5, WH 5
-| 2 Freight                          500.00   475.00 Z0         0.00 Received 8 Apr -
-| 3
-| [Take over from the purchase]   Before tax 9,975.00 · Tax 475.00 · Total 10,450.00
+  Saved 12 minutes ago by Farah · Assigned to Omar
+| Supplier *        S0007 Gulf Paper LLC Invoice number *        5107       | Before closing
+| Invoice date *    8 Apr 2026           Invoice received on *   9 Apr 2026 |  For whom is missing (line 2)
+| Purchase          -                    Due date                8 May 2026 | Assigned to
+| Currency *        AED                  Discount                5%         |  Omar
+| Name on the paper -                    Tax number on the paper -          | Activity
+| Lines 2 | Wallet | Entries | Files 1                                      |  Write a comment…
+| # Item           Quantity Unit      Price      Net Tax code    Tax …      |  Farah saved it, 12 minutes ago
+| 1 Printing paper       10 PALLET 1,000.00 9,500.00 S5       475.00 …      |
+| 2 Freight                          500.00   475.00 Z0         0.00 …      |
+| 3                                                                         |
+| [Take over from the purchase]                                             |
+|   Before tax 9,975.00 · Tax 475.00 · Total 10,450.00                      |
 ```
 
+Right of Tax the grid has the columns Receipt, such as "Received 8 Apr", and For whom, such as "SHOP-DXB 5, WH 5".
+
+- **An invoice opens with the next payment of the contract.** When its purchase has a contract that expects payments,
+  the lines and the due date are those of the next one that no invoice has billed yet (spec 0053 §4.4). The user may
+  change both, because a contract limits nothing.
+  - **Example —** cleaning for a year costs 12,000.00 plus 5% tax. The contract expects 6,300.00 with tax on 15 January,
+    and 6,300.00 on 15 July. The January invoice opens with 6,000.00 plus 300.00, due on 15 January, and not with the
+    whole year.
 - **Take over from the purchase** works as from a sale (spec 0055 §4.1): the user ticks what was received or agreed
   and is not invoiced yet, and each becomes a line.
 - **A new line** starts with the center of the line above it (`defaults(rows)`, spec 0037 §P.3).
@@ -479,14 +568,43 @@ Purchase invoices / PI-0044  [Draft]    [Save] [Save and close document] [Cancel
   stands only in the form of the line.
 - **When columns do not fit,** here and on a spot purchase, supplier and item shrink first. Then the lines scroll
   sideways.
-- **The card "Payment"** (spec 0055 §10.1) stands above "As printed" on an invoice in force. What is still to pay is
-  only there, as "Left to pay". While the invoice is open for changes, it has the line "As last closed".
+- **The form of a line** also has the field "Set", for the mark of §3.5, and the tick "Several lines of the paper" for
+  `IsMerged`.
+- **"Name on the paper" and "Tax number on the paper"** are the last fields of the header. Their hint is "Empty: as on
+  the supplier's page." In view mode they show only when they are filled.
+- **The card "Payment"** (spec 0055 §10.1) stands in the aside above Activity, on an invoice in force. What is still to
+  pay is only there, as "Left to pay". While the invoice is open for changes, it has the line "As last closed".
+
+### 4.5 A further invoice that raises a price
+
+When a supplier billed too little, a second invoice of his bills the difference. Such an invoice brings no goods and no
+service. So each of its lines names a line of the earlier invoice and raises the price of that line.
+
+**Example, goods —** the invoice of example 4 in §4.3 billed 8 `PALLET` at 950.00, but 1,000.00 was agreed. A further
+invoice of 2 May bills the missing 400.00 plus 20.00. The company owes 420.00 more, and has 8 pallets as before. Their
+cost is 8,000.00 again, on 20 March.
+
+**Example, months —** cleaning for 2026 was billed at 1,000.00 a month. From 1 May the price is 1,100.00. One further
+invoice bills 800.00 plus 40.00, for the 8 months from May to December. Each of these months then costs 1,100.00, and
+January to April keep 1,000.00 each.
+
+- **What such a line holds,** and what it does, is as on a sale (spec 0055 §4.5), with the same refusals
+  `Trade.RaisedLineWrong` and `Trade.RaisedDaysOutside`. `UnitPrice` is the whole difference before tax, and the service
+  dates are the days to which the new price applies. Save fills in item, tax code and split rows from the line that it
+  raises.
+- **Its move** is `Invoiced` with `PriceOnly`, and names the line that it raises (spec 0053 §7.3). So Tellma waits for
+  no receipt.
+- **`POST purchase-invoices/propose-raise`** finds the lines that can be raised, as `sales-invoices/propose-raise` does,
+  with `purchaseCardId` for `salesCardId`. The page offers them under "Raise a price…", beside "Take over from the
+  purchase".
 
 ## 5. Purchase prepayment invoice
 
 A supplier bills part of a purchase ahead. The tax counts at once, but the bill brings no cost: the amount before tax
 waits as a prepayment until the final invoice takes it off. A bill that names its items is a purchase invoice with
 `StillToCome` instead.
+
+The type comes with the optional part `trade.prepayment-invoices` (§2).
 
 `trade.PurchasePrepaymentInvoice` has the header of §3.1, and `IsPrepayment => true`. Its rows have the parent
 `InvoiceId`: `trade.PurchasePrepaymentInvoiceWalletLine` (spec 0052 §7.3), and `trade.PurchasePrepaymentInvoiceLine`
@@ -499,6 +617,10 @@ with:
 | `Tax` | decimal(19,4) | yes | Needed. Filled by Save (§3.2). |
 
 - **It opens an invoice card** and is paid like any invoice, also from a wallet.
+- **The movement type of its payment** is `MovementTypeId` of the header: int → `gl.MovementType`, nullable. Save
+  proposes Purchase of equipment when the contract of the purchase has only equipment. The user may choose another one.
+  Empty means the default of a payment voucher (spec 0052 §4.1). On the page it stands just before the name and the tax
+  number of the paper (§4.4).
 - **Each line is a `Prepaid` move.** `DeliveryDocument<PurchasePrepaymentInvoice>()` registers the type, with the
   shape `trade.purchase`.
 - **The final invoice** is a purchase invoice with the full price, even when the paper prints only the rest. Its tab
@@ -520,17 +642,19 @@ with:
 
 ## 6. Credit memo
 
-A supplier sends a credit note when goods went back, a price was too high, or an advance is returned.
-`trade.PurchaseCreditMemo` enters it. The invoice stays as it is, and the memo lowers what is owed on it.
+A supplier sends a credit note when goods went back, a service did not come in full, a price was too high, or an
+advance is returned. `trade.PurchaseCreditMemo` enters it. The invoice stays as it is, and the memo lowers what is owed
+on it.
 
-The memo is an `ICreditDocument` (spec 0053 §7.2). It credits one paper of any purchase type whose lines make moves
-(spec 0053 §9.1), also a paper on a spot purchase.
+The memo is an `ICreditDocument` (spec 0053 §7.2). It credits one paper of any purchase type whose lines have moves
+(spec 0053 §9.1). This may also be a paper on a spot purchase, or a loaded invoice whose load stated its moves (spec
+0053 §7.1).
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `CreditedCardId` | int → `trade.InvoiceCard` | yes | Needed. The one invoice that it credits. |
 | `Purpose` | varchar(16) | yes | Needed. `CreditPurpose`, below. |
-| `PaperNumber`; `PartMark`; `ReceivedOn` | as in §3.1 | yes | Of the credit note. The mark of the invoice is proposed. |
+| `PaperNumber`; `PartMark`; `ReceivedOn` | as in §3.1 | yes | Of the credit note. Number and day are needed. The mark of the invoice is proposed. |
 | `Wallet` | varchar(12) | yes | `WalletKind`, for money that the invoice does not need. Filled by Save. |
 | `CostOn` | varchar(8) | yes | `CostDay`, from the answer to `Trade.CostOfEarlierYear` (spec 0053 §9.1). |
 | `CurrencyId` | int → `gl.Currency` | yes | `[Derived]`. That of the invoice. |
@@ -544,7 +668,8 @@ The memo is an `ICreditDocument` (spec 0053 §7.2). It credits one paper of any 
   words are those of spec 0053 §6.
 - **When two are closed at once,** the unique index (`SupplierId`, `NumberKey`, `PartMark`) with
   `Where = "NumberKey is not null"` refuses the second, and names no paper.
-- **Without a credit note,** as after paying early, the number is that of the invoice.
+- **The number is that of the supplier's credit note.** In one case the number of the invoice takes its place: when the
+  supplier's own invoice shows a discount for paying early, and no credit note follows (example 2).
 
 `trade.PurchaseCreditMemoLine`, with the parent `MemoId`, credits one line of the invoice:
 
@@ -562,10 +687,18 @@ entries that give a prepayment back name them.
 
 | `CreditPurpose` | Credits | The user types | What it does |
 |---|---|---|---|
-| `Returned` | an invoice | quantities; amounts where a line has none | units go back, do not come, or were not done |
+| `Returned` | an invoice | quantities; amounts where a line has none | units went back, do not come, or were not done |
 | `PriceReduced` | an invoice | amounts, or one figure for the whole | the quantity stays, and the cost falls |
 | `AdvanceReturned` | a prepayment invoice | amounts, up to what was billed, less what was credited or taken off | takes the prepayment back, with its tax |
 
+- **What is proposed.** On a prepayment invoice it is `AdvanceReturned`. On an invoice with a merged line (`IsMerged`,
+  §3.1) it is `PriceReduced`, because Tellma cannot tell how many units of such a line went back. On any other invoice
+  it is `Returned`. The user may choose the other one. A distribution with a rule of its own overrides
+  `ProposePurpose(invoice, lines)` of `PurchaseCreditMemoService`.
+- **While the part for receipts and returns is off** (§2), a memo on an invoice is always `PriceReduced`. No voucher
+  could report what went back or did not come, and a lower price lowers the cost as well (spec 0053 §9.1).
+- **A line that raised a price** (§4.5) has no units. A memo credits an amount on it, whichever purpose the memo has
+  (spec 0055 §6.1).
 - **Any other pair** of purpose and invoice is refused with `Trade.WrongPurpose`. So is `InvoiceCanceled`, which is for
   sales (spec 0055 §6.1).
 - **A credit for all, although the goods stay,** is `PriceReduced` by 100%.
@@ -578,13 +711,15 @@ entries that give a prepayment back name them.
 - **A memo is a document of its own.** So what it credits and releases are ordinary entries, also where it lowers a cost
   or puts money into a wallet. Only what a later paper has corrected on the memo is taken back below zero, when the memo
   is closed again (spec 0053 §7.4).
-- **A memo moves no goods.** What goes back is a receipt (§7).
-- **A service that the invoice itself reported** is the exception: the memo takes it back (`TakesBack`, spec 0053
-  §9.1), on the days on which the invoice counted it.
+- **A memo takes nothing back by itself.** Goods go back on a return to the supplier (§7.2). Days of a service that did
+  not come are taken back on a receipt (§7.1), also when the invoice had reported the service.
+- **Either voucher may be closed first.** Until the return or the receipt is there, the units that the memo credited
+  count as received and not invoiced: an accrued expense (example 4).
 - **An invoice that took off a prepayment:** at each tax code the memo first lowers what the invoice itself billed.
   The rest goes back to the prepayment invoices, last one first (spec 0055 §6.3).
-- **Money that the invoice does not need** goes to a wallet. Save fills in that of the purchase; for a paper of a spot
-  purchase, the supplier's own.
+- **Money that the invoice does not need** goes back first to the wallet that it came from (spec 0052 §7.4). For the
+  rest Save proposes the wallet of the purchase, or for a paper of a spot purchase the supplier's own. The user may
+  choose the other one.
 - **Two questions may set a value** of the memo: `Trade.FreedMoney` sets `Wallet` (spec 0055 §6.4), and
   `Trade.CostOfEarlierYear` sets `CostOn` (spec 0053 §9.1).
 
@@ -595,7 +730,9 @@ a new memo:
   `amountBeforeTax`.
 - **It answers** what the invoice owes, and the lines with something left. Each has entity name, Id and `Ordinal` of the
   invoice line, its item, text, unit and tax code, the quantity and amount billed, the quantity, amount and tax left,
-  and the share of that figure. The quantity of `Returned` stays empty.
+  and the share of that figure.
+- **The quantity of `Returned`** is what a return or a receipt took back and no memo has credited yet. Else it stays
+  empty. A line without quantities gets an amount in the same way.
 - **For the lines of a stored memo** the details extra `credited-lines` brings the same facts (spec 0055 §6.1). The page
   takes item, text and tax code from there too, because a line of this memo does not store them.
 
@@ -605,27 +742,43 @@ One pallet goes back on 20 March. Credit note CN-77 of 25 March is `PCM-0003`. T
 
 | Day | Paper, part | Debit | Credit |
 |---|---|---|---|
-| 20 March | Receipt `PR-0014` of −1 | Supplier advance 1,000.00 | Paper cost 1,000.00 |
+| 20 March | Return `PRT-0002` of 1 | Supplier advance 1,000.00 | Paper cost 1,000.00 |
 | 25 March | `PCM-0003`, `main` | Trade payables 1,050.00 | Supplier advance 1,000.00, VAT 50.00 |
 | 25 March | `PCM-0003`, `wallet` | Supplier wallets 1,050.00 | Trade payables 1,050.00 |
 
-**Example 2, paid early —** invoice 310 is 10,000.00 plus 500.00, less 2% within ten days. 10,290.00 is paid on day 8.
-A memo with the number 310, `PriceReduced`, credits 200.00 plus 10.00. The invoice then owes nothing.
+**Example 2, paid early —** invoice 310 is 10,000.00 plus 500.00, and shows "less 2% within ten days". 10,290.00 is
+paid on day 8. A memo with the number 310, `PriceReduced`, credits 200.00 plus 10.00. The invoice then owes nothing.
 
-**Example 3, a prepayment taken off —** a memo of 20 April credits all of `PI-0047` (§5), a service. Of the 10,500.00,
-the invoice itself billed 5,250.00, and the rest goes back to the prepayment.
+**Example 3, a prepayment taken off —** a memo of 20 April credits all of `PI-0047` (§5), a report. Of the 10,500.00,
+the invoice itself billed 5,250.00, and the rest goes back to the prepayment. The report came, so its cost stands until
+a receipt takes it back:
 
-| Part | Debit | Credit |
-|---|---|---|
-| `delivered:20260403` | Supplier advance 10,000.00 | Cost 10,000.00 |
-| `main` | Trade payables 5,250.00, Supplier prepayment 5,000.00, VAT 250.00 | Supplier advance 10,000.00, VAT 500.00 |
+| Debit | Credit |
+|---|---|
+| Trade payables 5,250.00, Supplier prepayment 5,000.00, VAT 250.00 | Accrued expense 10,000.00, VAT 500.00 |
+
+**Example 4, days on which nobody came —** the cleaning of March was billed on 31 March at 10,000.00 plus 500.00, and
+the invoice itself reported it. The supplier credits 2,000.00 plus 100.00 for days on which nobody came. The memo of 8
+April is closed first, and the receipt with the 2,000.00 below zero follows (§7.1):
+
+| Day | Booked for | Booked by | Debit | Credit |
+|---|---|---|---|---|
+| 31 March | the invoice | – | Cleaning 10,000.00, VAT 500.00 | Trade payables 10,500.00 |
+| 8 April | the memo | – | Trade payables 2,100.00 | Accrued expense 2,000.00, VAT 100.00 |
+| 31 March | the receipt | – | Supplier advance 2,000.00 | Cleaning 2,000.00 |
+| 8 April | the memo | the receipt | | Accrued expense (2,000.00), Supplier advance 2,000.00 |
+
+After the memo alone, 2,000.00 stand as an accrued expense. After the receipt, the cost of March is 8,000.00, and
+nothing is accrued or advanced. When the receipt is closed first, it has the same entry of 31 March, and the memo posts
+Dr Trade payables 2,100.00; Cr Supplier advance 2,000.00, VAT 100.00.
 
 **The page** is that of spec 0055 §10.2, without "Delivery taken back" and without the card of what is owed.
 
-- **Dates and number.** The dates are "Credit note date" and "Credit note received on". The number has the hint
-  "Without a credit note, the number of the invoice."
+- **Dates and number.** The dates are "Credit note date" and "Credit note received on". The number has the hint "As
+  printed on the supplier's credit note. Only for a discount for paying early: the number of the invoice."
 - **The purpose** has the label "Reason" «السبب», as on a sale. It is "Goods or services returned", "Lower price" or,
   alone for a prepayment invoice, "Prepayment returned".
+- **After a memo with `Returned`** whose units did not go back yet, the button "Return goods" leads on (§10).
 - **A refusal** (spec 0055 §6.4) names the invoice by the supplier's number on the paper, as in "310 is canceled." On a
   sale the same text has our own number.
 - **The text** of the invoice line is a column once a line has one.
@@ -634,14 +787,19 @@ the invoice itself billed 5,250.00, and the rest goes back to the prepayment.
 - **The last row** (`settlement`, spec 0052 §9.1) says what the memo does to the debt: "Total 1,050.00 · Owed before
   0.00 · Owed after 0.00 · To the wallet 1,050.00".
 - **The wallet** is chosen in one place, the field "Money not needed goes to", with the hint "Only if more was paid
-  than is left to pay." For money of the supplier's own wallet (spec 0052 §7.4) the hint is "500.00 goes back to the
-  own wallet it came from."
+  than is left to pay." For money of the supplier's own wallet (spec 0052 §7.4) the hint is "AED 500.00 goes back to
+  the own wallet it came from."
 
-## 7. Purchase receipt
+## 7. Purchase receipt and return to supplier
 
-`trade.PurchaseReceipt` reports what came, or went back, apart from its invoice. It also reports each month of a
-service that was invoiced ahead. So the cost stands on the right day, even when the invoice comes weeks later. A
-receipt touches no money and no tax.
+Two vouchers report what goods and services did, apart from the invoice. The receipt says what came. The return says
+which goods went back. Neither touches money or tax. Both come with the optional part `trade.receipts-and-deliveries`
+(§2).
+
+### 7.1 Purchase receipt
+
+`trade.PurchaseReceipt` reports what came before or after its invoice. It also reports each month of a service that was
+invoiced ahead. So the cost stands on the right day, even when the invoice comes weeks later.
 
 **Its header** has `SupplierId`, as in §3.1, and `Reference`, nvarchar(100), nullable: the number of the delivery
 note. This number and the `Text` of a line are `Ignored`, because they feed no entry (spec 0049 §5.2).
@@ -662,10 +820,12 @@ The list filters `PurchaseCardId` by the purchase of any line. Its column is
 | `CurrencyId` | int → `gl.Currency` | yes | Needed. Proposed: that of the contract, else that of the card, else the functional one. |
 | `UnitPrice` | decimal(19,6) | yes | From the contract, or typed. The invoice replaces it. |
 
-**On which day a line counts.** These rules hold for every line, whether it came or went back:
+**On which day a line counts**
 
-- **The day** is `DocumentDate`. Its label is "Received on", or "Returned on" while every line goes back.
+- **The day** is `DocumentDate`, with the label "Received on".
 - **A service whose last day lies in an earlier month** counts on that day, in the part `delivered:<day>`.
+- **Days of an earlier month that did not come** (below) count on the last day of that month instead, because what they
+  take back may have been reported as late as that.
 - **Service dates in two months** are refused with `Trade.ServiceInTwoMonths`. A receipt of 5 May reports April and
   May on two lines.
 
@@ -674,11 +834,36 @@ The list filters `PurchaseCardId` by the purchase of any line. Its column is
 - **The value.** The line needs a `Net`, filled from quantity × price. Without a contract this is an estimate.
 - **Goods that were invoiced before** take the price of the invoice, whatever is typed (spec 0053 §7.3).
 
-**What went back**
+**Days of a service that did not come.** An invoice or an earlier receipt may have reported a service in full, although
+on some days nobody came. A line below zero takes these days back:
 
-- **A quantity below zero** means that goods went back. Such a line has no price and no `Net`: the goods leave at the
-  value at which they came.
-- **A service without quantities** is taken back with a `Net` below zero.
+| The line has | Quantity | `Net` | Service dates |
+|---|---|---:|---|
+| days of a service by the month | such as −0.2 `MONTH` | | the days that did not come, such as 10 to 15 April |
+| days of a service in another unit, such as a van hired by the day | such as −2 `WORKDAY` | | those of the line that reported the service, such as 1 to 31 March |
+| an amount | | such as −300.00 | those of the line that reported the service, such as 1 to 30 April |
+
+- **With a quantity** the days leave at the value at which they came.
+- **By the month** the service dates give the exact quantity (spec 0053 §7.1): 10 to 15 April are 6 of 30 days. Days
+  that are not in one run need one line for each run.
+- **With an amount** the line takes back its share of what came. −2,000.00 of a cleaning that came for 10,000.00 is 0.2
+  of it.
+- **The cost of the month in which the days lie** falls, and not that of a later one. When that month is closed, Tellma
+  proposes the first open day (spec 0049 §4.3).
+- **More than came** is refused with `Trade.NothingToReturn` (spec 0053 §7.3).
+- **Goods are refused** on such a line with `Trade.GoodsOnReturn` (`line`), because they have a voucher of their own
+  (§7.2).
+
+**Example —** an internet line was billed for all of 2026 at 18,000.00 plus tax. A receipt reports each month, which
+costs 1,500.00. From 10 to 15 April the line was down. On 5 May Farah enters a receipt of −0.2 `MONTH` with these
+service dates:
+
+| Day | Booked for | Booked by | Debit | Credit |
+|---|---|---|---|---|
+| 30 April | the receipt | – | Supplier advance 300.00 | Internet 300.00 |
+
+The cost of April falls to 1,200.00. The 300.00 stays as an advance, until a credit memo of the supplier takes it back.
+Example 4 of §6 shows such a receipt together with its credit memo.
 
 **Entries.** `DeliveryDocument<PurchaseReceipt>()` registers it, with the shape `trade.purchase-delivery`. The details
 are those of §4.3.
@@ -687,15 +872,8 @@ are those of §4.3.
 |---|---|---|
 | It came, and was invoiced before | `trade.cost` | `trade.supplier-advance` |
 | It came, and is not invoiced yet | `trade.cost` | `trade.accrued-expense` |
-| It went back: the opposite | `trade.supplier-advance`, or `trade.accrued-expense` | `trade.cost` |
-
-**Example —** 8 `PALLET` come on 20 March at an agreed 1,000.00, not invoiced, and two go back. An invoice for 6 then
-clears the other 6,000.00.
-
-| Day | Paper | Debit | Credit |
-|---|---|---|---|
-| 20 March | Receipt of 8 | Cost 8,000.00 | Accrued expense 8,000.00 |
-| 22 March | Receipt of −2 | Accrued expense 2,000.00 | Cost 2,000.00 |
+| It did not come, and was invoiced | `trade.supplier-advance` | `trade.cost` |
+| It did not come, and is not invoiced, or a memo has credited it | `trade.accrued-expense` | `trade.cost` |
 
 **A receipt that comes late.** Sometimes a receipt is entered after the invoice, although the goods came before it. It
 then corrects the invoice, as an invoice corrects a receipt (§4.3): the transaction is booked by the receipt, for the
@@ -704,10 +882,10 @@ invoice, and names a line of each.
 **Example —** goods of 1,000.00 came on 10 March. Their invoice of 20 March said `StillToCome`, so it posted Dr Supplier
 advance 1,000.00. The receipt is closed on 5 April:
 
-| Day | Booked by | Booked for | Debit | Credit |
+| Day | Booked for | Booked by | Debit | Credit |
 |---|---|---|---|---|
-| 10 March | the receipt | the receipt | Cost 1,000.00 | Accrued expense 1,000.00 |
-| 20 March | the receipt | the invoice | Accrued expense 1,000.00, Supplier advance (1,000.00) | |
+| 10 March | the receipt | – | Cost 1,000.00 | Accrued expense 1,000.00 |
+| 20 March | the invoice | the receipt | Accrued expense 1,000.00, Supplier advance (1,000.00) | |
 
 Had the goods really come on 5 April, nothing would be corrected. The receipt would post one ordinary transaction: Dr
 Cost 1,000.00, Cr Supplier advance 1,000.00.
@@ -718,16 +896,86 @@ service dates, to come, quantity, unit, price, net, currency and for whom.
 - **Text and service dates** are columns once a line has them, and the currency once a line is not in the functional
   one.
 - **"To come"** is the state of today, so it shows only while the receipt can be edited.
-- **Goods that go back** say "Goes back" under Net, also when the receipt is closed. Under the lines stands "Total
-  before tax", or "Quantity that goes back" while only goods of one unit go back.
+- **A line below zero** with a quantity says "Did not come" under Net, also when the receipt is closed.
 - **Take over what is to come** opens the window of a delivery (spec 0055 §10.2), over all open purchases of the
   supplier, and adds price and split rows too.
+
+### 7.2 Return to supplier
+
+`trade.PurchaseReturn` reports goods that went back to a supplier, because they were broken, wrong or too many. The
+company no longer has them, so their cost falls on the day on which they left. What the supplier credits for them comes
+later, with his credit note (§6).
+
+**Its header** has `SupplierId`, as in §3.1, and the columns of a receipt: `Reference`, here the number of the paper
+that went with the goods, and for the list `PurchaseCardId` and `MorePurchases`. Its `DocumentDate` has the label
+"Returned on", and every line counts on that day.
+
+`trade.PurchaseReturnLine`, a `DocumentLineEntity` with the parent `ReturnId`, has:
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `PurchaseCardId` | int → `trade.PurchaseCard` | yes | Needed. The purchase with which the goods came, of this supplier. |
+| `ItemId` | int → `gl.Item` | yes | Needed. Goods. A service is refused with `Trade.ServiceOnReturn` (`line`). |
+| `Quantity`; `UnitId` | decimal(19,6); int → `gl.Unit` | yes | Needed. What went back, as a figure above zero, else `Trade.AmountNotPositive`. |
+| `CurrencyId` | int → `gl.Currency` | yes | Needed. The currency in which the goods came. Save fills it in when there is only one. |
+| `Text` | nvarchar(500) | yes | Such as "Two pallets were wet". `Ignored`. |
+
+- **No price, tax or split row.** The goods leave at the value at which they came. They leave the centers and persons
+  that bore their cost.
+- **Which units.** Those that came last go back first (spec 0053 §7.3).
+- **Never more than came.** Else closing refuses with `Trade.NothingToReturn` (`item`, `left`): "Only 4 can go back."
+- **A closed card** still takes a return (spec 0053 §3). A return never opens a card.
+
+**Entries.** `DeliveryDocument<PurchaseReturn>()` registers it, with the shape `trade.purchase-delivery`. `ToMoves()`
+answers a `Delivered` move for each line, with its quantity below zero (spec 0053 §7.2).
+
+| The goods | Debit | Credit |
+|---|---|---|
+| were invoiced | `trade.supplier-advance` | `trade.cost` |
+| are not invoiced, or a memo has credited them | `trade.accrued-expense` | `trade.cost` |
+
+**How the credit memo follows**
+
+- **Goods that were invoiced** are a claim on the supplier after the return. His credit memo with `Returned` clears it
+  and lowers what is owed (§6, example 1).
+- **The memo may come first.** What it credits is then accrued, and the return clears that.
+- **Goods that were never invoiced** need no memo.
+- **New goods in place of the old ones** are an ordinary receipt. No memo is needed then, because the receipt takes them
+  out of the advance.
+
+**Example —** 8 `PALLET` came on 20 March at an agreed 1,000.00, not invoiced, and two go back. An invoice for 6 then
+clears the other 6,000.00.
+
+| Day | Paper | Debit | Credit |
+|---|---|---|---|
+| 20 March | Receipt of 8 | Cost 8,000.00 | Accrued expense 8,000.00 |
+| 22 March | `PRT-0001` of 2 | Accrued expense 2,000.00 | Cost 2,000.00 |
+
+**The page**
+
+```text
+Returns to suppliers / PRT-0002  [Closed]                        [Credit memo] [Open for changes]
+  Closed on 20 March 2026 by Farah
+| Supplier *     S0007 Gulf Paper LLC    Returned on * 20 Mar 2026      | Still to be credited
+| Delivery note  GP-118                  Remark        -                |  5230: 1 PALLET
+| Lines 1 | Entries | Files 1                                           | Activity
+| # Purchase                           Item            Quantity Unit    |  Write a comment…
+| 1 PUR-0046 Paper for the print shop  Printing paper         1 PALLET  |  Farah closed it, 20 March
+```
+
+- **The column "Can go back"** is the state of today, so it shows only while the return can be edited.
+- **Take over what can go back** lists the goods of all purchases of the supplier that came and did not go back, closed
+  purchases included. The user ticks lines and lowers quantities.
+- **The card "Still to be credited"** stands on a return in force. It names each invoice with goods that went back and
+  that no memo has credited, by the supplier's number, with a button "Credit memo" for each. Without such an invoice the
+  card is not there. The page reads them from the extra `to-credit`.
+- **Text and currency** are columns once a line has a text, or a currency other than the functional one.
 
 ## 8. Spot purchase
 
 Somebody comes back from the shops with a handful of receipts, all paid already: by card, from a till, or out of his
 own pocket. `trade.SpotPurchase` enters them together, from any suppliers and sources of money. One list holds what
-was bought, the other how it was paid.
+was bought, the other how it was paid. The type comes with the optional part `trade.spot-purchases` (§2).
 
 ### 8.1 The base class
 
@@ -828,7 +1076,8 @@ flowchart LR
 - **A paper** is the lines with one supplier, number (as compared in spec 0052 §3.2) and mark. They agree on currency,
   date and printed supplier, else `Trade.PaperMixed` (`number`, `property`).
 - **Slips of a named supplier without a number** differ by the mark. The page and `propose` set the next one.
-- **Lines of "0" without a number** agree on the currency only: two taxis of two days each keep their date and name.
+- **Lines of "0" without a number** have to agree on the currency only. So two taxi rides of different days can stand
+  together, and each line keeps its own date and name.
 
 **Which cards it opens**
 
@@ -880,8 +1129,8 @@ corrected number.
   suppliers.", without a button.
 
 **A paper seen before.** A paper of "0" opens no card, so nothing compares its number (spec 0053 §6). Instead closing
-asks `Trade.PaperSeenBefore` (`number`, `date`) when another document has the same paper in the books: a tax fact
-without a party, with the same tax number and paper number.
+asks `Trade.PaperSeenBefore` (`papers`: `number`, `date`) when another document has the same paper in the books: a tax
+fact without a party, with the same tax number and paper number.
 
 - **A fact counts** while its transaction stands. A transaction that was reversed does not count, and neither does a
   reversal.
@@ -901,8 +1150,8 @@ invoice date.
 A spot purchase leaves nothing owed, so the payments of each paper must equal what it costs.
 
 - **The rows of a paper add up to its total exactly,** else `Trade.NotPaidInFull` (`papers`: `supplierId`, `supplier`,
-  `number`, `partMark`, `currency`, `total`, `paid`, `fromWallet`). `fromWallet` is the amount of its wallet row, and
-  null when it has none.
+  `number`, `partMark`, `total`, `paid`, `fromWallet`). `fromWallet` is the amount of its wallet row, and null when it
+  has none.
 - **Each row names a paper that the lines have,** else `Trade.NoSuchPaper`, as when the line of that paper was removed.
 - **The supplier's wallet** is his own wallet, never that of a purchase. It pays only his papers, in its own currency.
 - **A paper has one wallet row at most.** Below zero, it says that part of the money paid goes into the wallet.
@@ -934,12 +1183,12 @@ flowchart LR
 
 - **Too little.** The window asks "What was the rest paid with?", with fields for source, from and reference.
 - **Too much.** It says "More was paid than the paper costs." Then it lowers the wallet row: "The wallet of Gulf Paper
-  LLC pays 95.00 instead of 200.00." Or it adds one below zero: "The 105.00 too much goes into the wallet of Gulf Paper
-  LLC."
+  LLC pays AED 95.00 instead of AED 200.00." Or it adds one below zero: "AED 105.00 too much was paid. It goes into the
+  wallet of Gulf Paper LLC."
 - **A wallet row smaller than the difference** goes below zero, so 50.00 less 105.00 is (55.00): "The wallet of Gulf
-  Paper LLC pays nothing, and 55.00 goes into it." A row that comes to 0.00 is taken out.
-- **Too much for "0".** It says "Only a named supplier has a wallet for the 15.00 too much.", and asks for the supplier.
-  The paper then belongs to that supplier.
+  Paper LLC pays nothing, and AED 55.00 goes into it." A row that comes to 0.00 is taken out.
+- **Too much for "0".** It says "AED 15.00 too much was paid, and only a named supplier has a wallet.", and asks for the
+  supplier. The paper then belongs to that supplier.
 - **All other rows** stay as they are, because that money has left its bank, its till or its person.
 - **Back** changes nothing, so that a mistyped amount can be corrected in its cell.
 - **The button** waits until every field is filled in (`ready`, spec 0037 §I.3). The window works in a list too.
@@ -1005,7 +1254,8 @@ A spot purchase bills each paper of a named supplier, and pays it at once throug
 
 **One movement, one entry.** The books show a movement of money once, as the bank does. So rows of one till are one
 entry, and so are rows of one bank account with the same filled `Reference`. In both cases movement type and payment
-channel must be equal too. How a movement becomes entries depends on its currency:
+channel must be equal too. So money for equipment and for other things makes two entries. How a movement becomes entries
+depends on its currency:
 
 - **In the currency of all its papers,** money of a bank, a till or a person is added with `Add` (spec 0048 §10). The
   payables that it settles are added too, with the value `FromBalance` (spec 0048 §6.4). Papers of "0" share the entry
@@ -1018,16 +1268,14 @@ channel must be equal too. How a movement becomes entries depends on its currenc
 
 **The movement type of the money**
 
-- **A type typed on the row** stands.
+- **A type typed on the row** stands, for the whole row.
 - **While it is empty,** each line of the paper proposes a type: what `IMoneyMovementTypes.OfPurchase` answers for the
   type of its cost, else the default, which `Of` answers for this shape and the role `money`.
-- **When all lines propose the same,** the money gets that type. Otherwise it gets the default.
-- **Closing asks `Trade.MovementTypesDiffer`** (spec 0052 §4.3) for each paper whose money has another type, typed or
-  not, than one of its lines proposes. A type that `OthersOf` answers for this shape and the role `money` fits each
-  line.
+- **When the lines propose several types,** the money of the row is split in proportion to the totals of these lines,
+  tax included. Each part is an entry of its own (example 4). The rounding follows `running-share` (spec 0053 §7.2).
 
-**Money of a person.** `trade.personal-funds` is what the company owes to the person who paid. A manual journal pays it
-back.
+**Money of a person.** `trade.personal-funds` is what the company owes to the person who paid. It is paid back with a
+manual journal, or with a kind of line that a distribution adds to the payment voucher (spec 0052 §2.1).
 
 | Purpose | Label | Conditions | Section |
 |---|---|---|---|
@@ -1062,19 +1310,18 @@ After the question of §8.4 the wallet row is 95.00. Had the bank paid all 525.0
 | Paper 5512 is billed | Office supplies 400.00, VAT 20.00 | Trade payables 420.00 |
 | Paper 5512 is paid | Trade payables 420.00, Supplier wallets 105.00 | Bank 525.00 |
 
-**Example 3, another currency —** software for 100.00 USD is paid by card. At the day's rate of 3.6725 it costs 367.25
-AED, but the bank takes 374.60 AED. The other 7.35 are the dealer's part, and that entry names Main AED:
+**Example 3, another currency —** software for USD 100.00 is paid by card. At the day's rate of 3.6725 it costs AED
+367.25, but the bank takes AED 374.60. The other 7.35 are the dealer's part, and that entry names Main AED:
 
 | What happens | Debit | Credit |
 |---|---|---|
 | The software is billed | Software 367.25 | Trade payables 367.25 |
 | It is paid | Trade payables 367.25, Exchange loss 7.35 | Bank 374.60 |
 
-**Example 4, equipment —** a printer for 1,500.00 plus 75.00 is paid by card. The movement type of the 1,575.00 from the
-bank is Purchase of equipment. When the same receipt also has printing paper for 200.00 plus 10.00, closing asks. After
-a yes, all 1,785.00 are Payments to suppliers.
+**Example 4, equipment —** a receipt has a printer for 1,500.00 plus 75.00, and printing paper for 200.00 plus 10.00.
+It is paid by card. The bank has two entries: 1,575.00 is Purchase of equipment, and 210.00 is Payments to suppliers.
 
-**Example 5, one till and three papers —** a till in AED pays paper 5512 of 525.00, a paper of 100.00 USD with 368.00,
+**Example 5, one till and three papers —** a till in AED pays paper 5512 of 525.00, a paper of USD 100.00 with 368.00,
 and a taxi of "0" for 60.00. The loss names nobody, because a till is no dealer (spec 0048 §7.5):
 
 | What happens | Debit | Credit |
@@ -1082,8 +1329,8 @@ and a taxi of "0" for 60.00. The loss names nobody, because a till is no dealer 
 | The two named suppliers are paid, in one exchange | Trade payables 525.00 and 367.25, Exchange loss 0.75 | Till 893.00 |
 | The taxi is paid | Taxi 60.00 | Till 60.00 |
 
-**Example 6, a paper older than the voucher —** a paper of 100.00 EUR without tax is dated 3 June, when the rate was
-4.10. The voucher is dated 14 June, at 4.20, and the bank takes 425.00 AED. The paper costs 420.00, and 5.00 are the
+**Example 6, a paper older than the voucher —** a paper of EUR 100.00 without tax is dated 3 June, when the rate was
+4.10. The voucher is dated 14 June, at 4.20, and the bank takes AED 425.00. The paper costs 420.00, and 5.00 are the
 dealer's part.
 
 ### 8.6 The page
@@ -1092,8 +1339,9 @@ This is example 1 of §8.5 as a draft, on a wide screen:
 
 ```text
 Spot purchases / SP-0006  [Draft]    [Save] [Save and close document] [Cancel]
+  Saved 2 minutes ago by Farah
 | Document date * 14 Apr 2026    Remark
-| Papers 2 | Entries | Files 2 | …
+| Papers 2 | Entries | Files 2
 | # Supplier             Number Dated  Item         Quantity    Net Tax code   Tax For whom
 | 1 S0007 Gulf Paper LLC 5512   14 Apr Office chair 5 EA     500.00 S5       25.00 HO
 | 2 0 No one in partic…  -      14 Apr Taxi                   60.00 OUT       0.00 HO
@@ -1106,6 +1354,8 @@ Spot purchases / SP-0006  [Draft]    [Save] [Save and close document] [Cancel]
 |   No one in particular Personal funds    Omar Haddad   60.00
 | [Pay the rest from…]   Gulf Paper LLC 5512: 525.00 paid · No one in particular: 60.00 paid
 ```
+
+The cards beside it are Before closing, Assigned to and Activity.
 
 - **`tm-spot-lines` and `tm-spot-payments`** of `TmSpotPurchaseKit` have the inputs of `tm-document-lines` (spec 0042
   §2.3), with defaults for `columns`, `totals`, `count`, `defaults` and `narrow` (§10), and the places `lines` and
@@ -1140,7 +1390,7 @@ purchases they mean:
 
 | Voucher | What stands on it | Close again | Cancel |
 |---|---|---|---|
-| Invoice, prepayment invoice | a payment, or wallet money | what it does not need goes to the wallet of its purchase | all of it goes there |
+| Invoice, prepayment invoice | a payment, or wallet money | what it does not need goes to a wallet (spec 0052 §7.4) | all of it goes to one |
 | Invoice, prepayment invoice, paper of a spot purchase | a credit memo | `Trade.CreditStands` when it would not fit | refused |
 | Invoice | a receipt | the comparison follows | what came is accrued again |
 | Prepayment invoice | a final invoice that took it off, until credit memos gave all of it back | not even opened: `Trade.AdvanceTakenOff` | refused |
@@ -1149,36 +1399,48 @@ purchases they mean:
 | Credit memo that gave a prepayment back | the prepayment invoice was lowered or canceled after it | `Trade.AdvanceTooLarge` when the invoice of the memo would take off more than is left | the same |
 | Credit memo that lowered a price | later memos that credited every unit of the line | `Trade.CreditStands` when an amount would be left on the line | the same |
 | Receipt | an invoice | the comparison follows | the goods are an advance again |
-| Any voucher that reported the goods | a later return | `Trade.NothingToReturn` when more went back than came | the same |
+| Any voucher that reported goods or a service | a return, or a receipt below zero | `Trade.NothingToReturn` when more went back than came | the same |
+| Return, or a receipt below zero | a credit memo | the comparison follows | what the memo credited is accrued again |
+| Invoice | a further invoice that raised its price | the comparison follows | what the further invoice billed stays an advance |
 
 - **"The comparison follows"** means that the engine of spec 0053 works out again what is accrued and what is an
   advance.
 - **`Trade.CreditStands` with a figure** is shown at the quantity, or else the net, of the line that became too small.
-- **A closed month** refuses nothing. The entries count on a later open day (spec 0049 §4.3).
-- **For filed tax returns** a distribution registers `DeclaredTaxStop<T>` (spec 0055 §8) for each type with tax, also
-  its own. A voucher that a return counted is not final: it can be opened, changed and closed again. Only a change of
-  its tax, and Cancel, are refused.
+- **A closed month** refuses nothing. Tellma proposes the first open day, and the user may choose another open day.
+  Whoever may open the month is offered that too (spec 0049 §4.3).
+- **For tax returns that were filed** a distribution registers `DeclaredTaxStop<T>` (spec 0055 §8) for each type with
+  tax, also its own. A voucher that such a return counted is not final: it can be opened, changed and closed again. Only
+  a change of its tax, and Cancel, are refused.
 
 ## 10. Rights, assistants, refusals, lists
 
-What follows works alike on all five types, so it stands here once.
+What follows works alike on all six types, so it stands here once.
 
 **Rights.** Each type has `Read`, `Save` and `Post`.
 
 - **What the user may not read** stands in no picker. A refusal shows only how many there are, and their sum.
-- **Both `propose` actions** answer 404 for an invoice card or supplier that the caller may not read, as for an unknown
-  one. What an invoice owes, or a wallet holds, needs no further right (spec 0052 §11.1).
+- **The `propose` actions** answer 404 for a card or supplier that the caller may not read, as for an unknown one. What
+  an invoice owes, or a wallet holds, needs no further right (spec 0052 §11.1).
 - **An answer that changes the voucher** needs `Save` beside `Post`. So whoever may only close accepts the wallet that
   `Trade.FreedMoney` proposes. Another wallet is refused with 403, which names `Save` (spec 0052 §7.3).
 
-**Assistants** read, propose and save drafts; people close, open and cancel (spec 0041 §10). The description of each
-type tells them which paper it takes:
+**Assistants** read, propose and save drafts; people close, open and cancel (spec 0041 §10). An assistant also attaches
+the paper: it gets an address from `tellma_upload`, sends the file there, and names the file in the Save (spec 0037 Part
+X).
+
+**Example —** Farah gives an assistant five supplier invoices as PDF files. It saves five drafts, each with its PDF, and
+answers with a link to each. Farah compares each draft with its paper and closes it.
+
+The description of each type tells an assistant which paper it takes:
 
 - **Purchase invoice:** "A supplier's invoice that is not paid yet, or bills something still to come. If it is not
   stated, ask whether it is paid, and from what."
 - **Prepayment invoice:** "A supplier's bill for an advance that names no items. The final invoice takes it off."
 - **Credit memo:** "A supplier's credit note for one paper that is in the books. Call propose first."
-- **Receipt:** "What came or went back apart from its invoice, also a month of a service. It has no tax and no payment."
+- **Receipt:** "What came apart from its invoice, also a month of a service, or days of a service that did not come. It
+  has no tax and no payment."
+- **Return to supplier:** "Goods that went back to the supplier. Quantities are above zero. The supplier's credit note
+  is a credit memo."
 - **Spot purchase:** "Papers paid already, whose goods came and whose services end by the month of the voucher. If it is
   not stated, ask from what each was paid."
 
@@ -1191,13 +1453,15 @@ does not show it: ask the user. The tax period depends on it."
 Save lists them (spec 0041 §6.2).
 
 - **`Trade.NotPaidInFull`** is asked or refused, as §8.4 says.
-- **`Gl.Cards.NamedOneNeeded`** says "Choose a named supplier." It stands at the supplier of both invoices and of the
-  receipt (§3.1).
+- **An amount among the arguments,** such as `worked`, `cost` or `total`, is money with its currency (spec 0037 §P.7).
+- **`Gl.Cards.NamedOneNeeded`** says "Choose a named supplier." It stands at the supplier of both invoices, of the
+  receipt and of the return (§3.1).
 - **The codes of specs 0049, 0052 and 0053** hold too, and what they ask stands in the same window. The same is true of
   `Trade.FreedMoney` (spec 0055 §6.4).
 - **The checks of spec 0055 §4.4 and §6.4** hold for the same kinds of voucher, but not `Trade.SupplyInTwoMonths`.
 - **Two of them have another code here:** `Trade.PurchaseNotNamed` (§3.3) stands for `Trade.SaleNotNamed`, and
   `Trade.ReceiptDiffers` (§4.2) for `Trade.DeliveryDiffers`. Each shares the component of the other (spec 0055 §11).
+- **The warning about a missing file** is `Document.NoPaper` (§1). It stands in the same window as the questions.
 
 Three codes need more than a text, so each has a component for the window (spec 0037 §I.3). All others need only their
 text:
@@ -1213,26 +1477,30 @@ The codes whose text does not stand in an earlier section say:
 
 | Code | Text |
 |---|---|
-| `Trade.ReceivedInFuture` | This day is after today. |
-| `Trade.FigureDiffers` | The tax typed is 104.50. Worked out it is 104.00. |
-| `Trade.SupplierNotRegistered` | Gulf Paper LLC is not registered for tax, and 25.00 of tax is claimed back. |
-| `Trade.SupplierDiffers` | The paper shows the tax number …. That of Gulf Paper LLC is …. Is it the right supplier? |
+| `Trade.ReceivedInFuture` | Choose a day up to 2 January 2027. |
+| `Trade.FigureDiffers` | The tax typed is AED 104.50. Worked out it is AED 104.00. |
+| `Trade.SupplierNotRegistered` | Gulf Paper LLC is not registered for tax, and AED 25.00 of tax is claimed back on 5512. |
+| `Trade.SupplierDiffers` | 5512 shows the tax number …. That of Gulf Paper LLC is …. Is it the right supplier? |
+| `Trade.BelowEquipmentLimit` | One piece of Keyboard costs AED 150.00. Equipment starts at AED 200.00. Choose an item that is an expense. If several pieces were bought as one set, give them the same mark in the field "Set". |
+| `Trade.ComesLater` | Part of this comes later. Enter the invoice once it has come. |
+| `Trade.GoodsOnReturn` | Goods that go back are entered on a return to supplier. |
+| `Trade.ServiceOnReturn` | Only goods can go back. Enter days of a service that did not come on a receipt. |
 | `Trade.TaxChanged` | The tax of this invoice changes. Below it a table: before tax and tax, in the books and now, for each tax code. |
 | `Trade.SourceMismatch` | Main AED is not a till. |
 | `Trade.PaperMixed` | The lines of 5512 have two dates. |
-| `Trade.NotPaidInFull` | Gulf Paper LLC 5512: the paper costs 525.00, and 325.00 is paid. |
+| `Trade.NotPaidInFull` | Gulf Paper LLC 5512: the paper costs AED 525.00, and AED 325.00 is paid. |
 | `Trade.NoSuchPaper` | No line has this paper. Choose another one, or remove this payment. |
 | `Trade.CurrencyDiffers` on a spot purchase | Enter this paper in AED, the currency of the money. |
 | `Trade.PaperOfAnotherMonth` | 5512 is dated 27 March 2026. Its cost counts in April. |
 | `Trade.PaperSeenBefore` | A paper with the number 881 and the same tax number was entered on 16 April 2026. |
 
 `Trade.NotPaidInFull` has one text for too little and too much. It names the paper as the cell Paper does (§8.6), so for
-a taxi it says "No one in particular: the paper costs 60.00, and 75.00 is paid."
+a taxi it says "No one in particular: the paper costs AED 60.00, and AED 75.00 is paid."
 
 `Trade.SupplierNotRegistered` has two more texts:
 
 - **While the tax state of the party is not known:** "It is not known yet whether Gulf Paper LLC is registered for tax."
-- **For supplier "0",** where `taxState` is empty: "This paper has 10.55 of tax, and no tax number of the supplier is
+- **For supplier "0",** where `taxState` is empty: "881 has AED 10.55 of tax, and no tax number of the supplier is
   typed."
 
 **Lists.** A link to a new voucher may fill in the values of the last column (spec 0037 §P.2):
@@ -1241,13 +1509,13 @@ a taxi it says "No one in particular: the paper costs 60.00, and 75.00 is paid."
 |---|---|---|
 | Purchase invoices; prepayment invoices | supplier, invoice number, due date, total, currency | `SupplierId`, `PurchaseCardId` |
 | Credit memos | supplier (that of the invoice), invoice, reason, total, currency | `CreditedCardId`, `Purpose` |
-| Receipts | supplier, purchase, as "Paper for the print shop and 1 more" (§7), delivery note | `SupplierId`, `Lines` |
+| Receipts; returns to suppliers | supplier, purchase, as "Paper for the print shop and 1 more" (§7.1), delivery note | `SupplierId`, `Lines` |
 | Spot purchases | supplier (§8.2), remark, total, currency | – |
 
-- **Filters** are supplier and purchase. On receipts the purchase may be that of any line (§7). Spot purchases have
-  only the supplier, which may be that of any line (§8.2).
-- **A tile** has the supplier below and the total at the top end. A spot purchase shows the supplier of its first line,
-  and a receipt has its date in place of the total.
+- **Filters** are supplier and purchase. On receipts and returns the purchase may be that of any line (§7.1). Spot
+  purchases have only the supplier, which may be that of any line (§8.2).
+- **A tile** has the supplier below and the total at the top end. A spot purchase shows the supplier of its first line.
+  A receipt and a return have their date in place of the total.
 
 **Buttons.** A closed voucher offers the vouchers that usually follow, filled in:
 
@@ -1256,44 +1524,52 @@ a taxi it says "No one in particular: the paper costs 60.00, and 75.00 is paid."
 | Purchase invoice | "Credit memo"; "Return goods"; with a line `StillToCome` also "Receive" |
 | Prepayment invoice | "Credit memo"; "Final invoice" (§5) |
 | Credit memo with `Returned` | "Return goods" |
+| Return to supplier | "Credit memo", for each invoice that it still waits for (§7.2) |
 | Receipt of one purchase that took something in | "Purchase invoice" |
 | Any type of §8 | in the menu of a line whose paper has a named supplier: "Credit memo", "Return goods". They come with `tm-spot-lines` (`extraMenuItems`, spec 0037 §P.3) |
 
 **The lines of the new voucher.** `defaults` sees the values of the link, and what it returns has the last word (spec
 0037 §P.2):
 
-- **For a credit memo** it returns the lines of the `propose` of §6.
+- **For a credit memo** it returns the lines of the `propose` of §6. From a return they have the quantities that went
+  back.
 - **For "Receive"** the link gives one line that holds only the purchase. In its place `defaults` returns the lines
   still to come, as "Take over" loads them from `trade-terms/propose`.
 - **For "Purchase invoice" and "Final invoice"** it loads the lines in the same way.
 - **For lines that name an item** it returns none, so those of the link stay, as for "Return goods".
 
-**"Return goods"** opens a receipt with one line for each line of this invoice, paper or memo whose goods came and can
-still go back. The line has purchase, item, unit, currency and that quantity below zero.
+**"Return goods"** opens a return to the supplier (§7.2). It has one line for each line of this invoice, paper or memo
+whose goods came and can still go back. The line has purchase, item, unit, currency and that quantity.
 
 - **The rows** come from `trade-position/get` with the `documentId` of the voucher (spec 0053 §10.1): one for each line
   of goods, by `lineType` and `lineId`, in the order of the lines. On a spot purchase only the rows with the purchase
   card of the paper count.
 - **The button fills `Lines` itself,** so they stay as they are.
-- **While nothing can go back,** the button does not show.
-- **A service** is not among the lines. The user types the line that takes it back (§7).
-- **The receipt** says "What can still go back stands here. Lower the quantity to what goes back."
+- **While nothing can go back,** or without the part for returns (§2), the button does not show.
+- **A service** is not among the lines. Its days that did not come are typed on a receipt (§7.1).
+- **The return** says "What can still go back stands here. Lower the quantity to what went back."
 
 **Example —** two invoices of one purchase bill 8 and 2 `PALLET`, and all 10 came. "Return goods" on the second invoice
-fills in −2, not −10.
+fills in 2, not 10.
 
 **Copy** (spec 0042 §4.5) leaves out what belongs to one paper: number, mark, reference, dates, printed supplier,
-movement types, `Receipt`, the prepayments taken off and wallet lines, and on a memo `Wallet` and `CostOn`. These
-columns and lists have `[NotCopied]`. The `clone` of a spot purchase also takes out the payments from a wallet.
+movement types, `Receipt`, the line whose price is raised, the prepayments taken off and wallet lines, and on a memo
+`Wallet` and `CostOn`. These columns and lists have `[NotCopied]`. The `clone` of a spot purchase also takes out the
+payments from a wallet.
 
-**Print** is declared by none of the five: the paper is the supplier's.
+**Print templates.** The platform registers none for the six types, because the papers are the supplier's. A
+distribution may add one, such as a note that travels with returned goods. Its files are not kept (spec 0041 §8.3):
+
+```csharp
+contribution.Print<PurchaseReturn, AcmeReturnNote>("return-note", p => p.Languages("en", "ar"));
+```
 
 **Texts** of empty fields, empty lines and failures are those of spec 0055 §10.3, with "purchase" for "sale" and
 "supplier" for "customer".
 
 - **An empty due date** says "Empty: the invoice date."
-- **Without lines** a prepayment invoice says "Add an amount for each tax code on the paper.", and a receipt "Add an
-  item, or take over what is to come."
+- **Without lines** a prepayment invoice says "Add an amount for each tax code on the paper." A receipt says "Add an
+  item, or take over what is to come.", and a return "Add an item, or take over what can go back."
 
 **Widths** are those of spec 0042 §3.4 and §3.5. The credit memo and the tab Taken off have those of spec 0055 §10.3,
 the memo without "delivery taken back". Below 768 px a line becomes two lines of text, which `narrow` names (spec 0042
@@ -1304,6 +1580,7 @@ the memo without "delivery taken back". Below 768 px a line becomes two lines of
 | Purchase invoice | text, else item; net | quantity × price, discount, whether it came |
 | Prepayment invoice | tax code; net | tax |
 | Receipt | text, else item; net | quantity × price, service dates, purchase |
+| Return to supplier | item; quantity | purchase, text |
 | Spot purchase, petty cash | text, else item; net | supplier, number, quantity |
 | Payment of a spot purchase | source, from; amount | paper, reference |
 
@@ -1324,14 +1601,16 @@ Most changes are declarations. The two examples below show the larger ones: a co
 ```csharp
 public class AcmePurchaseInvoiceLine : PurchaseInvoiceLine
 {
-    [Tracked, FeedsNoEntry, MaxLength(20)] public string? ProjectNumber { get; set; }   // spec 0049 §5.2
+    [Tracked, FeedsNoEntry, MaxLength(20)] public string? DistroProjectNumber { get; set; }   // spec 0049 §5.2
 }
 tellma.UseEntity<PurchaseInvoiceLine, AcmePurchaseInvoiceLine>();   // spec 0037 Part K
 ```
 
+The name of a member that a distribution adds to a class of the platform starts with `Distro` (spec 0038 §2.1).
+
 ```ts
 // in the overrides of the feature
-tmEntity('trade.PurchaseInvoice', { places: { lines: [{ path: 'ProjectNumber', after: 'Item' }] } })
+tmEntity('trade.PurchaseInvoice', { places: { lines: [{ path: 'DistroProjectNumber', after: 'Item' }] } })
 ```
 
 - **What else it needs** is a label and a migration. To make the field needed for closing, `DocumentFields` names it by
@@ -1339,8 +1618,11 @@ tmEntity('trade.PurchaseInvoice', { places: { lines: [{ path: 'ProjectNumber', a
 - **The places** for a column (spec 0042 §7.3) are `lines`, `advances` and `payments`. With `repeat: true` a new line
   starts with the value of the line above (spec 0037 §P.3).
 - **The number stays on the line.** Each entry names its line by Id (spec 0047 §3.2), and so leads to the number.
-- **A column that an entry should have,** such as an employee, goes there in an override of `FillCost`:
-  `entry.EmployeeId ??= EmployeeId`. It sets only details that an entry has.
+- **A column that an entry should have** goes there in an override of `FillCost`. It may fill in every detail that an
+  entry has, and the GL account (§3.1).
+  - **Example, the share of a shareholder** (§4.3) — the line gets `DistroOtherPartyId`, int → `gl.OtherParty`. The
+    override says `entry.CardId = DistroOtherPartyId ?? entry.CardId`. The item of the line leads to "Due from related
+    parties".
 - **One more entry** is added by a posting extension (spec 0049 §8.2). The entry has a role of its own (spec 0053 §7.4).
 
 **A petty cash voucher** has many small papers, paid from one till.
@@ -1365,7 +1647,8 @@ public class PettyCashFields : SpotPurchaseFields<PettyCashVoucher, PettyCashLin
 contribution.SpotPurchase<PettyCashVoucher>().DocumentFields<PettyCashVoucher, PettyCashFields>();
 ```
 
-- **It has all of §8** but the list of payments.
+- **It has all of §8** but the list of payments. With `ExpectsPaper`, closing warns about a missing paper here too (§1).
+- **Its members need no prefix,** because the class is Acme's own.
 - **Its page** is three fields and `<tm-spot-lines />` in `<tm-document-page>`.
 - **Its list** is `tmSpotPurchase('acme.PettyCashVoucher', { columns: ['Till', 'Supplier', 'Total', 'Currency'] })`.
 
@@ -1384,10 +1667,10 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 
 | Table | Index |
 |---|---|
-| Purchase invoice, prepayment invoice, receipt | (`SupplierId`, `DocumentDate`) |
-| Purchase invoice, prepayment invoice | (`PurchaseCardId`); (`InvoiceCardId`) where filled |
+| Purchase invoice, prepayment invoice, receipt, return | (`SupplierId`, `DocumentDate`) |
+| Purchase invoice, prepayment invoice | (`PurchaseCardId`); unique (`InvoiceCardId`) where filled |
 | Credit memo | (`CreditedCardId`); the key of §6 |
-| Receipt lines | (`PurchaseCardId`) where filled |
+| Receipt lines, return lines | (`PurchaseCardId`) where filled |
 | Spot lines | (`InvoiceCardId`) and (`SupplierId`), each where filled |
 
 - **Startup check `trade.purchases`** refuses a `SpotPurchaseEntity` without `SpotPurchase<…>()`, and a shape that
@@ -1395,6 +1678,10 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 - **Telemetry:** the counter `tellma.trade.questions` by `code`, at closing.
 
 ## 13. Testing
+
+The suites below run in the two layers of spec 0038 §8. The platform runs them in full on Acme, for the six types and
+for `acme.PettyCashVoucher`. Unit tests and the integration tests of this section run in every pull request of the
+platform.
 
 **Unit**
 
@@ -1404,22 +1691,44 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 - Two cases that ask nothing: 10 received and 6 invoiced, and a year invoiced after its first month was reported.
 - Two receipts of 1,000.00 without a quantity, and then one line of 2,000.00: closing asks with `moreRecorded`. With the
   quantity 2 the cost is 2,000.00, and nothing stays accrued.
+- The equipment limit: each row of §3.5; the same voucher closed again after a change to another line; a price that a
+  credit memo lowers below the limit; a set on two lines and on one; without the declaration, nothing.
+- A bank amount of 892.50 split by the types of its invoice, and the last cent of a split in three parts.
 - `PaidFrom`: one payment for each paper, in full, from the one source.
 
 **Integration**
 
 - **Every example:** entries with all details, tax facts, moves, and balances of cards and wallets.
 - **Corrections of an earlier paper:**
-  - the invoice of §4.3, example 4, at 950.00 and at 1,050.00, and the late receipt of §7. Each correction is booked for
-    the earlier paper, which keeps its version, and names a line of each paper;
+  - the invoice of §4.3, example 4, at 950.00 and at 1,050.00, and the late receipt of §7.1. Each correction is booked
+    for the earlier paper, which keeps its version, and names a line of each paper;
   - only what is taken back is a negative amount, and it stays on its side;
   - goods dated after the invoice credit the advance;
   - no entry on `trade.payable` names a line;
   - the receipt that the invoice corrected gets a new `Text` on its line, with its month closed: closing it again posts
     nothing and asks nothing.
 - **Every row of §9,** in an open and in a closed month, and in EUR.
+- **Late papers.** An invoice, a credit memo and a spot purchase of March are entered in April, after the return of the
+  first quarter was filed. With March open, the cost counts in March and the tax in the second quarter. With March
+  closed, 1 April is proposed, and 7 April can be chosen.
+- **Optional parts.** Without `trade.receipts-and-deliveries`, Save fills in `ReceivedNow`, a service that runs into a
+  later month is refused with `Trade.ComesLater`, and the buttons "Receive" and "Return goods" do not show. A memo on an
+  invoice is then `PriceReduced`, and one with `Returned` is refused with `Trade.WrongPurpose`. Without
+  `trade.spot-purchases`, `acme.PettyCashVoucher` still works.
 - **Entered once.** One paper on a spot purchase and again on an invoice is refused, and passes after Cancel. One credit
   note, closed by two users at once, is entered once.
+- **Nothing later than tomorrow:** the document date, "Received on" and a supply date with `ReceivedNow` are accepted
+  for tomorrow, and refused for the day after.
+- **Contract and price:**
+  - the two invoices of the contract of §4.4 open with 6,300.00 each, due on 15 January and 15 July; another amount is
+    closed without a question;
+  - both examples of §4.5, before and after some of the months came; a raised line of another purchase, and days outside
+    the line, are refused.
+- **A missing paper.** Each of the four types with `ExpectsPaper` warns without a file, whether a person or an assistant
+  wrote it, and a yes closes it. The receipt and the return do not warn.
+- **A private share:** the telephone bill of §4.3, and the same share in `DistroOtherPartyId`.
+- **A GL account from `FillCost`.** An override names the GL account of a cost. The entry stands on it, and the purpose
+  is not asked. One outside the sections of `trade.cost` is refused.
 - **Invoices and receipts:**
   - an invoice that was wholly billed ahead has a total of 0.00 and no payable entry;
   - a receipt of 5 May has services of April and May;
@@ -1431,21 +1740,34 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
   supply date, and the tax rate rises on 1 June. The row taken off has the supply date 10 June and the old rate. When
   the invoice is saved on 28 May, the row has the supply date 28 May. A memo on the whole invoice gives the prepayment
   back with its own date, number and `ReceivedOn`.
+- **Returns to a supplier:**
+  - goods that were invoiced, and goods that were not; the return before the memo and after it; on a closed card;
+  - more than came, a service, a quantity of 0 and below zero, and a purchase of another supplier are refused;
+  - goods with two split rows leave both centers; equipment leaves its GL account at its cost;
+  - a return is canceled after its memo, and the goods are accrued again;
+  - new goods in place of returned ones leave nothing accrued and no advance;
+  - "Still to be credited" names an invoice until its memo is closed.
+- **Days that did not come.** Example 4 of §6, in both orders, in an open and in a closed March. The internet line of
+  §7.1, with −0.2 `MONTH` and with −300.00: April falls to 1,200.00 both times. Days in two runs, on two lines. −2
+  `WORKDAY` of a hired van. Goods below zero on a receipt are refused.
 - **"Return goods":**
-  - two invoices of 8 and 2 on one purchase, all received: on the later one the button fills in −2, and after that
+  - two invoices of 8 and 2 on one purchase, all received: on the later one the button fills in 2, and after that
     return it does not show there;
-  - an invoice of 10 units and freight, of which 8 units came, fills in −8 and no freight;
+  - an invoice of 10 units and freight, of which 8 units came, fills in 8 and no freight;
   - an invoice of 100 lines fills in all of them;
-  - a memo on 1 unit fills in −1 before the unit goes back, and has no button after it;
+  - a memo on 1 unit fills in 1 before the unit goes back, and has no button after it;
   - each paper of a spot purchase fills in its own lines.
 - **Credit memos.** Of 5,000.00 billed ahead, 4,000.00 are taken off, so 1,000.00 plus 50.00 are left. Invoice 310 is
-  tested with a paper that prints 10,290.00 (§6, example 2). A memo credits an `acme.DemoItemInvoice` (spec 0053 §13).
-  A closed memo shows number, item, text and tax code of each invoice line to a user who has only `Read`.
-- **Supplier "0"** on an invoice, a prepayment invoice and a receipt is refused with `Gl.Cards.NamedOneNeeded`. Their
-  pickers do not offer it, and that of a spot purchase does. Employee "0" on a split row is refused with the same code.
+  tested with a paper that prints 10,290.00 (§6, example 2). A memo without a number is refused. On an invoice with a
+  merged line "Lower price" is proposed. On any other it is "Goods or services returned", and after a return its
+  quantity is filled in. What the user chooses stays. A memo credits an `acme.DemoItemInvoice` (spec 0053 §13). A closed
+  memo shows number, item, text and tax code of each invoice line to a user who has only `Read`.
+- **Supplier "0"** on an invoice, a prepayment invoice, a receipt and a return is refused with
+  `Gl.Cards.NamedOneNeeded`. Their pickers do not offer it, and that of a spot purchase does. Employee "0" on a split
+  row is refused with the same code.
 - **Spot purchases:**
   - each source; bank rows with one reference and two movement types; a changed number, supplier and currency;
-  - two taxis of two days in petty cash; two papers that claim one card; forty closed at once;
+  - two taxi rides of different days in petty cash; two papers that claim one card; forty closed at once;
   - a new voucher, saved and closed in one step: each line of a named supplier has both its cards, and a taxi has none;
   - the papers of example 5 from a till, and from a bank with one reference; with the USD paper changed to AED, one
     entry;
@@ -1459,14 +1781,17 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
     paper and sends nothing. In view mode and in a list there is no such button. For two members of a tax group there
     are two, and for two such papers one each;
   - a paper of "0" with a tax number, on two vouchers: the second one asks `Trade.PaperSeenBefore`. Closing a voucher
-    again asks nothing, and neither does the paper on a new voucher after the first one was canceled.
+    again asks nothing, and neither does the paper on a new voucher after the first one was canceled;
+  - three papers of suppliers that are not registered, on one voucher: one question with three rows.
 - **Movement types:**
   - with none typed: a till, a bank account, equipment, an expense;
-  - the money of a paper of equipment alone, of a mixed one, which asks, and of each with a typed type;
+  - the money of a paper of equipment alone, of a mixed one, which makes two entries, and of each with a typed type,
+    which makes one;
   - two such papers paid from one till make two entries on it.
 - **Equipment on an invoice.** An invoice of equipment alone gives a payment voucher its type, whether the equipment
-  came, is accrued or is still to come. With freight on the invoice too, the payment has the default. Closed again
-  without the freight, the invoice changes no earlier payment.
+  came, is accrued or is still to come. With paper on the invoice too, a full and a half payment are split as in §4.3.
+  Closed again without the paper, the invoice changes no earlier payment. A prepayment invoice whose contract has only
+  equipment proposes that type.
 - **Details.** Equipment for an employee, from a supplier and from "0", names no employee. Personal funds of an
   employee and of another party stand on two GL accounts, with due date and channel.
 - **Drafts.** A petty cash draft without a currency gets that of the till. The copy of an invoice, and that of a spot
@@ -1490,15 +1815,18 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 
 | Suite | Types |
 |---|---|
-| `PostingDocumentConformanceTests<T>` | all five |
+| `PostingDocumentConformanceTests<T>` | all six |
 | `InvoiceDocumentConformanceTests<T>` | both invoices |
 | `DeliveryDocumentConformanceTests<T>` | all but the prepayment invoice |
 | `SpotPurchaseConformanceTests<T>`, which runs §8.3 to §8.5 | every type on the base class of §8.1 |
 
 **Browser,** in both languages, at 390, 768, 992 and 1440 px, with axe:
 
-- `tmDocumentPageSuite` (spec 0042 §14) for the five pages and `acme.PettyCashVoucher`;
+- `tmDocumentPageMounts` and `tmDocumentPageSuite` (spec 0042 §14) for the six pages and `acme.PettyCashVoucher`;
 - an invoice by keyboard;
+- the name and the tax number on the paper, typed in the header of both invoices. In view mode they do not show while
+  they are empty;
+- from a closed invoice "Return goods", then "Credit memo" from the return;
 - an invoice and a spot purchase typed at 390 px in the form of their lines;
 - a payment of a spot purchase, reached by its address and by an error at its amount;
 - the window of `Trade.NotPaidInFull`: too little; 105.00 too much with a wallet row of 200.00, 105.00 and 50.00, and
@@ -1509,8 +1837,9 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 ## 14. Definition of done
 
 - §3 to §12 are built and pinned by §13 on Windows and Linux, with READMEs and texts in both languages.
-- The reference distribution has the code of §11, and a chart row for `trade.personal-funds`. ARCHITECTURE.md is
-  updated.
+- The reference distribution switches on the three optional parts of §2. It has the code of §11, a limit for equipment,
+  and a chart row for `trade.personal-funds`.
+- ARCHITECTURE.md is updated.
 
 ## Decisions record
 
@@ -1518,10 +1847,13 @@ The figures hold for 10 million entries and 500,000 invoices, with warm caches.
 |---|---|---|
 | 1 | The figures of the paper stand, and a difference is asked | The debt and the tax claim are what the paper says |
 | 2 | One statement on each line says whether it came | Often the invoice is the only paper |
-| 3 | Goods that go back are a receipt below zero | One voucher and one comparison for both directions |
+| 3 | Goods that go back have a voucher of their own | It has no price, no tax and no split row, and its figures are what the user counts |
 | 4 | A spot purchase goes through the payable | Corrections and credit memos work as for any invoice |
 | 5 | The answer about a paper not paid in full names only the source or the supplier | The server works out the rows, so no other payment can change unseen |
+| 6 | A credit memo takes nothing back by itself | It does not say which units went back, or which days did not come. So the cost falls on the right day |
 
 ## Review flags
 
-1. **Two cards for each small paper** of a named supplier: 50,000 papers a year are 100,000 rows, hidden from pickers.
+1. **Two cards for each small paper** of a named supplier (§8.3). 50,000 papers a year make 100,000 rows, hidden from
+   pickers. Without the cards the number of such a paper is not compared, and no credit memo can name it. Are they worth
+   the rows?

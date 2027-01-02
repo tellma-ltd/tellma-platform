@@ -1,13 +1,13 @@
 # Spec: Amendments for the ledger
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
 ## Context
 
-Specs 0038 to 0055 add a general ledger, documents and trade to the platform. The merged specs, 0001 to 0036,
+Specs 0038 to 0055 add a general ledger, documents and trade to the platform. The merged specs, 0001 to 0035,
 serve master data such as users, units and centers. A ledger asks for more:
 
 - rows that nobody can change (Part A);
@@ -27,28 +27,29 @@ it, and **First used by** the specs that rely on it.
 | Part | Amends | Purpose | Needs | First used by |
 |---|---|---|---|---|
 | A | 0011, 0012, 0013, 0015 | tables that nobody can update or delete | — | 0038, 0039, 0041, 0043, 0044, 0047 |
-| B | 0008, 0010, 0012, 0015, 0016, 0029 | several-column keys, conditions, computed columns, the order of lines; filters over the lines of a record | — | 0039 to 0041, 0043 to 0047, 0050, 0052 to 0055 |
+| B | 0008, 0010, 0012, 0015, 0016, 0029 | several-column keys, conditions, computed columns, columns for the server alone, the order of lines; filters over the lines of a record | — | 0038 to 0047, 0050, 0052 to 0055 |
 | C | 0012, 0014, 0015, 0024, 0029, 0030 | directories: one row per document or card of any type; names that never change | B | 0038 to 0042, 0044, 0046, 0052 |
 | D | 0011, 0012, 0015 | a read-only record over a view; ids shared by two tables | — | 0038, 0047, 0051 |
 | E | 0012, 0015, 0016, 0020, 0024 | one writer at a time per company | — | 0039, 0041 to 0043, 0045 to 0047, 0049, 0052, 0053 |
-| F | 0012, 0015, 0020 | refusals inside the transaction; working out again | E | 0039, 0041 to 0043, 0045 to 0047, 0049, 0052, 0053, 0055 |
+| F | 0012, 0015, 0020 | refusals inside the transaction, also of a delete; working out again | E | 0039, 0041 to 0043, 0045 to 0047, 0049, 0052, 0053, 0055 |
 | G | 0012, 0015, 0016 | server-owned values in actions; lines that the server adds; a deleted line that comes back | — | 0040, 0041, 0049 |
 | H | 0015, 0016, 0029, 0030, 0031 | actions carry versions, report errors on lines, and judge a right on their result | — | 0041, 0042, 0049 |
-| I | 0015, 0016, 0019, 0020, 0024, 0029, 0030, 0031 | questions before a write: a yes covers the figures seen, and an answer may carry a value; question windows | G, H | 0041 to 0046, 0048, 0049, 0052 to 0055 |
-| J | 0015, 0016, 0020, 0031 | save and act in one step | C, F, G, H, I, T | 0041, 0042, 0049 |
-| K | 0012, 0015, 0016, 0019, 0029, 0031 | a distribution's columns on a module's lines; values that only a request carries | P | 0041, 0044, 0050, 0054, 0055 |
+| I | 0015, 0016, 0019, 0020, 0024, 0029, 0030, 0031 | questions before a write: a yes covers the record and the figures seen, and an answer may carry a value; question windows | G, H | 0041 to 0046, 0048, 0049, 0052 to 0055 |
+| J | 0015, 0016, 0020, 0031 | save and act in one step; checking a form without saving it | C, F, G, H, I, T | 0041, 0042, 0049 |
+| K | 0012, 0013, 0015, 0016, 0019, 0029, 0031 | members that a distribution adds to the platform's classes, and their prefix `Distro`; values that only a request carries | P | 0038, 0041, 0044, 0047, 0050, 0054, 0055 |
 | L | 0012, 0014, 0032 | the period of a role, and ending it at this moment | K | — |
-| M | 0012, 0016, 0029, 0033, 0034, 0035 | notices, row kinds, links, pages and thousands in reports | — | 0043, 0044, 0047, 0051 to 0053 |
+| M | 0012, 0014, 0016, 0029, 0033, 0034, 0035 | notices, row kinds, links, pages and thousands in reports | — | 0043, 0044, 0047, 0051 to 0053 |
 | N | 0024 | exact arithmetic and page budgets in the browser | — | 0042, 0045, 0048, 0050, 0052, 0055 |
 | O | 0006, 0024, 0029, 0031, 0033, 0034 | inactive rows in pickers; filters of a picker | — | 0044 to 0046, 0050, 0054 |
-| P | 0004, 0015, 0019, 0024, 0026, 0028, 0029, 0030, 0031 | places, new records, line grids, grouped errors, pages of documents | — | 0039 to 0042, 0044, 0045, 0049, 0050, 0052 to 0055 |
+| P | 0004, 0013, 0015, 0019, 0021, 0024, 0025, 0026, 0029, 0030, 0031 | places, new records, line grids, grouped errors, pages of documents, money in texts | — | 0039 to 0042, 0044, 0045, 0047 to 0050, 0052 to 0055 |
 | Q | 0011, 0018, 0032 | centers form one plain tree | B, spec 0038 | 0045 |
-| R | 0021, 0028 | the note of an assignment is a comment; notices about any record | spec 0040 | 0040, 0041 |
+| R | 0008, 0012, 0014, 0018, 0021, 0028, 0029, 0032 | who sees an assignment and its note; finding a colleague; the rights of another person; notices about any record | spec 0040 | 0040 to 0042, 0044 |
 | S | 0015, 0018 | examples that fit a ledger | — | 0041, 0043, 0044, 0049 |
-| T | 0012, 0013, 0015, 0017, 0018, 0019, 0024, 0029, 0031, 0033, 0034 | a record's history and dated rows inside a save | A, C, F | 0039, 0055 |
-| U | 0011, 0012, 0013, 0014, 0018, 0024 | distributions in their own repository; steps that run again; first settings | — | 0038, 0043, 0044, 0045, 0046 |
-| V | 0012, 0013, 0015, 0016, 0017, 0020, 0021, 0027 | registers that modules add to: caches, value sets, texts, events, the menu; descriptions for assistants | — | 0040, 0041, 0043 to 0046, 0048 to 0055 |
-| W | 0012, 0013, 0021, 0024, 0028, 0031 | people in Arabic sentences | — | 0039 to 0042, 0049 |
+| T | 0012, 0013, 0015, 0018, 0024, 0029, 0031 | a record's history and dated rows inside a save | A, C, F | 0039 |
+| U | 0011, 0012, 0013, 0014, 0018, 0024 | distributions in their own repository; steps that run again; first settings | — | 0038, 0043 to 0046 |
+| V | 0011, 0012, 0013, 0015, 0016, 0017, 0020, 0021, 0024, 0027 | registers that modules add to: caches, value sets, texts, events, the menu; optional parts of a module; descriptions for assistants | — | 0038 to 0041, 0043 to 0046, 0048 to 0055 |
+| W | 0012, 0013, 0021, 0024, 0028, 0031 | people and records in sentences, with the right gender in each language | — | 0039 to 0044, 0049 |
+| X | 0011, 0016, 0017 | files that an assistant uploads, each to an address that works once | — | 0041, 0054 |
 
 A Part may also name a Part or a later spec that its row does not list. Such a sentence, and its test, are built with
 the later of the two.
@@ -71,7 +72,7 @@ flowchart LR
     G --> J
     H["H: versions"] --> I
     H --> J
-    P["P: details pages"] --> K["K: added columns,<br/>request-only values"]
+    P["P: details pages"] --> K["K: added members,<br/>request-only values"]
     K --> L["L: period of a role"]
 ```
 
@@ -145,11 +146,11 @@ internal sealed class LedgerWriter { … }
 - **Shape.** The module's class derives directly from `Entity<int>` or `Entity<long>`: no audit columns, no
   version, no child collections. A parent is a plain `[References]`.
 - **A distribution may add columns.** Its class derives from the module's, inherits `[InsertOnly]`, and takes its place
-  with `UseEntity` (0012 §2.8). Each added column may be empty, because older rows have no value in it and never get
-  one:
+  with `UseEntity` (0012 §2.8). The name of each added column starts with `Distro` (Part K). Each may be empty, because
+  older rows have no value in it and never get one:
 
   ```csharp
-  public sealed class AcmeEntry : Entry { [MaxLength(20)] public string? ProjectNumber { get; set; } }
+  public sealed class AcmeEntry : Entry { [MaxLength(20)] public string? DistroProjectNumber { get; set; } }
   ```
 
 - **Every row is new.** Its id comes from the allocator, or from the table's sequence inside the `INSERT`
@@ -245,8 +246,8 @@ It refuses:
 
 ## Part B — Keys, conditions and lines
 
-**Target:** 0008 §1.2, §2.3, §2.4, §3, §11, §13.6, Appendix A; 0010 §F.12; 0012 §2.2, §2.3, §3.2, §4.1, §8.1, §8.2,
-§11.4; 0015 §5.2, §6.4, §6.6, §7.4, §11.2, §14.2; 0016 §5.6; 0029 §3, §13.
+**Target:** 0008 §1.2, §2.3, §2.4, §3, §11, §13.6, Appendix A; 0010 §F.12; 0012 §2.2, §2.3, §3.1, §3.2, §4.1, §8.1,
+§8.2, §11.1, §11.4; 0015 §5.2, §6.4, §6.6, §7.4, §11.2, §14.2; 0016 §5.6; 0029 §3, §13.
 
 **Why:** Many rules of a ledger are "one row per pair" or "this column only when that one". They belong in
 the database, with an error a user can read. And people look for a document by what stands on its lines.
@@ -271,6 +272,7 @@ public sealed class CheckAttribute(string name, string expression) : Attribute
     public string? ErrorOn { get; init; }  // default: the row
 }
 public sealed class ComputedAttribute(string expression) : Attribute;  // on a property; persisted
+public sealed class InternalAttribute : Attribute;  // on a property: a column for the server's own SQL and C# alone
 public sealed class ReadOrderAttribute : Attribute;  // on the int property Ordinal of a child class
 public sealed class NoLockEscalationAttribute : Attribute;  // on type
 // [TableIndex] gains string? Where and string[]? Include; [References] gains bool Index = true
@@ -312,10 +314,16 @@ public class Rental : … { … }
 
 - **When the database refuses** (SQL 547 on `CK_…`), the user gets the same code. On an insert-only table it is a
   defect of the program: 500.
+- **The check of a distribution** on a table of the platform names only columns that the distribution added. Otherwise it
+  would stand in the way of a later release (spec 0038 §7.2). A rule that also concerns a column of the platform stands
+  in C# alone.
 
 **Names and expressions**
 
 - **Names** in the database: `UX_<Table>_<Column1>_<Column2>`, `CK_<Table>_<Name>`.
+- **The word `Distro` in a name.** Core puts it after the table in the name of each index and check that a distribution's
+  class declares on a table of the platform, and in the default code of such a check: `IX_Entries_Distro_<Column>`,
+  `CK_Entries_Distro_<Name>`, `Check.Entries.Distro.<Name>`. So no index or check of a later release has the same name.
 - **Expressions** are Queryex over the same row, turned into SQL when the model is built. `Where` holds only
   what a filtered index accepts: comparisons with literals, `in`, null tests, joined by `and`.
 - **Computed columns** are owned by the database (0012 §2.4). `SignedValue` of an entry is
@@ -326,6 +334,21 @@ public class Rental : … { … }
 - **SQL Server stores only a deterministic column,** and `CONVERT(date, '00010101')` counts as not deterministic. So
   the functions of Queryex that count from a fixed date, such as `weekday`, `startOfWeek` and those of the Ethiopian
   calendar, write it with a style: `CONVERT(date, '00010101', 112)` (0008 §13.6). A computed column may then use them.
+- **In C#** a computed property holds the value of the stored row. Code that judges a row before it is saved works the
+  value out from the other columns.
+
+**A column for the server alone.** Some columns only make the server's own work simpler. A range of whole days stores its
+last day in `To`, and everybody sees that day. The day after it stands beside it, for the comparisons of the server (spec
+0039 §3):
+
+```csharp
+[Computed("addDays(To, 1)"), Internal] public DateOnly? ToExclusive { get; }
+```
+
+- **`[Internal]` hides the property from everybody else.** It is absent from the client metadata, the web API, Queryex,
+  exports, imports, the history and the tools of assistants. A filter that names it gets `QX3001`, like an unknown name.
+- **The server's own SQL and C#** read it like any other column. In `EntityMetadata`, `PropertyMetadata` gains
+  `bool IsInternal`, and whatever builds something for the outside leaves such a property out.
 
 **Unique keys**
 
@@ -334,8 +357,8 @@ public class Rental : … { … }
 - **Checked twice.** In round trip 1 the pipeline looks for a duplicate in the payload and in the table,
   among the rows that the operation will leave inside the `Where`. Two saves at the same moment may both pass. The
   index then refuses the later one (SQL 2601), and the user gets the same code on the same path.
-- **Which rows lie inside the `Where`** is decided in SQL, and not in C#. For this, round trip 1 sends the columns that
-  the `Where` reads together with the key values. It costs no further round trip.
+- **Which rows lie inside the `Where`** is decided in SQL. Round trip 1 sends the columns that the `Where` reads together
+  with the key values.
 - **A dated class** holds values that apply from a day on (spec 0039 §3.1). Its own validator finds two rows with the
   same first day, so the pipeline does not look for them. When two saves meet and only the index finds them, the user
   gets the validator's code, `Dated.SameFrom`.
@@ -354,8 +377,7 @@ public class Rental : … { … }
   deletes lines freely.
 - **Read in that order.** Details, `Before`, the read-back and exports return the rows of the collection by `Ordinal`.
   A collection without the mark comes by `Id`.
-- **One count per collection.** A page may spread one collection over several tabs. It sends the tabs in their order,
-  and the numbers run on from tab to tab.
+- **One count per collection.** A record with two collections, such as works and materials, counts each from 1.
 - **It names no line.** The number changes when a line moves, so links, entries and the history use the line's `Id`.
   It has no unique key, and the history does not track it.
 
@@ -399,7 +421,7 @@ any(Lines, PurchaseCardId = 102)
   `any(Lines, PurchaseCardId = 102) and any(Lines, Quantity > 5)` is also met by two lines, each with one of them.
 - **An empty value** makes a comparison such as `Quantity > 5` false (0008 §9.2). So a line without a quantity fails
   it, and `all(Lines, Quantity > 5)` is false.
-- **An empty list** meets every `all`. Who does not want that adds `and any(Lines)`.
+- **An empty list** meets every `all`. To leave such records out, add `and any(Lines)`.
 - **Lines of lines** are reached by nesting: `any(Lines, any(Splits, CenterId = 7))`.
 
 **Where it may stand**
@@ -439,12 +461,14 @@ columns: ['Code', { path: 'PurchaseCard', filterIn: 'Lines' }, 'DocumentDate']
 - **For references alone,** whose filter is a list (`in`). The lines of each collection have a reference of that name.
 - **The rest stays:** the funnel, the picker, the chip and the address (0029 §13).
 
-### B.4 Three startup refusals
+### B.4 Startup refusals
 
 - **Two lists of one line class** on one parent: their rows would mix. Each list has its own class.
 - **A decimal with no column type:** Entity Framework would choose `decimal(18,2)` and lose digits.
   Each states its type: `[Column(TypeName = "decimal(19,4)")]`.
 - **`[ReadOrder]`** on a property that is not `int`, or on a class that is no child.
+- **`[Internal]`** on a property that is neither computed nor server-owned, or beside `[Tracked]` or `[Listed]`.
+- **A distribution's `[Check]`** on a table of the platform that names a column of the platform.
 
 ### B.5 Tests
 
@@ -454,6 +478,10 @@ columns: ['Code', { path: 'PurchaseCard', filterIn: 'Lines' }, 'DocumentDate']
 - A migration creates a `[Computed]` column with `weekday` and `addDays`, and the column holds the right day.
 - A `[Computed]` property of the type `decimal` gets a column that is `NOT NULL`, and one of the type `decimal?` a
   column that may be empty.
+- A range that ends on 30 June has 1 July in its `[Internal]` column. The property is in no answer, no client metadata,
+  no export and no history, `tellma_describe` does not name it, and a filter on it gets `QX3001`.
+- Acme declares an index and a check on its own column of a module's table: both names have `Distro` after the table. A
+  check that also names a column of the module stops the start.
 - Rows 3 and 7 of an import end before they start: the answer has both errors. A statement that writes such a row past
   the validator gets the same code.
 - Lines are sent with the ordinals 9, 9 and 1: they are stored as 1, 2, 3 in the order sent. One is inserted, one moved
@@ -583,7 +611,7 @@ constraint would give (0015 §14.2). The type column is left out of the error.
 ### C.4 Delete, names, new columns
 
 **Delete** removes the typed row, then the directory row. When another record references it, the
-answer is `Fk.InUse` at `ids[i]`.
+answer is `Fk.InUse` at `ids[i]`. A component may refuse a delete too (§F.3).
 
 **The name of an entity never changes.** It is the schema and the class: `gl.JournalVoucher`. Many tables hold it as
 text, and some of them can never be rewritten, such as the history. It also stands in addresses, rights, stored filters
@@ -641,7 +669,8 @@ A list over a directory mixes types, but each row opens the page of its own type
   `directory: { typeProperty: 'Type' }`.
 - **The type column** shows the label of the entity, such as "Journal voucher", in lists, exports and chips. Its
   column filter is a list (`in:`) of the types that the user may read.
-- **An address without the type,** `/42/documents/1051`, redirects to that page, and keeps `child` and `tab` (§P.6).
+- **An address without the type,** `/42/documents/1051`, redirects to that page, and keeps `child`, `tab` and
+  `activity` (§P.6).
 - **A picker** over a directory filters by type: `filter="Kind in ('gl.Customer', 'gl.Supplier')"`.
   Create appears only when the filter leaves one type.
 - **Inactive rows** are hidden in a directory with a listed `IsActive`, as an activatable stack hides them.
@@ -661,8 +690,8 @@ The check refuses:
   many round trips as an unlisted entity.
 - A failure at any step leaves neither row. Of two saves that draw numbers at once, the second waits for the
   last statements of the first, and not for its hooks.
-- A class is renamed in C# and states its name with `[EntityName]`. Its documents, a comment, a right, a stored filter
-  and an address from before all find it.
+- A class is renamed in C# and states its name with `[EntityName]`. Documents, comments, rights, filters and addresses
+  that were stored before the rename still find it.
 - Two saves race on one code; a party is deleted between the two round trips of a card's save. Each
   refusal stands on the typed property.
 - Two filtered types and one unfiltered: the query returns exactly the union.
@@ -744,8 +773,9 @@ WHERE d.[GLAccountId] IS NOT NULL
 
 ### D.3 Columns that a distribution adds
 
-A distribution adds a property to the view's class with `UseEntity`, as to any class (0011 §2.4). The `SELECT` must then
-return one more column. `ViewContext.Added` names it, and the module's code writes it into the text:
+A distribution adds a property to the view's class with `UseEntity`, as to any class (0011 §2.4). Its name starts with
+`Distro`, such as `DistroProjectNumber` (Part K). The `SELECT` must then return one more column. `ViewContext.Added`
+names it, and the module's code writes it into the text:
 
 ```csharp
 internal static string Sql(ViewContext context)
@@ -762,7 +792,8 @@ So the module decides from where an added column comes. When its tables lack the
 
 - **Adding** takes one release: an old server ignores a column that it does not know.
 - **Removing** takes two. The first release marks the property `[Obsolete]`. The view keeps its column, and the platform
-  neither reads nor shows it. The next release removes the property and the column.
+  neither reads nor shows it. The second release removes the property and the column. Its `compatibleFrom` is the first
+  one or a later version (spec 0038 §4), so no server that still reads the column ever meets the new view.
 - **Another type** is a new column under a new name.
 
 ### D.4 Ids shared by two tables
@@ -935,7 +966,8 @@ again. `BusyException(Code, Arguments)` says so. It joins the closed set of 0015
 
 ## Part F — Refusals from inside the transaction, and working out again
 
-**Target:** 0012 §5.2, §6.3, §12.3; 0015 §2.3, §5.1, §11.2, §13.3, §14.2, §16.2; 0020 §5.2.
+**Target:** 0012 §5.2, §6.3, §9.2, §12.3; 0015 §2.3, §5.1, §6.5, §10.1, §10.2, §10.3, §11.2, §13.3, §14.2, §16.2;
+0020 §5.2.
 
 **Why:** A check made in SQL, under the lock, deserves the same path, code and figures as one made in C#.
 And when a figure moved in the last second, the server works the document out again, not the user.
@@ -1045,7 +1077,52 @@ flowchart TD
 2. The second attempt works with 6,000.00. The invoice owes less than Farah pays, so the server asks her where to keep
    the other 4,000.00 (`Trade.OverPayment`, spec 0052 §4.3). Nothing was written.
 
-### F.3 Tests
+### F.3 Protecting a record from deletion
+
+A foreign key stops the deletion of a record that another row names. But some records are named without a foreign key.
+For example, the last closed version of an open document is one JSON text with the ids of its customer and its items
+(spec 0041 §5.4). A component that knows where such a record is named may refuse its deletion. It is a **delete guard**:
+
+```csharp
+// Tellma.Core.Abstractions.Crud
+contribution.DeleteGuard<LastClosedVersionGuard>();  // composition
+
+public interface IDeleteGuard  // scoped
+{
+    // one SELECT of Id, Code, Arguments: each row refuses the deletion of that record; null: nothing to check
+    FormattableString? Refusals(DeletedRecords deleted);
+}
+// Entity: the name of the entity, such as acme.Customer; Ids: a table with the one column Id
+public sealed record DeletedRecords(string Entity, SqlIdentifier Ids, IDataBatch Batch);
+```
+
+**Example —** this guard protects the records that the last closed version of an open document names:
+
+```csharp
+SqlFilter readable = deleted.Batch.Where<Document>(decision, "d");  // the user's right to read documents (§M.4)
+return $"""
+    SELECT x.[Id], 'Document.NamedByClosedVersion' AS [Code],
+           JSON_OBJECT('document': CASE WHEN {readable} THEN d.[Code] END, 'entity': r.[Entity]) AS [Arguments]
+    FROM {deleted.Ids} AS x
+    JOIN [core].[DocumentSnapshotReferences] AS r ON r.[Entity] = {deleted.Entity} AND r.[RecordId] = x.[Id]
+    JOIN [core].[Documents] AS d ON d.[Id] = r.[DocumentId]
+    """;
+```
+
+- **When.** The platform asks the guards in the transaction of the delete, right after its `DELETE` statements. So there
+  is no gap. As long as the document itself names the customer, its foreign key refuses, with `Fk.InUse`. Once a save has
+  taken the customer out of the document, the guard refuses.
+- **Which deletes.** All those of 0015 §10, and enlisted ones. A line that a save or a delete removes counts as a record
+  too, when another class refers to its class.
+- **The cost** is one seek in an index for each record, and no round trip. A guard that answers null for an entity costs
+  that entity nothing.
+- **The answer** is that of `Refuse` (§F.1): 422 with the code and the arguments, and nothing is deleted. The platform
+  finds the path: `ids[i]` in a delete by ids, the collection for a line that a save removes, and the root otherwise.
+- **The rules of §F.1** hold for the text as well: what it may tell, and the check by `TELLMA0003`.
+- **Raw SQL** that deletes rows asks no guard. So the spec of a guard also says what happens when such a record is gone
+  all the same (for documents: spec 0041 §5.4).
+
+### F.4 Tests
 
 - Two `Refuse` calls in a row report both rows. With another statement between them, only the first is reported.
 - 150 refused rows return 100. A refusal two enlisted groups deep lands on the outer document's line.
@@ -1059,6 +1136,10 @@ flowchart TD
   answers `stale-context`.
 - A new record that is worked out again is inserted once, with the server-owned values of its last
   attempt.
+- A guard refuses the second of three ids: the answer has its code at `ids[1]`, and all three records stay. It also
+  refuses in a delete by query, in one with descendants, in an enlisted one, and for a line that a save removes.
+- A delete of 100 records with two guards takes one round trip.
+- A record that a row names by a foreign key gets `Fk.InUse`. Once that row names it no more, the guard answers.
 
 ## Part G — Values the server writes
 
@@ -1135,7 +1216,7 @@ the newer record.
 **Target:** 0015 §2.3, §2.5, §5.3, §8, §9.2, §9.3, §10.1, §11.2; 0016 §3.3, §3.4, §3.6, §3.8, §11.5; 0029 §2.2;
 0030 §12.1, §12.3, §15.1; 0031 §6.8, §8.5, §9.1, §10.4.
 
-**Why:** Who closes a document stands by what they saw. If it changed since, the action stops and says so. Its errors
+**Why:** Whoever closes a document stands by what they saw. If it changed since, the action stops and says so. Its errors
 name the line at fault.
 
 ### H.1 Versions and limits
@@ -1189,7 +1270,8 @@ started:
   ago. Reload to see it, then try again."
 - **From a list,** which always selects `ModifiedAt`, one window names each changed row with who and when. It offers
   three buttons:
-  - Continue anyway, which sends the versions just learned;
+  - Continue anyway, which sends the versions just learned. Documents call it Close anyway or Cancel anyway (spec 0042
+    §10.3);
   - Leave these out;
   - Back.
 - **The selection keeps the version** that a row had when it was selected, for a stack whose actions need versions.
@@ -1222,8 +1304,8 @@ started:
 0020 §2.1, §2.5, §3.8, §5.4, §11.1; 0024 §2.2; 0029 §2.2; 0030 §12.3, §13.3; 0031 §9.3, §10.4.
 
 **Why:** A yes to "The rate differs by 1.4% from the last one. Continue?" is not a yes to whatever the
-figure is a minute later. And some questions need more than a yes: a document dated in a closed month needs another
-posting date.
+figure is a minute later. A yes for one voucher is not a yes for another. And some questions need more than a yes: a
+document dated in a closed month needs another posting date.
 
 A **warning** (0015 §7.5) asks for a yes. A **question** is a warning whose yes may carry a value, such as a day. The
 server proposes one. An operation gathers all that it asks and stops once, with nothing written.
@@ -1250,34 +1332,49 @@ sequenceDiagram
     S-->>P: 200: closed, its entries count on 1 April
 ```
 
-### I.1 Fingerprints
+### I.1 Keys and fingerprints
 
 Two words must be kept apart:
 
 - The **code** is the plain name of a warning or a question, such as `Ledger.PeriodClosed`. 0015 §7.5 calls it the key.
-- The **key** is the code with a short digest of the figures, the **fingerprint**:
-  `Ledger.PeriodClosed#9f2c41d07be3a815`.
+- The **key** is what a yes names. It says more than the code, so that a yes covers only what the user has seen:
 
-When a figure changes, the key changes too. The old yes then counts for nothing, and the server asks again with the new
-figures.
+| | The key | Example |
+|---|---|---|
+| A warning | `code#fingerprint` | `Acme.SiteVisits.LongVisit#51d0c3f7a29e8b64` |
+| A question | `code#record#fingerprint` | `Ledger.PeriodClosed#5012#9f2c41d07be3a815` |
+
+The **fingerprint** is a short digest of the figures. When a figure changes, the key changes too. The old yes then
+counts for nothing, and the server asks again with the new figures.
 
 - **One key everywhere.** It is the same in the 409 answer, in the request that says yes (§I.2), in jobs and in the
-  tokens of MCP. A code has at most 83 characters, so a key fits the 100 of `Tellma-Confirm`.
+  tokens of MCP.
+- **Length.** A code has at most 83 characters, so the key of a warning fits the 100 of `Tellma-Confirm`. The key of a
+  question has at most 128, and never stands in that header (§I.2).
 - **In `IConfirmations`** (0015 §7.5) `Require` takes the code. `Confirmed` holds keys, and `IsConfirmed` takes one.
   Code outside a validator, such as an `[ApiAction]` that persists nothing of its own, does not know the key. It calls
   `Require`, and throws `ConfirmationRequiredException` when `Recorded` (§I.2) is not empty.
 - **How it is made.** The fingerprint is the first 16 hexadecimal digits of SHA-256 over canonical JSON. The author of a
   rule does nothing for it.
-- **For a warning** it covers the rows and the arguments of all calls of `Require` with this code. So in one operation
-  each code has one key, however many records it warns of.
-- **For a question** it covers the figures and the proposal. Records with the same figures and proposal share a key.
-  So in the example the second key differs from the first, because the proposal does.
-- **One entry per call.** The 409 and `Recorded` keep the rows and the arguments of each call of `Require` apart. Two
-  vouchers that lack money get two entries, "PV-0014 needs 200.00 AED more" and "PV-0015 needs 50.00 AED more". Both
-  have the same key, so one yes covers both.
-- **A row** enters by its id. One that is new in the request enters by its place, such as `entities[0].lines[2]`,
-  because each request gives it another id. In Development, such an id among the arguments or figures fails with
+
+**The key of a warning.** The fingerprint covers the rows and the arguments of all calls of `Require` with this code. So
+in one operation each warning has one key, however many records it warns of. The 409 and `Recorded` still keep the rows
+and the arguments of each call apart. Two vouchers that lack money get two entries, "PV-0014 needs AED 200.00 more" and
+"PV-0015 needs AED 50.00 more". Both have the same key, so one yes covers both.
+
+**The key of a question.** It names the record, and its fingerprint covers the figures and the proposal:
+
+- **A yes counts for one record.** Two vouchers with the same figures and the same proposal have two keys. So a yes for
+  the one never counts for the other.
+- **Another proposal is another question.** In the example the second key differs from the first, because the proposal
+  does.
+- **One question per record.** In one operation a code asks at most once about a record. What concerns several of its
+  lines stands in the figures, as a list. A second question with the same code about the same record throws
   `InvalidOperationException`.
+
+**A new record or line** gets another id with each request. So its place in the request stands for it, in the key and
+among the rows: `entities[0]`, `entities[0].lines[2]`, or `entity` in Part J. In an import it is the row of the sheet:
+`row14`. In Development, the id of a new row among the arguments or figures fails with `InvalidOperationException`.
 
 **Asking in advance.** A read may show what an action would ask, such as the preview of closing a month (spec 0043
 §7.3). It calls `Require` as the action does. It raises no 409: it answers `IConfirmations.Recorded` with the keys, and
@@ -1289,16 +1386,17 @@ the page gives these keys to `TmConfirmations.run` as confirmed (0031 §9.3).
 // IConfirmations; Require(code, rows, arguments) of 0015 §7.5 stays for a warning
 TAnswer? Require<TAnswer>(string code, long row, object figures, TAnswer? proposed) where TAnswer : class;
 TAnswer? Answered<TAnswer>(string code, long row, object figures, TAnswer? proposed) where TAnswer : class;
-    // what Require would return; it records no question
+    // what Require would return; it asks nothing, and may be called any number of times
+void RefuseAnswer(string code, long row, string member, string errorCode);  // an error at answers.<member>
 IReadOnlyList<ConfirmationRequest> Recorded { get; }  // what was asked so far and not answered, one per call
 // ConfirmationRequest gains bool IsQuestion, true when Require<TAnswer> asked, and object? Proposed
 
 // the module: the type of the answer, and the code that asks
-public sealed record PostOnDay([property: Required] DateOnly? PostingDate);
+public sealed record PostOnDay(DateOnly? PostingDate, bool OpenPeriod = false);  // the second: spec 0049 §4.3
 
 PostOnDay? day = confirmations.Require("Ledger.PeriodClosed", voucher.Id,
     figures: new { period = period.Code }, proposed: new PostOnDay(firstOpenDay));  // more figures: spec 0049 §11
-if (day is not null) voucher.PostingDate = day.PostingDate;  // the code that asks applies the answer
+if (day?.PostingDate is { } date) voucher.PostingDate = date;  // the code that asks applies the answer
 ```
 
 **What `Require` returns**
@@ -1319,14 +1417,15 @@ whether it must ask (below).
 
 - **Declares the code** with `contribution.Confirmation(code)`, like that of a warning. Its message can use the figures
   and the members of the proposal: "January 2026 is closed. Post on 1 February 2026?"
-- **Applies the answer before anything judges the record.** One method asks and applies. The validate hooks of the save
-  and of the action both call it first, so it also works in a save-and-act (Part J).
+- **Applies the answer before anything judges the record.** One method asks and applies. The validate hook of the save
+  calls it first, and so does that of the action. In a save-and-act (Part J) both hooks run. There the hook of the
+  action leaves the call out, because `context.WithSave` is true and the save has asked already.
 - **Applies it first also where the question comes late.** Some code learns only from its checks whether it must ask. A
   document of a closed month, for example, needs another day only when entries are added (spec 0049 §4.3). Such code
   works in this order:
   1. It applies what `Answered` returns, and runs the checks.
   2. When it must ask, it calls `Require` with the same figures and the same proposal, whether it has an answer or not.
-  3. When it need not ask, it undoes what it applied. The yes may have been for another record with the same key.
+  3. When it need not ask, it undoes what it applied. Somebody may have opened the month since, for example.
 - **Names the member** when the action saves: `context.Save(rows, nameof(PostingDate), nameof(PostedAt))` (Part G).
 - **Sets `PreCheck = false`** on an action whose right may have a filter on that member. The filter is then judged on
   the record with the answer (§H.1).
@@ -1345,31 +1444,30 @@ The posting steps of a document have a list of the members that they fill, `Writ
 
 ```json
 { "code": "confirmation-required", "errorDetails": { "confirmations": [
-    { "key": "Ledger.PeriodClosed#9f2c41d07be3a815", "isQuestion": true, "ids": [5012],
-      "arguments": { "period": "2026-01" }, "proposed": { "postingDate": "2026-02-01" } } ] } }
+    { "key": "Ledger.PeriodClosed#5012#9f2c41d07be3a815", "isQuestion": true, "ids": [5012],
+      "arguments": { "period": "2026-01" }, "proposed": { "postingDate": "2026-02-01", "openPeriod": false } } ] } }
 ```
 
 ```json
 { "ids": [5012], "versions": ["2026-04-10T08:15:02.1230000+00:00"],
-  "answers": { "Ledger.PeriodClosed#9f2c41d07be3a815": true } }
+  "answers": { "Ledger.PeriodClosed#5012#9f2c41d07be3a815": true } }
 ```
 
-With another day, 5 February, `{ "5012": { "postingDate": "2026-02-05" } }` stands in place of `true`.
+With another day, 5 February, `{ "postingDate": "2026-02-05" }` stands in place of `true`.
 
-- **`answers`** is a member of the body of a save, of an action, of a save-and-act and of an import. Under the key of a
-  question stands one of two things:
-  - `true` accepts the proposal for every record of the key;
-  - an object gives each record its own answer, a value or `true`. A record that it leaves out is asked about again.
+- **`answers`** is a member of the body of a save, of an action, of a save-and-act and of an import. It is a flat object.
+  Under the key of each question stands `true`, which accepts the proposal, or a value. A question whose key is missing
+  is asked again.
 - **The yes to a warning** goes into the header `Tellma-Confirm`, as in 0016 §6.1. The header takes 16 keys, which is
-  enough for warnings, because each code has one. Questions may have many: 20 vouchers with 20 different proposals have
-  20 keys. So their yes stands in the body.
-- **`Confirmed`** holds the keys of the header, and those that have `true` in `answers`. A value equal to the proposal
-  counts as `true`.
-- **A new record** has no id yet. In `ids` and in `answers` its path stands in place of the id: `entities[0]`, or
-  `entity` in Part J.
-- **The value is checked** by the attributes on its type, as an action's arguments are (0015 §11.2). An error stands at
-  `answers.postingDate`. Its arguments name the question and the record: `question` is `Ledger.PeriodClosed`, `row` is
-  5012. Then the validators judge the record as if the user had typed the value.
+  enough for warnings, because each code has one. Questions may have many: 20 vouchers of a closed month have 20 keys.
+  So their yes stands in the body.
+- **`Confirmed`** holds the keys of the header, and those that have `true` in `answers`.
+- **In `ids`** the place of a new record stands for its id, as in the key (§I.1).
+- **The value is checked** by the attributes on its type, as an action's arguments are (0015 §11.2). A rule about two
+  members, such as "a day, unless the month is opened", is checked by the code that asks, with `RefuseAnswer`.
+  - The error stands at `answers.postingDate`. Its arguments name the question and the record: `question` is
+    `Ledger.PeriodClosed`, `row` is 5012.
+  - Then the validators judge the record as if the user had typed the value.
 - **A question without a proposal** (`proposed` is null) needs a value, and `true` does not answer it. So the module
   registers a component for it (§I.3).
 
@@ -1377,9 +1475,9 @@ With another day, 5 February, `{ "5012": { "postingDate": "2026-02-05" } }` stan
 
 - **A job** waits for its user, as for any warning (0020 §3.8). The user's yes accepts the proposals. When a figure
   changes first, it waits again.
-  - **Many keys.** `confirm` has the keys in its body, and takes up to 1,000 of them, for warnings and questions alike.
-    This is also the key cap of 0020 §3.8. `ConfirmedKeys` is `varchar(max)`, in the table, in `JobRequestList` and
-    where `confirm` joins the keys.
+  - **Many keys.** `confirm` has the keys in its body, and takes up to 1,000 of them, each of up to 128 characters, for
+    warnings and questions alike. This is also the key cap of 0020 §3.8. `ConfirmedKeys` is `varchar(max)`, in the
+    table, in `JobRequestList` and where `confirm` joins the keys.
   - **A question without a proposal** ends the job with the text of the question, because nobody can answer it there.
 - **An import** reports what is asked at each row, as an error that can be confirmed (0019 §11.3). Its `Code` is the
   plain code, and its arguments gain `key` and `isQuestion`. "Import anyway" accepts every proposal: it sends the import
@@ -1391,12 +1489,14 @@ With another day, 5 February, `{ "5012": { "postingDate": "2026-02-05" } }` stan
 
 ### I.3 Windows
 
-The platform keeps **one window** for everything that one operation asks, titled "Please confirm". It shows the
-questions first, then the warnings, and entries with the same code together. Each entry (§I.1) has its message and its
-records. The window's button sends the keys and the values, for a save, an action and a list alike. When the server asks
-again, the window stays and shows the new figures, marked "Changed since you confirmed". This goes on until the
-operation succeeds or the user goes back. At the fifth time that the server asks, the operation ends with an error (0031
-§9.3).
+The platform keeps **one window** for everything that one operation asks, titled "Please confirm", for a save, an action
+and a list alike:
+
+- **Questions stand first,** then the warnings, and entries with the same code together. So 20 vouchers of a closed
+  month are one question with a list, and one press of the button answers all 20.
+- **When the server asks again,** the window stays and shows the new figures, marked "Changed since you confirmed".
+- **It ends** when the operation succeeds or the user goes back. The fifth time that the server asks, the operation ends
+  with an error (0031 §9.3).
 
 A module may show a question in its own way. It registers a component for one or more codes:
 
@@ -1419,7 +1519,7 @@ declare function injectTmQuestion(): {
   readonly done: Promise<TmQuestionResult | null>;  // after success; null after Back or a failure
   readonly page: TmDetailsContext | null;  // the page of the record; null in a list
 };
-interface TmQuestionItem {  // one record of one entry (§I.1)
+interface TmQuestionItem {  // a question, or one record of a warning (§I.1)
   readonly code: string;
   readonly isQuestion: boolean;  // false: a warning
   readonly row: TmId | string | null;  // the id, or the path of a new record; null: the entry names no record
@@ -1438,7 +1538,7 @@ interface TmQuestionButton {
 interface TmQuestionResult { addLink(text: string, url: string): void }  // shown in the one result notice
 
 // @tellma/core/entity — `attempt` of TmConfirmations.run gains `answers`, which `send` puts into the body (0031 §9.3)
-type TmAnswers = Readonly<Record<string, true | Readonly<Record<string, true | TmJsonObject>>>>;
+type TmAnswers = Readonly<Record<string, true | TmJsonObject>>;  // the key → yes, or a value
 // new in the context of TmConfirmations.run: `answers?: TmAnswers`, given before the first request, and
 // `labels`, also in TmEntityActionOptions (0031 §10.4)
 readonly labels?: { readonly proceed: Signal<string>; readonly anyway: Signal<string>; readonly back: Signal<string> };
@@ -1473,17 +1573,22 @@ readonly labels?: { readonly proceed: Signal<string>; readonly anyway: Signal<st
   say `refusal`, the refusal stands in the summary.
 
 **Example —** Farah closes three vouchers from the list, two of 20 January and one of 15 March. The window lists
-them all: two with 1 February, and one with 1 April. One press closes all three.
+them all: two with 1 February, and one with 1 April. One press sends three keys, and closes all three.
 
 ### I.4 Tests
 
 **Keys**
 
 - A yes to 1.4% does not cover 2.1%; the same stored rows in another order give the same key.
-- Two vouchers of one request lack 200.00 and 50.00: the 409 has two entries with one key, the window shows both texts,
-  and one yes covers both. When one amount changes, the key changes. `Recorded` has two entries too.
+- Two vouchers of one request lack AED 200.00 and AED 50.00: the 409 has two entries with one key, the window shows both
+  texts, and one yes covers both. When one amount changes, the key changes. `Recorded` has two entries too.
+- Vouchers A and B are closed from a list, and the server asks about A alone. Before Farah says yes, another user's save
+  gives B the same question, with the same figures and the same proposal. Her yes for A arrives: the server asks about
+  B, and closes neither. After her yes for B it closes both.
+- A second question with the same code about the same record throws. Two lines with the same problem make one question
+  with both lines in its figures.
 - A new exchange rate with one warning is saved at the second request, on another server. So is a new
-  record that is imported, closed by Part J, or worked out again by §F.2.
+  record with a question that is imported, closed by Part J, or worked out again by §F.2.
 - A key that a read took from `Recorded` confirms the action while no figure has changed, and not once one has.
 
 **Answers**
@@ -1491,14 +1596,14 @@ them all: two with 1 February, and one with 1 April. One press closes all three.
 - The example above, step by step. The voucher is closed, its entries count on 1 April, and the answer 1 February
   changed nothing.
 - January is opened while the window is open: the voucher is closed on 20 January, and the answer is ignored.
-- An answer of 5 February for one of two vouchers with the same key, and `true` for the other: the entries of each count
-  on its own day. A voucher that `answers` leaves out is asked about again.
-- 20 vouchers with 20 different figures are closed at once from a list: one 409 with 20 keys, one press, and the second
+- An answer of 5 February for one of two vouchers with the same figures, and `true` for the other: the entries of each
+  count on its own day. A voucher whose key `answers` leaves out is asked about again.
+- 20 vouchers of one closed month are closed at once from a list: one 409 with 20 keys, one press, and the second
   request closes all. As a job they need one `confirm`.
-- An answer without a day gets `Required` at `answers.postingDate`, with the code of the question and 5012 as arguments.
-  The window stays open and shows it at the field. With an error of a line beside it, the window closes and the summary
-  has both.
-- The same question in a save of a new record, in an action and in a save-and-act.
+- An answer with neither a day nor `openPeriod` gets `Required` at `answers.postingDate`, with the code of the question
+  and 5012 as arguments. The window stays open and shows it at the field. With an error of a line beside it, the window
+  closes and the summary has both.
+- The same question in a save of a new record, in an action and in a save-and-act, which asks it once.
 - `Answered` without an answer returns null, leaves `Recorded` empty and causes no 409. With an answer it returns what
   `Require` returns.
 - A role with `Post` and without `Save` accepts the proposed wallet lines. Lines of its own get 403, and the record
@@ -1507,7 +1612,7 @@ them all: two with 1 February, and one with 1 April. One press closes all three.
   of 20 January is closed with the answer 1 February.
 - A job waits, goes on with the proposal after a yes, and waits again when a figure changed. One that meets a question
   without a proposal fails with its text.
-- An import of 30 rows with a warning and 20 keys of questions is saved after one "Import anyway".
+- An import of 30 rows with a warning and with questions about 20 of the rows is saved after one "Import anyway".
 - An assistant repeats the call with the token, once with `answers` and once without. With `answers` and without a token
   it is asked as before.
 
@@ -1526,9 +1631,10 @@ them all: two with 1 February, and one with 1 April. One press closes all three.
 
 ## Part J — Save and act in one step
 
-**Target:** 0015 §2.3, §2.4, §7.1, §9.3, §11.2; 0016 §2.1, §3.3, §4.4; 0031 §8, §10.1.
+**Target:** 0015 §2.3, §2.4, §7.1, §7.5, §9.3, §11.2; 0016 §2.1, §3.3, §4.4; 0020 §5.2; 0031 §8, §10.1.
 
-**Why:** Farah corrects a line and closes the document. One call does both or neither.
+**Why:** Farah corrects a line and closes the document. One call does both or neither. And before that she may ask what
+is still missing, without saving.
 
 An action offers this with `WithSave`:
 
@@ -1540,7 +1646,8 @@ An action offers this with `WithSave`:
 
 - **Route:** `POST {segment}/save-and/{action}`, such as `save-and/close`, takes one record. Its body is
   `{ entity, arguments, answers, returnEntities, include }`. The segment `save-and` is reserved.
-- **Version:** the record's `modifiedAt`; a new record has none. There is no `Override`.
+- **Version:** the record's `modifiedAt`; a new record has none. There is no `Override`: when somebody has saved since,
+  the page offers Reload alone (§H.2).
 - **State:** the action's own rules hold. A closed document that was not opened is refused.
 - **Rights:** the user needs the right to `Save` and the right of the action.
 
@@ -1548,7 +1655,8 @@ An action offers this with `WithSave`:
 
 - **Method.** The stages of the save run, then `ValidateActionAsync` and the method. `Entities` holds
   the payload after preprocessing, ids included. No target is loaded, so a new record is not a 404.
-- **The stored row.** `ActionContext` gains `Before(index)`, the stored row or null.
+- **The context.** `ActionContext` gains `Before(index)`, the stored row or null, and `WithSave`, true when the action
+  came with a save.
 - **Writes.** Rows given to `context.Save` join those of the save and are written once, with the
   members of Part G. An `Update` keeps the save's stamp and has no version guard. One read-back ends the
   batch.
@@ -1570,7 +1678,28 @@ The transaction runs in this order:
 - **When anything is refused,** nothing is stored and the page stays in edit mode.
 - **The button** of the action works in edit and create mode too. It calls this route when the form
   is changed, and the action otherwise.
-- **MCP** offers the route only when it offers the action.
+- **MCP** offers the route only for an action that it offers and that writes.
+
+**The read half alone.** An action that changes nothing may have the route too. The action `missing` of documents lists
+what stands in the way of closing (spec 0041 §6.2). With `save-and/missing` it judges the document as it stands on the
+page, with everything that is typed and not saved:
+
+```csharp
+[EntityAction("missing", WithSave = true, Mutation = false, …)]
+```
+
+- **What runs.** The server does all that a save does before its persist batch: the rights, the preprocessing, the reads
+  and the checks. Then it runs the action on the result, and stops.
+- **Nothing is written.** There is no transaction and no company lock. No number is drawn, no file is attached, no job,
+  notice or email goes out, and the history gets no event.
+- **An error does not end it.** What the save would refuse stands in `context.SaveErrors`, a new list of
+  `ActionContext`, and the action takes it into its answer. But a body that cannot be read, a missing right and a record
+  that is gone answer as in a save.
+- **It asks nothing.** Warnings and questions stand in `Recorded` for the action, and no 409 comes.
+- **The version is not compared,** because nothing is replaced.
+- **No other system is called.** `BeginExternalOperation` throws `InvalidOperationException` here.
+- **What it cannot see** is what only the transaction knows, such as a figure that moves a moment later. The closing
+  itself checks that.
 
 **Tests**
 
@@ -1579,21 +1708,46 @@ The transaction runs in this order:
   `State = 'Closed'`, closes a new and a stored record in one step with its changes. A role without `Post` can close
   neither.
 - The answer's `modifiedAt` is the stored one; the history holds one event.
+- `save-and/close` with an older version answers 409. The dialog offers Reload, and no button that overwrites.
+- `save-and/missing` on a changed form lists what this form lacks, and on a new one too. Afterwards the record, its
+  version, the series of numbers, the files and the history are as before. It answers at once while another request holds
+  the company lock.
+- A form with an unknown customer, a warning and a question gets 200 from `save-and/missing`, with all three in the list.
 
-## Part K — Added columns on lines, and values that only a request carries
+## Part K — Members that a distribution adds, and values that only a request carries
 
-**Target:** 0012 §2.2, §2.8, §3.1, §3.2, §8.2, §11.5; 0015 §3.3, §5.1; 0016 §3.1, §3.10, §11.5; 0019 §7; 0029 §2.2,
-§4.3, §15; 0031 §3.6, §4.2, §6.2, §8.5, §11.1.
+**Target:** 0012 §2.2, §2.8, §3.1, §3.2, §8.2, §11.5; 0013 §7.6; 0015 §2.3, §3.3, §5.1; 0016 §3.1, §3.10, §11.5;
+0019 §7; 0029 §2.2, §2.4, §4.3, §15; 0031 §3.6, §4.2, §6.2, §8.5, §11.1.
 
 **Why:** Acme wants a project number on the lines of a module's purchase invoice. `UseEntity` must work
-for lines as it does for records. And some values belong to one save alone and are never stored.
+for lines as it does for records, and the new column must never meet one that the platform adds later. And some values
+belong to one save alone and are never stored.
+
+**The prefix `Distro`.** Every member that a distribution adds to a class of the platform has a name that starts with
+`Distro`. Spec 0038 §2.1 has the rule, its exceptions, and the texts of the refusals:
+
+| What is added | Its name |
+|---|---|
+| a property or a list | `DistroProjectNumber`, `DistroPermits` |
+| a reference, and the navigation that follows from it | `DistroProjectId`, `DistroProject` |
+| the navigation to a `[Sibling]` row | `DistroTaxProfile` |
+| a value that only a request carries (below) | `DistroNotifyBuyer` |
+| an action, and the right that follows from it | `distro-send-to-bank`, `DistroSendToBank` |
+
+- **The same name everywhere:** `distroProjectNumber` in JSON, `DistroProject.Name1` in Queryex. So everybody who reads
+  it sees what the distribution added.
+- **Users read the label.** Where a label is missing, the name stands in its place without the prefix: "Project number".
+- **The startup check** `core.entity-metadata` (0012 §3.2) refuses any other name.
+- **The same check looks at a distribution's own classes,** such as `acme.SiteVisit`, which derives from
+  `DocumentEntity`. Their members need no prefix. But it refuses one that hides a member of a base class of the
+  platform, also where `new` silences the compiler.
 
 **A distribution's columns on lines.** The distribution derives its own line class and registers it:
 
 ```csharp
 public class AcmePurchaseInvoiceLine : PurchaseInvoiceLine
 {
-    [MaxLength(20)] public string? ProjectNumber { get; set; }
+    [MaxLength(20)] public string? DistroProjectNumber { get; set; }
 }
 tellma.UseEntity<PurchaseInvoiceLine, AcmePurchaseInvoiceLine>();
 ```
@@ -1605,8 +1759,7 @@ tellma.UseEntity<PurchaseInvoiceLine, AcmePurchaseInvoiceLine>();
   reader of query rows use it too.
 - **A row of another class** is refused by the emitter (`InvalidOperationException`).
 - **On the page** the column shows through a place of the grid (§P.1).
-- **The startup check** refuses a second registration for one line class, and an added column that is
-  required without a default.
+- **Startup refuses** a second registration for one line class, and an added column that is required without a default.
 
 **A value that only a request carries.** One form creates a card and its party, although the party belongs to another
 stack. The card gets the new party in a property that has no column:
@@ -1656,6 +1809,12 @@ interface TmRequestOnlyMetadata {
 **Tests**
 
 - Acme's column passes through save, read, import, export, OpenAPI and clone.
+- A property, a list, a reference, a sibling, a value of a request and an action of Acme, each without the prefix on a
+  class of the platform, stop the start with the text of spec 0038 §2.1. An override and a member of an interface pass.
+- No class of the platform has a member that starts with `Distro`.
+- A base class of the platform gains a member that `acme.SiteVisit` has: the build fails with CS0108. With `new` in
+  front of Acme's member it builds, and the start fails.
+- A column of Acme without a label shows its name without `Distro`.
 - An error on the new party of a card stands on its field.
 - A field on `NewParty.TaxNumber` is edited, and one on `Party.TaxNumber`, a navigation, is read-only. Without a new
   party the first shows nothing.
@@ -1690,6 +1849,7 @@ sets the time.
 
 - The start may be empty, which means always. The end may be empty, or a moment in the time zone of the
   person who types it.
+- Start and end are moments, not days. At the end itself the role no longer holds.
 - An end newly set to a time already past is refused. One that has passed since stays, and stops no
   later save.
 - Two periods of one user in one role never overlap. `RoleMemberships.Overlap` gains the arguments `role`,
@@ -1724,9 +1884,9 @@ sets the time.
 
 ## Part M — Reports for a ledger
 
-**Target:** 0012 §5.2, §12.3; 0016 §11.5, §11.7; 0029 §3; 0033 §3.1, §3.2, §4.4, §8.2, §8.3, §9.1, §9.2, §9.4, §11.1,
-§11.3, §12.1, §12.2, §12.4; 0034 §2.2, §2.3, §3.3, §3.5, §4.2, §4.4, §5.1, §5.2, §8, §10.2, §12.1, §12.3; 0035 §10.3,
-§13.4, §13.5.
+**Target:** 0012 §5.2, §12.3; 0014 §5.1, §10; 0016 §11.5, §11.7; 0029 §3, §7; 0033 §3.1, §3.2, §4.4, §8.2, §8.3, §9.1,
+§9.2, §9.4, §11.1, §11.3, §12.1, §12.2, §12.4; 0034 §2.2, §2.3, §3.3, §3.5, §4.2, §4.4, §5.1, §5.2, §8, §10.2, §12.1,
+§12.3; 0035 §10.3, §13.4, §13.5.
 
 **Why:** A statement has a running balance and a hundred thousand lines. A reader who sees only part of
 the entries must be told so.
@@ -1749,10 +1909,16 @@ public sealed record ReportNotice(string Code, IReadOnlyDictionary<string, objec
 // ReportResult gains IReadOnlyList<ReportNotice> Notices
 ```
 
-- **Partial view.** When the reader's right to the root is filtered, the engine adds
-  `Report.FilteredRows`: "This report covers only the entries you may see." A coded report adds it with
-  `ReportNotice.Filtered("gl.LedgerLine")`.
-- **The noun** of the sentence is the plural label of the root: "entries" for `gl.LedgerLine`.
+- **Partial view.** When the reader's right to the root is filtered, the engine adds `Report.FilteredRows`: "This
+  report covers only the entries you may see." It does so also when the filter left nothing out. The noun is the plural
+  label of the root.
+- **A filter that needs no notice.** A distribution may mark one with `contribution.FilterWithoutNotice<T>(text)`
+  (example: spec 0047 §12). A reader whose filters are all marked does not get the sentence.
+- **Who asks.** `AccessDecision` (0014 §5.1) gains `bool NeedsNotice`. It is true when the right has a filter and at
+  least one of its filters is not marked.
+  - A coded report asks it, and then adds the sentence with `ReportNotice.Filtered("gl.LedgerLine")`.
+  - A page asks `TmPermissions.needsNotice(resource, action)` (0029 §7). The access summary (0014 §10) gives the answer
+    beside `HasFilter`.
 - **Where it shows.** A notice stands above the result on a page, a card and a tile, and is never folded away. An export
   has it under its title, and an assistant gets it too.
 - **With `Details`** the sentence is a button that opens a small table in a window, such as the documents that are open
@@ -1902,8 +2068,8 @@ writes it into the definition, where the author may change it. The client build 
 ### M.5 Refused arguments, the Arabic word for parameters, and assistants
 
 - **Own codes.** A coded report may refuse an argument with a code of its own, 422 at `arguments.<key>`. The page
-  shows the text in place of the rows, under the label of the parameter: "Dealer", "Not found." The field
-  shows it too, while it has the focus (0034 §4.2).
+  shows the text in place of the rows, under the label of the parameter. For a dealer that does not exist, it shows
+  "Dealer" and below it "Not found." The field shows the text too, while it has the focus (0034 §4.2).
 - **In Arabic** the parameters of a report are «خيارات التقرير», those of a dashboard «خيارات لوحة المعلومات», and
   a single one is «معامل»: in the bar and its button, the states, the studio and the dialogs of a dashboard.
   «المعاملات» is not used for them, because it means transactions.
@@ -1932,8 +2098,9 @@ and never left out:
 
 ### M.6 Tests
 
-- A filtered reader gets the sentence of §M.1 on a trial balance, a list of ledger lines, a tile and an
-  export; an unfiltered one does not.
+- A filtered reader gets the sentence of §M.1 on a trial balance, a list of ledger lines, a tile and an export, also
+  when the filter left nothing out. An unfiltered one does not, and neither does one whose only filter is marked. With
+  a second filter that is not marked the sentence is there.
 - A statement opens at 1,000.00 and has a debit of 200.00, a credit of 50.00 and a debit of 25.00, at two rows per page.
   Page 1 shows the totals: debits 225.00, credits 50.00, closing 1,175.00. It carries the balance 1,150.00 into page 2.
 - A debit of 10.00 is posted between the two pages. Page 2 still closes at 1,175.00, and after Refresh the statement
@@ -2092,14 +2259,15 @@ which kind of card may be picked:
 
 ## Part P — Details pages
 
-**Target:** 0004 §5.4, §5.5, §6.1, §8.5, §9.3, §11; 0015 §2.2, §2.3, §5.3; 0019 §4.1; 0024 §2.1, §2.2, §2.3, §3.2, §3.6,
-§9.2, §9.4; 0026 §9.3, §9.4, §12.1; 0028 §11.3; 0029 §2.2, §3, §13.2; 0030 §2.2, §3.1, §12.2, §12.3; 0031 §3.3, §3.6,
-§5.2, §5.3, §6.2, §6.4, §6.5, §6.6, §6.8, §8.1, §8.2, §8.4, §9.1, §10.1, §10.2, §10.4, §11.1, §14.
+**Target:** 0004 §5.4, §5.5, §6.1, §8.5, §9.3, §11; 0013 §10.2; 0015 §2.2, §2.3, §5.3; 0019 §4.1; 0021 §2.4; 0024 §2.1,
+§2.2, §2.3, §3.2, §3.6, §7.5, §9.2, §9.4; 0025 Appendix A; 0026 §9.3, §9.4, §12.1; 0029 §2.2, §3, §13.2; 0030 §2.2,
+§3.1, §12.2, §12.3; 0031 §3.3, §3.6, §5.2, §5.3, §6.2, §6.4, §6.5, §6.6, §6.7, §6.8, §8.1, §8.2, §8.4, §9.1, §10.1,
+§10.2, §10.4, §11.1, §14.
 
 **Why:** A distribution adds to the pages of a module without copying them.
 
-This Part also gives details pages what documents need: cells with a small form, errors that are grouped, and notices
-above the form.
+This Part also gives details pages what documents need: cells with a small form, errors that are grouped, messages above
+the form, files with a picture, and one way to write an amount of money.
 
 ### P.1 Places
 
@@ -2116,7 +2284,7 @@ tmFeature({ key: 'gl', places: [  // a member of tmFeature: for one type, for se
 
 tmEntity('trade.PurchaseInvoice', { places: {  // the short form, for one type
   'header.end': () => import('./project-fields'),
-  'lines': [{ path: 'ProjectNumber', after: 'Item' }],
+  'lines': [{ path: 'DistroProjectNumber', after: 'Item' }],
 } })
 ```
 
@@ -2175,7 +2343,7 @@ type TmPlaces = Readonly<Record<string,
 - **A tab** is built when it is first shown. Its label and number stand there from the start. One with lines that the
   user may edit states `create`.
 - **A tab that shows a child collection** names it in `collection`. The page needs the name before the tab is built, for
-  the label, the number of lines, the dot of an error and the address of a line (`?child=WalletLines:88`). `labelKey`
+  the label, the number of lines, the dot of an error and the address of a line (`?child=Materials:88`). `labelKey`
   and `count` replace the label and the number.
 - **Any other fill** loads with the layout, so nothing jumps. A place without a fill shows nothing.
 - **A column** may state what §P.3 lists, such as `repeat: true`.
@@ -2188,6 +2356,7 @@ type TmPlaces = Readonly<Record<string,
   `path` where the place has the name of a child collection, and refuses a wrong one with `unknown-path`.
 - **Names.** The page reports in Development a place that it does not have, a column that the build could not check, and
   an `after` that names no column of the grid.
+- **Collections.** One child collection has one tab. In Development the page throws when two tabs name the same one.
 - **Loaders.** The lint rule `tm/lazy-layouts` (0024 §2.1) also covers `load` of a place and of a question (§I.3), and
   `editor` of a column (§P.3). So none of them gets into the first load by mistake.
 
@@ -2226,8 +2395,8 @@ posting date (spec 0042 §4.5).
 ### P.3 Line grids
 
 A line grid shows the lines of a record, such as those of an invoice, and edits them in place. Its component is
-`tm-child-grid` (0031 §6.4). It gains the inputs below; `defaults` and `totals` exist and take more than before. A `row`
-is a line as the form holds it:
+`tm-child-grid` (0031 §6.4). It gains the inputs below. Only `defaults` and `totals` are inputs of 0031 §6.4 already, and
+they get the wider types shown here. A `row` is a line as the form holds it:
 
 ```ts
 // @tellma/core/details — the first two go on to tm-grid as they are
@@ -2251,8 +2420,8 @@ A column, of the layout or of a fill, may also state:
 
 - `repeat`, a boolean: with `true` a new line starts with the value of the line above;
 - `editor: () => import(…)`: a component that edits several properties or a list of the line in one step. It opens in
-  a small window over the cell, with Done and Cancel, and below 576 px in a drawer. A paste and a fill down skip such
-  a column;
+  a small window over the cell, with Done and Cancel, and below 576 px in a drawer. Typing in the cell opens it too, and
+  it starts with the typed text. A paste and a fill down skip such a column;
 - `covers`, the properties that it edits: an error on one of them stands on the cell, and going to it opens the
   component there;
 - `parse: (text) => value`, for text typed or pasted (0004 §6.1);
@@ -2270,6 +2439,7 @@ declare function injectTmLineEditor<L = TmJsonObject>(): {
   readonly line: Signal<L>;  // with the edits made here
   edit(values: Partial<L>): void;
   readonly at: Signal<string | null>;  // the property to start at
+  readonly typed: string | null;  // the text that opened it, such as the start of a search
   readonly readonly: Signal<boolean>;
   readonly ready: WritableSignal<boolean>;  // false keeps Done disabled
 };
@@ -2320,24 +2490,30 @@ may answer with a promise:
 **Totals.** `totals` takes a list of columns to sum, or a function that works out the rows under the grid:
 
 ```ts
-type TmChildTotals = readonly (string | { readonly path: string; readonly by: string })[]
+type TmChildTotals = readonly (string
+    | { readonly path: string; readonly currency: string }  // currency, unit: the property of the line
+    | { readonly path: string; readonly unit: string })[]   // that names it
   | ((rows: readonly TmJsonObject[]) => readonly TmChildTotal[]);
 interface TmChildTotal {  // one row; its texts are in the language of the user
   readonly label?: string;
-  readonly values?: readonly { readonly label?: string; readonly value: TmDecimal; readonly unit?: string }[];
+  readonly values?: readonly TmChildTotalValue[];
   readonly note?: string;  // after the values, such as "Balanced"
   readonly tone?: 'warning';
 }
+interface TmChildTotalValue {
+  readonly label?: string; readonly value: TmDecimal;
+  readonly currency?: string;  // the code of a currency: AED 3,672.50
+  readonly unit?: string;  // the code of a unit: 10 BOX
+}
 ```
 
-- **`{ path, by }`** gives one total per value of `by`: "1,000.00 USD · 3,672.50 AED".
-- **The function** gets the lines of the grid, new ones included, and works with `TmDecimalMath` (Part N). One row of it
-  reads "USD: Debit 1,000.00 · Credit 900.00 · Difference 100.00".
+- **`{ path, currency }`** gives one total for each currency: "USD 1,000.00 · AED 3,672.50". `{ path, unit }` gives one
+  for each unit: "10 BOX · 4 KG". Two members are needed, because the code of a currency stands before its number, and
+  that of a unit after it (§P.7).
+- **The function** gets the lines of the grid, new ones included, and works with `TmDecimalMath` (Part N).
 - **It runs again** when a line changes, or a signal that it reads.
-- **A value** shows the decimals that it carries. `unit` is the code after it, of a currency or a unit.
-
-**An amount and its currency.** In every text that users read, in every language, the amount stands before the code of
-its currency, as in "1,500.00 AED", also in the caption of an assignment (0028 §11.3).
+- **A value** shows the decimals that it carries. Where the label of the row names the currency, the values state none:
+  "USD: Debit 1,000.00 · Credit 900.00 · Difference 100.00".
 
 ### P.4 Grouped errors
 
@@ -2394,19 +2570,47 @@ All documents share one frame (spec 0042). It uses the members below, and any de
 - **`keepLabel: true`** keeps the text of a button at every width.
 - **The groups of the Actions menu** of a document are those of spec 0042 §4.1, in place of those of 0031 §10.1.
 - **The address of a line** is the platform's own, `?child=Works:8812`: the collection and the `Id` of the line (0031
-  §14). It holds when another line is inserted above.
-  - **Several tabs** may show one collection (spec 0042 §6.7). The page then opens the tab that holds this line.
+  §14). It holds when another line is inserted above, and opens the tab of that collection.
   - **`tmDocumentUrl(urls, type, id, { line: { type, id } })`** builds the address (spec 0042 §2.3). It takes the entity
     name of the line, and finds the collection.
   - **For a line that is gone,** the strip says the words of 0031 §14: "That line no longer exists."
 - **The address of a tab** is `?tab=files`: the `id` of the tab, or the `key` of a tab of lines.
+- **The address of an entry of Activity** is `?activity=comment/812`: its kind and its id (spec 0040 §9).
+
+**The aside**
+
+- **Several cards.** What stands directly in `tm-details-aside` is a list of cards, each with its own heading, error dot
+  and collapse. Below `lg` they follow the main cards in the same order, each as a card of its own.
+- **`adjustable`,** a boolean input, lets the user change the width of the aside and hide it. Spec 0042 §3.6 has the
+  limits, the keys and the texts. One preference holds the choice for all pages that state `adjustable`:
+  `details.aside`, of the kind `write-behind`, with the value `{ width?: number, hidden?: boolean }` and the default
+  `{}`.
+
+**The strip that is always there**
+
+The status strip (0031 §5.3) takes no room while it has no message. So a message that arrives pushes the page down. The
+declaration of an entity can keep its place:
+
+```ts
+// default 'messages'; the frame of documents states 'always' for all of them
+tmEntity('acme.Project', { details: { page: () => import('./project-page'), strip: 'always' } })
+```
+
+- **One line, always.** With `always` the strip is 36 px high, and 44 px below `sm`, with a message or without one. It
+  never gets a second row.
+- **Without a message** it shows the *quiet* notice of the page, if there is one (`quiet: true`, below), such as "Saved
+  12 minutes ago by Farah".
+- **A text that is too long** is cut, and the button "Show" «عرض» opens the whole text in the panel of the error summary
+  (0031 §8.4).
+
+Spec 0042 §3.3 says how all this looks and behaves, for every page that states `always`.
 
 **What a layout and a page may add**
 
 ```ts
 // @tellma/core/entity
-interface TmFieldRules {  // provided by a layout; optional
-  rule(path: string): 'needed' | 'hidden' | null;
+abstract class TmFieldRules {  // a layout may provide one: { provide: TmFieldRules, useExisting: … }
+  abstract rule(path: string): 'needed' | 'hidden' | null;  // null: the metadata decides
   proposed?(path: string): string | null;  // the localized reason of a proposed value, else null
 }
 // TmDetailsContext gains
@@ -2415,11 +2619,15 @@ notice(order: number, content: Signal<TmDetailsNotice | null>): void;
 keep<V extends TmJson>(key: string, value: WritableSignal<V>): void;
 interface TmDetailsNotice {
   readonly text: string; readonly actions?: readonly TmPageAction[]; readonly dismissible?: boolean;
+  readonly quiet?: true;  // stands behind every message, whatever its order
+  readonly more?: {  // in place of "Show", and never cut: a label such as "3 things missing"
+    readonly label: string; readonly load: TmPlaceLoader };  // the component that the panel shows below the text
 }
 ```
 
 - **`TmFieldRules`** is asked by `tm-field` and `tm-child-grid`: `rule` for each field and column, `proposed` for
-  each field and cell (`works[1].hours`). Spec 0042 §6.1 and §6.5 say how both show the answers.
+  each field and cell (`works[1].hours`). The answer of the layout comes before that of the metadata. Spec 0042 §6.1 and
+  §6.5 say how both are shown.
 - **`prepareSave`** may change the form, in one write that Undo takes back. Save runs it after the open editors have
   committed and before the cells are checked. It does not run while an upload runs or a cell is held (0031 §8.1).
 - **`notice`** puts a message into the status strip under the header (0031 §5.3), by its order.
@@ -2427,14 +2635,63 @@ interface TmDetailsNotice {
     notices there, such as that of a restored draft. Every other one stands after them.
   - Of two with the same order, the one registered first shows. The links that a question leaves behind (§I.3) are
     registered with order 4 before the layout is built. So they stand before a notice of the layout.
-  - Its `actions` are buttons at the end of the strip; below `sm`, two or more take a row of their own.
+  - Its `actions` are buttons at the end of the strip. Below `sm`, two or more stand in the panel that "Show" opens.
 - **`keep`** stores a value in the draft (`TmDetailsDraft.kept`), such as the marks of proposed values. It follows
   Undo.
-- **`tm-child-files`** takes `rules`, a function of the file: a removed file may stay in sight with a button Keep it,
-  and Remove and the caption may be disabled with a reason. Its `count` leaves removed files out.
+- **`tm-child-files`** shows each file with a box of 64 × 64 px, or 48 × 48 px below `sm`, as spec 0042 §7.4 describes
+  and draws. It gains three inputs:
+  - `by` and `at` are the paths to the person who added the file and to the time;
+  - `rules` is a function of the file. With it a removed file may stay in sight with a button Keep it, and Remove and
+    the caption may be disabled with a reason. The number of files leaves removed ones out.
 - **`tm-details-audit`** takes further `rows` of a label, a person and a time, such as "Closed by".
 
-### P.7 Tests
+### P.7 Money in texts
+
+An amount in a sentence, a message, a tile or a total is written in one way in every language: the code of the currency,
+a space, the number.
+
+| Case | Written |
+|---|---|
+| An amount | AED 1,500.00 |
+| A negative amount | AED -1,500.00. The minus belongs to the number. |
+| A quantity | 10 BOX. The unit stands after the number. |
+| In a table or under a heading that names the currency | 1,500.00 |
+
+- **The space** is a no-break space (U+00A0), so code and number stay on one line.
+- **In Arabic** the code stands on the right of the number, where reading starts. For this the code and the number are
+  isolated each on its own. In one common isolate the browser would put the code on the left.
+- **The number** has the digits and separators of the user, and the decimals that the amount carries.
+- **No currency format** of .NET or of `Intl` is used, because these place the code and the minus by language.
+
+**A message takes an amount as one argument,** and never as `{amount} {currency}`:
+
+```csharp
+// Tellma.Core.Abstractions.Localization; on the wire { "amount": "1500.00", "currency": "AED" }
+public sealed record Money(decimal Amount, string Currency);
+
+new { customer = name, amount = new Money(1500.00m, "AED") }  // the arguments of the message below
+```
+
+```text
+Acme_StillOwed   en   {customer} still owes {amount}.      Noor Stores still owes AED 1,500.00.
+                 ar   المتبقي على {customer}: {amount}.
+```
+
+- **Both renderers write it alike:** the localizer on the server (0013 §10.2), also for a notification (0021 §2.4), and
+  `TmServerText` in the browser (0024 §7.5), where the type is `TmMoney`. An argument with exactly the members `amount`
+  and `currency` is an amount of money.
+- **On a page** an amount alone is drawn by `<tm-money [value] />`, and a message with arguments by `<tm-message [key]
+  [args] />`. Both are in `@tellma/core`. `tm-message` puts each argument into an isolate of its own (0024 §7.9). An
+  amount becomes:
+
+  ```html
+  <span class="tm-money"><bdi dir="ltr">AED</bdi>&nbsp;<bdi dir="ltr">-1,500.00</bdi></span>
+  ```
+
+- **In plain text,** such as a toast, an accessible name or an email without markup, it is code, no-break space and
+  number, without isolates. So an Arabic toast may show the code on the left.
+
+### P.8 Tests
 
 - A field, a tab and a column added by Acme to a module's page: saved, validated and reached from the
   error summary.
@@ -2450,7 +2707,7 @@ interface TmDetailsNotice {
 - `defaults` asks the server for the next code through `inject(TmApi)`, and the new record opens with it.
 - A tab without `create` is absent on a new record, and there after the first Save.
 - An added tab names its `collection` and was never opened: its number and the dot of an error show, and
-  `?child=WalletLines:88` opens it at the line.
+  `?child=Materials:88` opens it at the line. A second tab for the same collection throws in Development.
 - `tm-details-tabs` with one tab and no fill has no row of tabs. With a fill it has two.
 - An action of `extraMenuItems` gets the row on which the menu opened, also when another is selected. `defaults(rows)`
   gets the lines that are there.
@@ -2464,13 +2721,15 @@ interface TmDetailsNotice {
   request of a Save does not have it, and its cell cannot be edited.
 - A `display` component of a line grid gets the line with the edits that are not saved yet.
 - A cell window: Escape restores the line and returns to the cell. An error on a property that it covers opens it.
-  The form of a line shows the same component in place.
+  Typing "van" in the cell opens it with `typed` = "van". The form of a line shows the same component in place.
+- A layout that answers `needed` for a field which the metadata leaves free shows the star. With `null` the metadata
+  decides.
 - 50 pasted lines whose rates arrive later: Save waits, and one Undo takes back lines and rates. So does one Undo after
   a fill down of the currency.
 - At 1280 px a line is added by typing in the last row, and the page has no button for it. At 390 px the last row is the
   button "New line".
-- `?child=Works:8812` opens the tab of the line, scrolls to it and flashes it, also after a line was inserted above it,
-  and when two tabs show the collection `Works`. For a deleted line the strip says "That line no longer exists."
+- `?child=Works:8812` opens the tab of the line, scrolls to it and flashes it, also after a line was inserted above it.
+  For a deleted line the strip says "That line no longer exists."
 - With `add: false` three rows pasted on the last line change that line alone. In a grid without a line, `emptyKey`
   stands in place of the empty row, and with `add` below it.
 - Deactivate works from the window of a refused delete.
@@ -2479,7 +2738,16 @@ interface TmDetailsNotice {
 - A notice with two actions and an order below 0 hides the one of a restored draft, which shows once the first is
   gone.
 - Of two notices of order 4, the one registered first shows, and the other once the first is gone.
-- A total by currency reads "1,000.00 USD · 3,672.50 AED", and the caption of an assignment "12,400.00 SAR".
+- With `strip: 'always'` no card moves when a message comes or goes, at 1280 px and at 390 px, in English and in Arabic.
+  The quiet notice is back afterwards. "Show" stands beside a text that is cut, and beside no other. A message with two
+  actions has them in its panel at 390 px.
+- An aside with four cards: at 980 px they follow the main card in the same order. With `adjustable` a width and the
+  hidden state hold on the next page and after a new sign-in. An aside without it has no edge to drag.
+- Files with `by` and `at` show the person and the time. With `rules` a removed file stays in sight, and the number
+  leaves it out.
+- A total by currency reads "USD 1,000.00 · AED 3,672.50", and one by unit "10 BOX · 4 KG".
+- One message with a `Money` of 1,500.00 and one of -1,500.00 reads alike from the server and in the browser. In Arabic
+  the code stands on the right of the number and the minus beside the first digit, by measured positions.
 - A proposed field and a proposed cell give their reason as the description.
 
 ## Part Q — Centers
@@ -2515,15 +2783,20 @@ top.
 - The migration passes the check of spec 0038 §7.2 and keeps every center.
 - The samples load.
 
-## Part R — Assignment notes, and notices about any record
+## Part R — Assignments, their notes, and notices about any record
 
-**Target:** 0021 §2.3, §3.1; 0028 §2.1, §2.2, §3.1, §3.2, §3.4, §3.6, §4.3, §4.4, §4.5, §7.3, §8.1, §10.4.
+**Target:** 0008 §10.6; 0012 §5.2, §11.4; 0014 §5.1; 0018 §3; 0021 §2.3, §3.1, §5.3; 0028 §2.1, §2.2, §3.1, §3.2,
+§3.4, §3.5, §3.6, §4.3, §4.4, §4.5, §5.2, §7.2, §7.3, §8.1, §8.2, §10.4, §11.1, §11.3; 0029 §14.2; 0032 §3.
 
-**Why:** "Please check the center on line 3" belongs to the discussion of the document, where the next
-reader looks for it. And a mention there must lead to the record, whatever its type.
+**Why:** "Please check the center on line 3" belongs to the record, where the next reader looks for it. And whoever may
+not read a record must not learn from an assignment what stands in it.
 
-**The note of an assignment is a comment.** Its text stands in one place, `core.Comments` (spec 0040 §7). The assignment
-names that comment:
+Three people of Acme serve as examples. Sara and Farah may read every document. Omar may read only the documents that
+he created.
+
+### R.1 The note is a comment
+
+The text of a note stands in one place, `core.Comments` (spec 0040 §3). The assignment names that comment:
 
 ```mermaid
 flowchart LR
@@ -2531,34 +2804,180 @@ flowchart LR
 ```
 
 - **The column.** `core.Assignments.CommentId bigint NULL` has a foreign key to `core.Comments`, and is unique where it
-  is filled. It takes the place of the column `Comment` and of the option `MaxCommentChars`. A note may be as long as
-  any comment.
+  is filled (`UX_Assignments_CommentId`). It takes the place of the column `Comment` and of the option
+  `MaxCommentChars`. A note may be as long as any comment.
 - **What can be assigned can be commented.** The interface `IAssignable : ICommentable` on the root entity takes the
   place of `[Assignable]`.
-- **Writing.** `Assign` still takes the note as text. Its statement (0028 §3.2) first inserts one comment for each
-  record, then the assignments that name them. Without a note it writes no comment, and `CommentId` is empty.
-- **Reading.** The summary, the trail and the Assignments page read the text through `Comment.Body`. The summary of the
-  tray holds its first 200 characters.
-- **An edit or a deletion** changes the comment alone. The batch publishes `comments.changed`, and `assignments.changed`
-  to the two users of the assignment (0028 §4.5), so their lists read the text again.
+- **Writing.** `Assign` takes the note as text. Its statement (0028 §3.2) first inserts one comment for each record,
+  then the assignments that name them. Without a note it writes no comment, and `CommentId` is empty.
+- **Mentions.** The note may mention people while one record is assigned. The assignee gets no second notice. With
+  several records a mention is refused. Spec 0040 §7 has the rules.
+- **An edit or a deletion** changes the comment alone. The batch publishes `activity.changed` (spec 0040 §8), and
+  `assignments.changed` to the two users of the assignment (0028 §4.5), so their lists read the text again.
 - **When the record is deleted,** its assignments go before its comments, because they refer to them.
-- **A note takes no mentions,** unlike other comments. The assignee learns of it from the notice of the assignment, and
-  gets no second one.
 - **An email** about an assignment carries `hasComment`, and not the note. So does the example of 0028 §3.6.
 
-**Notices about any record.** A notification type usually names one `TargetResource`. It may declare
-`AnyTarget = true` in its place. Each request then names a stack's resource and an id, and the inbox, the toast and
-the email link open that record. Two types use it: the mention in a comment (spec 0040 §6) and the reminder of open
-documents (spec 0041 §5.7).
+### R.2 Who sees what
 
-**Tests**
+The assigner and the assignee always see that the assignment exists. What the record says is shown only to those who may
+read it:
 
-- When 3 records are assigned with one note, each gets a comment, and the assignee gets one toast. An empty note
-  writes no comment.
+| Of an assignment | Shown to |
+|---|---|
+| who assigned it, to whom, when, its status, and when it was completed | the assigner, the assignee, and whoever has `Read` on assignments (0028 §2.2) |
+| the record: type, name, state, and the link to it | those of them who may read this record |
+| the note | the same |
+
+**For a record that the reader can't open,** the lists say "A record you can't open" «سجل ليس بإمكانك فتحه». They add
+what the first row of the table names, and no link. Such an assignment counts in the tray like any other, so the number
+fits the list.
+
+**Nothing of the record is stored in the assignment.** The column `CaptionJson`, the record `AssignmentCaption`, the
+texts `Assignment_<Resource>_Detail` and the option `MaxCaptionChars` are removed. Each answer reads the name, the state
+and the note under the rights that the reader has at that moment:
+
+```csharp
+// Tellma.Core.Abstractions.Assignments
+public sealed record AssignedRecord(int AssignmentId, string? Code, LocalizedText? Name, string? State, string? Note);
+
+[ApiAction("targets", MemberOnly = true, Mutation = false, Idempotent = true)]   // for 100 assignments at most
+public Task<AssignedRecords> TargetsAsync(AssignedRecordsRequest request);   // { ids }; answers records and related
+```
+
+- **The tray and the home lists.** `AssignmentsSummary` gains `IReadOnlyList<AssignedRecord> Records`. Its notes have at
+  most 200 characters, and are never cut inside a mention.
+- **The Assignments page** reads its rows, and then `assignments/targets` for the rows on the screen.
+- **An assignment that has no `AssignedRecord` in the answer** is one whose record the reader can't open.
+- **The people whom a note mentions** are in `Related`, like the assigners.
+- **Cost.** All documents are tested with one query on `core.Documents` (§C.5), in the same batch. The other types take
+  one query each, together in one more round trip.
+- **No search, sort, filter or export** of the Assignments page uses the type, the name or the note. Otherwise a user
+  could find out a hidden text by searching for it.
+- **A general query** on `core.Assignment`, such as that of an assistant, gives the type and the id of the record, and
+  neither its name nor the note. Opening it then follows the rights to the record.
+
+**Example —** Sara assigned `SV-0817` to Omar, who had created it. Later Omar moves to another team, and his right to
+visits ends. His list still says that Sara assigned him something on 21 December. It does not say what, nor what she
+wrote.
+
+### R.3 Assigning to somebody who can't read the record
+
+`Assign` tests that the assignee may read each of the records. When one fails, nothing is assigned:
+
+> Omar can't open 2 of these documents.
+
+- **The test** uses the rights of the assignee, filters included, on those very records (§R.4). Omar's filter
+  `CreatedById = me()` is judged with Omar as "me".
+- **It costs no round trip of its own.** Without the right the act is refused at once, and a right without a filter
+  needs no query. With a filter, the batch that writes also counts the records that fit it.
+- **It runs after the assignments are inserted,** in the same transaction. So a distribution may have a right such as
+  "whoever a record is assigned to may read it", and the test passes.
+- **The refusal** is 422 `Assignments.AssigneeCannotRead`, with `assigneeId`, `count` and `total`, and it names the
+  first 100 records. The action `assign` of a document says it with a code of its own, `Document.AssigneeCannotRead`
+  (spec 0041 §11).
+- **Every way to assign** passes this test: the action of one record and of many, and an assignment that code makes.
+- **A right that ends later** is not watched. From then on §R.2 hides the record.
+
+### R.4 The rights of another person
+
+A filter of a right may hold `me()`, such as `CreatedById = me()`. `IAccessEvaluator.EvaluateForAsync` answers the
+right of another person with its filter (0014 §5.1). To run that filter, a query can be told who "me" is:
+
+```csharp
+// QueryArguments (0012 §5.2) gains
+public QueryArguments AsUser(int userId);  // me() is this user, in this statement only
+
+SqlFilter readable = batch.Where<Document>(decision, "d", asUser: omarId);  // the same for hand-written SQL (§M.4)
+```
+
+- **It changes the value of `me()`** and nothing else. The caller stays the caller: in the stamps, the history and the
+  checks of rights.
+- **Only C# can state it.** No request, filter or report can.
+- **It is used** by §R.3 and by the mentions of spec 0040 §6.
+
+### R.5 Finding a colleague
+
+Everybody who may assign or mention must find the person, also without a right to users. So every member of a company
+may call `users/lookup`:
+
+```csharp
+[ApiAction("lookup", MemberOnly = true, Mutation = false, Idempotent = true,
+    Description = "The active people of this company, by name. For mentions, assigning and sharing.")]
+public Task<IReadOnlyList<UserLookupRow>> LookupAsync(UserLookupRequest request);
+
+public sealed record UserLookupRequest(string? Search = null, int Take = 10);  // Take: 1 to 50
+public sealed record UserLookupRow(int Id, string Name1, string? Name2, string? Name3, int? ImageId, Gender? Gender);
+```
+
+- **Who is in it:** the active people of the company, in the order of their names. Service users and inactive people are
+  not.
+- **What it says:** the id, the name in all languages, the picture and the gender. It has no email address. Two people
+  with one name are told apart by their pictures.
+- **Search** works on the names, in every language, as in the picker of users (0032 §3).
+- **Who uses it:** the list after "@", and the windows of Assign, Forward, sharing and change of owner. In general, each
+  picker of `core.User` calls it for a user without `Read` on users (0029 §14.2). A user with that right has the full
+  picker, with the email address in its second line.
+- **A distribution may narrow it** by a filter, or switch it off, with `contribution.UsersLookup(…)` (spec 0040 §10).
+  Each place above then offers those that are still found.
+- **An assistant** may call it, because it needs the id of a person for a mention and for `assign`.
+
+### R.6 Notices about any record
+
+A notification type usually names one `TargetResource`. It may declare `AnyTarget = true` in its place. Each request
+then names a stack's resource and an id, and the inbox, the toast and the email link open that record. Two types use it:
+the mention in a comment (spec 0040 §6) and the reminder of open documents (spec 0041 §5.7).
+
+**A notice about an entry.** A request may also give the argument `entry`, such as `comment/1001`: one entry in the card
+Activity of the record. The link then opens the record at this entry (`?activity=comment/1001`, §P.6).
+
+### R.7 A notice about what is on the screen
+
+Farah looks at `SV-0817`, and Omar mentions her in a comment on it. The comment appears before her eyes, so nothing else
+has to tell her:
+
+1. The panel tells `TmAttention` (0028 §5.2) which record it shows, and which entries are drawn in the visible part of
+   the page: `watch(record, entries)`.
+2. When a notice about this record arrives, the page holds it back until the panel has drawn the entry, 2 seconds at
+   most. In this time no toast shows, and the counter of the bell in this tab leaves the notice out.
+3. When the entry is then in view, the page marks the notice as read with `inbox/read`. No toast shows, and the counter
+   never counted it.
+4. Otherwise the toast shows and the counter goes up.
+
+For this the counter leaves out notices that are read:
+
+- **On the server** the statement of `inbox/summary` (0021 §5.3) gets one more condition: `Unseen` counts a row only
+  while its `ReadAt` is empty.
+- **In the tab** a notice leaves `unseen` in the frame in which the page marks it as read, by the overlay of 0028 §5.2.
+
+Four more rules:
+
+- **In view** means that the entry stands in the visible part of the page, the panel is open, the tab is in front and
+  its window has the focus. In every other case the toast and the counter work as usual.
+- **Opening the record is not enough.** A notice about an entry further down stays unread until the user scrolls to it.
+- **Other tabs and devices** of the user count the notice until it is read.
+- **The tray** is not concerned. It counts work that is open, and not news.
+
+### R.8 Tests
+
+- When 3 records are assigned with one note, each gets a comment, and the assignee gets one toast. An empty note writes
+  no comment.
 - An edit of the comment, and then its deletion, show in the tray, the trail and the Assignments page of both users.
-- A record with an assignment and its note is deleted: all three rows are gone.
-- A second assignment that names the same comment is refused by the database.
-- Two notices of one type open a voucher and a customer.
+- A record with an assignment and its note is deleted: all three rows are gone. A second assignment that names the same
+  comment is refused by the database.
+- Omar loses his right to a record: the tray, the home lists, the Assignments page and its export show him only what
+  the first row of the table in §R.2 names. No answer of the server holds the name or the note. The counter of the tray
+  stays. Sara still sees both.
+- A search for a word of the note on the Assignments page finds nothing, also for whoever may read the record.
+- Sara assigns Omar three records, of which he created one: nothing is assigned, and the answer names the other two.
+  With a right of the distribution for assignees all three pass.
+- `AsUser` changes `me()` in a filter with two conditions and in a filter over lines. The rows that the same batch
+  writes are stamped with the caller.
+- The accountant of Acme has no right to users. She finds Omar with `users/lookup` in the window of Assign and after
+  "@". The answer has no email address, no service user and no inactive person. Somebody who is not a member gets 404.
+- Two notices of one type open a voucher and a customer. One with `entry` opens the card Activity at that entry.
+- A mention in a comment on the screen: no toast, the notice is read, and the counter of this tab never rises.
+- The same with the panel collapsed, with a filter that hides comments, with the tab in the background and with the
+  entry out of view: the notice stays unread, and the counter goes up. A toast shows too, except in the background.
 
 ## Part S — Examples that fit a ledger
 
@@ -2589,15 +3008,15 @@ It is the `Segment` of `[ApiResource]` (0016 §4.1). It changes together with th
 
 ## Part T — History and dated rows inside a save
 
-**Target:** 0012 §4.2, §5.2, §8.4, §8.5, §9, §12.3; 0013 §2.1, §2.6, §3.2; 0015 §5.1, §6.7, §7.1, §11.2;
-0017 §2.3, §2.4, §4.4, §5.1, §5.2, §9; 0018 §1.4; 0019 §3.1; 0024 §9.2, §9.4; 0029 §2.2, §11.2, §12.1, §12.2,
-§13.2; 0031 §3.1, §10.1; 0033 §9.1, §11.3, §12.2; 0034 §3.5.
+**Target:** 0012 §4.2, §5.2, §8.4, §8.5, §9, §11.4, §12.3; 0013 §2.1, §2.6, §3.2, §4.4; 0015 §5.1, §5.3, §6.7, §7.1,
+§7.2; 0018 §1.4; 0024 §9.2, §9.4; 0029 §2.2; 0031 §3.1, §10.1.
 
 **Why:** Spec 0039 keeps who changed which field, and finds the rate that holds on a day. Both must agree with
 the data that the same transaction writes.
 
-Three terms come from spec 0039. A **tracked** column is one whose changes are kept. A **dated table** holds rows
-with the day from which each holds. An **as-of** page shows a record as it was at an earlier moment.
+Three terms come from spec 0039. A **tracked** column is one whose changes are kept. A **dated table** holds rows that
+are in force from one day to another, such as the rates of a tax. An **as-of** page shows a record as it was at an
+earlier moment.
 
 ### T.1 Old and new values
 
@@ -2622,23 +3041,27 @@ so they cannot disagree with the data.
   last directory copy and the access guards.
 - **Notes.** What an action notes through `IRecordHistory` is part of the recording of 0015 §5.1, so a replay
   writes it once.
+- **Named events** (spec 0039 §6.4) are written by the same statement, also in a batch that saves no record.
 
-### T.3 The kept version of a record
+### T.3 Names at an earlier moment
 
-A save or an action may keep a file with an event of the history, such as the PDF of an invoice that a new one replaces
-(spec 0055 §7.3).
+An as-of page also shows the names of other records, such as the GL account to which a purpose pointed. A name of today
+beside values of February would mix two times. So a read can ask for the names at a moment:
 
-- **When the file is made.** Only once nothing is refused and nothing is asked. An action waits for this with
-  `ValidatedAsync()` (0015 §11.2). `SaveContext<T>` gains the same method for the validate hook of a save: it completes
-  once every validator has judged, and answers `false` when the save is refused or asks something. The hook then stages
-  the file, and `ContributeAsync` notes it in the history (spec 0039 §6.4).
-- **Blob kind** `record-version`: PDF only, 20 MiB at most, no thumbnail.
-- **Where.** `[BlobReference]` may stand on an `[InsertOnly]` table of Core without a stack. The class that
-  writes the table confirms the blob in its own statement, under the conditions of 0017 §4.4. Otherwise the
-  write fails with `Blob.NotAttachable`.
-- **Who.** `BlobReadAccess.ByRecord`: the row names its record in the columns `Resource` and `RecordId`. The
-  stack registry finds the stack. Whoever may read that record's history (spec 0039 §8.2) may download the file, and
-  anybody else gets 404.
+```csharp
+// EntityQuery<TEntity> (0012 §11.4) gains
+public DateTimeOffset? RelatedAsOf { get; init; }  // null: the names of today
+// RelatedEntitySet, one for each referenced class, gains
+public bool IsAsOf { get; init; }  // true: its rows are those of that moment
+```
+
+- **Which classes.** A referenced class with `[ShowAsOf]` gives its names of that moment. Any other class gives those of
+  today.
+- **Which version** of a referenced record: the one with the latest `ModifiedAt` at or before the moment (spec 0039 §9).
+  The index of §T.6 finds it. A record deleted since still has its name of that time.
+- **No round trip more.** The names are read in the batch that reads the record, as always (0015 §5.3).
+- **The page** follows `IsAsOf`. A link to such a record opens its own as-of page at the same moment. When the page
+  shows a name of today, its strip says so (spec 0039 §9).
 
 ### T.4 Dated tables
 
@@ -2652,20 +3075,29 @@ transaction notices it.
   When one has moved, nothing is written, and the operation is worked out again (§F.2).
 - **No replay.** The recorded statements are not replayed (0015 §5.1), because their figures came from the old rows.
 
-### T.5 The last day of a range
+### T.5 Dated rows in the shared round
 
-A property with `[ExclusiveEnd]` stores the first day after the range, and people see the last day covered
-(spec 0039 §3.3). So a range that ends with March 2026 is stored as 1 April, and people read and type 31 March.
+A rule asks for the rows in force on a day through the loader of the operation (`IDatedReader`, spec 0039 §4), as for
+anything else that it checks. So all rules together cause one round trip, and the rates are in it. For this the loader
+admits a request that a service of Core fills itself:
 
-- **The mark travels.** `TmPropertyMetadata`, `TmValueDescriptor`, `ReportColumn` and `ReportColumnSpec` gain
-  `exclusiveEnd`. A report column has it when its path ends at such a property. An expression does not.
-- **One day less is shown,** and the day is added back when a value is read. This holds in `tm-value`,
-  `tm-value-editor`, grid columns, column filters, the Excel codec in both directions, report cells and report exports.
-- **Chip and URL** keep the day that was typed.
-- **An expression** uses the stored day. Its author reads so where the field is chosen: in `fields` mode the path
-  picker shows "To (first day after the range)", from `tm.pathPicker.exclusiveEnd`.
-- **For assistants** the platform ends the description of the property (Part V) with "This is the first day after the
-  range."
+```csharp
+// IContextLoader (0015 §7.2) gains; two requests with the same key are one
+ContextRef<T> From<T>(string key, Func<IDataBatch, BatchResult<T>> read);
+```
+
+What the service puts into the shared batch depends on the class of the rows:
+
+| The class is | In the batch | Afterwards |
+|---|---|---|
+| in the cache | nothing, the value is there at once | |
+| small, at most `EntityMaxRowsCeiling` rows | the whole class, like `FromCache` (0013 §4.4) | it is cached |
+| large | a statement that returns only the rows in force | that it is large is cached |
+| not yet known to be small or large | one statement that counts first, and returns the one or the other | as above |
+
+- **The rows in force** on day `@d` are those with `[From] <= @d AND ([ToExclusive] IS NULL OR @d < [ToExclusive])`.
+  `ToExclusive` is the day after the last one. The database works it out, and nobody sees it (spec 0039 §3.3).
+- **The answer is the same** from memory and from SQL, so a rule does not know which it was.
 
 ### T.6 An earlier version on the page
 
@@ -2674,7 +3106,8 @@ A stack with `[ShowAsOf]` offers a page that shows a record as it was at a momen
 - **Indexes.** The attribute gives the history table of the root an index that begins with `Id`, and each child's one
   that begins with its parent key.
 - **Route** `/{t}/{segment}/{id}/as-of?at=<instant>`, only for these stacks. `TmUrls.asOf(entity, id, at)`
-  builds it, and `TmRouteMatch.kind` gains `as-of`. The page is that of spec 0039 §9.
+  builds it, and `TmRouteMatch.kind` gains `as-of`. The page is that of spec 0039 §9, and its read states `RelatedAsOf`
+  (§T.3).
 - **Page action** `details.as-of`, "Show as of…", also for these stacks only, in the menu group of the
   record, after Clone.
 
@@ -2689,14 +3122,15 @@ The tests of spec 0039 §11 prove this Part. Besides:
   captures.
 - A raw `UPDATE` without `Track` throws; the count of a tree does not.
 - A table with a blob column and a tracked column keeps both captures right in one statement.
-- `record-version` with `ByRecord` passes the check `blobs`; on a table with a stack of its own it fails.
-- A save that is refused, and one that asks something, make no file. After the yes, one file is made and stands with the
-  event.
-- The path picker and `tellma_describe` both say that the `To` of a range is the first day after it.
+- A named event is written in a batch that saves no record.
+- A read with `RelatedAsOf` gives the old name of a renamed center and of one deleted since, and today's name of a user,
+  with one round trip and by index seeks.
+- Two rules that ask for the same dated rows cause one statement. A class of 10,001 rows that the cache has never seen
+  takes one round trip, and returns only the rows in force.
 
 ## Part U — Distributions in their own repository
 
-**Target:** 0011 §1.2, §6.1, §6.2, §6.3; 0012 §4.3; 0013 §5.7; 0014 §4.1, §9; 0018 §7; 0024 §1, §2.1, §2.6.
+**Target:** 0011 §1.2, §2.2, §6.1, §6.2, §6.3; 0012 §4.3; 0013 §5.7; 0014 §4.1, §9; 0018 §7; 0024 §1, §2.1, §2.6.
 
 **Why:** Every distribution but Acme lives in its own repository and takes the platform as packages (spec 0038). And the
 data of a distribution, such as its chart of GL accounts, changes from release to release without a version typed by
@@ -2710,14 +3144,17 @@ platform checkout, beside Acme. It is then a **linked clone** (spec 0038 §6).
 
 ### U.1 Projects
 
+- **Two roots.** The *repository root* is the first folder with `.git` above a project. The *distribution root* is the
+  folder with `src/` and `test/`. By default both are one folder. A repository with several distributions has one
+  distribution root for each (spec 0038 §2.2).
 - **References** are packages, never paths to the platform. Of the distributions, only Acme is in the
   platform's pnpm workspace, with its client and its browser suite (spec 0038 §6.3).
 - **Web project.** It holds references only. `Tellma.Core.AspNetCore` brings the port look-up in `.dev-ports.local`,
   the SPA proxy and the publish settings. So `SpaRoot`, `SpaProxyServerUrl` and `SpaProxyLaunchCommand` leave the
   project.
-- **The port look-up** ends at the root of the repository that holds the project, the first folder with `.git`:
-  in the build files, in the host and in `tellma-client` alike. So a linked clone never takes the platform's
-  ports (spec 0038 §2).
+- **The port look-up** ends at the repository root: in the build files, in the host and in `tellma-client` alike. So a
+  linked clone never takes the platform's ports (spec 0038 §2). Several distributions of one repository share its file,
+  because each name of a port carries the slug.
 - **Client project.** The esproj sets only what spec 0038 §2 lists.
 - **`UseDevelopmentTools()`** of `Tellma.Core.AspNetCore` (spec 0038 §8) brings the local provisioning trigger
   of 0011 §6.3 to every distribution. Outside Development it does nothing.
@@ -2726,39 +3163,48 @@ platform checkout, beside Acme. It is then a **linked clone** (spec 0038 §6).
 
 ### U.2 The migrator
 
-One refusal stops `migrate` for all companies, so it asks all its questions before the first change.
+One refusal stops `migrate` for all companies, so it asks all its questions before the first change. Spec 0038 §7.2 has
+the questions, and §6.5 their messages. Each ends with exit 2:
 
-**Refusals about a company.** Outside Development, `migrate` first reads the platform version of every company that
-it would migrate, from the newest row of `dbo.__TellmaSchema`:
+| Command | Code | Refused when |
+|---|---|---|
+| `migrate` | `too-far-behind` | a company runs a version below the `compatibleFrom` of the build |
+| `migrate` | `step-behind` | in a company, the provisioning step that a pending migration names is not at its `StepVersion` |
+| `migrate`, `provision` | `preview-live` | the build is a preview, and a company has the category Live. A hotfix (spec 0038 §7.6) is no preview. |
+| `migrate` | `data-loss`, `insert-only`, `database-code` | a pending migration does what spec 0038 §7.2 forbids |
 
-| Command | Exit | Code | Refused when |
-|---|---|---|---|
-| `migrate` | 2 | `too-far-behind` | a company is more than one step behind (spec 0038 §7.2) |
-| `migrate` | 2 | `step-behind` | in a company, the provisioning step that a pending migration names is not at its `StepVersion` |
-| `migrate`, `provision` | 2 | `preview-live` | the build is a preview, and a company has the category Live |
+- **The first three** are about companies, and are asked outside Development only. `migrate` reads the platform version
+  of each company from the newest row of `dbo.__TellmaSchema`.
+- **The option `--any`** lifts the first two for a company of the category Sandbox, never for a Live one.
+- **The last row** is about migrations, and holds in Development too.
 
-The option `--any` lifts the first two refusals for a company of the category Sandbox, never for a Live one.
-
-**Refusals about a migration.** In Development too, `migrate` runs the check of spec 0038 §7.2 on the pending
-migrations. It refuses with `data-loss` or `insert-only` (exit 2).
+**`compatibleFrom`** is the oldest version whose build still works on the tables and data of a release (spec 0038 §4).
+Every build carries it beside its own version (`DeploymentVersions`, 0011 §2.2). A company at 1.4.2 goes to 1.9.0 in one
+run when 1.9.0 is compatible from 1.4.0.
 
 **The version of a company.** Each successful run writes its platform version to the row of its fingerprint, also
 when that row is already there. A company that is ahead of the build keeps its row.
 
+**What `status` lists.** Beside the pending migrations of each company (0011 §6.1) it lists the provisioning steps that
+the next `migrate` would run (§U.3), and why:
+
+```text
+42  Acme Trading   1.4.2 -> 1.9.0   migrations: 1   steps: gl.move-code (version 1 -> 2), gl.chart (data)
+```
+
+So an operator sees that a build brings other data, also when it changes no table.
+
 **A renamed column takes four versions,** in place of the three releases of 0012 §4.3 and 0018 §7. So the previous
-build misses nothing when it is put back (example: spec 0038 §7.2).
+build misses nothing when it is put back. Spec 0038 §7.2 shows the four.
 
-| Version | Reads | Writes | Does also |
-|---:|---|---|---|
-| 1 | old | both | adds the new column and copies the values |
-| 2 | new | both | copies again the rows that the previous build wrote during the deployment of version 1 |
-| 3 | new | new | makes the old column nullable, and takes it out of every key, index and check |
-| 4 | new | new | drops the old column |
+**Another name in stored rows,** such as the action of a right or the key of a setting, may change in two releases (spec
+0038 §7.1):
 
-**Another name in stored rows,** such as the action of a right or the key of a setting, may change. The release ships
-its `Alias` (0014 §4.1, §9) for one version, while a provisioning step rewrites the rows. The version before the change
-already has the alias from the coming name to the present one (spec 0038 §7.1). The names of entities never change
-(§C.4).
+1. The first has an `Alias` (0014 §4.1, §9) from the coming name to the present one.
+2. The second rewrites the rows by a provisioning step, and has an `Alias` from the old name to the new one. Its
+   `compatibleFrom` is the first. It keeps the alias until `compatibleFrom` reaches the second.
+
+The names of entities never change (§C.4).
 
 ### U.3 Steps that run again
 
@@ -2805,7 +3251,7 @@ public sealed record TenantSettingsDefaults(string? Name2 = null, string? Name3 
 
 ### U.5 `tellma-client`
 
-- `upgrade` and `e2e-host` (spec 0038 §7.2, §8) join `emit`, `serve` and `build`.
+- `upgrade`, `ci-plan` and `e2e-host` (spec 0038 §7.2, §7.4, §8) join `emit`, `serve` and `build`.
 - `tsconfig.app.json` joins the presets of `@tellma/core-tools`.
 - The command finds the platform by walking up to the folder that holds `taxonomy.json`. It runs the platform's
   generated-asset steps for every linked clone, not for Acme alone.
@@ -2813,19 +3259,22 @@ public sealed record TenantSettingsDefaults(string? Name2 = null, string? Name3 
 ### U.6 Tests
 
 - An untracked clone under `distributions/` leaves the taxonomy test green.
-- Of three companies, one is two minor versions behind: `migrate` exits with 2, and none has changed.
+- A build of 1.9.0 is compatible from 1.4.0. Companies at 1.4.2 and 1.8.0 are migrated in one run, and the builds that
+  they came from still run on them. With a third one at 1.3.2, `migrate` exits with 2, and none has changed.
 - A run without a schema change moves `PlatformVersion`. `migrate` and `provision` both refuse a preview build when a
-  company is Live.
-- A step with another `ContentKey` runs once. The next run skips it.
+  company is Live, and accept a hotfix.
+- A step with another `ContentKey` runs once. The next run skips it. Before the first run `status` lists it with "data",
+  and after it no more.
+- Two distributions in one repository each find their own port in the one `.dev-ports.local`.
 - With defaults in English and Arabic, every row that a step writes has both names.
 
 ## Part V — Registers that modules add to
 
-**Target:** 0012 §3.1; 0013 §1.1, §1.3, §3.1, §3.2, §7.6, §7.7, §10.1, §10.2, §10.4, §11, §12; 0015 §2.2;
-0016 §4.1, §11.5; 0017 §1.3; 0020 §7.9; 0021 §2.3, §6.3; 0027 §3.2.
+**Target:** 0011 §2.1, §2.3; 0012 §3.1; 0013 §1.1, §1.3, §3.1, §3.2, §7.6, §7.7, §10.1, §10.2, §10.4, §11, §12;
+0015 §2.2; 0016 §4.1, §11.5; 0017 §1.3; 0020 §7.9; 0021 §2.3, §6.3; 0024 §2.2, §3.5, §3.6; 0027 §3.2.
 
-**Why:** Some lists of the merged specs are closed, or hold only what Core has. Modules need entries of their own,
-and a distribution its own words for some of their texts.
+**Why:** Some lists of the merged specs are closed, or hold only what Core has. Modules need entries of their own. A
+distribution needs its own words for some of their texts, and may not want all of their parts.
 
 **Cache kinds.** A module may keep a cache of its own, such as the books of each company. `VersionedCache` (0013
 §3.1) is in `Tellma.Core`, which no module references. So the module declares a kind and gets its store from a
@@ -2863,8 +3312,39 @@ contribution.ValueSet("gl.Purpose", services => GlPurposes.Entries(services.GetS
 - `gl.TransactionType` and `gl.EntryRole` list the shapes and roles that are declared, and the names that
   `contribution.RetiredShape(name)` and `.RetiredRole(name)` keep (spec 0048 §3.2).
 
+**Events of the history.** Something may happen to a record without a change of it. Acme, for example, sends a visit to
+the authority that inspects it. A module or a distribution declares such an event, with its own short name before the
+slash (spec 0039 §6.4):
+
+```csharp
+contribution.HistoryEvent<SiteVisit>("acme/sent");  // its text: History_acme_sent
+```
+
 **Text keys.** The resource audit of 0013 §12 lets every `History_<action>` pass, because the history keeps the names
-of renamed actions (spec 0039 §8.3).
+of renamed actions (spec 0039 §8.3). A declared event is different: without its text the host does not start.
+
+**Optional parts.** A module may have parts that a distribution switches on one by one, such as the price lists of
+Trade. Each part is a feature class of its own, so its tables, rights, pages and jobs come with its
+`AddFeature<…>()` line (spec 0038 §3.3). Two additions make this work:
+
+- **`Excludes`** stands beside `Requires` in the declaration of a feature (0011 §2.1): `declaration.Excludes("acme.b")`,
+  or `[Excludes("acme.b")]` on the class. One of the two features states it. The graph gate (0011 §2.3) then refuses a
+  host that has both (text: spec 0038 §3.3).
+- **The client follows the server's list.** A module has one line in the client, such as `tmTradeFeature()`, and its
+  definition names the parts:
+
+  ```ts
+  tmFeature({ key: 'trade', entities: […],
+    parts: [{ key: 'trade.price-lists', entities: […], places: […] }] })  // parts?: readonly TmFeatureDefinition[]
+  ```
+
+  - **The app leaves out** each part whose key is not in `metadata.features`, with its pages, menu entries, places and
+    widgets. The checks of the build leave it out too (0024 §3.6).
+  - **A part that is on** is treated as a feature that stands right after its module.
+  - **The problem `feature-not-composed`** (0024 §3.5) is for the module itself, and never for a part.
+
+**Example —** Acme has no line for `trade.price-lists`. Its database has no table of price lists, the page of roles does
+not name them, and the menu has no entry for them. An assistant that asks for the types of records does not see them.
 
 **Other words for a module's text.** A feature may reword texts that the `Strings` of an earlier feature declare,
 such as `Trade_SpotPurchase`. It ships `Resources/Rewordings.resx` with satellites, under the same keys.
@@ -2905,15 +3385,18 @@ the table gives its id, its key and its cron expression:
 
 | Register | New entry | Owner |
 |---|---|---|
-| Client events (0021 §6.3) | `comments.changed` | spec 0040 §8 |
+| Client events (0021 §6.3) | `activity.changed` | spec 0040 §8 |
 | | `gl.books.changed`, no payload, to every connected user | spec 0043 §3 |
-| Notification categories (0021 §2.3) | `discussions` | spec 0040 §6 |
+| Notification categories (0021 §2.3) | `comments` | spec 0040 §6 |
 | | `documents`, with the type `core.document-open` | spec 0041 §5.7 |
 | Cache kinds (0013 §3.2) | `dated` | §T.4 |
 | | `gl.books`, `gl.rates` | spec 0043 §9.1 |
 | | `gl.chart` | spec 0046 §10 |
-| Blob kinds (0017 §1.3) | `record-version` | §T.3 |
-| | `document-file` | spec 0041 §3.3 |
+| Blob kinds (0017 §1.3) | `document-file` | spec 0041 §3.3 |
+| | `print` | spec 0041 §8.3 |
+| Events of the history (spec 0039 §6.4) | `print` | spec 0041 §8.3 |
+| | `open-original` | spec 0040 §5.2 |
+| | `einvoicing/sent`, `/accepted`, `/refused` and `/report-refused`, declared by `SalesPaper<T>()` for every type of sales paper | spec 0055 §7.2 |
 | Built-in schedules (0020 §7.9) | 8, `core.open-documents`, `0 6 * * *` | spec 0041 §5.7 |
 | | 100, `gl.fiscal-years`, `30 1 * * *` | spec 0043 §13 |
 | | 101, `gl.draft-entries`, `0 2 * * *` | spec 0049 §4.1 |
@@ -2934,7 +3417,7 @@ the table gives its id, its key and its cron expression:
 | | Corrections 96 | 0049 |
 | `purchasing` | Purchase cards 10 | 0052 |
 | | Purchase contracts 20; Open purchases 40 | 0053 |
-| | Purchase invoices 30, Prepayment invoices 31, Credit memos 32, Receipts 33, Spot purchases 34 | 0054 |
+| | Purchase invoices 30, Prepayment invoices 31, Credit memos 32, Receipts 33, Spot purchases 34, Returns to suppliers 35 | 0054 |
 | `selling` | Sales cards 10 | 0052 |
 | | Sales contracts 20; Price lists 23; Open sales 40 | 0053 |
 | | Sales invoices 30, Prepayment invoices 31, Credit memos 32, Deliveries 33 | 0055 |
@@ -2950,6 +3433,11 @@ the table gives its id, its key and its cron expression:
   declared twice fails startup.
 - A purpose of Acme is in the emitted value set, in both languages.
 - No two pages of one section have the same order.
+- An event of the history without its text in Arabic, and one declared twice for one class, each fail startup.
+- Two features, one of which excludes the other, fail startup with the names of both, in either order of their lines.
+- A test module has a part with a table, a page and a place. Without its line the database has no such table, the app
+  has neither the page nor the place, and the client build passes. With its line all three are there, and no line of the
+  client was changed.
 - Acme rewords one text of a module in both languages: the page, an export and an error message show it. A text
   reworded in Arabic alone keeps the module's English.
 - A rewording with an unknown key fails startup.
@@ -2957,23 +3445,16 @@ the table gives its id, its key and its cron expression:
   that Acme adds to a line, each in its row, and that of an argument in the JSON schema. A type's text for Save stands
   before that of its base class.
 
-## Part W — People in Arabic sentences
+## Part W — People and records in sentences
 
 **Target:** 0012 §2.5; 0013 §10.1, §10.4; 0021 §2.3, §2.4; 0024 §7.1, §7.5; 0028 §7.3, §8.1; 0031 §9.1.
 
 **Why:** "Farah created it" is one sentence in English. In Arabic the verb changes with the person, and its ending with
-the record. A text that does not know both genders reads wrong.
+the record. A text that does not know both genders reads wrong. In other languages the noun alone has a gender.
 
-**The six forms.** The sentence is "… created it". In Arabic an invoice (فاتورة) is feminine, and a voucher (سند)
-masculine:
-
-| Who | An invoice | A voucher |
-|---|---|---|
-| Omar, a man | عمر أنشأها | عمر أنشأه |
-| Farah, a woman | فرح أنشأتها | فرح أنشأته |
-| somebody whose gender is not filled in, or the system | أُنشئت بواسطة عمر | أُنشئ بواسطة عمر |
-
-A translator writes one text with the six forms in it. This is `History_create` (spec 0039 §8.3):
+**The six forms.** In Arabic "… created it" has six forms. Its verb follows the person: a man, a woman, or nobody whose
+gender is known. Its ending follows the record: an invoice (فاتورة) is feminine, and a voucher (سند) masculine. A
+translator writes one text with all six in it. This is `History_create`, and spec 0039 §8.3 shows what it gives:
 
 ```text
 en   {actor} created it
@@ -2989,7 +3470,7 @@ ar   {actorGender, select,
 |---|---|---|
 | `actor`, or another person such as `openedBy` | text | the name, in the language of the reader |
 | `actorGender`, `openedByGender` | `male`, `female`, `other` | the gender of that person |
-| `recordGender` | `feminine`, `masculine` | the gender of the Arabic noun for the record |
+| `recordGender` | the word that the language states for the noun of the record, or `other` | the gender of that noun in the language of the sentence |
 | `gender` | `male`, `female`, `other` | the gender of the reader (0013 §10.1) |
 
 - **The platform fills them.** The code passes the person, either as a `RecordPerson` (spec 0039 §8.1) or as the user
@@ -3004,9 +3485,21 @@ ar   {actorGender, select,
 - **A person.** The column `Gender` of `core.Users` may be empty (0014 §3.1). It travels with the name, in the related
   projection of `core.User` (0012 §2.5) and in `RecordPerson`. So whoever reads the name of a colleague can read the
   gender too.
-- **A record.** The platform looks at the first word of the type's Arabic label. A word that ends in ة is feminine. So
-  «فاتورة مبيعات» is feminine and «سند صرف» masculine. For an exception the module adds a text beside the label:
-  `Acme_Land_Gender` = `feminine` for «أرض».
+- **A record.** Its gender belongs to the noun, and the noun is another one in each language. So each language states
+  it in its own resources, beside the label: the text `<label>_Gender`, such as `Acme_Land_Gender`. Its translators
+  choose the word, and use the same word in their sentences:
+
+  | Language | Label | `…_Gender` | The forms in its sentences |
+  |---|---|---|---|
+  | Arabic | أرض | `feminine` | `feminine`, `other` |
+  | German | Grundstück | `neuter` | `feminine`, `neuter`, `other` |
+  | English | Land | none | none |
+
+  - **Without that text** Arabic looks at the first word of the label: one that ends in ة is `feminine`, any other is
+    `masculine`. So «فاتورة مبيعات» is feminine and «سند صرف» masculine, and only an exception such as «أرض» needs the
+    text. Every other language gets `other`, the neutral form.
+  - **A label that a distribution rewords** (Part V) needs a gender for the new noun. When the distribution gives none
+    in that language, the gender of the module is ignored there, because it belongs to the old noun.
 - **The reader.** `provideTellma` puts the gender from the launch document into `TM_UI_MESSAGE_CONTEXT`. So a text that
   speaks to the user, such as "Choose a customer", has the right form in the browser too.
 
@@ -3024,11 +3517,176 @@ ar   {actorGender, select,
 **Tests**
 
 - A man, a woman, a user without a gender and the system user each create an invoice and a voucher. The history shows
-  the forms of the table.
+  the forms of spec 0039 §8.3.
 - A distribution changes the label «سند» to «فاتورة»: the sentences follow. A label with a text `…_Gender` follows that.
+- A module has «أرض» with `feminine`. A distribution rewords it to «عقار» without a gender: the sentences are masculine.
+  In a language in which it did not reword the label, the gender of the module holds.
+- German, as a test language, has the label "Grundstück" with `neuter`: the sentence has the form `neuter`. Without the
+  text it has the form `other`.
 - One notification has the same form in the inbox, in a toast and in an email.
 - A woman reads "Choose a customer" in the form for a woman, on the first page after sign-in.
 - An Arabic text without `other` fails the test of the string packs.
+
+## Part X — Files from assistants
+
+**Target:** 0011 §5.2, §5.3; 0016 §1.3, §2.1, §7.1, §8.2, §10.1, §11.5, §11.7, §11.8; 0017 (Non-goals), §3.1, §3.2,
+§3.3, §8.1.
+
+**Why:** An assistant reads the invoice that a supplier sent and prepares a draft from it. The paper itself should be on
+the draft too, or the user has to add it by hand, draft by draft.
+
+A tool call carries text that passes through the model. A PDF of 200 KB would be 270,000 characters of it. So the tool
+`tellma_upload` gives an *upload address* for each file, and the assistant sends the bytes there by itself:
+
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant T as Tellma
+    A->>T: tellma_upload: kind, names and sizes
+    T-->>A: an address for each file
+    A->>T: PUT the bytes of a file to its address
+    T-->>A: fileId
+    A->>T: tellma_save, with files: [{ fileId }]
+    T-->>A: the drafts, each with its link
+```
+
+Any kind of file that an assistant may save works like this: the files of a document, the picture of an item, or the
+file of a distribution's own entity.
+
+### X.1 The tool
+
+```json
+{ "kind": "document-file", "files": [{ "name": "INV-7781.pdf", "size": 184220 }] }
+```
+
+It answers for each file, in the order of the request:
+
+```json
+{ "name": "INV-7781.pdf", "expiresAt": "2026-12-21T09:29:00Z",
+  "url": "https://acme.app.tellma.com/42/mcp/files/CfDJ8N…",
+  "command": "curl -T \"INV-7781.pdf\" \"https://acme.app.tellma.com/42/mcp/files/CfDJ8N…\"" }
+```
+
+- **`kind`** is that of the property which will hold the file. `tellma_describe` shows at each such property its kind,
+  the largest size and the types that it admits. A kind that no save of an assistant can attach, such as `print`, is
+  refused with `Blob.UnknownKind`.
+- **`files`** are 1 to 100 (`MaxIdsPerCall`), each with its name and its exact size in bytes.
+- **What can be known is checked at once:** the kind, the size, and the type by the extension of the name. A problem
+  stands at `files[i]` with its code of 0017 §8.2, and no address is given.
+- **No confirmation is asked,** because nothing is attached yet. The annotations are `readOnlyHint = false`,
+  `destructiveHint = false` and `idempotentHint = false`.
+- **Rights.** Every member may call it, as for an upload in the browser. Attaching the file needs the right to `Save`.
+  The tool writes, so a company that is read-only refuses it at once (0016 §11.4).
+- **Its description** tells the assistant what to do with the answer: "Gives an address for each file that you want to
+  add to a record. Send each file with the command in the answer. Then name the fileId that you get in tellma_save. A
+  list of files that you save replaces the stored one, so send the stored rows too."
+
+### X.2 The address
+
+`PUT /{tenantId}/mcp/files/{ticket}` takes the bytes of one file as its body:
+
+- **No sign-in.** The request has neither a cookie nor a token. The *ticket* in the address says who sends what. It is
+  protected like the tokens of 0016 §11.6, under the purpose `Tellma.Mcp.Upload`, and holds the user, the company, the
+  kind, the name, the size, the moment at which it ends and a random number.
+- **`Content-Length`** is required and equals the size that the tool was given.
+- **The type** is that of the header `Content-Type`. `curl` sends none, so the extension of the name then stands for it.
+  Otherwise 0017 §3.3 would take a Word file for a ZIP.
+- **The file** goes through the same checks as one from the browser (0017 §3), in the name of the user. It has the same
+  time to arrive, and not the 60 seconds of a tool call.
+- **The answer** is 201 with `{ "fileId": 90312, "name": "INV-7781.pdf", "size": "184220", "expiresAt": … }`. Until
+  `expiresAt`, 24 hours later, a save can attach the file.
+- **In the program** the route has a policy of its own, `Tellma.McpFiles`, with a scheme that reads the ticket. The
+  endpoint audit (0011 §5.3) admits it on the surface `Mcp`, for this route alone.
+
+**An address works once,** also with several servers. Its random number is the storage key of the file (0017 §3.2, for
+which `BlobStageRequest` gains `StorageKey`). The database admits each key once, and the row is written before the
+bytes. So a second request stores nothing and changes nothing. A request that was refused, for instance for its size,
+does not use the address up.
+
+### X.3 Limits and refusals
+
+| Limit | Value |
+|---|---|
+| Life of an address | 15 minutes (`Tellma:Mcp:UploadTicketLifetime`, 1 minute to 1 hour) |
+| Files for each address | 1 |
+| Size and types of a file | those of its kind (0017 §2.4): 100 MiB at most |
+| Files and bytes that wait | those of 0017 §3.4, together with the uploads in the browser: 200 files and 512 MiB for each user |
+| Rate | each upload counts as one tool call in `tellma-mcp` (0016 §8.2): 120 a minute for each user |
+
+The address itself is refused with 403 `upload-address-invalid`, and a `reason`:
+
+| `reason` | When | Text |
+|---|---|---|
+| `malformed` | it was changed, or made for another company | This is not an upload address of this company. Call tellma_upload. |
+| `expired` | 15 minutes have passed | This upload address was valid for 15 minutes. Call tellma_upload again. |
+| `used` | a file has come through it | This upload address was used already. Call tellma_upload again. |
+| `size` | `Content-Length` is another number | The address was made for 184,220 bytes, and the file has 184,001. Call tellma_upload with the right size. |
+
+- **The file** may be refused as in the browser, with the codes of 0017 §8.2: `Blob.LengthRequired`, `Blob.TooLarge`,
+  `Blob.UnsupportedType`, `Blob.StagingQuotaExceeded` or `Blob.ImageRejected`.
+- **The user** is tested again at each request. Somebody who is no active member any more gets 404 `tenant-not-found`.
+- **The company** may have become read-only since: 403 `tenant-read-only` or `tenant-frozen`.
+- **Too many at once** get 429 with `Retry-After`. The address stays good.
+- **The language** of these texts is that of every answer to an assistant (0016 §11.4): English, unless
+  `MessageLanguage` says otherwise.
+
+### X.4 Saving the file
+
+The assistant names the `fileId` in the payload of `tellma_save`, as a page does:
+
+```json
+{ "entity": "trade.PurchaseInvoice", "entities": [
+  { "supplierId": 2041, "documentDate": "2026-12-18", "files": [{ "fileId": 90312, "caption": "Invoice 7781" }] }] }
+```
+
+- **Only the same user** can attach it (0017 §4.1). The save is marked as made by an assistant.
+- **A files list that is sent replaces the stored one,** like every list in a save. To add a file to a draft that has
+  one, the assistant sends the stored row too, with its `id`. A save without `files` leaves them as they are.
+
+**Example —** Farah drops five invoices into her assistant and says "Enter these". One call of `tellma_upload` gives
+five addresses. Five commands send the files, and one save writes five drafts, each with its paper.
+
+**When an upload fails,** also the second time, the assistant saves that draft without its paper. It then says "The
+paper of invoice 7785 is missing. You can add it here:", with the link to the draft.
+
+**An assistant that cannot send bytes,** because it has no command line or its network is closed, prepares the drafts
+and gives the links. The user drops the papers on the tab Files.
+
+### X.5 Security
+
+| If | Then |
+|---|---|
+| somebody else gets hold of an address | that person can store one file of that size in the name of the user, within 15 minutes. It is attached to nothing. The user's own upload is then refused with `used`. |
+| nobody attaches a file | it is deleted after 24 hours (0017 §3.4) |
+| somebody tries to read through an address | there is no such route: an address takes a file and gives none |
+| a program is sent in place of a paper | it is refused by its content, as in the browser (0017 §3.3) |
+
+- **No log, trace or measure holds an address.** They name the route as `/{tenantId}/mcp/files/{ticket}`, without its
+  values. The answers have `Cache-Control: no-store`. A proxy in front of Tellma must leave this path out of its log.
+- **Behind IIS** a part of a path may have 260 characters by default. An address has more, so a server under IIS gets a
+  higher `UrlSegmentMaxLength`.
+
+### X.6 Telemetry and tests
+
+`tellma.mcp.tool.calls` counts the calls of the tool. `tellma.mcp.uploads` counts the files, with the tag `outcome`:
+`ok`, `address`, `file`, `tenant` or `rate`, for what refused it.
+
+- Five files: one call, five uploads at once, one save of five drafts. Each draft has its file, and its history says
+  that an assistant saved it.
+- The same address a second time, also at the same moment on another server: one file is stored, its bytes stay as they
+  were, and the other request answers `used`.
+- An address after 15 minutes, one with a changed character, and one whose company in the path was replaced: each is
+  refused with its reason, and nothing is stored.
+- A file that is one byte longer or shorter than stated is refused with `size`. The same address then takes the right
+  one.
+- A Word file without `Content-Type` is stored as a Word file. An HTML file named `.pdf` is refused.
+- The user is deactivated, or the company becomes read-only, between the call and the upload: the upload is refused, and
+  nothing is stored.
+- `kind: "print"` and the kind of a type that is hidden from assistants answer `Blob.UnknownKind`.
+- Another user cannot attach the file (`Blob.NotAttachable`).
+- After an upload, and after each refusal, no log, trace or measure holds the address or the name of the file.
+- A draft with one file is saved with only the new row: the old file is gone. Saved with both rows, it has two.
+- A file that no save attaches is gone after 24 hours.
 
 ## Definition of done
 
@@ -3041,20 +3699,24 @@ ar   {actorGender, select,
 
 | Decision | Reason |
 |---|---|
-| Rights withheld by the database, not triggers | the code it guards against could disable a trigger |
+| Rights withheld by the database, not triggers | the code that they guard against could disable a trigger |
 | The emitter copies the directory row from the typed table | no service can forget it |
 | The name of an entity never changes; a renamed class states it | the history, links and stored filters hold it, and some of these rows can never be rewritten |
 | A rule on one row stands in C# and in a `[Check]` | C# reports all errors of an import at once; the database stops what other code writes |
 | `any()` and `all()` in the language, not a list of special filters | people, reports, rights and assistants find a record by its lines in one way |
 | One mechanism for warnings and questions | the user confirms once, in one window, and jobs and assistants need no second way |
 | The migrator compares a view with its class | a wrong column stops the deployment, and not the first user |
+| The name of a record and the note of an assignment are read each time, under the rights of the reader | a copy would show what the reader may not see, and grow old |
+| One number, `compatibleFrom`, decides how far a company may jump, and how far back a build may be put | nobody has to go through versions that changed nothing for them |
+| An assistant sends a file to an address that works once | the bytes do not pass through the model, and it needs no sign-in of its own |
 
 ## Review flags
 
-- **§A.3** closes a company when protection is missing. The operator's alert must exist before the first
-  production company.
+- **§A.3** closes a company whose protection is missing, and does not only raise an alert. The alert must work before
+  the first company goes live.
 - **§C.5** shows whoever may read an entry a few columns of its document and of its card (spec 0044 §6), also when
   they may not open them.
-- **§F.2** runs methods more than once. One with an outside effect must call `BeginExternalOperation`.
-- **Part W** shows the gender of a colleague to whoever reads the name.
-- **§U.2** stops the migration of all companies when one of them, such as a frozen one, is too far behind.
+- **§U.2** stops the migration of all companies when one of them, such as a frozen one, runs a version below
+  `compatibleFrom`.
+- **Part X** makes an address the only proof of who sends a file. Whoever has it may send one file in the name of the
+  user, for 15 minutes. That file is attached to nothing until the user's own assistant saves it.

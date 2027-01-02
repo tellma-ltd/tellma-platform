@@ -1,7 +1,7 @@
 # Spec: GL: Ledger
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -27,7 +27,7 @@ another that takes its place. So the books show the right figures, and keep what
 - Checks that hold for every document type, whatever its posting rule (§7).
 - Posted rows that are never changed or deleted: the database protects them (§10), and a reversal takes back a
   transaction (§8).
-- Room for the transactions of an earlier system (§9).
+- Room for the transactions of an earlier system, which users may correct (§9).
 - Postings and reads that keep to the time budget of §13.
 
 **Non-goals (explicitly out of scope)**
@@ -63,17 +63,19 @@ In the C# blocks, names and shapes are normative. Documentation comments and can
 
 **Two documents**
 
-- *Generating document* — the document that booked a transaction. Pages call it "Booked by".
-- *Adjusted document* — the document that the transaction is booked for: "Booked for". Its entries belong to this
-  document. The two are usually the same. They differ when one document corrects the entries of another (§8.3).
+- *Booked for* — the document that a transaction belongs to. It is never empty.
+- *Booked by* — another document that booked the transaction. It is empty when a document books its own entries, as
+  nearly always. It is filled when one document corrects the entries of another (§8.3).
+- *Source document* — the document that booked the transaction in either case: "Booked by", or "Booked for" where that
+  is empty. Only code on the server uses this term.
 
 **While posting**
 
 - *Poster* — `LedgerPoster`, the one way into the ledger (§6).
 - *Session* — the poster's work for one Save, Close or Cancel.
 - *Target* — the transactions that must stand for a document after the posting. The caller of the poster gives them
-  (§6.1). They are what the posting rule worked out. At Cancel there are none, unless an extension adds one (spec 0049
-  §5.5).
+  (§6.1). They are what the posting rule worked out, or what a user typed on a loaded document (§9). At Cancel there
+  are none, unless an extension adds one (spec 0049 §5.5).
 - *Standing* — posted, not a reversal, and not reversed.
 - *Round* — one round trip to the database that answers what several callers asked for (spec 0015 §7.2).
 
@@ -81,7 +83,8 @@ In the C# blocks, names and shapes are normative. Documentation comments and can
 center, item and unit (spec 0045); GL account, movement type, function and tax code (spec 0046); shape and role (spec
 0048); closed document, document open for changes (spec 0041 §5.1); closing again, Discard changes (spec 0049 §5).
 
-In the examples, Dr is a debit and Cr a credit, and a figure in parentheses is negative: (500) is −500.
+In the examples the books are kept in AED, and a figure without a currency is in AED. Dr is a debit and Cr a credit, and
+a figure in parentheses is negative: (500) is −500.
 
 ## 2. What a distribution writes
 
@@ -128,9 +131,10 @@ One row says where a transaction comes from, when it counts, and which other one
 | `EventDate`, `PostingDate` | `date` | no | |
 | `PeriodId` | `int` | no | `gl.Period`; stored, since the last day of a year lies in two periods: its month and the auditor's |
 | `SourceKind` | `varchar(10)` | no | `Document`, `Correction` (spec 0049 §9), `Load` (§9) |
-| `GeneratingDocumentId` | `int` | yes | `core.Document` that booked it; empty only when `SourceKind = Load` |
-| `AdjustedDocumentId` | `int` | no | `core.Document` that it is booked for, in any state, a canceled one included |
-| `PartKey` | `varchar(100)` | no | one standing transaction per generating document, adjusted document and part key |
+| `BookedForId` | `int` | no | `core.Document` that it belongs to, in any state, a canceled one included |
+| `BookedById` | `int` | yes | `core.Document` that booked it, when that is another one. A `[Check]` refuses the document of `BookedForId` here |
+| `SourceDocumentId` | `int` | no | `[Computed("coalesce(BookedById, BookedForId)"), Internal]`, stored (spec 0037 Part B): the source document (§1) |
+| `PartKey` | `varchar(100)` | no | one standing transaction for each `SourceDocumentId`, `BookedForId` and part key |
 | `EmployeeId` | `int` | yes | `gl.Card` of kind employee, when the part belongs to one employee |
 | `ReversesId` | `bigint` | yes | the transaction this one takes back |
 | `ReplacesId` | `bigint` | yes | the reversed transaction this one takes the place of |
@@ -171,37 +175,38 @@ same names.
 | `ExchangeKind` | `varchar(16)` | yes | enum with `[MaxLength(16)]`: `Revaluation`, `DealersPart`, `RateMove`, `Realized` (spec 0048 §7.1) |
 | `Role` | `varchar(32)` | no | value set `gl.EntryRole`: which line of the shape it is, such as `rounding` |
 | `ExchangeGroup` | `tinyint` | yes | joins the entries of one currency exchange |
-| `AdjustedLineType`, `AdjustedLineId` | `varchar(128)`, `int` | yes | the line of the adjusted document; both or neither |
-| `GeneratingLineType`, `GeneratingLineId` | `varchar(128)`, `int` | yes | the line of the generating document, when that is another one; both or neither |
+| `BookedForLineType`, `BookedForLineId` | `varchar(128)`, `int` | yes | the line of the document in `BookedForId`; both or neither |
+| `BookedByLineType`, `BookedByLineId` | `varchar(128)`, `int` | yes | the line of the document in `BookedById`; both or neither |
 
 - **No text of the user.** An entry holds none of the user's words: they stay on the document line.
 - **An empty detail** shows as "(None)".
 
-**The lines that an entry names.** A transaction names the document that booked it and the one that it is booked for.
-Each of its entries also names the line in each of the two:
+**The lines that an entry names.** A transaction names the document that it is booked for, and the one that booked it
+when that is another one. Each of its entries also names the line in each of the two:
 
-- **By Id.** The type is the entity name of the line, such as `trade.PurchaseInvoiceLine`. The `Id` stays the same
-  however the lines are edited or moved (spec 0041 §8.2). A page reads "Line 3" from the line itself.
-- **Empty** where no single line applies, as on the payable of a whole invoice. The generating pair is also empty when
-  both documents are the same.
+- **Type and number.** The type is the entity name of the line, such as `trade.PurchaseInvoiceLine`. The number is the
+  `Id` of the line. It stays the same however the lines are edited or moved (spec 0041 §8.2). A page reads "Line 3" from
+  the line itself.
+- **Empty** where no single line applies, as on the payable of a whole invoice. The pair of `BookedBy` is also empty
+  while `BookedById` is.
 - **Both or neither.** A `[Check]` on each pair refuses one half alone (spec 0037 Part B).
 - **No foreign key.** When a line is deleted, the entry keeps what it says.
 
 **Example —** the receipt `PR-0008` comes late and corrects the invoice `PI-0031` (§8.3):
 
-| Entry | Booked by | Booked for | Adjusted line | Generating line |
+| Entry | Booked for | Its line | Booked by | Its line |
 |---|---|---|---|---|
-| Trade payables of the invoice | `PI-0031` | `PI-0031` | – | – |
-| Cost of the goods | `PR-0008` | `PR-0008` | `trade.PurchaseReceiptLine` 5120 | – |
-| Supplier advance, taken back | `PR-0008` | `PI-0031` | `trade.PurchaseInvoiceLine` 7044 | `trade.PurchaseReceiptLine` 5120 |
+| Trade payables of the invoice | `PI-0031` | – | – | – |
+| Cost of the goods | `PR-0008` | `trade.PurchaseReceiptLine` 5120 | – | – |
+| Supplier advance, taken back | `PI-0031` | `trade.PurchaseInvoiceLine` 7044 | `PR-0008` | `trade.PurchaseReceiptLine` 5120 |
 
 **Amounts and signs** in a company that keeps its books in AED:
 
 | Entry | `Side` | `Amount` | `RateApplied` | `BookValue` | `SignedValue` |
 |---|---|---:|---:|---:|---:|
-| Sales of 1,000 AED | `Credit` | 1,000 | 1 | 1,000 | (1,000) |
+| Sales of AED 1,000 | `Credit` | 1,000 | 1 | 1,000 | (1,000) |
 | The same, taken back (§8) | `Credit` | (1,000) | 1 | (1,000) | 1,000 |
-| A purchase of 1,000 USD | `Debit` | 1,000 | 3.6725 | 3,672.50 | 3,672.50 |
+| A purchase of USD 1,000 | `Debit` | 1,000 | 3.6725 | 3,672.50 | 3,672.50 |
 
 ### 3.3 `gl.Entry`, `gl.TaxFact`, `gl.DraftTransaction`, `gl.DraftEntry`
 
@@ -237,7 +242,7 @@ authority, for example, has none.
 first Save has no number yet in memory, because the database gives it (spec 0041 §4.2). So a mark stands for the number:
 
 - The posting rule sets `IsOwnPaper` in its `TaxFactDraft` (§6.1) and leaves `PaperNumber` empty.
-- The poster fills `PaperNumber` in SQL, from `core.Documents.Code` of the generating document.
+- The poster fills `PaperNumber` in SQL, from `core.Documents.Code` of the source document.
 - When §6.2 compares contents, the mark counts as equal to that number.
 
 **`gl.DraftTransaction` → `gl.DraftTransactions`** holds the transactions that closing a document would add. The columns
@@ -246,7 +251,9 @@ have the meaning of §3.1:
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `Type` | `varchar(64)` | no | |
-| `GeneratingDocumentId`, `AdjustedDocumentId` | `int` | no | the document that would book it; the one that it would be booked for |
+| `BookedForId` | `int` | no | the document that it would be booked for |
+| `BookedById` | `int` | yes | the document that would book it, when that is another one |
+| `SourceDocumentId` | `int` | no | computed as in §3.1 |
 | `PartKey` | `varchar(100)` | no | |
 | `EventDate`, `PostingDate` | `date` | no | |
 | `PeriodId` | `int` | yes | empty when no period covers the posting date |
@@ -280,7 +287,7 @@ a row of its own, and no unique key joins these columns.
 `SignedValue` and `RateApplied` stay empty, because a stored 0 would look like a real value. Every sum counts an empty
 value as 0.
 
-**Example —** an invoice of 500,000 JPY is saved, and JPY has no rate yet. Its payable has the `Amount` 500,000 and no
+**Example —** an invoice of JPY 500,000 is saved, and JPY has no rate yet. Its payable has the `Amount` 500,000 and no
 `BookValue`. Once a rate is entered, the entries are worked out again (spec 0049 §4.1) and get their values.
 
 **A card that closing opens,** such as the invoice card of a new invoice, has no id yet while the document is a draft
@@ -339,13 +346,16 @@ contribution.View<LedgerLine>(LedgerLinesView.Sql);   // §4.2
 | `IsDraft` | no | 0 | 1 |
 | `PostingDate`, `EventDate` | no | its own | of its transaction |
 | `PeriodId` | yes | its own | of its transaction; empty when no period covers the date |
-| `GLAccountId`, `CenterId` | no | its own | its own |
+| `GLAccountId` | no | its own | its own |
+| `CenterId` | no | its own, or that for older entries (see below) | the same |
+| `MovementTypeId` | yes | its own, or that for older entries (see below) | the same |
 | `BookValue`, `SignedValue` | yes | its own | its own; empty while a rate is missing (§3.3) |
 | every other column of §3.2 | as in §3.2 | its own | its own |
 | `IsOwnInvoice`, `IsOwnPurchase`, `IsOwnSale` | no | 0 | its own |
 | `TaxFactId` | yes | the id of its tax fact, if it has one | empty |
-| `Type`, `PartKey`, `AdjustedDocumentId` | no | of its transaction | of its transaction |
-| `GeneratingDocumentId`, `ReversesId`, `ReplacesId` | yes | of its transaction | of its transaction |
+| `Type`, `PartKey`, `BookedForId` | no | of its transaction | of its transaction |
+| `BookedById`, `ReversesId`, `ReplacesId` | yes | of its transaction | of its transaction |
+| `SourceDocumentId`, `[Internal]` | no | of its transaction | of its transaction |
 | `TransactionEmployeeId` | yes | `EmployeeId` of its transaction | `EmployeeId` of its transaction |
 | `SourceKind` | no | of its transaction | `Document` |
 | `Sequence`, `PostedAt`, `PostedById`, `Release` | yes | of its transaction | empty |
@@ -353,7 +363,9 @@ contribution.View<LedgerLine>(LedgerLinesView.Sql);   // §4.2
 | `WorkedOutAt` | yes | empty | of its transaction |
 
 - **No step to the transaction.** `TransactionId` is a plain value that keeps the entries of one transaction together. A
-  filter reads `AdjustedDocument.Type` or `PostedAt` on the line itself.
+  filter reads `BookedFor.Type` or `PostedAt` on the line itself.
+- **What a document booked** is found by `SourceDocumentId`, as in `l.[SourceDocumentId] = d.[Id]`. Only SQL and C# on
+  the server see this column. People see `BookedForId` and `BookedById`.
 - **Two employees.** `EmployeeId` is a detail of the entry, `TransactionEmployeeId` the employee to whom the whole
   transaction belongs.
 - **`IsCorrected`** marks a transaction and its reversal, so that reports can fold the two into one line (spec 0051
@@ -362,35 +374,69 @@ contribution.View<LedgerLine>(LedgerLinesView.Sql);   // §4.2
   has all its columns (spec 0012 §2.5). So whoever may read an entry may read these with it, in a list, a statement or
   an export: `TaxFact.Base`, `TaxFact.PaperNumber`, `TaxFact.ItemId`, `TaxFact.Quantity`.
 
+**Older entries of a moved GL account.** A GL account on the wrong statement line may be moved to the right one, also
+after use (spec 0046 §4.3). Its older entries may then lack what the new place asks for. No entry is changed for this.
+The GL account keeps one center and one movement type for them, in `CenterForOlderEntriesId` and
+`MovementTypeForOlderEntriesId`. Where these are filled, the view gives them in place of
+
+- **the center** of an entry that names the top center, because that one stands for no part of the company;
+- **the movement type** of an entry that names none, or one under another top row than the kept one.
+
+An entry that names what the new place asks for keeps it. Reversals and draft entries are read in the same way, so an
+older entry and its reversal stand in one place. Posting and the tab Entries of a document read the tables of §3, and
+show what was posted.
+
+**Example —** 1480 "Licenses" stood among the assets, and AED 3,000.00 was posted on it in March. Farah moves it to the
+operating expenses, with the center Head office and the movement type Administration for the older entries. The view
+gives the AED 3,000.00 with both. The row in `gl.Entries` still names the top center and no movement type.
+
 ### 4.2 The SQL
 
 The view joins each entry to its transaction, and puts the two halves under each other. A part of it:
 
 ```sql
-SELECT e.[Id], ISNULL(CAST(0 AS bit), 0) AS [IsDraft], e.[PostingDate], e.[GLAccountId], e.[CenterId], e.[SignedValue],
-       t.[AdjustedDocumentId], t.[PostedAt], CAST(NULL AS datetimeoffset(3)) AS [WorkedOutAt], f.[Id] AS [TaxFactId]
+SELECT e.[Id], ISNULL(CAST(0 AS bit), 0) AS [IsDraft], e.[PostingDate], e.[GLAccountId], e.[SignedValue],
+       ISNULL(CASE WHEN c.[ParentId] IS NULL THEN a.[CenterForOlderEntriesId] END, e.[CenterId]) AS [CenterId],
+       t.[BookedForId], t.[PostedAt], CAST(NULL AS datetimeoffset(3)) AS [WorkedOutAt], f.[Id] AS [TaxFactId]
 FROM [gl].[Entries] AS e
 JOIN [gl].[Transactions] AS t ON t.[Id] = e.[TransactionId]
 LEFT JOIN [gl].[TaxFacts] AS f ON f.[Id] = e.[Id]
+LEFT JOIN [gl].[GLAccounts] AS a ON a.[Id] = e.[GLAccountId]
+LEFT JOIN [gl].[Centers] AS c ON c.[Id] = e.[CenterId]   -- only the top center has no parent
 UNION ALL
-SELECT d.[Id], ISNULL(CAST(1 AS bit), 1), s.[PostingDate], ISNULL(d.[GLAccountId], 0), ISNULL(d.[CenterId], 0),
-       d.[SignedValue], s.[AdjustedDocumentId], CAST(NULL AS datetimeoffset(3)), s.[WorkedOutAt], CAST(NULL AS bigint)
+SELECT d.[Id], ISNULL(CAST(1 AS bit), 1), s.[PostingDate], ISNULL(d.[GLAccountId], 0), d.[SignedValue],
+       ISNULL(CASE WHEN c.[ParentId] IS NULL THEN a.[CenterForOlderEntriesId] END, ISNULL(d.[CenterId], 0)),
+       s.[BookedForId], CAST(NULL AS datetimeoffset(3)), s.[WorkedOutAt], CAST(NULL AS bigint)
 FROM [gl].[DraftEntries] AS d
 JOIN [gl].[DraftTransactions] AS s ON s.[Id] = d.[TransactionId]
+LEFT JOIN [gl].[GLAccounts] AS a ON a.[Id] = d.[GLAccountId]
+LEFT JOIN [gl].[Centers] AS c ON c.[Id] = d.[CenterId]
 WHERE d.[GLAccountId] IS NOT NULL AND d.[CenterId] IS NOT NULL
+```
+
+The movement type comes in the same way, in both halves. `m` is the movement type of the entry and `k` the kept one,
+each from a `LEFT JOIN` of `gl.MovementTypes` on its `Id`:
+
+```sql
+CASE WHEN k.[Id] IS NULL OR m.[Node].IsDescendantOf(k.[Node].GetAncestor(k.[Node].GetLevel() - 1)) = 1
+     THEN e.[MovementTypeId] ELSE k.[Id] END AS [MovementTypeId]   -- GetAncestor: the top row above k
 ```
 
 - **Why `ISNULL`.** In a view SQL Server counts a cast literal as nullable, and also a nullable column behind
   `IS NOT NULL`. The migrator would then refuse the view, because the class requires these columns. `ISNULL(…)` makes
   them required.
-- **What `ISNULL` costs.** No index can find a value behind it. So a filter on one GL account or center reads all draft
-  entries, which are few. A filter on a card or an invoice card uses its index.
+- **What `ISNULL` costs.** No index can find a value behind it:
+  - Among the drafts a filter on one GL account reads all entries, which are few. A filter on a card or an invoice card
+    uses its index.
+  - A filter on a center or a movement type is judged on the entries that the other conditions leave. So a report on
+    one center also names its GL accounts and its days, and reads the index of these.
 - **One half alone.** With the literal `IsDraft = 0`, SQL Server leaves the drafts out of the plan. From Queryex the
   value comes as a parameter. The plan then has both halves, and only one of them runs.
-- **Tables that nobody asks for.** While a query reads no column of the posted transaction or of the tax fact, SQL
-  Server does not read that table. So a trial balance of the books reads one index of `gl.Entries`. Two things make
-  this possible, and a plan test guards them (§15):
+- **Tables that nobody asks for.** SQL Server reads the posted transaction, the tax fact, and the GL account, center and
+  movement types of the entry only when a query asks for a column that needs them. So a trial balance of the books reads
+  one index of `gl.Entries`. Three things make this possible, and a plan test guards them (§15):
   - SQL Server trusts the foreign key of `Entries.TransactionId`. So it is never created `WITH NOCHECK`.
+  - Every `LEFT JOIN` finds at most one row, by a primary key.
   - `IsCorrected` is worked out with `EXISTS`, as below, and never with a join. SQL Server cannot leave out a join on
     `ReversesId`, because the unique index on that column has a filter.
 
@@ -406,21 +452,24 @@ ISNULL(CAST(CASE
 Acme wants a project number on each entry. It adds the column to three classes, and registers all three:
 
 ```csharp
-public class AcmeEntry : Entry { [MaxLength(20)] public string? ProjectNumber { get; set; } }
+public class AcmeEntry : Entry { [MaxLength(20)] public string? DistroProjectNumber { get; set; } }
 // AcmeDraftEntry : DraftEntry and AcmeLedgerLine : LedgerLine have the same property
 tellma.UseEntity<Entry, AcmeEntry>().UseEntity<DraftEntry, AcmeDraftEntry>().UseEntity<LedgerLine, AcmeLedgerLine>();
 ```
 
+- **Its name** starts with `Distro`, like that of every member that a distribution adds to a class of the platform (spec
+  0037 Part K).
 - **The view** gets the column by its name, in both halves: `LedgerLinesView.Sql` reads the added columns from its
   `ViewContext` (spec 0037 Part D).
 - **Startup refuses** a column that one of the three classes lacks, or that has another type there. It also refuses a
   required one, because the entries posted before have no value.
-- **A posting rule fills it** with `e.Added["ProjectNumber"] = line.ProjectNumber` (§6.1). A reversal copies the value,
-  and §6.2 compares it.
+- **A posting rule fills it** with `e.Added["DistroProjectNumber"] = line.DistroProjectNumber` (§6.1). A reversal copies
+  the value, and §6.2 compares it.
 - **People see it** among the details on the tab Entries of a document (spec 0049 §7), and in the reports to which the
   distribution adds it (spec 0051 §3.1).
-- **One release at a time.** During a deployment the servers of the release before read the new view. So a column is
-  added in one release, and leaves the view only in a later one.
+- **Adding and removing.** A new column may come with any release. It leaves the view only when no version that still
+  has to run on these tables reads it, because the servers of the version before read the new view during a deployment
+  (spec 0038 §7.2).
 
 ## 5. Indexes and sizes
 
@@ -434,8 +483,8 @@ The columns Include and Filter of the table are `Include` and `Where` of spec 00
 |---|---|---|---|
 | `UX_Transactions (Sequence)` | posting date, event date | – | last sequence; what was posted since; late entries |
 | `UX_Transactions (ReversesId)` | `PeriodId` | not null | a transaction is reversed once |
-| `IX_Transactions (GeneratingDocumentId)` | – | not null | what stands for a document |
-| `IX_Transactions (AdjustedDocumentId)` | – | – | entries under a document |
+| `IX_Transactions (SourceDocumentId)` | – | – | what a document booked |
+| `IX_Transactions (BookedForId)` | – | – | what is booked for a document |
 | `IX_Transactions (PostedAt)` | – | – | what was posted since a moment, such as when a tax return was read |
 | `IX_Entries (TransactionId, Ordinal)` | – | – | the entries of a transaction |
 | `IX_Entries (GLAccountId, PostingDate)` | period, currency, side, book value, signed columns, center, movement type, card | – | trial balance, statements |
@@ -454,7 +503,7 @@ The columns Include and Filter of the table are `Include` and `Where` of spec 00
 | `IX_TaxFacts (PartyTaxNumber)` | paper number, paper date | not null, and no party | a paper seen before (spec 0054 §8.3) |
 | `IX_TaxFacts (SupplyDate)` | tax code, rate, base value, `ReceivedOn` | – | the tax of a period, for a tax return |
 | `IX_TaxFacts (ReceivedOn)` | tax code, rate, base value, `SupplyDate` | not null | the same, for papers received later |
-| `IX_DraftTransactions (GeneratingDocumentId)`, `(AdjustedDocumentId)` | – | – | the drafts of a document |
+| `IX_DraftTransactions (SourceDocumentId)`, `(BookedForId)` | – | – | the drafts of a document |
 | `IX_DraftEntries (TransactionId, Ordinal)` | – | – | the entries of a draft transaction |
 | `IX_DraftEntries (CardId)`, `(InvoiceCardId)` | – | not null | the drafts of a card or an invoice, for its page and its statement |
 | `IX_DraftEntries (ExchangeRateId)` | – | not null | `ClearRates` |
@@ -515,7 +564,7 @@ public interface ILedgerSession   // one Save, Close or Cancel
     Task<LedgerPlan> CheckAsync();   // after the last one; completes the drafts in place, writes nothing
 }
 
-public sealed record StandingRow(int AdjustedDocumentId, int? GeneratingDocumentId, DateOnly EventDate,
+public sealed record StandingRow(int BookedForId, int? BookedById, DateOnly EventDate,
     BalanceRow Balance);   // by every detail (§11)
 
 public sealed record DocumentTarget(int DocumentId, string DocumentType, bool IsJournal,
@@ -525,11 +574,11 @@ public sealed record DocumentTarget(int DocumentId, string DocumentType, bool Is
 public sealed record TransactionDraft
 {
     public required string Type { get; init; }
-    public string PartKey { get; init; } = "main";   // unique per adjusted document in one target
+    public string PartKey { get; init; } = "main";   // unique per BookedForId in one target
     public required DateOnly EventDate { get; init; }
     public required DateOnly PostingDate { get; init; }   // chosen by spec 0049's closed-month rule
     public bool InAuditorPeriod { get; init; }   // with the last day of a fiscal year only
-    public int? AdjustedDocumentId { get; init; }   // null = the generating document
+    public int? BookedForId { get; init; }   // null = the document that is being closed
     public int? EmployeeId { get; init; }
     public long? ReplacesId { get; }   // filled by CheckAsync: the transaction whose place it takes (§6.2)
     public required IReadOnlyList<EntryDraft> Entries { get; init; }
@@ -538,9 +587,10 @@ public sealed record TransactionDraft
 public sealed record EntryDraft   // the columns of §3.2 except Ordinal and the signed ones, each with set;
 {                                 // GLAccountId, CenterId and BookValue are nullable, as in §3.3
     public DocumentLineEntity? Line { get; set; }   // the line of the document that is being closed
-    public LineRef? AdjustedLine { get; set; }   // the line of the adjusted document, when that is another one
+    public LineRef? BookedForLine { get; set; }   // the line of the document that it is booked for, if another one
         // the four line columns of §3.2 are get-only: CheckAsync fills them from these two;
         // a standing entry has them as they are stored
+    public bool IsKept { get; }   // filled by CheckAsync on a loaded document: the user left the entry as it was (§9)
     public TaxFactDraft? TaxFact { get; set; }   // the columns of gl.TaxFact, and bool IsOwnPaper (§3.3);
         // Rate and BaseValue are nullable: the builder fills empty ones (spec 0048 §9.3), and one that is
         // still empty afterwards is refused with Ledger.TaxFactIncomplete (spec 0048 §4.2)
@@ -564,18 +614,18 @@ public sealed record LedgerProblem(string Code, IReadOnlyDictionary<string, obje
     int DocumentIndex, string? PartKey, LineRef? Line, string? Field);   // Line: as in EntryDraft
 ```
 
-- **The line of an entry.** A rule writes `Line = line`, and the poster finds its type and `Id`. They go into the
-  adjusted pair of §3.2. In a transaction that is booked for another document they go into the generating pair, and the
-  rule fills `AdjustedLine` for the other one. Every row that an entry names this way, such as a wallet line of an
-  invoice, derives from `DocumentLineEntity`.
+- **The line of an entry.** A rule writes `Line = line`, and the poster finds its type and `Id`. They go into
+  `BookedForLineType` and `BookedForLineId`. In a transaction that is booked for another document they go into
+  `BookedByLineType` and `BookedByLineId`, and the rule fills `BookedForLine` for the other one. Every row that an entry
+  names this way, such as a wallet line of an invoice, derives from `DocumentLineEntity`.
 - **Wrong data never throws.** `CheckAsync` lists it in `Problems`. A Save shows the problems as what is missing.
   Closing is refused with them, on the line of the document, or at the top when `Line` is empty.
 - **A problem of an entry that Tellma adds by itself,** in a role of spec 0048 §3.3, has the part key alone. It has
   neither `Line` nor `Field`, because no line of the document can mend it.
 - **A defect of the program throws.** These are defects:
   - posting a plan that has problems, or that adds an entry without a value;
-  - giving a part key or a document twice, or a target for a loaded document (§9);
-  - giving an `AdjustedLine` in a transaction that is booked for the document itself.
+  - giving a part key or a document twice, or loading a document twice (§9);
+  - giving a `BookedForLine` in a transaction that is booked for the document itself.
 - **A defect found in SQL** ends the batch with `THROW 50426, N'<defect>', 1`, which answers 500 and is logged as an
   error (spec 0037 §F.1). There are two:
   - `Ledger.LockMissing`: the batch does not hold the lock (`APPLOCK_MODE`);
@@ -583,8 +633,8 @@ public sealed record LedgerProblem(string Code, IReadOnlyDictionary<string, obje
 
 ### 6.2 What the poster decides
 
-The poster compares the target with every standing transaction that the document generated, and writes only where they
-differ. It matches the two by (`AdjustedDocumentId`, `PartKey`). What another document generated is not touched.
+The poster compares the target with every standing transaction that the document booked, and writes only where they
+differ. It matches the two by (`BookedForId`, `PartKey`). What another document booked is not touched.
 
 | Stands | In the target | Result |
 |---|---|---|
@@ -721,7 +771,7 @@ another receipt from Noor Stores, hers would have been worked out again.
 A rule that checks a limit must not count the document's own entries against it, and must count the documents closed
 together with it. So a balance read in a session differs from a plain one (§11) in two ways.
 
-**A document's own entries are left out,** because the posting confirms or replaces what this document generated.
+**A document's own entries are left out,** because the posting confirms or replaces what this document booked.
 
 **Example —** the receipt voucher `RV-0007` of 1,050 has cleared `INV-0023`, so 0 of the invoice is open. Farah opens
 the voucher, changes only the bank and closes it again. The rule of the voucher reads 1,050 open: 1,050 is accepted,
@@ -742,15 +792,15 @@ refused, so neither is closed.
 **What stands under any document.** A rule that corrects entries under other documents compares them with what should
 stand (spec 0053 §7.4). `StandingOf` answers what does stand:
 
-- It takes the entries that name the cards of the scopes, and adds them up for each adjusted and generating document,
-  event date and set of details, role and adjusted line included.
+- It takes the entries that name the cards of the scopes, and adds them up for each `BookedForId`, `BookedById`, event
+  date and set of details, role and line included.
 - Rows that come to zero are left out.
 - The two rules above hold here too.
 - The posting relies on these scopes as on those of a balance, so the batch compares them too (§6.4).
 
 **Example —** the receipt `PR-0008` of §8.3 asks for all entries on its purchase card. One row of the answer is: booked
-for `PI-0031` and by it, 20 March, Supplier advance, invoice line 7044, 1,000.00. The goods were there on that day, so
-the rule wants 0 in this place. It books the difference, a debit of (1,000.00).
+for `PI-0031` and by no other document, 20 March, Supplier advance, invoice line 7044, 1,000.00. The goods were there on
+that day, so the rule wants 0 in this place. It books the difference, a debit of (1,000.00).
 
 ## 7. The checks of every posting
 
@@ -783,11 +833,12 @@ so the user can mend all of them at once. When a document is closed, each one is
 | `Ledger.TooManyDecimals` | `Amount` or `Base` has more decimals than the entry's currency allows, or `BookValue` or `BaseValue` more than the functional one | `currency`, `decimals` |
 | `Ledger.FunctionalAmountDiffers` | in the functional currency, `Amount` is not `BookValue` | `amount`, `bookValue` |
 
-**On every transaction but loaded ones:**
+**On every transaction but loaded ones,** and on what a user changes in a loaded one (§9):
 
 | Code | When | Arguments |
 |---|---|---|
-| `Gl.PostingDate.Future`, `.BeforeDocument` | the same rule, with the event date as the document date | spec 0043 §10 |
+| `Gl.PostingDate.Future` | the posting date or the event date lies after `LatestDay`, which is the day after today (spec 0043 §8.1) | spec 0043 §10 |
+| `Gl.PostingDate.BeforeDocument` | the posting date lies before the event date | spec 0043 §10 |
 | `Ledger.GLAccountNotPostable` | `IsPostable` is off; `IsActive` does not matter | `glAccount` |
 | `Ledger.GLAccountReserved` | `OnlyFromType` names another document type, or `ClosedToJournals` on a journal | `glAccount` |
 | `Ledger.CurrencyNotAllowed` | `Amount` is not zero, and the GL account allows only another currency; on the balance sheet, also when the card has another one; see below | `holder`, `currency` |
@@ -800,11 +851,12 @@ so the user can mend all of them at once. When a document is closed, each one is
 | `Ledger.UnitNotAllowed` | a quantity without a unit, or in another unit than the item's, or the GL account's when no item is named | `detail`, `unit` |
 | `Ledger.ServicePeriodOutside` | income or expense with service dates outside the month of its posting date | `from`, `to`, `postingDate` |
 
-- **`Ledger.PeriodClosed` is a question first.** Whoever closes a document of a closed period is asked for another day,
-  with the same code (409, spec 0049 §4.3). Here it is a refusal (422): for an answer that names a day of a closed
-  period, and for a loaded transaction.
-- **The currency of a card** counts on the balance sheet only. On the GL account of a bank account in USD, 50.00 AED is
-  refused. An expense of 50.00 AED that names this bank account is not.
+- **Amounts** among the arguments are money with their currency (spec 0037 §P.7), so a text says "AED 1,500.00".
+- **`Ledger.PeriodClosed` is a question first.** Whoever closes a document of a closed period is asked what to do, with
+  the same code (409, spec 0049 §4.3). Here it is a refusal (422): for an answer that names a day of a closed period,
+  and for a load (§9).
+- **The currency of a card** counts on the balance sheet only. On the GL account of a bank account in USD, AED 50.00 is
+  refused. An expense of AED 50.00 that names this bank account is not.
 - **The balance is debits less credits,** by their signed values. So a transaction may have entries on one side only,
   such as a debit of 1,000 and a debit of (1,000) (§8.3).
 - **The rules in force** are those of the day of posting, whatever the dates of the transaction.
@@ -865,7 +917,8 @@ The first line that applies decides:
 2. If the original is replaced by a transaction that does not lie before the end of the original's period, the reversal
    takes the date and period of that transaction.
 3. Otherwise the reversal takes the first day after the original's period, and not before `ReversalFrom`, that lies in
-   an open month (spec 0043 §8.1). `ReversalFrom` is the posting date of the document (spec 0049 §4.3).
+   an open month (spec 0043 §8.1). `ReversalFrom` is the day that the user chose for what is taken back, else the
+   posting date of the document (spec 0049 §4.3).
 
 The choice of the posting date as a picture:
 
@@ -912,7 +965,8 @@ again under the same number.
 ### 8.3 One document corrects another
 
 A document may show that another one was booked wrongly. Its posting rule then adds a transaction that is booked for the
-other document (`AdjustedDocumentId`, §6.1). The other document is neither opened nor reversed.
+other document (`BookedForId`, §6.1). The other document is neither opened nor reversed. This is how a paper that is
+entered late corrects what stands under an earlier document.
 
 - **What the correction takes back** stays on its side, as a negative amount. A debit that was too high is lowered by a
   negative debit, not by a credit. So the totals of a month do not swell. In a transaction that is booked for another
@@ -921,15 +975,17 @@ other document (`AdjustedDocumentId`, §6.1). The other document is neither open
 - **How the rule finds both.** For each line and set of details it compares what should stand with what stands
   (`StandingOf`, §6.5). The difference keeps the side of these entries: positive where more should stand, negative where
   less should.
+- **Where it shows.** The correction stands on the pages of both documents, in the tab Entries. On that of the corrected
+  one it is under "By other documents", with the name of the document that booked it (spec 0049 §7).
 
 **Example —** goods of 1,000 arrive on 10 March. Their invoice `PI-0031` comes first: it is closed on 20 March, and
 books a supplier advance. The receipt `PR-0008` is closed on 5 April. March is still open, and the receipt posts two
 transactions:
 
-| Posting date | Booked by | Booked for | Entries |
+| Posting date | Booked for | Booked by | Entries |
 |---|---|---|---|
-| 10 March | `PR-0008` | `PR-0008` | Dr Cost 1,000, Cr Accrued expense 1,000 |
-| 20 March | `PR-0008` | `PI-0031` | Dr Accrued expense 1,000, Dr Supplier advance (1,000) |
+| 10 March | `PR-0008` | – | Dr Cost 1,000, Cr Accrued expense 1,000 |
+| 20 March | `PI-0031` | `PR-0008` | Dr Accrued expense 1,000, Dr Supplier advance (1,000) |
 
 The second one takes back the advance, and clears the accrued expense instead. It has debits only, which add up to 0.
 The accrued expense and the advance both end at 0.
@@ -940,23 +996,60 @@ and 55. The correction is a debit of (5) for customer A and a debit of 5 for cus
 **These are no corrections,** and their entries are ordinary:
 
 - **Goods that really arrive after their invoice** credit the supplier advance. Nothing was booked wrongly.
+- **A receipt or a delivery below zero,** for days of a service that did not come, is an event of its own and is booked
+  for itself. It credits the cost, or debits the revenue (spec 0053 §9.1).
 - **The month-end spread itself** credits the general expense, and debits the share of each customer. Only when it is
   redone does a share that falls stand as a negative amount on its side, as in the example above.
 - **A credit memo** is a document of its own. All its entries are ordinary, also those that it books for its invoice
   (spec 0053 §9.1) and those that move money to a wallet (spec 0052 §7.4).
 
-## 9. Transactions of source `Load`
+## 9. Loaded transactions
 
-The ledger accepts transactions that already stood in an earlier system. They followed the rules of that system, so
-only the checks that hold at any time apply to them: the first table of §7 and the foreign keys.
+The ledger accepts transactions that already stood in an earlier system. They followed the rules of that system, and no
+posting rule of Tellma made them. So they are loaded with few checks, and users correct their entries directly.
 
-- **How they look.** `GeneratingDocumentId` is empty, `AdjustedDocumentId` is the loaded document, `Type` is `load` and
-  every `Role` is `loaded`. Each transaction of a document has its own `PartKey`. An entry may name its line, as
-  everywhere.
+**The load**
+
+- **Which checks.** Only those that hold at any time: the first table of §7 and the foreign keys.
+- **How they look.** `SourceKind` and `Type` say `Load` and `load`. The `Role` is `loaded`, but for the two cases below
+  in which the load states it. `BookedForId` is the loaded document, and `BookedById` is empty. Each transaction of a
+  document has its own `PartKey`. An entry may name its line, as everywhere.
+- **A journal that closed a year** keeps the role `closing` on its entries, and the load states it. So the income
+  statement leaves them out (spec 0051 §3.3), and the move of a GL account can name this journal (spec 0046 §4.3).
+- **A paper of the trade module** may come with its *moves*, which say what each of its lines delivered or invoiced (spec
+  0053 §7.1). The load then also states the role, the line and the details of the entries behind them. So goods can
+  still arrive against a loaded invoice, and a credit memo can lower it. Without stated moves, the comparison of spec
+  0053 §7.4 leaves the document out.
 - **Like any other posting,** they take the lock and a `Sequence`.
-- **One call for each document.** After it the poster accepts no other target for that document. So a loaded document
-  offers neither Open nor Cancel (spec 0049), but another document may correct it (§8.3).
+- **Once for each document.** To load a document again is a defect of the program.
 - **Who may load.** `Load` is accepted in a system scope only, such as that of a provisioning step (spec 0015 §13.3).
+
+**The correction.** Once the company works in Tellma, a user may open a loaded document, change its entries and close it
+again. The entries stand in a grid on the tab Entries, and those of a journal on its lines (specs 0049 §5.6, 0050 §7).
+No posting rule works out the entries that stay as they were loaded. A line of a journal that the user changes follows
+spec 0050 §7.
+
+- **Who may correct.** Whoever may save and close documents of this type (spec 0049 §10). It needs no right of its own.
+- **The target** holds the transactions as the user leaves them. An extension that serves loaded documents may add parts
+  of its own (spec 0049 §5.6), which pass every check of a new transaction. In the loaded transactions, part keys, type
+  and roles stay as they were loaded. The poster compares the transactions as in §6.2. One without a change stays. One
+  with a change is reversed whole and replaced. What is written has the `SourceKind` `Document`.
+- **The transaction** must balance, and what is posted must lie in an open period. The first table of §7 holds for it in
+  full.
+- **An entry that the user changed or added** passes every check: the second table of §7, and the checks of spec 0048
+  §4 that need no shape.
+- **An entry that the user left as it was** passes the first table alone. So it may lack a detail that its GL account
+  requires today. `CheckAsync` finds these entries by the comparison of §6.2, marks them with `IsKept` and fills nothing
+  in. Only their service dates follow the posting date, like those of a reversal (§8.1).
+- **The dates.** `Gl.PostingDate.Future` and `.BeforeDocument` judge only a transaction whose posting date or event date
+  is not the loaded one.
+- **Canceling** takes the transactions back like those of any other document. Another document may correct a loaded one
+  too (§8.3).
+
+**Example —** the loaded voucher `JV-0412` of 14 May 2026 has Dr Telephone 300.00 and Cr Bank 300.00. Its bank entry has
+no movement type, although the GL account requires one today. May is open. Farah changes the GL account of the debit to
+Internet, and closes the voucher. Both entries are taken back and posted again. The debit needs a center below the top,
+because she changed it. Nobody asks for the movement type of the credit.
 
 ## 10. Protection and retention
 
@@ -1008,7 +1101,7 @@ public sealed record LedgerScope(   // filled values are joined by "and"
 [Flags] public enum BalanceDetails { GLAccount = 1, Card = 2, InvoiceCard = 4, PurchaseCard = 8,
     SalesCard = 16, Employee = 32, Item = 64, Currency = 128, Center = 256, MovementType = 512,
     DueDate = 1024, PaymentChannel = 2048, ValueUnit = 4096, ControlUnit = 8192, ServicePeriod = 16384,
-    Role = 32768, Line = 65536, All = 131071 }   // Line: the adjusted line
+    Role = 32768, Line = 65536, All = 131071 }   // Line: of the document that it is booked for
 
 public sealed record BalanceRow(BalanceKey Key, DateOnly? Day, decimal? Amount, decimal BookValue,
     decimal? ValueQuantity, decimal? ControlQuantity, DateOnly LastPostingDate);
@@ -1057,9 +1150,9 @@ When Acme uses 40 labels, no rule can ask what the labels there have cost. The u
 
 ## 12. The right to entries
 
-Who may see which entries is a right of its own, apart from the right to a document: neither gives the other. There is
-one securable: resource `gl.LedgerLine`, action `Read`. It covers posted and draft entries alike, and its filter reads
-the columns of §4.1.
+The right to see entries stands apart from the right to see a document: neither gives the other. There is one securable:
+resource `gl.LedgerLine`, action `Read`. It covers posted and draft entries alike, and its filter reads the columns of
+§4.1.
 
 **Who reads what**
 
@@ -1076,7 +1169,7 @@ the columns of §4.1.
 | A role that may see | Has the filter |
 |---|---|
 | what customers owe, and nothing else | `Card.Kind = 'gl.Customer'` |
-| all entries but those of van hires | `AdjustedDocument.Type != 'acme.VanHire'` |
+| all entries but those of van hires | `BookedFor.Type != 'acme.VanHire'` |
 | the books without pending changes, such as an auditor | `IsDraft = false` |
 
 **Drafts have no rule of their own.** A filter reads a draft entry like any other. Where a column is empty on a draft
@@ -1104,12 +1197,33 @@ the correction of §8.2:
 
 - **Lists, reports and exports** hold the entries that his filter admits, and totals cover those only. So debits and
   credits may differ. The trial balance shows the difference in a line of its own (spec 0051 §7.1).
-- **A notice** always stands there. A report and its export say "This report covers only the entries you may see."
-  (spec 0037 §M.1), the list Entries says "This list holds only the entries you may see." (spec 0051 §4). Balances on
-  the page of a card say "These balances cover only the entries you may see." (spec 0044 §12).
-- **A document's own page** shows every entry that the document generated to whoever may open it, and the others by his
-  right to entries, with the notice "This section covers only the entries you may see." (spec 0049 §7).
+- **A notice** stands there whenever the right has a filter, also when nothing was left out. A report and its export say
+  "This report covers only the entries you may see." (spec 0037 §M.1), the list Entries says "This list holds only the
+  entries you may see." (spec 0051 §4). Balances on the page of a card say "These balances cover only the entries you
+  may see." (spec 0044 §12).
+- **A document's own page** shows every entry that the document booked to whoever may open it. In lists and reports the
+  same entries count only as far as the right to entries admits them.
+- **Entries that other documents booked for it** follow the right to entries on that page too, with the notice "This
+  section covers only the entries you may see." (spec 0049 §7).
 - **Without any grant** the answer is 403 `forbidden`.
+
+**A filter that needs no notice.** Some filters leave out only what their reader does not expect to see. A distribution
+may mark such a filter, and so decides for which role the notice falls away:
+
+```csharp
+contribution.FilterWithoutNotice<LedgerLine>("IsDraft = false");   // the filter, as the role has it
+```
+
+- **Only the notice falls away,** in reports, in the list, on cards and on the tab Entries. So does the line about
+  hidden changes in the window of the documents open for changes (spec 0051 §3.7). The filter itself admits the same
+  entries with the mark and without it.
+- **All filters must be marked.** A reader who has an unmarked filter too, from a second role, sees the notice.
+- **The text decides.** When the company changes the filter on the page of roles, its text differs from the marked one.
+  The notice then comes back.
+- **Startup refuses** a marked text that is no valid filter on the entity.
+
+**Example —** the auditor of Acme reads the books without pending changes, and Acme has marked this filter. The
+auditor's trial balance has no notice. Omar's filter is not marked, so his has one.
 
 ## 13. Performance budget
 
@@ -1167,12 +1281,13 @@ measured on a ledger of 10 million entries with warm caches.
   `TooManyDecimals` has them for each of its four figures.
 - **Comparison.** The rows of §6.2, and each column that makes content differ. The same entries in another order, and
   exchange groups with other numbers, are the same content. One entry less of two equal ones is not.
-- **Lines.** An entry of the document itself has the adjusted pair alone. One that is booked for another document has
-  both pairs, or the generating one alone without `AdjustedLine`. An `AdjustedLine` in a transaction of the document
-  itself throws.
+- **Lines.** An entry of the document itself has the line of `BookedFor` alone, and its `BookedById` is empty. One that
+  is booked for another document has both lines, or that of `BookedBy` alone without `BookedForLine`. A `BookedForLine`
+  in a transaction of the document itself throws.
 - **Copies.** An entry is copied with `with`, and then gets another value in `Added`. The original keeps its own.
-- **Currency of a card.** An expense of 50.00 AED may name a USD bank account; on that bank's own GL account 50.00 AED
+- **Currency of a card.** An expense of AED 50.00 may name a USD bank account; on that bank's own GL account AED 50.00
   is refused.
+- **Latest day.** A transaction dated tomorrow passes, and one dated the day after tomorrow is refused.
 - **Service dates.** The four rows of the table in §7. A bill of 10 March posted on 1 April keeps 1 to 31 March on its
   prepaid entry only.
 - **Auditor's period.** 31 December 2026 with `InAuditorPeriod` lands in `2026-A`; 30 December with it is refused.
@@ -1212,8 +1327,12 @@ measured on a ledger of 10 million entries with warm caches.
   mirror entry, with its `Ordinal`. When 20 documents are closed together, entry ids rise with `Sequence` and `Ordinal`.
 - March is closed, April and May are open: a reversal without a replacement stands on 1 April, and with
   `ReversalFrom` 1 May on 1 May.
-- `Load`: a transaction dated after today passes, an unbalanced one does not. A second call for the document throws, and
-  so does one outside a system scope. Another document may correct a loaded or a canceled one.
+- `Load`: a transaction dated after `LatestDay` passes, an unbalanced one does not. A second load of the document
+  throws, and so does one outside a system scope. Another document may correct a loaded or a canceled one.
+- An entry that is loaded with a stated role, line and details keeps all three. One without a stated role has `loaded`.
+- A loaded document is corrected, as in the example of §9. The reversal and the replacement have the `SourceKind`
+  `Document`. The credit has no movement type and passes. The changed debit without a center is refused, and so is an
+  unbalanced transaction. Closed again without a change, the document writes nothing.
 - `UPDATE` and `DELETE` on the three tables fail for the application's user (spec 0037 §A.5).
 - A batch without the lock, and a mirror altered by the test, answer 500, are logged as errors and leave nothing.
 
@@ -1223,7 +1342,12 @@ measured on a ledger of 10 million entries with warm caches.
   `gl.Entries`. A posting leaves the tag `gl.settings` as it was.
 - **Plans of the view.** With the literal `IsDraft = 0`, a sum by GL account reads one index of `gl.Entries`. Its plan
   names neither `gl.Transactions` nor `gl.TaxFacts`, nor a table of the drafts. Among 100,000 draft entries, a query of
-  the view for one card, and one for one invoice card, seeks in `gl.DraftEntries`.
+  the view for one card, and one for one invoice card, seeks in `gl.DraftEntries`. A query that
+  asks for no center and no movement type reads neither `gl.GLAccounts`, nor `gl.Centers`, nor `gl.MovementTypes`.
+- **Older entries.** A GL account with two entries moves from the assets to the expenses, with the center Head office
+  and the movement type Administration. In the view both entries have these two, and so have the reversal and the draft
+  reversal of one of them. So has an older entry with a movement type under another top row, such as Additions. An
+  entry posted after the move has its own. `gl.Entries` and the tab Entries are as before.
 - **SQL of others.** The tax entries of a quarter, read from the view with a join of `gl.TaxFacts`, seek
   `IX_TaxFacts (SupplyDate)`. Those posted since a moment seek `IX_Transactions (PostedAt)`. Neither plan names a table
   of the drafts.
@@ -1243,6 +1367,9 @@ measured on a ledger of 10 million entries with warm caches.
 - Omar's list, total, export and assistant query on `INV-0023` each show 1,050 only (§12). While the invoice is open and
   lowered to 840, he also sees the drafts (1,050) and 840.
 - Each filter of the second table in §12 gives exactly its rows, posted and draft.
+- **Notice.** A reader with a filter has it, also when the filter hides nothing. One whose only filter is marked has
+  none, in the report, its export, the list and the balances of a card. It is there when a second role brings another
+  filter, and when the text of the marked one was changed.
 - A reader of the VAT entry reads its `TaxFact.Base`, `PaperNumber`, `ItemId` and `Quantity`. On an entry without a tax
   fact, and on every draft, `TaxFactId` is empty.
 

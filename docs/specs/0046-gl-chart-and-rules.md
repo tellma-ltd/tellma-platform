@@ -1,7 +1,7 @@
 # Spec: GL Chart and Rules
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -37,6 +37,7 @@ flowchart LR
 - A few rows on a GL account say which details it asks for, with which names and values (§5).
 - A change of the details that a GL account takes, or of what splits its balance, never leaves a balance that the new
   rules could not have made (§6).
+- A GL account on the wrong line is moved to the right one, also after it was used, and no entry changes (§4.3).
 - A purpose finds exactly one GL account, and a conflict shows when the table is saved (§7).
 - One validator serves the ledger, the journal's form and the pickers (§9).
 - A new company starts with a chart, and a check says what it still lacks (§11).
@@ -58,6 +59,8 @@ users write as expressions; withholding tax and reverse charge.
 - **History.** The five roots are `StatementLine`, `MovementType`, `GLAccount`, `Purpose` and `TaxCode`. They and
   their children are `[Temporal]`, so earlier versions are kept. The roots are also `[ShowAsOf]`: their pages can
   show a record as it stood at a past moment (spec 0039 §9).
+- **Who changed what.** Every column that a user types is `[Tracked]`, on the roots and on their rows, and so is
+  `IsActive` (spec 0039 §6.1). Each change gives one event, which the card Activity of the page shows (§12).
 
 | Word | Meaning |
 |---|---|
@@ -68,6 +71,8 @@ users write as expressions; withholding tax and reverse charge.
 | **lowest center** | A center with none below it, other than the top (spec 0045 §1). |
 | **movement root** | The top row of movement types that a statement line names. Entries on its GL accounts name a row below it (§3.2). |
 | **side** | *Income side*: Income, Expense. *Balance-sheet side*: Asset, Liability, Equity. *Statistical* is a side of its own. |
+| **place** | The statement line of a GL account, with the section and the movement root that the line gives it. |
+| **older entry** | An entry whose center or movement type does not fit the place of its GL account, because the place changed after it was posted (§4.3). |
 
 The tables of this spec point to each other like this:
 
@@ -134,7 +139,8 @@ This file says:
 
 Two needs go beyond the files:
 
-- **Another field on GL accounts** takes an entity derived from `GLAccount` (spec 0012 §2.8).
+- **Another field on GL accounts** takes an entity derived from `GLAccount` (spec 0012 §2.8). The name of the property
+  starts with `Distro`, such as `DistroBudgetHolderId` (spec 0038 §2.1).
 - **A check that no rule of §5 can state** belongs to the document type (spec 0049).
 
 ## 3. Statement lines and movement types
@@ -171,8 +177,9 @@ debit. A balance sheet shows it on the line of `CreditBalanceLineId`.
   the balance.
 - No entry is posted. Every other report keeps the balance on its own GL account (spec 0051 §7.1).
 
-**Example —** On "Trade receivables", Noor Stores is 300 in credit and another customer owes 1,000. The balance
-sheet shows 1,000 under "Trade receivables" and 300 under "Credit balances of customers", not a net 700.
+**Example —** On "Trade receivables", Noor Stores is AED 300.00 in credit and another customer owes AED 1,000.00. The
+balance sheet shows AED 1,000.00 under "Trade receivables" and AED 300.00 under "Credit balances of customers", not a
+net AED 700.00.
 
 ### 3.2 `gl.MovementType` → `gl.MovementTypes`
 
@@ -217,12 +224,23 @@ company opens a new GL account.
 | Rename, new code, activate, deactivate | always allowed |
 | `IsAssignable` off, `IsProgramOnly` on | always allowed; the set-up check (§11.2) lists the centers and rules that need another row |
 | Delete | refused while anything names the row (`Fk.InUse`) |
-| A line gets another section, by a move or on a top row | always allowed within one side; otherwise refused while a GL account on it or below has an entry (`Gl.StatementLines.SectionFixed`) |
-| Another movement root applies, because a line, its root or a movement type moved | asks first when entries exist (`Gl.MovementTypes.RootChanged`), because those entries keep what they name |
+| A line gets another parent, section or movement root | allowed; asks first while a GL account on it or below has an entry (`Gl.Chart.PlaceChanged`, §4.3) |
+| A line moves to or from the section Statistical | refused while a GL account on it or below has an entry (`Gl.StatementLines.SectionFixed`) |
+| A movement type moves under another top row | allowed; asks first while entries name it or a row below it (`Gl.MovementTypes.RootChanged`), because those entries keep what they name |
 
-*Asks first* means that the save warns, and goes through once the user says yes (§13).
+*Asks first* means that the save stops, and goes through once the user says yes (§13).
 
-An inactive row or GL account is hidden in lists and pickers (spec 0037 Part O). It never blocks a posting.
+**An inactive row** is hidden, not barred. This holds for a line, a movement type and a GL account alike:
+
+- **Lists and pickers** leave it out until the user turns on "Include inactive" (spec 0037 Part O).
+- **Postings go on.** An entry may name it, a purpose may find it, and a rule of §5 still admits it.
+- **Reports** show it wherever it has a figure.
+- **What stands on or below it** stays active.
+- **To stop new entries,** the company turns off `IsPostable` on a GL account, or `IsAssignable` on a movement type.
+
+**Example —** Acme has never had "Contributions by owners", so its chart ships this movement type inactive (§11.1).
+Nobody meets it in a picker. An entry from an earlier system that names it is accepted all the same. On the day when the
+owners pay in new capital, Farah activates it.
 
 ## 4. GL accounts
 
@@ -241,6 +259,8 @@ It is a `TopLevelEntity` and `IActivatable`. With `[DisplayNameSource("Name", Pr
 | `StatementLineId` | int → `gl.StatementLine` | no | any line |
 | `CurrencyId` | int → `gl.Currency` | yes | the only currency allowed; empty = any |
 | `UnitId` | int → `gl.Unit` | yes | unit of the quantity where the entry names no item |
+| `CenterForOlderEntriesId` | int → `gl.Center` | yes | the center that reports take for older entries (§4.3) |
+| `MovementTypeForOlderEntriesId` | int → `gl.MovementType` | yes | the movement type that reports take for older entries (§4.3) |
 | `IsPostable` | bit | no | new entries allowed; on by default |
 | `ClosedToJournals` | bit | no | left out of the manual journal |
 | `OnlyFromType` | varchar(128) | yes | the only document type that may post here; value set `gl.PostingDocument` |
@@ -266,19 +286,126 @@ Posted entries rely on these three fields. So a change is refused when it would 
 | One currency → any; an empty unit → one | always allowed |
 | Any currency → one; one → another | refused while a posted entry has another currency (`Gl.GLAccounts.CurrencyInUse`) |
 | One unit → another, or none | refused while a posted entry without an item carries a quantity (`Gl.GLAccounts.UnitInUse`) |
-| Another line on the same side | always allowed, for all dates; asks as in §3.3 when another movement root applies |
-| A line on another side | refused once an entry exists (`Gl.GLAccounts.SideFixed`) |
+| Another line, also between the balance sheet and the income statement | allowed, for all dates; asks first once an entry exists (§4.3) |
+| A line of the section Statistical → one of another section, or the reverse | refused once an entry exists (`Gl.GLAccounts.SideFixed`) |
 
-**A used GL account keeps its side,** because its entries follow the rules of that side: an expense names a lowest
-center, an asset the top center (§5.2). The same holds for a whole statement line (§3.3).
+**Statistical stands apart,** because its entries carry no money (§3.1). The same holds for a whole statement line
+(§3.3). Both refusals give the way out: "Open a new GL account on the right line, and enter the figures there with a
+journal voucher."
 
-- **Both refusals give the way out:** "Open a new GL account on the right line, and move the amount there with a
-  journal voucher."
-- **Reports on earlier dates** still show the amount in the old place.
+### 4.3 Moving a used GL account to another place
 
-**Example —** Acme opened 5210 "Rent deposits" under expenses by mistake, and posted 3,000 to it. Farah opens 1650
-"Rent deposits" on an asset line, and closes a journal voucher: debit 1650 and credit 5210, 3,000 each. She also puts
-1650 into every row of a purpose that names 5210 (§7.1).
+A GL account on the wrong line is moved to the right one, also when it has entries. It may move between the balance sheet
+and the income statement. A whole statement line moves in the same way, with all that stands on it (§3.3). The move
+counts for all dates: a report on a past month shows the amount in the new place.
+
+**No entry changes.** But an entry may lack what the new place asks for. An entry on an asset, for example, names the top
+center and often no movement type. An expense asks for a lowest center and a function (§5.2). Such an entry is an *older
+entry*. For all its older entries together, the GL account keeps one center and one movement type:
+
+| Column of the GL account | Stands in for | In an entry that names |
+|---|---|---|
+| `CenterForOlderEntriesId` | the center, on the income side | the top center |
+| `MovementTypeForOlderEntriesId` | the movement type, on a line with a movement root | no movement type, or one outside that root |
+
+- **Reports read the two columns.** `gl.LedgerLine` gives them as the `CenterId` and the `MovementTypeId` of an older
+  entry (spec 0047 §4). So reports, lists, exports, assistants and the filter of a right all say the same.
+- **Postings do not.** The posting rules, the checks of the ledger and the tab Entries of a document read the entry as it
+  was posted.
+- **On the balance-sheet side** no center is missing, because reports show none there (spec 0051 §3.3).
+- **On a line without a movement root** reports show the movement type that the entry names, if it names one.
+- **New entries** name what the new place asks for, like those on any other GL account (§5).
+
+**The save asks once,** with the question `Gl.Chart.PlaceChanged` (spec 0037 Part I). It asks at every change of the
+place, as long as a GL account concerned has an entry. Acme, for example, has put 1480 "Licenses" on the asset line
+"Prepayments" by mistake, and posted AED 3,000.00 on it in March 2026. In May Farah gives it the line "Operating
+expenses" and presses Save:
+
+```text
+1480 - Licenses moves from Prepayments to Operating expenses, for all dates.
+
+Older entries lack a center and a movement type. Reports show them under:
+  Center           [ Head office                v ]
+  Movement type      Administration                   Given by the center
+
+These used the old place:
+  Closed periods     March 2026
+  Statement of 1480 - Licenses
+
+                                            [ Back ]   [ Continue ]
+```
+
+- **The two fields** stand there only when an older entry lacks the value. They offer what a new entry could name
+  (§5.4). The function of the chosen center fills in the movement type and locks it (§3.2).
+- **The proposal** is what the two columns hold in the request, such as in an Excel import. Otherwise it is the only
+  value that can be chosen. Without either, the user has to choose.
+- **For a statement line** the fields form a table, with one row for each GL account that has older entries. A first row,
+  "For all", fills the fields that are still empty.
+- **What used the old place** is listed below the fields, so that the user knows which results read differently after
+  the move:
+  - the closed periods with an entry on one of the GL accounts;
+  - when the move is between the balance sheet and the income statement, the journal vouchers that closed a year with
+    such an entry in it (spec 0050 §5.4), loaded ones included (spec 0047 §9);
+  - the results that a module keeps, such as issued statements. The module names them through `IKeptResults`.
+- **A record that the user may not open** is only counted. When nothing is found, the window says "No closed period used
+  the old place."
+
+```csharp
+// The answer: one value for each GL account with older entries. The list is empty when there is none.
+public sealed record PlaceAnswer(IReadOnlyList<OlderEntriesValue> Values);
+public sealed record OlderEntriesValue(int GLAccountId, int? CenterId, int? MovementTypeId);
+
+[CollectionService] public interface IKeptResults
+{
+    Task<IReadOnlyList<KeptResult>> UsingAsync(IReadOnlyList<int> glAccountIds);
+}
+public sealed record KeptResult(string Resource, int Id);   // the window shows its display name, as a link
+```
+
+**The same save writes the values.** When a statement line moves, it writes them to the GL accounts by an enlisted save
+(spec 0015 §13.3). So the user also needs the right `Save` on each GL account that it changes. Without it the answer is
+403 `forbidden`, and nothing is asked.
+
+**After the move of 1480:**
+
+- The income statement of March has AED 3,000.00 more expenses, at Head office and under Administration.
+- The assets are AED 3,000.00 lower on every day from that posting on.
+- The entry still names the top center. The next entry on 1480 names a center of its own.
+
+In the other direction there may be nothing to choose. 5210 "Rent deposits" moves from "Operating expenses" to an asset
+line without a movement root. The window then only lists what used the old place.
+
+**A year that is already closed.** Its journal voucher has moved the old profit to equity, and the move does not change
+that. So the user corrects the vouchers that the window lists. Suppose that Farah moves 1480 only in February 2027, when
+`JV-0112` has already closed 2026. She opens that voucher, adds a line that takes the AED 3,000.00 from 1480 to equity,
+and closes it again.
+
+**The rules and the purposes** of the GL account follow the move:
+
+- **Rules that the new side does not take** come off in the same save (§5.4). On the income side these are every split,
+  and a rule that forbids the service period. On the balance-sheet side it is the rule for the center. The window names
+  them, because a split can be set again only while every balance is zero (§6).
+- **What the move itself changes** in the details waits for no balance. Nothing splits on the income side, so a balance
+  arrives on the balance sheet whole, and the next entry can clear its amount. Any other change of the rules in the same
+  save follows §6.
+- **A purpose must still fit.** The move is refused while a row that holds today or later names the GL account and its
+  purpose does not allow the new section (`Gl.GLAccounts.PurposeSection`, §7.2). The user first gives the purpose
+  another GL account.
+
+**Afterwards**
+
+- **The two fields** stand on the page of the GL account while one of them is filled. Whoever may save the GL account may
+  choose another value at any time. Reports of all dates follow, and nothing is asked.
+- **A value that the place does not ask for** is emptied by the save, such as the center when 1480 moves back to an asset
+  line.
+- **A value that does not fit** is refused (`Gl.GLAccounts.OlderEntriesValue`): a center that is not a lowest one, or a
+  movement type outside the root. So is an empty one that an older entry needs.
+- **The center stays a lowest one.** A save that writes `CenterForOlderEntriesId` takes the lock `gl.posting`, and tests
+  the center again under it. A save that gives a center its first child does the same (spec 0045 §7). So of two such
+  saves at the same moment, the second is refused.
+- **One older entry with a center of its own.** The user opens its document, works it out again and closes it (spec 0049
+  §5.3). Its new entries then name what the new place asks for. In a document that was loaded from an earlier system,
+  the user corrects the entry itself (spec 0047 §9).
 
 ## 5. The details that a GL account asks for
 
@@ -413,14 +540,15 @@ Every rule in this table is Required:
 | Trade payables | `Card`, kind `gl.Supplier`; `InvoiceCard` | Supplier, then Invoice: only those of that supplier |
 | Share capital | `Card`, type Shareholder, label "Shareholder" | Shareholder; a movement type such as Issue of shares |
 | Prepaid postage | `Item`, one item; `ValueQuantity` | the item "Prepaid postage label", locked, and a quantity |
+| VAT payable, and Recoverable VAT | `ServicePeriod`, label "Return period" | the tax fields; without a tax code the return period (spec 0048 §9.4) |
 
-**Example —** Prepaid postage holds 200 labels for 6,000. Acme uses 40 of them, and then the supplier lowers the
-price by 600. The second entry has a quantity of 0, which fulfils the rule:
+**Example —** Prepaid postage holds 200 labels for AED 6,000.00. Acme uses 40 of them, and then the supplier lowers the
+price by AED 600.00. The second entry has a quantity of 0, which fulfils the rule:
 
-| What happens | Debit | Credit | Amount | Labels | Prepaid postage afterwards |
+| What happens | Debit | Credit | Amount in AED | Labels | Prepaid postage afterwards |
 |---|---|---|---:|---:|---|
-| Acme uses 40 labels | Postage expense | Prepaid postage | 1,200 | 40 | 4,800 and 160 labels |
-| The price is lowered | Trade payables | Prepaid postage | 600 | 0 | 4,200 and 160 labels |
+| Acme uses 40 labels | Postage expense | Prepaid postage | 1,200.00 | 40 | AED 4,800.00 and 160 labels |
+| The price is lowered | Trade payables | Prepaid postage | 600.00 | 0 | AED 4,200.00 and 160 labels |
 
 ## 6. Changing a rule in use
 
@@ -432,13 +560,14 @@ This can strand a balance. Once the employee is required, for example, every new
 what was posted without one. So outside the income side, a change of which details a GL account takes waits until every
 balance is zero, even for a detail that does not split. All entries behind an open balance then follow the same rules.
 
-The table compares what holds before the change with what holds after it, the defaults of §5.2 included. The first row
-that fits a change decides. *Free* means that no balance stands in the way:
+The table compares what holds before the change with what holds after it, the defaults of §5.2 included. When the same
+save moves the GL account to another side (§4.3), *before* means its stored rules as the new side reads them. The first
+row that fits a change decides. *Free* means that no balance stands in the way:
 
 | Change | Income side | Other sides |
 |---|---|---|
 | Label | free | free |
-| Another movement root applies | as §3.3 says | as §3.3 says |
+| Another movement root applies | as §3.3 and §4.3 say | as §3.3 and §4.3 say |
 | A detail changes between Required, Optional and Forbidden | free | only while every balance is zero |
 | A detail starts or stops splitting | free | only while every balance is zero |
 | Admitted values, record "0" | free | asks first when a balance stands on a value that is taken away |
@@ -453,14 +582,14 @@ that fits a change decides. *Free* means that no balance stands in the way:
 - **Only a detail that splits** has balances on its values. So a change of the admitted movement types asks nothing.
 
 **Example —** "Prepaid expenses" splits by purchase card. Its entries also name the employee, which does not split.
-On `PUR-0046` stand 100 debit for Farah and 100 credit for Omar, so its balance is zero.
+On `PUR-0046` stand AED 100.00 debit for Farah and AED 100.00 credit for Omar, so its balance is zero.
 
-- Splitting by employee is refused: Farah would stand at 100 debit and Omar at 100 credit. Once a journal has cleared
-  both, the change is accepted.
-- Making the employee optional, or taking its rule off, is refused too while 500 stand open on `PUR-0047`.
+- Splitting by employee is refused: Farah would stand at AED 100.00 debit and Omar at AED 100.00 credit. Once a journal
+  has cleared both, the change is accepted.
+- Making the employee optional, or taking its rule off, is refused too while AED 500.00 stand open on `PUR-0047`.
 
-**While others post.** The refusals here, in §3.3 and in §4.2 rest on posted entries, and somebody may post while
-the change is being saved:
+**While others post.** The refusals and questions here and in §3.3, §4.2 and §4.3 rest on posted entries, and somebody
+may post while the change is being saved:
 
 1. Validation reads the entries through `ILedgerReader` (spec 0047 §11), without a lock. It counts every entry, also
    those that the user may not see. A change that is refused ends here, and so does one that asks first, until the user
@@ -508,8 +637,8 @@ it gives the answer.
 |---|---|---|---|
 | `PurposeId` | int → `gl.Purpose` | no | parent |
 | `GLAccountId` | int → `gl.GLAccount` | no | in a section that the purpose allows |
-| `From` | date | yes | empty = always |
-| `To` | date | yes | the first day on which the row does not hold (spec 0039 §3.3); empty = no end |
+| `From` | date | yes | the first day on which the row holds; empty = since always |
+| `To` | date | yes | the last day on which the row holds (spec 0039 §3.3); empty = no end |
 | `Note` | nvarchar(255) | yes | |
 
 A condition has `RowId`, the parent, and exactly one filled column, checked as in §5.3 (`Gl.Purposes.KindNotAllowed`).
@@ -536,7 +665,7 @@ public sealed class PurposeAttribute(string code, PurposeConditions conditions =
     params StatementSection[] sections) : Attribute   // on a public const string of an IPurposeCatalog
 {
     public bool Optional { get; set; }   // §11.2 does not report it as missing
-    public bool OwnLine { get; set; }   // Tellma adds the line: nobody picks its center
+    public bool OwnLine { get; set; }   // Tellma adds the line: nobody should have to pick its center
 }
 [Flags] public enum PurposeConditions { None = 0, Card = 1, Center = 2, Currency = 4, Item = 8, MovementType = 16 }
 [CollectionService] public interface IPurposeCatalog;   // every registered catalog counts
@@ -546,8 +675,11 @@ public sealed class PurposeAttribute(string code, PurposeConditions conditions =
   (`Gl.Purposes.KindNotAllowed`).
 - **`sections`** say where the GL account may stand. Save refuses one that stands elsewhere
   (`Gl.Purposes.SectionNotAllowed`). A purpose that names no section takes any GL account.
-- **`OwnLine`** marks a purpose for lines that Tellma adds itself, such as rounding. Nobody picks the center of such a
-  line, so the set-up check reports a GL account that admits several (`CenterOpen`, §11.2).
+  - A GL account that a row names cannot leave these sections, as long as the row holds today or later
+    (`Gl.GLAccounts.PurposeSection`, §4.3). A row of `gl.input-tax` or `gl.output-tax` counts whatever its dates.
+- **`OwnLine`** marks a purpose for lines that Tellma adds itself, such as rounding, or a small difference that a
+  customer left unpaid. Nobody should have to pick a center for such a line, so the set-up check reports a GL account
+  that admits several (`CenterOpen`, §11.2).
 - **Codes** match `^[a-z][a-z0-9]*\.[a-z][a-z0-9-]*$`. In the key of a label, `_` stands for the `.` of the code (§2).
   Startup refuses a bad or repeated code and a missing label.
 - **`Code`** carries `[ValueSet("gl.Purpose")]`, a set built from all catalogs (spec 0037 Part V).
@@ -566,6 +698,10 @@ in §2, such as `Purpose_gl_rounding`:
 
 **A tax GL account** is one that a row of `gl.input-tax` (side Purchase) or `gl.output-tax` (side Sale) names,
 whatever its dates. One GL account may be both. Spec 0048 §9.4 says when its entries need tax facts.
+
+**The net tax of a return** may stand on a GL account of its own, such as "VAT due", which `gl.tax-settlement` names. A
+company may also leave it on its tax GL accounts, where the service dates tell one return from another. The purpose then
+has no row, and the set-up check does not miss it.
 
 ### 7.3 Which row wins
 
@@ -603,7 +739,7 @@ not matter.
 
 An overlap is **covered** when other rows decide every case in it. The check goes in two steps:
 
-1. Cut the shared days at every `From` and `To` of the table.
+1. Cut the shared days before every `From` and after every `To` of the table.
 2. In each stretch, every combination of shared values must lie inside one row that wins over both.
 
 **Example —** The company has three lowest centers: North, South and West. Farah types rows 1 and 2:
@@ -625,7 +761,8 @@ Rows 1 and 2 name one kind each, and both apply to North in USD. Save marks both
 - If row 4 started on 2 July, one day would not be covered. Save would refuse rows 1 and 2 with "On 1 July 2026,
   rows 1 and 2 both apply …", and offer a row for that day.
 
-The accepted table answers like this in May:
+Row 3 holds for the last time on 30 June, and row 4 for the first time on 1 July. The accepted table answers like this
+in May:
 
 | Case | Row | GL account |
 |---|---:|---|
@@ -677,7 +814,7 @@ public enum RowOutcome { Wins, Loses, Clashes, NotMet, OutOfDate }
 A tax code says how a sale or a purchase is taxed, and its rates say how much from which day on.
 
 **`gl.TaxCode` → `gl.TaxCodes`** is a `TopLevelEntity` and `IActivatable`. All its columns are in its
-`[RelatedSelect]`, for the papers that print them (spec 0042 §2.3).
+`[RelatedSelect]`, for the papers that print them (spec 0041 §8.3).
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
@@ -703,8 +840,8 @@ A tax code says how a sale or a purchase is taxed, and its rates say how much fr
   0048 §9.2 says which day counts.
 - **A posted tax entry** keeps its rate.
 
-**Example —** Code S5 has 5% from 1 January 2018 and 7% from 1 January 2027. A supply of 1,000 is taxed 50 on 31
-December 2026, and 70 a day later.
+**Example —** Code S5 has 5% from 1 January 2018 and 7% from 1 January 2027. On a supply of AED 1,000.00 the tax is
+AED 50.00 on 31 December 2026, and AED 70.00 a day later.
 
 ## 9. One validator for the details of an entry
 
@@ -846,7 +983,7 @@ An `…Info` record has the columns of its table. Three of them add something:
 
 | Record | Adds |
 |---|---|
-| `GLAccountInfo` | what holds for each of the thirteen details, the tax sides of §7.2, and whether `gl.tax-settlement` names it |
+| `GLAccountInfo` | what holds for each of the thirteen details, the tax sides of §7.2, and whether a row of `gl.tax-settlement` or `gl.rounding` names it, whatever its dates |
 | `StatementLineInfo` | the movement root that applies |
 | `MovementTypeInfo` | `MayBePicked`: assignable and not program-only |
 
@@ -871,7 +1008,7 @@ An `…Info` record has the columns of its table. Three of them add something:
 | `CompleteAsync`: 70,000 entries, 5,000 different cards | 1 | 500 ms |
 | `gl-accounts/details-form`: 50 GL accounts | 0 or 1 | 50 ms |
 | Check of a purpose with 500 rows at Save; `purposes/setup-check` | 1 for the facts | 500 ms |
-| Save of §6 on a GL account with 1 million entries | 3 | 3 s; lock held 15 ms |
+| Save of §4.3 or §6 with 1 million entries behind it | 3, and those of `IKeptResults` | 3 s; lock held 15 ms |
 
 ## 11. A new company, and the set-up check
 
@@ -896,7 +1033,7 @@ with any of these lists; the package ships its JSON schema. Provisioning steps w
 | `gl.chart-lines`, 120 | `statementLines` | `section` on top rows, `concept`, `movementRoot`, `creditBalanceLine`, `active`, `children` |
 | `gl.chart-lines`, 120 | `taxCodes` | `side`, `treatment`, `recoverable`, `exemptionReason`, `rates: [{ from, rate }]` |
 | `gl.chart`, 170 | `glAccounts` | as in §2; `currency`, `unit`, `postable`, `onlyFromType`, `active`; in a detail `rule`, `splits`, `unspecified`, `label` (defaults: §5.4) |
-| `gl.chart`, 170 | `purposes` | as in §2; `when` takes `card`, `center`, `currency`, `item`, `movementType` |
+| `gl.chart`, 170 | `purposes` | as in §2; `from` and `to` are the first and the last day; `when` takes `card`, `center`, `currency`, `item`, `movementType` |
 | those of spec 0045 | `units`, `centers`, `itemFamilies`, `items`, `paymentChannels` | spec 0045 §2 and §8 |
 
 **What a file may say**
@@ -940,10 +1077,10 @@ public sealed record SetupFinding(string Kind, int Count, string? Resource, int?
 
 | Finding | When | Opens; arguments |
 |---|---|---|
-| `PurposeWithoutRow` | no row is in force today; a purpose with `Optional` is left out | the purpose |
+| `PurposeWithoutRow` | no row is in force today; a purpose with `Optional`, such as `gl.tax-settlement`, is left out | the purpose |
 | `PurposeAmbiguous` | two rows clash since a tree, a family or a type changed | the purpose; `rowA`, `rowB` |
 | `PurposeNotPostable` | a row in force names a GL account that is not postable | the purpose; `glAccount` |
-| `SettlementIsTax` | a GL account of `gl.tax-settlement` is a tax GL account too | the purpose; `glAccount` |
+| `ReturnPeriodForbidden` | a postable tax GL account takes no service dates, so no journal can settle a return there (spec 0048 §9.4) | the GL account |
 | `CenterOpen` | an income-side GL account of a purpose with `OwnLine` admits more than one lowest center | the GL account; `purpose`, `centers` |
 | `RuleWithoutValue` | a required detail admits nothing since a tree, a line's root or a type changed | the GL account; `detail` |
 | `FunctionNotAllowed` | a center gives a function that is not assignable, or program-only | the center; `function` |
@@ -959,7 +1096,8 @@ public sealed record SetupFinding(string Kind, int Count, string? Resource, int?
 ## 12. Pages
 
 All pages use the search page (spec 0030) and the details page (spec 0031), with their states and narrow layouts. A
-details page has the fields of its table, first the name, then the code.
+details page has the fields of its table, first the name, then the code. Its aside ends with the card Activity (spec
+0040), which shows who changed what, and when (§1).
 
 | Page (its place in the menu: spec 0037 Part V) | List |
 |---|---|
@@ -978,7 +1116,8 @@ Three of the details pages add one part each:
 
 **GL account**
 
-- **Fields** of §4.1 stand in two columns. On a Statistical line, Currency is empty and read-only.
+- **Fields** of §4.1 stand in two columns. On a Statistical line, Currency is empty and read-only. "Center for older
+  entries" and "Movement type for older entries" stand there only while one of them is filled (§4.3).
 - **Details** is a `tm-child-grid` with the rules: Detail, Rule, Splits, "0" ("May name no one in particular"), Label,
   Values. A line under it says what else holds (§5.2). On the income side it reads: "Not listed: optional. A center
   is required."
@@ -1015,7 +1154,7 @@ Three of the details pages add one part each:
 - `gl.StatementLine`, `gl.MovementType`, `gl.GLAccount` and `gl.TaxCode` have all operations, Excel included,
   and the rights `Read`, `Save`, `Delete`, `Activate`.
 - `gl.Purpose` has `Read` and `Save`, because purposes come from code.
-- `Save` on a GL account covers its rules.
+- `Save` on a GL account covers its rules. A statement line that moves needs it on the GL accounts that change (§4.3).
 - **Assistants (MCP)** read the chart and never change it: all five stacks are `McpExposure.ReadOnly`. The three
   operations below stay open to them, because they change nothing.
 
@@ -1025,19 +1164,22 @@ Three of the details pages add one part each:
 | `purposes/explain` | `gl.Purpose` × `Read` | `PurposeExplainRequest` → `PurposeExplanation` |
 | `purposes/setup-check` | `gl.Purpose` × `Read` | nothing → the findings of §11.2 |
 
-The first two codes are warnings (`Require`, spec 0037 Part I): the answer is 409 `confirmation-required`, and the save
-goes through once the user says yes. The others are refusals, 422:
+The first code is a question, and the next two are warnings (spec 0037 Part I): the answer is 409
+`confirmation-required`, and the save goes through once the user has answered. The others are refusals, 422:
 
 | Code | Arguments |
 |---|---|
-| `Gl.MovementTypes.RootChanged` | `name` of what moved, `root` that applies now, `count` of GL accounts with entries |
+| `Gl.Chart.PlaceChanged` | `name` of what moves, `from`, `to`; `glAccounts`, each with the details that it lacks and the rules that come off; `periods`, `vouchers` and `results` that used the old place |
+| `Gl.MovementTypes.RootChanged` | `name` of the row that moved, `root` above it now, `count` of GL accounts whose entries name it or a row below it |
 | `Gl.GLAccounts.BalancesOnRemovedValues` | `glAccount`, `detail`, `count` of balances |
 | `Gl.GLAccounts.BalancesNotZero` | `glAccount`, `details`, `count` of balances |
 | `Gl.GLAccounts.SideFixed`, `.CurrencyInUse`, `.UnitInUse` | `glAccount`; and `line`, `currencies` or `unit` |
+| `Gl.GLAccounts.OlderEntriesValue` | `glAccount`, `detail`: `Center` or `MovementType` |
+| `Gl.GLAccounts.PurposeSection` | `glAccount`, `purpose`, `section` that it would get |
 | `Gl.GLAccounts`, the codes of §5.4 | `detail`; `RuleNotAllowed` also `reason` (`side`, `required`, `forbidden`, `noValues`) |
 | `Gl.StatementLines.SectionFixed` | `line`, `count` of GL accounts with entries on it or below |
 | `Gl.StatementLines.MovementRootNotTop`, `.CreditBalanceLineSide`: a column breaks §3.1 | `line` |
-| `Gl.Purposes.RowsOverlap`, `.SameConditions` | `rowA`, `rowB`, `conditions`, `from`, `through` |
+| `Gl.Purposes.RowsOverlap`, `.SameConditions` | `rowA`, `rowB`, `conditions`, `from`, `to`: the first and the last day that both share |
 | `Gl.Purposes.KindNotAllowed`, `.SectionNotAllowed` | `purpose`, `kind` or `section` |
 | `Gl.Purposes.NotDeclared`: a user adds a purpose, or changes one that the program does not declare, or asks `purposes/explain` about it | `purpose` |
 | `Gl.Purposes.NotFound`, `.Ambiguous` | `purpose`, `date`, `values`; the second also `rowA`, `rowB` |
@@ -1053,7 +1195,7 @@ goes through once the user says yes. The others are refusals, 422:
   `GlSeedRowSkipped(list, code, reference)` at Warning.
 - **Log event of the resolver** (§7.5): `GlPurposeAmbiguous(purpose, rowIds)` at Warning.
 - **No card's name** is logged.
-- **`GlFeature`** registers all of this, the two warnings of §13 included.
+- **`GlFeature`** registers all of this, the question and the two warnings of §13 included.
 
 ## 15. Testing
 
@@ -1063,8 +1205,8 @@ goes through once the user says yes. The others are refusals, 422:
   and an optional rule never lock.
 - A required control quantity on an item without a control unit is not asked for. A function other than the center's
   is refused. When the center's function stands under another root, the user chooses.
-- On "Leave earned" (Statistical), an amount of 100 is refused, and 2.5 `WORKDAY` without money passes. Without its
-  unit the GL account is refused (`UnitRequired`), though it has no rule for the quantity.
+- On "Leave earned" (Statistical), an amount of AED 100.00 is refused, and 2.5 `WORKDAY` without money passes. Without
+  its unit the GL account is refused (`UnitRequired`), though it has no rule for the quantity.
 - An expense without service dates gets its posting date as both dates. While the top center stands alone, an expense
   is refused. A second `CompleteAsync` changes nothing.
 - An expense with neither center nor function gives one `Ledger.DetailRequired`, for the center. With a center that has
@@ -1085,26 +1227,52 @@ goes through once the user says yes. The others are refusals, 422:
   - They are accepted with rows 3 and 4, which meet on 1 July. With a gap of one day between those, they are refused.
   - When rows 3 and 4 share a day, those two are refused with `Gl.Purposes.SameConditions`.
   - The accepted table gives the four answers of May, `Gl.Purposes.NotFound` included.
+  - South in USD finds 4300 on 30 June and 4301 on 1 July. A row with the same day in `From` and `To` holds on that day.
 - **Property test:** in random tables that Save accepts, the resolver never finds two rows. For any table,
   Explain agrees with the resolver, clashes included.
 - The two taxes in the example of §8, and each fault that a seed file may have.
+- The proposal of §4.3: the value in the request, else the only lowest center that the GL account admits, with its
+  function. With two centers to choose from and no value in the request there is none.
 
 **Integration** (`test/core/Tellma.Core.IntegrationTests/Gl/`)
 
-- The example of §6. With `PUR-0046` at 100 debit and `PUR-0047` at 100 credit, requiring the employee is refused
-  with 2 balances. With an amount of 0 and 1 unit left, the change is refused too. A reversal without the new detail
-  posts.
+- The example of §6. With `PUR-0046` at AED 100.00 debit and `PUR-0047` at AED 100.00 credit, requiring the employee is
+  refused with 2 balances. With an amount of 0 and 1 unit left, the change is refused too. A reversal without the new
+  detail posts.
 - Taking away an admitted kind of card on which a balance stands asks first. Adding a kind does not, and neither does
   a change of the admitted movement types.
 - While a balance stands, each of these is refused: a quantity becomes optional; a detail that does not split is added
   as optional, or taken off; a rule makes a movement type required on a line without a movement root.
 - Each row of §4.2, on a GL account with an entry and on one without.
-- A GL account with an open balance moves to a line with a movement root. The save asks, goes through after a yes, and
-  asks again when the count has changed.
-- A subtree of three levels moves from Asset to Liability with its new section. To Expense or Statistical it is refused
-  when a GL account below has an entry.
-- The first entry on a GL account is posted while the line of that GL account moves to the other side. One of the two
-  is refused.
+- **Moving a GL account** (§4.3):
+  - 1480 moves from "Prepayments" to "Operating expenses". The question has no proposal. An answer without a center is
+    refused with `OlderEntriesValue`, and so is the top center. With Head office the save goes through.
+  - `gl.LedgerLine` then gives Head office and Administration for the older entry, and for its reversal. The row in
+    `gl.Entries` is as it was. An entry posted afterwards has its own center.
+  - 1480 moves back. The save asks again, empties both columns, and names the same closed period.
+  - It moves from a line with the root Functions of expense to one with another root. An entry that names Administration
+    is then read with the movement type that the user chose.
+  - An asset that splits by supplier moves to the expenses with a balance of AED 500.00 open. The window names the split,
+    and the save takes it off. The same GL account back on the asset line has one balance of AED 500.00.
+  - The window lists the closed periods with an entry, and no other. It lists the journal voucher that closed the year,
+    and the result of a test module. One that the user may not open is only counted.
+  - When another month is closed while the window is open, the save asks again.
+  - The chosen center gets its first child at the same moment: one of the two saves is refused.
+  - A sheet of GL accounts with a new line and both columns filled is saved after one "Import anyway".
+- **Moving a statement line** (§4.3). A subtree of three levels moves from Asset to Expense. The window has one row for
+  each of the two GL accounts with entries, and none for the third. The answer is written on both. Without `Save` on one
+  of them the user gets 403 `forbidden`, and no question. A move to Liability asks for no value.
+- **What does not move.** With an entry, neither a GL account nor a line goes to Statistical or leaves it (`SideFixed`,
+  `SectionFixed`). A GL account that a row of `acme.deposits` names does not go to the income side (`PurposeSection`).
+  Once the last such row has ended, it does. One of `gl.output-tax` never does.
+- A movement type moves under another top row, and the save warns with `RootChanged`.
+- The first entry on a GL account is posted while that GL account moves to the income side. When the entry comes first,
+  the save runs again and asks for the center. When the move comes first, the posting is worked out again and has to
+  name a center.
+- An entry that names an inactive movement type, on a GL account whose line is inactive, is posted. Both are missing in
+  the pickers until "Include inactive" is on.
+- The card Activity shows the move of 1480 as one event, with the old and the new line and both values. A changed rule
+  and a changed row of a purpose give one event each.
 - A seeded rule equals the one that the page proposes.
 - A release with changed seed files repeats no row, adds a GL account on a line that the company renamed, skips
   one on a line that it deleted, and adds a purpose declared in code only.
@@ -1124,13 +1292,14 @@ goes through once the user says yes. The others are refusals, 422:
   counts what is hidden.
 - An assistant whose user has every right gets `agent-read-only` for each write to the five stacks. The three
   operations of §13 answer it.
-- Prepaid postage of §5.5 ends at 4,200 and 160 labels. Each operation of §10 makes the round trips given there.
+- Prepaid postage of §5.5 ends at AED 4,200.00 and 160 labels. Each operation of §10 makes the round trips given there.
 
 **Client and end to end**
 
 - The form with each kind of picker, with tax fields, and after another GL account is picked. A detail with only one
   value allowed is filled in and cannot be changed.
-- The pages GL account and Purpose at 1200 and 390 px, in English and Arabic, with axe.
+- The pages GL account and Purpose, and the window of §4.3 with one GL account and with three, at 1200 and 390 px, in
+  English and Arabic, with axe. In the window, "For all" fills the empty fields only.
 - Farah types the rows of §7.4, reads the message, tries South with USD in May and sees 4300.
 
 ## 16. Definition of done
@@ -1147,10 +1316,10 @@ goes through once the user says yes. The others are refusals, 422:
 3. **Overlaps are refused on conditions alone.** Otherwise a table would fail during a posting, the first time that a
    missing combination occurs (§7.4).
 4. **Seeds only add.** Once it exists, the chart belongs to the company (§11.1).
+5. **A GL account moves, and its entries stay.** What they lack in the new place stands once on the GL account, and only
+   reports read it. So a mistake in the chart is mended without touching what was posted (§4.3).
 
 ## Review flags
 
-1. A GL account with entries cannot move between the balance sheet, the income statement and Statistical, even when it
-   was put there by mistake. A journal moves its amount to a new GL account (§4.2).
-2. Once the user has said yes to `BalancesOnRemovedValues`, a balance may stay on a value that is taken away. To clear
+1. Once the user has said yes to `BalancesOnRemovedValues`, a balance may stay on a value that is taken away. To clear
    it, the value must be admitted again (§6).

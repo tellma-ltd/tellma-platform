@@ -1,7 +1,7 @@
 # Spec: GL Centers, Items and Units
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -86,6 +86,8 @@ This table gives their bases and lengths. The tables of §3 to §5 give the othe
 - **Earlier versions.** All five are `[Temporal]`, so the database keeps them. Centers and items decide what a
   posting does, so these two also carry `[ShowAsOf]`: "Show as of…" (spec 0039 §9) shows a row as it stood at a
   past moment.
+- **Who changed what.** Every column that a user types is `[Tracked]` (spec 0039), so the page of a row shows its
+  changes (§9).
 - **Index for the pickers.** Centers and items have `[TableIndex(nameof(IsActive), nameof(Name1))]`.
 - **An inactive row is hidden, not barred.** Pickers show it after "Include inactive" (spec 0037 Part O), and a
   document that names it can still be closed.
@@ -143,7 +145,8 @@ IReadOnlyList<UnitAnswer> kept = await context.Units.ConvertAsync(
 
 A distribution can also extend the entities themselves:
 
-- **Extra columns:** `UseEntity<Item, MyItem>()`, as for centers (spec 0018 §1.4).
+- **Extra columns:** `UseEntity<Item, AcmeItem>()`, as for centers (spec 0018 §1.4). The name of each such column starts
+  with `Distro` (spec 0038 §2.1), for example `DistroShelf`.
 - **Extra rules:** an `IEntityValidator<T>`, or an override in `ItemService<TItem>` or
   `CenterService<TCenter>` that calls the base (spec 0015).
 
@@ -224,6 +227,13 @@ these entries as soon as the first center is added. So a new company starts with
 
 **In a report,** a center means itself and every center below it: a report on `SHOP` covers both shops.
 
+**A GL account may be moved** from the balance sheet to the income statement, also after use (spec 0046 §4.3). Its older
+entries keep the top center. The GL account then keeps one lowest center for them, `CenterForOlderEntriesId`, and reports
+read that one in their place.
+
+**Example.** Farah has put "Licenses" among the assets by mistake, and AED 3,000.00 is posted on it. When she moves it to
+the expenses, she chooses `HO` for the older entries. Every report by center then shows the AED 3,000.00 at `HO`.
+
 ### 3.3 The function comes from the center
 
 A function says what an expense serves: cost of sales, administration, selling. Most centers serve one
@@ -272,7 +282,8 @@ change shows at once in reports of every date.
 | Lowest, used | yes | yes | no | yes | no |
 
 **A used lowest center gets none below it.** With one, it would be a grouping center, and its entries would be
-missing from every report by lowest center. The top center always takes one, although balance-sheet entries name it.
+missing from every report by lowest center. The same holds for one that a GL account keeps for its older entries (§3.2).
+The top center always takes one, although balance-sheet entries name it.
 
 **The way out.** Farah wants to split `WH`, which has entries, into two warehouses. No entry changes:
 
@@ -482,8 +493,8 @@ loan, as travel money. A loan that the company has granted is owed to the employ
 
 - **When.** It is set when the amount is booked.
 - **Use.** Paying a channel takes what is due on it and leaves the rest.
-- **Example.** Sara Ahmed is owed travel money of 300, to be paid with the salaries. The 300 stands on the salary
-  channel, and what it was for shows on the expense entry.
+- **Example.** Sara Ahmed is owed travel money of AED 300.00, to be paid with the salaries. The amount stands on the
+  salary channel, and what it was for shows on the expense entry.
 - **The list is the company's own.** The platform ships no row and no rule that names one.
 
 ## 6. The quantities of an entry
@@ -516,23 +527,23 @@ The second is a check on the first, such as the kilometres of a van that is hire
 - **Sign.** As with money, a quantity on a debit adds to the balance and one on a credit takes away. A
   reversal has negative quantities (spec 0047 §8.1).
 
-**Example 1 — postage labels, counted.** Acme buys 200 labels ahead for 6,000, which is 30 each, and later uses
-40 of them for 1,200. VAT is left out.
+**Example 1 — postage labels, counted.** Acme buys 200 labels ahead for AED 6,000.00, which is AED 30.00 each, and later
+uses 40 of them for AED 1,200.00. VAT is left out.
 
-| Date | GL account | Center | Debit | Credit | Value quantity |
+| Date | GL account | Center | Debit (AED) | Credit (AED) | Value quantity |
 |---|---|---|---:|---:|---:|
 | 3 Mar | Prepaid postage | `TOP` | 6,000.00 | | 200 `EA` |
 | 3 Mar | Trade payables | `TOP` | | 6,000.00 | |
 | 9 Apr | Postage expense | `WH` | 1,200.00 | | 40 `EA` |
 | 9 Apr | Prepaid postage | `TOP` | | 1,200.00 | 40 `EA` |
 
-Prepaid postage then stands at 4,800.00 and 160 labels.
+Prepaid postage then stands at AED 4,800.00 and 160 labels.
 
-**Example 2 — a hired van, counted by days and checked by kilometres.** Acme hires a van for 12 days at 350.00 a
+**Example 2 — a hired van, counted by days and checked by kilometres.** Acme hires a van for 12 days at AED 350.00 a
 day. The driver's log is in miles. The line keeps the 1,150 `MILE`, and the entry holds
 1,150 × 201168 / (125 × 1000) = 1,850.7456 `KM`.
 
-| GL account | Center | Debit | Credit | Value quantity | Control quantity |
+| GL account | Center | Debit (AED) | Credit (AED) | Value quantity | Control quantity |
 |---|---|---:|---:|---:|---:|
 | Vehicle hire | `WH` | 4,200.00 | | 12 `WORKDAY` | 1,850.7456 `KM` |
 | Input VAT | `TOP` | 210.00 | | | |
@@ -556,7 +567,7 @@ are kept apart.
 | Item | `UnitId`, `IsService`, `Delivery` | The first entry that names it |
 | Item | `ControlUnitId`, once filled | The first entry with a control quantity of it |
 | GL account | `UnitId`, once filled | The first entry that takes its unit (spec 0046 §4.2) |
-| Lowest center | No center below it | The first entry that names it |
+| Lowest center | No center below it | The first entry that names it, or the first GL account that keeps it for its older entries (§3.2) |
 
 - **Another unit or kind** needs a new item: clone the old one, then deactivate it.
 - **An empty `ControlUnitId`** may be filled on a used item. Its older entries have no control quantity.
@@ -565,12 +576,14 @@ are kept apart.
 - **Everything else stays free:** names, codes, tax codes, item families, payment channels.
 
 **Use is asked of the entries.** No row carries a mark that says "used". An entry is never deleted, so a used row
-stays used, also after its document is canceled. Each question is one seek:
+stays used, also after its document is canceled. Each question is one seek. That about a center also reads the GL
+accounts, which are few:
 
 ```sql
 EXISTS (SELECT 1 FROM [gl].[Entries] WHERE [ItemId] = @id)                                   -- item used
 EXISTS (SELECT 1 FROM [gl].[Entries] WHERE [ItemId] = @id AND [ControlUnitId] IS NOT NULL)   -- control unit used
 EXISTS (SELECT 1 FROM [gl].[Entries] WHERE [CenterId] = @id)                                 -- center used
+    OR EXISTS (SELECT 1 FROM [gl].[GLAccounts] WHERE [CenterForOlderEntriesId] = @id)
 ```
 
 - **Every entry counts,** also one that the user may not see. The questions read the internal table `gl.Entries`, and
@@ -683,6 +696,8 @@ pages of other modules use.
 - **The aside** of a center and of an item links to the entries that name it (spec 0051 §4), for a reader who may
   see entries (`Read` on `gl.LedgerLine`, spec 0047 §12). A center with others below it shows how many
   (`SubtreeCount` less one), as a link to the list filtered to them.
+- **The changes of a row** stand last in the aside of all five pages, in the card "Activity" (`tm-activity-panel`, spec
+  0040).
 - **Order.** Units are listed by measure, then code (`[Stack(DefaultOrderBy = "Measure, Code")]`), so units that
   convert to each other stand together. The other lists are in the order of their codes.
 - **Arabic.** The top center is "المركز الرئيسي", because "المركز الأعلى" is the label of Parent. An item family
@@ -801,7 +816,7 @@ Each text says what is wrong and, where there is one, the way out.
 |---|---|---|
 | `Gl.Centers.TopIsFixed` | The top center is moved, deactivated or deleted | The top center stands for the whole company. It can't be moved, deactivated or deleted. |
 | `Gl.Centers.OnlyOneTop` | A second center without a parent | Choose the center above it. A company has only one top center. |
-| `Gl.Centers.ParentIsUsed` | A used lowest center gets its first child | Entries are posted to {center}. Add a center above it instead, and move it there. |
+| `Gl.Centers.ParentIsUsed` | A used lowest center gets its first child (§7) | Entries are reported under {center}. Add a center above it instead, and move it there. |
 | `Gl.Centers.FunctionNotAllowed` | `FunctionId` breaks §3.3 | Choose a function of expense that can be used in entries. |
 | `Gl.Units.RatioNotExpected` | A new `Count` or `Share` unit has a ratio other than 1 / 1 | A unit of this measure converts to no other. Leave the ratio empty. |
 | `Gl.Units.UneceCode` | The code's shape is wrong | Enter 2 or 3 capital letters or digits. |
@@ -846,7 +861,8 @@ The cases use the centers, items and units of Acme Trading from the sections abo
 
 - **Changes of the tree.** A first child is accepted under an unused lowest center and refused under a used one. The
   top takes one also when it stands alone and entries name it. The way out of §3.4 changes no entry. A used parent
-  that the caller's filter hides answers `Fk.NotFound` alone.
+  that the caller's filter hides answers `Fk.NotFound` alone. A center that only a GL account keeps for its older entries
+  gets no child either, and its delete is refused.
 - **The top center.** A second center without a parent is refused, and so is every change of the top but its names,
   code and function.
 - **Center of an entry.** Each source of §3.2 gives its center. With two lowest centers, a payment that leaves an
@@ -875,7 +891,7 @@ The cases use the centers, items and units of Acme Trading from the sections abo
   A rename of an item during a posting neither waits nor makes the posting work out again.
 - **Delete.** Tests of the query plan show that each question of §7 and each delete seeks in `gl.Entries`. Deleting
   `SHOP` with its descendants while `SHOP-DXB` is used answers `Fk.InUse` at the id of `SHOP`.
-- **Quantities.** The three examples of §6 are posted. Prepaid postage ends at 4,800.00 and 160 labels.
+- **Quantities.** The three examples of §6 are posted. Prepaid postage ends at AED 4,800.00 and 160 labels.
 - **As of.** After `SHOP-DXB` moves and `LABEL` changes its family, "Show as of…" shows the earlier parent and
   family.
 - **Pages.** Parent of `SHOP` offers neither `SHOP` nor `SHOP-DXB`. `MIN` reads `1 MIN = 1 / 60 hours ≈ 0.016667

@@ -1,7 +1,7 @@
 # Spec: Trade: Sales
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -16,9 +16,9 @@ A sale leaves up to four kinds of documents behind:
 
 The customer holds the first three, and claims tax with them. So they must say what the books say, also years later.
 
-A mistake may be found after an invoice was sent and paid. How it is corrected depends on the *tax platform*, the system
-that accepts invoices for the tax authority of some countries. Until it accepts an invoice, the invoice itself is
-changed. After that, only a further paper corrects it.
+A mistake may be found after an invoice was printed and paid. How it is corrected depends on the *tax platform*, the
+system that takes invoices for the tax authority of some countries. Until an invoice is sent there, the invoice itself
+is changed. After that, only a further paper corrects it.
 
 ## Goals / Non-goals
 
@@ -26,7 +26,8 @@ changed. After that, only a further paper corrects it.
 
 - The user types what was sold and for how much, and Tellma works out the rest (§4).
 - Revenue counts once, on the day of the delivery, whichever voucher reports it (§4.3).
-- A wrong invoice is corrected in place, paid or not (§9), or with a credit memo (§6).
+- A wrong invoice is corrected in place, paid or not (§9), or with a further paper: a credit memo when it was too high
+  (§6), a further invoice when it was too low (§4.5).
 - The paper that a customer received can be shown years later (§7).
 - A distribution switches on the tax rules of its country (§8).
 
@@ -34,8 +35,9 @@ changed. After that, only a further paper corrects it.
 
 - Quotations, orders, stock and cost of sales.
 - Monthly shares of a service that count by themselves, without a voucher.
-- The connection to a tax platform, which is a module of its own. §7.2 has only the call with which it locks a paper.
-- The print engine (spec 0036).
+- The connection to a tax platform, which is a module of its own. §7.2 has only the calls with which it locks a paper
+  and unlocks it again.
+- The PDF engine (spec 0036), and how a printed file is made and kept (spec 0041 §8.3).
 
 ## 1. Placement and vocabulary
 
@@ -50,7 +52,17 @@ tokens are left out.
 | `trade.SalesCreditMemo` | `SCM` | 32 Credit memos | `ICreditDocument` |
 | `trade.SalesDelivery` | `SD` | 33 Deliveries | `IDeliveryDocument` |
 
-One sale may have several of each. This is how they meet:
+**Two of the four are optional parts** of the module (spec 0053 §1). Each part serves purchases and sales together, and
+a distribution switches it on with one line (§2):
+
+| Part | Class | On a sale it brings | Without it |
+|---|---|---|---|
+| `trade.receipts-and-deliveries` | `TradeReceiptsAndDeliveriesFeature` | the delivery | each invoice reports its deliveries itself (§4.3) |
+| `trade.prepayment-invoices` | `TradePrepaymentInvoicesFeature` | the prepayment invoice | money paid ahead waits in a wallet, and no invoice takes anything off |
+
+While a part is off, none of it exists: no page, right, button or tool for assistants.
+
+One sale may have several of each document. This is how they meet:
 
 ```mermaid
 flowchart TD
@@ -58,8 +70,9 @@ flowchart TD
         direction TB
         D["Delivery:<br/>what came"] -->|"is compared<br/>with"| I["Invoice: bills<br/>the full price"]
         P["Prepayment invoice:<br/>bills a part ahead"] -->|"is taken off"| I
-        I -->|"is corrected<br/>by"| M["Credit memo"]
-        P -->|"is corrected by"| M
+        I -->|"was too high"| M["Credit memo"]
+        I -->|"was too low"| F["Further invoice:<br/>raises the price"]
+        P -->|"was too high"| M
     end
 ```
 
@@ -67,8 +80,8 @@ flowchart TD
 
 - *Sale* — one sale to one customer, kept as a sales card (spec 0053 §3).
 - *Voucher* — a document that posts entries, such as these four.
-- *Paper* — what the customer receives: an invoice, a prepayment invoice or a credit memo. A delivery is none here,
-  although spec 0053 §1 counts it as one.
+- *Paper* — what the customer receives: an invoice, a prepayment invoice or a credit memo. In this spec a delivery is
+  not a paper. In spec 0053 §1 the word is wider and covers deliveries too.
 - *Accrued* — delivered, and not invoiced yet. *Advance* — invoiced, and not delivered yet (spec 0053 §1).
 - *Supply date* — the day on which something was supplied. It decides the rate and the period of the tax, unless the
   invoice has an earlier date (§5.2).
@@ -77,39 +90,49 @@ flowchart TD
 - *Wallet* — money that a customer paid and that closes no invoice yet. Each sale has one, and the customer has one of
   their own (spec 0052 §3.5).
 - *To take off a prepayment* — to lower an invoice by what a prepayment invoice billed ahead (spec 0053 §8).
+- *To raise a price* — to bill only what is missing, on units that an earlier invoice billed too low (§4.5).
 - *Open* — a closed document that somebody opened for changes. Its last closed version stays in the books until somebody
   closes it again, under the same number (spec 0049 §5).
 - *In force* — closed, or open for changes (spec 0041 §5.1). Such a document counts. A draft that was never closed and a
   canceled document do not.
-- *Booked for* — a voucher that corrects the entries of an earlier one books them for that one (spec 0049 §6).
+- *Locked* — sent to a tax platform, and not refused there. Only files can still be added to such a paper (§7.2).
+- *Booked for, booked by* — the voucher to which entries belong, and the other voucher that booked them, such as one
+  that corrects an earlier one (spec 0049 §6). "Booked by" is empty when a voucher books its own entries.
 - *Open sale* — a sale that nobody closed and on which something is left: to deliver, to invoice, to take off, or money
   in its wallet (spec 0053 §3). A new sale on which no voucher was closed yet counts too. A *finished* sale, on which
   nothing is left, does not count, whether somebody closed it or not.
 - *Closing asks* — nothing is written, and a window opens. The user says yes, and may change a value that the window
   proposes (spec 0037 Part I).
 
+Amounts in the examples are in AED, unless another currency is named.
+
 ## 2. What a distribution writes
 
 The four vouchers need no code. They work once the chart has rows for the purposes of specs 0052 §6.1 and 0053 §7.6,
 which lead each entry to its GL account.
 
-**A company with wishes of its own** states them in a few lines. Acme Trading goes on with its old numbers, adds a
-project number, checks discounts, and follows the tax law of its country (§8):
+**A company with wishes of its own** states them in a few lines. Acme Trading uses both optional parts (§1) and goes on
+with its old numbers. It adds a project number, prints an invoice of its own layout, checks discounts, and follows the
+tax law of its country (§8):
 
 ```csharp
 public class AcmeSalesInvoice : SalesInvoice
 {
-    [Tracked, FeedsNoEntry, MaxLength(20)] public string? ProjectNumber { get; set; }   // spec 0049 §5.2
+    [Tracked, FeedsNoEntry, MaxLength(20)] public string? DistroProjectNumber { get; set; }   // spec 0049 §5.2
 }
+tellma.AddFeature<TradeFeature>()
+      .AddFeature<TradeReceiptsAndDeliveriesFeature>()
+      .AddFeature<TradePrepaymentInvoicesFeature>();
 tellma.UseEntity<SalesInvoice, AcmeSalesInvoice>();   // a line class works alike, spec 0037 Part K
 contribution
     .DocumentType<SalesInvoice>(prefix: "INV", firstNumber: 2041)
+    .Print<SalesInvoice, AcmeTaxInvoicePrint>("tax-invoice", p => p.Languages("en", "ar").Kept())   // §7.1
     .DocumentCheck<SalesInvoice, AcmeDiscountCheck>()   // the check of spec 0039 §2
-    .SalesRules(r => r.AskAboutDeposits().StopAfterDeclaration<AcmeTaxReturns>());
+    .SalesRules(r => r.AskAboutDeposits().PointOutEInvoicingAddress().StopAfterDeclaration<AcmeTaxReturns>());
 ```
 
-Its page shows the new field, and prints in the layout that the law asks for. The declaration of the print stands in a
-file that loads when it is needed (spec 0042 §2.3):
+The name of a member that a distribution adds to a class of the platform starts with `Distro` (spec 0038 §2.1). The page
+shows the new field through a place of its layout (spec 0042 §7.3):
 
 ```ts
 // in the overrides of the feature
@@ -118,16 +141,16 @@ tmEntity('trade.SalesInvoice', { lazy: () => import('./sales-invoice') })
 // sales-invoice.ts
 export default tmDocument('trade.SalesInvoice', {
   places: { 'header.end': () => import('./project-number') },
-  print: () => import('./tax-invoice'),   // §7.1; spec 0042 §4.6
 });
 ```
 
-**A paper type of its own,** such as the sale of a vehicle, takes three classes and one registration:
+**A paper type of its own,** such as the sale of a vehicle, takes four classes and one registration:
 
 - The entity derives from `SalesPaperEntity`, and its service from `SalesPaperService<T>`.
 - `SalesPaper<T>()` adds all of §7 to §9. These are platform components, so no override of the service can lose them.
-- Every such paper has *moves*, which state what each line delivers or bills (spec 0053 §7.2). Without them an accepted
-  paper could not be corrected: only a credit memo does that, and it names lines with moves.
+- A kept template lays the paper out (§7.1).
+- Every such paper has *moves*, which state what each line delivers or bills (spec 0053 §7.2). Without them a locked
+  paper could not be corrected: only a credit memo or a further invoice does that, and both name lines with moves.
 
 ```csharp
 public class VehicleSale : SalesPaperEntity, IInvoiceDocument<VehicleSaleWalletLine>, IDeliveryDocument
@@ -137,7 +160,9 @@ public class VehicleSale : SalesPaperEntity, IInvoiceDocument<VehicleSaleWalletL
 }
 public class VehicleSalePosting : BilledPosting<VehicleSale>;   // the entries follow from ToMoves(), §5
 public class VehicleSaleService(…) : SalesPaperService<VehicleSale>(…);
-contribution.DeliveryDocument<VehicleSale, VehicleSalePosting, VehicleSaleService>().SalesPaper<VehicleSale>();
+public class VehicleInvoicePrint(…) : DocumentPrint<VehicleSale>;
+contribution.DeliveryDocument<VehicleSale, VehicleSalePosting, VehicleSaleService>().SalesPaper<VehicleSale>()
+    .Print<VehicleSale, VehicleInvoicePrint>("tax-invoice", p => p.Languages("en", "ar").Kept());
 ```
 
 **Other wishes**
@@ -147,7 +172,7 @@ contribution.DeliveryDocument<VehicleSale, VehicleSalePosting, VehicleSaleServic
 | One more entry | a posting extension (spec 0049 §8.2). The entry has a role of its own (spec 0053 §7.4) |
 | Other entries | a rule derived from `SalesInvoicePosting`, and `.PostingRule<SalesInvoice, AcmeInvoicePosting>()` |
 | Another price or tax code | its own `ITradeProposals` (spec 0053 §4.4) or `ITaxCodeProposal` (spec 0044 §3.2) |
-| PDFs of the versions that were replaced | an `ISalesPaperPrinter` (§7.3) |
+| Another layout, or one more paper to print | a template of its own (§7.1, spec 0041 §8.3) |
 | A tax platform | a module that calls `ISalesPaperLock` (§7.2) |
 
 ## 3. The entities
@@ -177,16 +202,16 @@ This section lists the columns that a user types, and those that Tellma fills. A
 |---|---|---|---|
 | `CustomerName`; `CustomerAddress`; `CustomerTaxNumber` | nvarchar(255); nvarchar(700); nvarchar(50) | yes | `[ServerOwned]`. The *printed facts* (§7.1) |
 | `SellerDetails` | nvarchar(1300) | yes | The same, for the company and its bank account |
-| `FactsReadAt` | datetimeoffset(7) | yes | `[ServerOwned]`. When the printed facts were read |
+| `FactsReadAt` | datetimeoffset(7) | yes | `[ServerOwned]`. When the facts of the customer were read |
 | `ExchangeRate`; `BookTotal`, `BookTax` | decimal(24,12); decimal(19,4) | yes | `[ServerOwned]`. Rate, total and tax in the functional currency, as in the books (§7.1) |
 | `PaperVersion` | int | no | `[ServerOwned]`. One more at each closing that changes the paper, as explained below |
-| `LockedAt` | datetimeoffset(3) | yes | `[ServerOwned]`. When a tax platform accepted the paper (§7.2) |
+| `LockedAt` | datetimeoffset(3) | yes | `[ServerOwned]`. When the paper was sent to a tax platform. Empty = not sent, or refused there (§7.2) |
 
 **When the paper changes.** The first closing makes `PaperVersion` 1, and a later one raises it when the paper differs.
 It stays when nothing has changed but files, `Remark`, `PostingDate`, `CenterId`, `Delivery`, `ExpectedOn`, `TakesBack`,
 `Wallet` and `CostOn`. So a new price makes it 2, and a file added after that leaves it at 2. Lines in another order
 change the paper too, because it prints them in that order. So does another supply date in a tax fact (§5.2), also when
-only `Delivery` was changed.
+only `Delivery` was changed. Each printed file that is kept carries this number (§7.3).
 
 ### 3.1 Sales invoice
 
@@ -198,7 +223,7 @@ delivered.
 | `CustomerId`; `CurrencyId` | int → `gl.Customer`; `gl.Currency` | yes | Needed. The customer is a named one, not "No one in particular" (spec 0044 §9) |
 | `SalesCardId` | int → `trade.SalesCard` | yes | One sale for the whole invoice. Empty = closing opens one and fills it in (spec 0053 §3) |
 | `InvoiceCardId` | int → `trade.InvoiceCard` | yes | `[ServerOwned]` (spec 0052 §7.2) |
-| `DueDate` | date | yes | Empty = due on the invoice date |
+| `DueDate` | date | yes | Proposed from the contract (§4.1). Empty = due on the invoice date |
 | `CustomerReference` | nvarchar(100) | yes | The customer's order number |
 | `BankAccountId` | int → `gl.BankAccount` | yes | "Paid into" on the page, "Pay to" on the paper. Moves no money |
 | `DiscountPercent`; `DiscountAmount` | decimal(9,6); decimal(19,4) | yes | On the whole invoice. 5 means 5%, from 0 to 100. With a percent, Save writes the amount |
@@ -208,14 +233,15 @@ delivered.
 |---|---|---|---|
 | `InvoiceId`; `ItemId` | int; int → `gl.Item` | no; yes | The item is needed |
 | `Text` | nvarchar(500) | yes | Printed. Closing fills an empty one with the item's name (§7.1) |
-| `Quantity`; `UnitId` | decimal(19,6); int → `gl.Unit` | yes | Needed for goods. A service may have neither |
+| `Quantity`; `UnitId` | decimal(19,6); int → `gl.Unit` | yes | Needed for goods. A service may have neither, and a line that raises a price has neither |
 | `UnitCode` | nvarchar(20) | yes | `[ServerOwned]`. The code of the unit, as printed (§7.1) |
 | `UnitPrice` | decimal(19,6) | yes | Needed. Before tax. For one unit, or for the whole line when it has no quantity |
 | `DiscountPercent`; `DiscountAmount` | as above | yes | Of this line |
 | `TaxCodeId` | int → `gl.TaxCode` | yes | Needed |
 | `SupplyDate` | date | yes | When it was supplied. Decides tax rate and tax period, unless the invoice has an earlier date (§5.2). An empty one stays empty, and the page shows in quiet text the day that it means |
 | `ServiceFrom`, `ServiceTo` | date | yes | Needed for an item `OverTime`. Proposed: the month of the invoice date |
-| `Delivery` | varchar(16) | yes | `LineDelivery`: whether it was delivered (§4.3). Filled by Save |
+| `Delivery` | varchar(16) | yes | `LineDelivery`: whether it was delivered (§4.3). Filled by Save. Empty on a line that raises a price |
+| `RaisesLineType`, `RaisesLineId` | varchar(128); int | yes | Filled on a line that only raises a price (§4.5): the line of an earlier invoice, by its entity name and its Id |
 | `ExpectedOn` | date | yes | When it should be delivered, for `StillToCome`. Its move passes it on to cards and reports (spec 0053 §7.1) |
 | `CenterId` | int → `gl.Center` | yes | The center of the revenue. Asked only as in §4.4 |
 | `Net`, `Tax`; `TaxRate` | decimal(19,4); decimal(9,6) | no | Worked out (§4.2) |
@@ -268,7 +294,7 @@ It corrects one invoice, and says for each line how much is taken back.
 | `InvoiceLineType`, `InvoiceLineId` | varchar(128); int | yes | Needed: the line of the invoice, by its entity name and its Id. Each once |
 | `Quantity` | decimal(19,6) | yes | Taken back, in the unit of that line. Only for `InvoiceCanceled` and `Returned` |
 | `Net` | decimal(19,4) | yes | Needed. Before tax. Save overwrites it when there is a quantity |
-| `TakesBack` | bit | yes | The delivery is taken back with this line. Filled by Save, or by closing when the delivery came after the Save (§6.2) |
+| `TakesBack` | bit | yes | "Delivery taken back" on the page: the memo takes the delivery of this line back. Filled by Save, or by closing when the delivery came after the Save (§6.2) |
 | `Tax`; `TaxRate` | as on the invoice | no | Worked out, at the rate of the invoice line |
 | `ItemId`, `UnitId`, `TaxCodeId`, `Text`, `UnitCode` | as on the invoice | yes | Worked out: copied when the line is new or names another invoice line, else as stored |
 | `DeliveredOn` | date | yes | Worked out: the last day on which revenue is taken back |
@@ -276,8 +302,9 @@ It corrects one invoice, and says for each line how much is taken back.
 - **What goes back to prepayments** stands in rows of `SalesCreditMemoAdvance`, a `DocumentLineEntity` with `MemoId`,
   `PrepaymentCardId`, `TaxCodeId`, `TaxRate`, `Net` and `Tax`. They are worked out (§6.3). The entries that give a
   prepayment back name the row.
-- **No foreign key** leads to the invoice line. So one memo type serves every type of invoice with moves (§2). The Id of
-  a line stays the same through every edit of the invoice (spec 0041 §8.2).
+- **No foreign key** leads to the invoice line. So one memo type serves every type of invoice with moves (§2), and the
+  same holds for a line that raises a price (§3.1). The Id of a line stays the same through every edit of the invoice
+  (spec 0041 §8.2).
 - **The copies stay as they are,** also when the invoice line changes later, because the customer holds the memo.
 
 ### 3.4 Sales delivery
@@ -300,14 +327,21 @@ back.
 
 - **A service that ended in an earlier month** counts on its last day, in the part `delivered:<day>` (spec 0053 §7.4).
 - **Example —** a delivery of 5 May reports April and May on two lines. The line for all of April counts on 30 April.
+- **Days of an earlier month that were not done** count on the last day of that month instead (spec 0054 §7.1).
 
 **The lines,** `trade.SalesDeliveryLine`, have `DeliveryId`, and as on the invoice `SalesCardId`, `CurrencyId`,
 `ItemId`, `Text`, `Quantity`, `UnitId`, `UnitPrice`, `Net`, `ServiceFrom`, `ServiceTo` and `CenterId`.
 
 - **Needed** are the currency, the item, and the price unless units go back. Goods also need the quantity, and an item
   `OverTime` its service dates.
-- **A negative quantity** takes back what was delivered. The units go back at the value at which they were delivered
-  (spec 0053 §7.2). A service without a quantity is taken back with a price below zero.
+- **A negative quantity** takes back what was delivered: goods that the customer returns, or days of a service that were
+  not done. The units go back at the value at which they were delivered (spec 0053 §7.2).
+- **Days of a service by the month** are named by the service dates of the line: 10 to 15 April with −0.2 `MONTH` are 6
+  of 30 days. Days that are not in one run need one line for each run. In another unit the service dates are those of
+  the line that reported the service.
+- **An amount in place of a quantity** is a price below zero. It takes back its share of what was delivered: −2,000.00
+  of a service delivered for 10,000.00 is 0.2 of it. The service dates are again those of the line that reported it.
+- **More than was delivered** can't go back: `Trade.NothingToReturn` (spec 0053 §7.3).
 - **It has no tax and no discount.** The price is an estimate until the invoice comes (spec 0053 §7.3).
 - **Lines without a sale** share one that closing opens.
 
@@ -333,10 +367,21 @@ Tellma proposes a value where it knows one. It never replaces a value that someb
 - **While the user types,** the page proposes currency, due date, unit, price, quantity and tax code. An assistant asks
   `trade-terms/propose` for them (spec 0053 §4.4).
 - **Without a proposal** for the tax code, the user picks it.
-- **The bank account** is proposed when only one active one has the currency of the paper.
+- **The bank account** is proposed when exactly one active bank account has the payment currency of the contract (spec
+  0053 §4.1). Without a contract, the currency of the paper counts.
 - **Save fills none of these.** It fills what follows from the rest: `Delivery` and `ExpectedOn` (§4.3),
   `DiscountAmount` from a percent (§3.1), the prepayments left on the sale (spec 0053 §8) and wallet lines (spec 0052
   §7.3). §3.3 says what it fills on a credit memo.
+
+**The next payment of the contract.** The contract of a sale may list the payments that it expects (spec 0053 §4.1). A
+new invoice for the sale then opens with the amount and the due date of the next payment that was not invoiced yet, and
+so does a prepayment invoice (spec 0053 §4.4). The user may change both, because a contract proposes and limits nothing.
+Without an expected payment the due date follows from the payment days of the contract. Without a contract the user
+types it.
+
+- **Example —** support for a year costs 12,000.00 plus 5% tax, and the contract expects 6,300.00 on 15 January and
+  6,300.00 on 15 July. The first invoice opens with 6 `MONTH` for 6,000.00 plus 300.00, due on 15 January. The second
+  one opens with the other 6, due on 15 July.
 
 **"Take over from the sale"** spares the user typing the lines. It opens a window of the items that were delivered or
 agreed, and not invoiced (spec 0053 §4.4). Each row shows what was delivered, what is still to be invoiced, and the
@@ -393,7 +438,8 @@ Each line goes through four steps, rounded to the decimals of the currency:
 2. Less the discount of the line.
 3. Less a share of the discount on the whole invoice, spread by the amounts of step 2 with `largest-remainder` (spec
    0048 §5.1). This is `Net`.
-4. `Tax` = `Net` × the rate of the tax code on the supply date of the tax fact (§5.2), rounded on each line.
+4. `Tax` = `Net` × the rate of the tax code on the supply date of the tax fact (§5.2), rounded on each line. A line that
+   raises a price takes the rate of the line that it raises (§4.5).
 
 **Example —** an invoice has paper for 1,000.00 at 5% and freight for 500.00 at zero, and 10% off the whole. The total
 is 1,395.00:
@@ -432,6 +478,9 @@ customer has it, and which voucher tells the books:
 | `RecordedEarlier` | A delivery voucher has reported it | `Invoiced` |
 | `StillToCome` | It is billed ahead. A delivery follows | `Invoiced` |
 
+A line that raises a price (§4.5) delivers nothing, so its `Delivery` stays empty, and nothing of this section concerns
+it.
+
 **Save fills an empty `Delivery`,** because the books often know the answer. The first question with a yes decides:
 
 ```mermaid
@@ -448,7 +497,7 @@ The rules in full:
 
 1. `RecordedEarlier`, when all of it is accrued on the sale.
 2. `StillToCome`, when some of it lies ahead: a service that runs into a month after the invoice, or a supply date after
-   today, which `ExpectedOn` then takes.
+   `LatestDay`, which is tomorrow (spec 0043 §8.1). `ExpectedOn` then takes this date.
 3. `RecordedEarlier`, when some of it is accrued. The cell shows "8 of 10 recorded, 2 still to come".
 4. `DeliveredNow`, on the days that `DeliveryDay.Of` answers (spec 0053 §7.2).
 
@@ -476,6 +525,10 @@ months up to its own, and the later ones stay an advance.
 12,000.00 is an advance, and each monthly delivery turns 1,000.00 of it into revenue. With `DeliveredNow` the invoice
 reports January itself, and 11,000.00 stays an advance.
 
+**While the part for deliveries is off** (§1), Save fills `DeliveredNow` on every line, and the page does not show the
+column. No later voucher could report what is still to come. So closing refuses a line of which some part lies ahead, as
+in rule 2 above, with `Trade.ComesLater`.
+
 **When `Delivery` does not fit the books.** For each sale and item, closing compares the lines with what the books hold
 without this invoice, and asks `Trade.DeliveryDiffers`:
 
@@ -501,7 +554,7 @@ reason `reportedByInvoice`: "An invoice has reported 1 EA as delivered. Was 1 mo
 early is corrected:
 
 - **Usually** the user opens the invoice, picks "Still to come" and closes it again. Then the delivery is closed.
-- **While the invoice is accepted** (§7.2), a delivery below zero takes back what it reported.
+- **Once the invoice is locked** (§7.2), a delivery below zero takes back what it reported.
 
 ### 4.4 Checks
 
@@ -513,16 +566,19 @@ On, I is the invoice, P the prepayment invoice and D the delivery.
 | I P D | The customer is a named one | `Gl.Cards.NamedOneNeeded` (spec 0044 §14) | `kind` | Choose a named customer. |
 | I P D | A voucher without a sale fits no open one | `Trade.SaleNotNamed` (?) | `customer`; `sales`: `id`, `code`, `name`, `reason`; `more` | §4.1 |
 | I P D | The currency is that of the sale, when it has one | `Trade.CurrencyDiffers` | `currency`, `expected` | This sale is in AED. |
-| I P | Quantity, or `Amount` of a prepayment line, is above zero | `Trade.AmountNotPositive` | | It must be above zero. |
+| I P | Quantity, `Amount` of a prepayment line, and the price on a line that raises one are above zero | `Trade.AmountNotPositive` | | It must be above zero. |
 | I | Price, discount and `Total` are not below zero | `Trade.AmountNegative` | `property` | It can't be below zero. |
-| I | A discount is not above what it is taken from | `Trade.DiscountTooLarge` | `amount` | It can't be more than 480.00. |
+| I | A discount is not above what it is taken from | `Trade.DiscountTooLarge` | `amount` | It can't be more than AED 480.00. |
 | P | Each tax code stands once | `Trade.TaxCodeTwice` | `taxCode` | S5 stands on another line already. |
 | I D | `ServiceTo` is not before `ServiceFrom` | `Trade.ServiceDatesReversed` | `from`, `to` | The service ends before it begins. |
 | D | Service dates lie inside one month | `Trade.ServiceInTwoMonths` | `line` | Make a line for each month. |
 | D | A quantity that goes back has no price | `Trade.PriceOnReturn` | `line` | A quantity that goes back has no price. |
-| I | `DeliveredNow` is not after today | `Trade.DeliveredInFuture` | `line`, `date` | This day is after today. Choose "Still to come". |
+| I | `DeliveredNow` is not after `LatestDay` (spec 0043 §8.1) | `Trade.DeliveredInFuture` | `line`, `latestDay` | Choose a day up to 2 January 2027, or "Still to come". |
 | I | A service with `DeliveredNow` has begun by the month of the invoice | `Trade.ServiceNotBegun` | `line`, `serviceFrom` | The service begins in January 2027. Choose "Still to come". |
-| I | Goods recorded earlier came in one month | `Trade.SupplyInTwoMonths` (?) | `line`, `from`, `to` | §4.3 |
+| I | While the part for deliveries is off, no line has a part that lies ahead | `Trade.ComesLater` | `line` | Part of this comes later. Invoice it once it has come. |
+| I | A line that raises a price names a line as in §4.5 | `Trade.RaisedLineWrong` | `line` | Choose a line of an earlier invoice of this sale. |
+| I | Its service dates lie within those of the line that it raises | `Trade.RaisedDaysOutside` | `line`, `from`, `to` | That line covers 1 January to 31 December 2026. Choose days within it. |
+| I | Goods recorded earlier came in one month | `Trade.SupplyInTwoMonths` (?) | `lines`: `line`, `from`, `to` | §4.3 |
 | I D | It fits what was recorded and taken back (§6.2) | `Trade.DeliveryDiffers` (?) | `lines`: `line`, `reason`, `recorded`, `invoiced`, `unit` | §4.3, §6.2 |
 
 - **`recorded` and `invoiced`** are the first and the second figure of each text of `Trade.DeliveryDiffers`. `unit` is
@@ -531,9 +587,59 @@ On, I is the invoice, P the prepayment invoice and D the delivery.
   nor the company leaves a single one (spec 0045 §3.2).
 - **A total of zero** is lawful, as when prepayments cover the invoice.
 
+### 4.5 A further invoice that raises a price
+
+An invoice may turn out too low when the customer already has it, or when it is locked (§7.2). Then a *further invoice*
+bills only what is missing. Each of its lines names a line of an earlier invoice and raises the price of that line. It
+bills no units again. So nothing counts as sold twice, and Tellma waits for no delivery.
+
+**Example, goods —** `INV-0058` of 12 March billed 10 chairs at 100.00, but the agreed price was 120.00. `INV-0064` of 2
+April raises the price of that line by 200.00, plus 10.00 tax. The customer owes 210.00 more, and has 10 chairs as
+before.
+
+**Example, months —** support for 2026 was billed at 1,000.00 a month, 12,000.00 before tax. From 1 May the price is
+1,100.00. One further invoice bills 800.00 plus 40.00 tax: 100.00 more for each of the 8 months from May to December.
+The revenue of each of these months becomes 1,100.00. January to April keep 1,000.00 each.
+
+**What such a line holds**
+
+- **The line that it raises** (`RaisesLineType`, `RaisesLineId`). It belongs to an invoice of the same sale and currency
+  that is in force and not dated after the further one. The invoice may be of any type with moves (§2), and some of its
+  units must be left that no credit memo took off.
+- **`UnitPrice`** is the whole difference before tax, such as 200.00. The line has no quantity and no unit.
+- **Service dates,** for a service: the days to which the new price applies, within those of the line that it raises.
+- **Item, tax code and center** are those of the line that it raises. Save fills them in.
+
+One further invoice may raise lines of several invoices, as when each month was billed on an invoice of its own. It may
+also have ordinary lines.
+
+**What the line does**
+
+- **It spreads the difference equally** over the units of the line that no credit memo took off. For a service these are
+  the units of its own days.
+- **Units that were delivered** get more revenue on the day of their delivery. When that month is closed, the first open
+  day counts, or another open day that the user chooses (spec 0049 §4.3).
+- **Units still to come** get a larger advance. Their delivery then turns it into revenue.
+- **Its tax** counts on the date of the further invoice, at the rate of the line that it raises (§5.2).
+
+Its move is `Invoiced` with `PriceOnly` and names the line that it raises (spec 0053 §7.3). Example 5 of §5.3 shows the
+entries.
+
+**`POST sales-invoices/propose-raise`** finds these lines for the page (§10.1) and for assistants. It takes
+`salesCardId`, and `documentId` when the further invoice is saved already. It answers every line of the sale that can be
+raised:
+
+- its invoice, `Ordinal`, item, text and service dates, the units that are left, and the price at which they were
+  billed;
+- where the price agreed today is higher (spec 0053 §4.4): this price, the first and the last day on which it applies,
+  and the difference. Months that follow each other with the same difference are one row.
+
+**A prepayment invoice that was too low** needs no such line, because it names no units. A second prepayment invoice
+bills the rest.
+
 ## 5. Posting
 
-This section shows which entries closing makes of each voucher, what the voucher states for the tax return, and four
+This section shows which entries closing makes of each voucher, what the voucher states for the tax return, and five
 examples with figures.
 
 Each voucher has a posting rule, but none adds entries of its own. `ToMoves()` of the voucher decides what is posted
@@ -579,10 +685,13 @@ Where it has the role alone, the purpose has the same name with a dot, such as `
 - **Corrections of an earlier voucher** are booked for that voucher, which is neither opened nor reversed (spec 0053
   §7.4). Each entry names the line that corrects and the line that is corrected.
   - What a correction takes back stays on its side as a negative amount. What it adds is an ordinary entry. Examples 3
-    and 4 of §5.3 show both.
+    to 5 of §5.3 show both.
   - A credit memo is a document of its own. What it credits and releases are ordinary entries, on the sides that the
     table shows. Only what a later voucher has corrected on the memo is taken back below zero, when the memo is closed
     again (spec 0053 §7.4).
+- **A line that raises a price** (§4.5) is booked like an invoice whose price is above that of the delivery: the revenue
+  rises for the voucher that reported the delivery, and `main` clears what that leaves open. What it bills on units
+  still to come is an advance. Revenue of such a line has no quantity.
 - **Fields that change no entry.** The rules name these as `Ignored` (spec 0049 §5.2): `Text`, `CustomerReference`,
   `Subject`, `ExpectedOn`, `BankAccountId`, `Reference`, `IsProposed`.
 
@@ -597,13 +706,17 @@ it in a `TaxLine`:
 | `Rate` | of the `SupplyDate` below | of the invoice line | of the prepayment invoice | of the prepayment invoice |
 | `SupplyDate` | the day that counts, below | the date of the memo | the latest one in the first column for that tax code, else the document date | the date of the memo |
 
-**The day that counts** for the tax of a line is the first of these that exists, but never one after the document date:
+**The day that counts** for the tax of a line is the first of these that exists. When that day lies after the document
+date, the document date counts:
 
 1. the `SupplyDate` of the line;
 2. on a line `RecordedEarlier`, its `DeliveredOn` (§4.3);
 3. the document date.
 
 An invoice makes its tax due, also when the delivery comes later. The revenue still counts on the day of the delivery.
+
+**On a line that raises a price** (§4.5) the document date always counts, as on a memo, and `Rate` is that of the line
+that it raises.
 
 **Example —** an invoice of 25 May bills a stage that the customer accepts on 5 June, and it is closed on 8 June. The
 revenue counts on 5 June, and the tax on 25 May. Closed on 25 May as "Still to come", it would have the same tax day.
@@ -643,11 +756,11 @@ none.
 **3. A delivery reported late.** 40 boxes at 25.00 left on 10 March. `INV-0052` of 20 March bills them as still to come,
 because nobody had reported the delivery. `SD-0015`, dated 10 March, reports it and is closed on 5 April:
 
-| Day | Booked by | Booked for | Debit | Credit |
+| Day | Booked for | Booked by | Debit | Credit |
 |---|---|---|---|---|
-| 20 March | `INV-0052` | the same | Trade receivables 1,050.00 | Customer advance 1,000.00, VAT 50.00 |
-| 10 March | `SD-0015` | the same | Accrued income 1,000.00 | Sales 1,000.00 |
-| 20 March | `SD-0015` | `INV-0052` | | Customer advance (1,000.00), Accrued income 1,000.00 |
+| 20 March | `INV-0052` | – | Trade receivables 1,050.00 | Customer advance 1,000.00, VAT 50.00 |
+| 10 March | `SD-0015` | – | Accrued income 1,000.00 | Sales 1,000.00 |
+| 20 March | `INV-0052` | `SD-0015` | | Customer advance (1,000.00), Accrued income 1,000.00 |
 
 The last row corrects the invoice. It takes the advance back, and adds the credit that clears the accrued income. Both
 entries name line 1 of `SD-0015` and line 1 of `INV-0052`. Advance and accrued income are then zero.
@@ -657,14 +770,26 @@ with 1,000.00 each.
 
 **4. An invoice at another price.** `SD-0009` of example 1 took 25.00 a box. `INV-0044` bills 24.00 instead:
 
-| Day | Booked by | Booked for | Debit | Credit |
+| Day | Booked for | Booked by | Debit | Credit |
 |---|---|---|---|---|
-| 28 March | `SD-0009` | the same | Accrued income 1,000.00 | Sales 1,000.00 |
-| 28 March | `INV-0044` | `SD-0009` | Accrued income (40.00) | Sales (40.00) |
-| 3 April | `INV-0044` | the same | Trade receivables 1,008.00 | Accrued income 960.00, VAT 48.00 |
+| 28 March | `SD-0009` | – | Accrued income 1,000.00 | Sales 1,000.00 |
+| 28 March | `SD-0009` | `INV-0044` | Accrued income (40.00) | Sales (40.00) |
+| 3 April | `INV-0044` | – | Trade receivables 1,008.00 | Accrued income 960.00, VAT 48.00 |
 
 The second row takes back 1.00 a box from accrued income and from sales. At 26.00 a box it would add as much: Dr Accrued
 income 40.00, Cr Sales 40.00.
+
+**5. A price raised by a further invoice** (§4.5). `INV-0003` of 1 January billed 12 months of support for 2026 at
+1,000.00, all still to come: 12,600.00 with tax. From 1 May the price is 1,100.00. `INV-0090` of 20 August raises the
+price of May to December by 100.00 a month. The deliveries of January to July are in the books by then:
+
+| Day | Booked for | Booked by | Debit | Credit |
+|---|---|---|---|---|
+| 31 May, 30 June, 31 July | the delivery of that month | `INV-0090` | Accrued income 100.00 each | Sales 100.00 each |
+| 20 August | `INV-0090` | – | Trade receivables 840.00 | Accrued income 300.00, Customer advance 500.00, VAT 40.00 |
+
+On each later delivery 1,100.00 goes from the customer advance to sales. At the end of the year sales are 12,800.00: 4
+months at 1,000.00 and 8 at 1,100.00.
 
 ## 6. The credit memo
 
@@ -679,14 +804,18 @@ type:
 
 | `Purpose` | Lines of the memo | What the user does |
 |---|---|---|
-| `InvoiceCanceled` | Tellma writes all that remains, at each Save | sets only `TakesBack` |
-| `Returned` | filled with all that remains | lowers quantities, deletes or adds lines |
+| `InvoiceCanceled` | Tellma writes all that remains, at each Save | changes only `TakesBack` |
+| `Returned` | filled with all that remains | lowers quantities, deletes or adds lines, may change `TakesBack` on goods |
 | `PriceReduced` | name the invoice lines, and have no quantity | gives an amount before tax or a percent, for lines or for the whole invoice |
 | `AdvanceReturned` | on a prepayment invoice: what was billed, less credited, less taken off | lowers amounts |
 
 - **On an invoice** the first three can be chosen, and `InvoiceCanceled` is proposed.
 - **On a prepayment invoice** only the last is possible. So the page shows "Prepayment returned" as text in place of the
   choice.
+- **A line that raised a price** (§4.5) has no units. So a memo credits an amount on it, whichever purpose the memo has,
+  and lowers the price again. It takes no delivery back.
+  - **Example —** the 10 chairs of §4.5 come back. One memo credits them on `INV-0058`, 1,000.00. Another credits the
+    200.00 on `INV-0064`. Tax comes on top of both.
 - **`POST sales-credit-memos/propose`** takes `creditedCardId`, `documentId`, `purpose`, and for a reduction `percent`
   or `amountBeforeTax`. It answers what the invoice owes, and the memo lines. Each has these facts of its invoice line:
   - `Ordinal`, item, text, unit and tax code;
@@ -704,13 +833,14 @@ and 9 are 630.00.
 ### 6.2 Is the delivery taken back?
 
 A credit lowers what the customer owes. Whether the revenue falls too depends on the delivery: goods may come back, or
-stay with the customer. `TakesBack` says it for each line. Tellma proposes an answer:
+stay with the customer. Each line says it with the mark "Delivery taken back", `TakesBack`. Tellma proposes an answer:
 
-| `Purpose` | Proposed |
-|---|---|
-| `Returned` | on for units that were delivered, whichever voucher reported it; off when all of them came back on a delivery |
-| `InvoiceCanceled` | on when the invoice reported the delivery itself, else off |
-| `PriceReduced`, `AdvanceReturned` | off, not editable |
+| `Purpose` | Tellma proposes | The user |
+|---|---|---|
+| `InvoiceCanceled` | on when the invoice itself reported the delivery, else off | may change it |
+| `Returned`, goods | on for units that were delivered, off when all of them came back on a delivery | may change it |
+| `Returned`, a service | off | can't change it, as explained below |
+| `PriceReduced`, `AdvanceReturned` | off | can't change it |
 
 An answer that differs from the proposal stays when Tellma writes the lines again.
 
@@ -724,32 +854,49 @@ An answer that differs from the proposal stays when Tellma writes the lines agai
 **What it does**
 
 - **On:** the revenue of the units that came goes back.
-- **Off:** the revenue stands. The units count as delivered and not invoiced, so their income is accrued again.
-- **Units that have not come** leave the advance.
+- **Off:** the memo leaves the revenue as it is. Units that the customer still has count as delivered and not invoiced,
+  so their income is accrued again.
+- **Units that have not come,** or that came back already, leave the advance.
 
-**The day on which the revenue goes back**
+**The day on which the revenue goes back** with a memo
 
 - **For goods that come back** it is the date of the memo.
-- **For an invoice canceled, or a service,** it is the days on which the invoice counted it, because that revenue was
-  never earned (spec 0053 §9.1, example 2).
+- **For an invoice canceled** it is the days on which the invoice counted it, because that revenue was never earned.
+  This holds for an earlier year too, and closing asks nothing about it.
 
-**No unit goes back twice.** When 4 of 10 came back on a delivery, the memo takes back 6. The other way round, a
-negative delivery after a memo that took units back asks `Trade.DeliveryDiffers` (`takenBack`): "A credit memo took 10
-BOX back. Did 10 more come back?"
+**Days of a service that were not done** never go back with the memo that credits them, because it does not say which
+days they were. A delivery takes them back, with a quantity or an amount below zero (§3.4). The memo is then `Returned`
+for the same quantity.
 
-**Example —** 10 boxes of `SD-0009` and `INV-0044` (§5.3) come back on 5 April. A memo may do all of it, or follow a
-delivery of −10. The customer owes 262.50 less either way:
+**Example —** `INV-0062` of 31 March billed 20 days of support at 500.00, and reported them as delivered. On 4 of these
+days nobody came. A delivery of −4 `WORKDAY` for March takes them back, and a memo of 12 April credits them:
+
+| Day | Voucher | Debit | Credit |
+|---|---|---|---|
+| 31 March | Delivery of −4 | Sales 2,000.00 | Customer advance 2,000.00 |
+| 12 April | Memo, `Returned`, 4 days | Customer advance 2,000.00, VAT 100.00 | Trade receivables 2,100.00 |
+
+The sales of March are then 8,000.00. Either voucher may be closed first. After the memo alone the 2,000.00 stand as
+accrued income, and the delivery clears them. While the part for deliveries is off (§1), the user credits such days as a
+lower price. This lowers the same sales.
+
+**No unit goes back twice.** Suppose 4 of 10 came back on a delivery. A memo on all 10 with the mark then takes back
+the other 6. The other way round, a negative delivery after a memo that took units back asks `Trade.DeliveryDiffers`
+(`takenBack`): "A credit memo took 10 BOX back. Did 10 more come back?"
+
+**Example —** 10 boxes of `SD-0009` and `INV-0044` (§5.3) come back on 5 April. A memo with the mark on does all of it.
+Without the mark it goes together with a delivery of −10. The customer owes 262.50 less either way:
 
 | Way | Voucher | Debit | Credit |
 |---|---|---|---|
-| Memo alone | Memo | Sales 250.00, VAT 12.50 | Trade receivables 262.50 |
+| Memo alone | Memo, mark on | Sales 250.00, VAT 12.50 | Trade receivables 262.50 |
 | Delivery, then memo | Delivery of −10 | Sales 250.00 | Customer advance 250.00 |
-| | Memo | Customer advance 250.00, VAT 12.50 | Trade receivables 262.50 |
+| | Memo, mark off | Customer advance 250.00, VAT 12.50 | Trade receivables 262.50 |
 
 **A lower price** counts on the day of the delivery.
 
-- **When the month of this day is closed,** the first open day after it counts, but never a day before that of the memo
-  (spec 0049 §4.3). The same holds for the days above.
+- **When the month of this day is closed,** the first open day counts, or another open day that the user chooses (spec
+  0049 §4.3). The same holds for the days above.
 - **For a delivery of an earlier year** closing asks `Trade.CostOfEarlierYear` (spec 0053 §9.1), and stores the answer
   in `CostOn`. Each choice has a hint:
   - `Delivery`, which is proposed: "The reason existed when the year ended, such as a wrong price or a promised
@@ -814,22 +961,22 @@ receivables, Cr Customer wallets: `own-wallet` with 300.00 and `wallet` with 150
 
 ## 7. A paper that the customer holds
 
-The books and the customer's copy must say the same. So Tellma stores what a paper shows (§7.1), locks a paper that a
-tax platform has accepted (§7.2), and can keep a PDF of each version that is about to change (§7.3).
+The books and the customer's copy must say the same. So Tellma stores what a paper shows (§7.1), locks a paper that was
+sent to a tax platform (§7.2), and keeps every PDF that somebody made of it (§7.3).
 
-This is the life of a paper. Neither a Cancel nor an acceptance can be taken back:
+This is the life of a paper. A Cancel cannot be taken back:
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Open for changes" as Open
-    state "Accepted: only files" as Accepted
+    state "Locked: only files" as Locked
     [*] --> Draft
     Draft --> Closed: Close
     Closed --> Open: Open
     Open --> Closed: Close, or Discard
-    Closed --> Accepted: tax platform accepts
-    Open --> Accepted: tax platform accepts
+    Closed --> Locked: sent to the tax platform
+    Locked --> Closed: the platform refuses it
     Draft --> Canceled: Cancel
     Closed --> Canceled: Cancel
     Open --> Canceled: Cancel
@@ -837,13 +984,32 @@ stateDiagram-v2
 
 ### 7.1 What is printed
 
-A distribution adds the `print` of each paper (§2, spec 0042 §4.6), because the layout follows the tax law of a country.
-A paper always prints in today's layout, with the content that is stored for it. While it is open for changes, it prints
-as it was last closed (spec 0041 §5.4). All that the layout shows stands on the paper or in its related rows:
+The module registers five templates (spec 0041 §8.3), each in English and in Arabic (`Languages("en", "ar")`):
+
+| Key, class | Of | Kept | It applies |
+|---|---|---|---|
+| `tax-invoice`, `TaxInvoicePrint` | the invoice | yes | always |
+| `prepayment-invoice`, `PrepaymentInvoicePrint` | the prepayment invoice | yes | always |
+| `credit-memo`, `CreditMemoPrint` | the credit memo | yes | always |
+| `delivery-note`, `DeliveryNotePrint<T>` | the delivery; the invoice | no | while the document itself hands something over: a delivery with a quantity above zero, an invoice with a line `DeliveredNow` |
+| `packing-list`, `PackingListPrint<T>` | the same two | no | the same, when goods are among it |
+
+- **The layouts are plain.** What a tax invoice must look like follows the tax law of a country, so a distribution
+  registers a class of its own under the same key (§2).
+- **A new PDF** has today's layout, with the content that is stored for the paper. While the paper is open for changes,
+  this is the content of its last closing (spec 0041 §5.4).
+- **A delivery note** has number, date, `Reference`, and the customer with today's address, when the user may read
+  parties. Of each line it has text, service dates, quantity and unit, but no price. Below them is a place for the
+  signature.
+- **A packing list** has the same for goods alone, without the signature.
+
+**What the three papers show** stands on the paper itself or in its related rows:
 
 - **On every paper:** number, dates, printed facts, `CustomerReference` and the name of the sale.
 - **Of each line,** in the order of the lines: text, service dates, supply date as in the tax fact (§5.2), quantity,
   unit, price, discount, tax code and rate, net and tax. A prepayment line is quantity 1 of `Subject`.
+- **Of a line that raises a price** also number and date of the earlier invoice: "Price raised on INV-0058 of 12 March
+  2026".
 - **Below the lines:**
   - the prepayments taken off, as lines below zero;
   - the sums for each tax code, and for a code that charges no tax also its treatment and its `ExemptionReason` (spec
@@ -865,158 +1031,190 @@ memos.
 component `PrintedFacts<T>` reads them in the first round trip of a closing and writes them, also when no entries are
 worked out.
 
-- **Read at closing,** from the customer, the company and the bank account, in the company's primary language (spec 0044
-  §3.3). From then on the paper keeps its own text.
+- **The first closing reads them** from the customer, the company and the bank account, in the company's primary
+  language (spec 0044 §3.3). From then on the paper keeps its own text.
 - **`SellerDetails`** has one fact per line: legal name, address, tax number and registration number. Then come the bank
   of `BankAccountId` and its IBAN or number.
 - **On the lines** an empty `Text` takes the item's name, and `UnitCode` the code of the unit. Another item on a line
-  empties `Text`, unless the same Save sends a new one.
-- **Read anew** at each later closing that raises `PaperVersion`, so never on an accepted paper.
+  empties `Text`, unless the same Save sends a new one. Another unit brings its own code.
+- **A later closing keeps them.** An invoice that is edited still shows the name, address, tax number and bank that were
+  printed on it, also when the customer has moved since.
+- **Another customer or bank account** on the paper is no change of a fact. The next closing reads the facts of the new
+  customer, or the lines of the new bank, without a question.
 
-**When a fact has changed** for the same customer or bank account, closing asks `Trade.PrintedFactsDiffer` (`facts`:
-`fact`, `party`, `old`, `new`): "The address of Noor Stores is new. The paper will show it. [ ] Keep the old one".
+**When a fact has changed since** for the same customer or bank account, closing again asks `Trade.PrintedFactsDiffer`
+(`facts`: `fact`, `party`, `old`, `new`): "The address of Noor Stores has changed. The paper keeps the one printed on
+it. [ ] Take today's".
 
 - **The window** has a row for each fact, with the old and the new text. `fact` is the column that holds it, such as
   `CustomerAddress` or `SellerDetails`, and `party` is the name of the customer or the company.
-- **The answer** holds for all of them, so there is one box. It says whether to keep the old facts or take the new ones,
-  `PrintedFactsAnswer([property: Required] bool? KeepOld)`. The new ones are proposed. No column holds the answer,
-  because the printed facts show what became of it.
+- **The answer** holds for all of them, so there is one box: `PrintedFactsAnswer([property: Required] bool? TakeToday)`.
+  The old facts are proposed. No column holds the answer, because the printed facts show what became of it.
+- **It comes at each later closing** while a fact differs. So a user who wants nothing but the new address on the paper
+  opens it, closes it again and ticks the box.
+- **It does not come** on a locked paper (§7.2), or when only files were added or removed.
+- **Taking today's facts changes the paper.** `PaperVersion` rises, so the warning of §9 follows once the box is ticked.
 - **When name or tax number becomes another one,** the entries are worked out too (`WorkOutAgain`, spec 0049 §5.2), so
   that the tax facts agree.
 
-**Today's texts** are those that a closing would store. Beside the window above, two places show them. In all three,
-only a user who may read parties sees the new address of the customer:
+**Today's texts** are those that a first closing would store. Beside the window above, two places show them. In all
+three, only a user who may read parties sees today's address of the customer:
 
-- The details extra `printed-facts` of a draft or an open paper has them, and marks those that differ.
-- `OnPaperAsync` (spec 0041 §5.3) fills them into the answer of the action `paper`, on header and lines, for a paper
-  that was never closed.
+- The details extra `printed-facts` of a draft or an open paper has them, and marks those that differ from the ones
+  printed.
+- `OnPaperAsync` (spec 0041 §5.3) fills them in, on header and lines, when a paper is printed that was never closed.
 
 **A tax platform** gets city and country of the party as they were at `FactsReadAt` (`ITemporalReader`, spec 0039 §9).
+It gets the e-invoicing address (`EInvoicingAddress`, spec 0044 §3.4) as it is on the day of sending, because no paper
+prints it. §8 says how an empty one is pointed out.
 
-### 7.2 Accepted by a tax platform
+### 7.2 Sent to a tax platform
 
-Once a paper is accepted, the tax authority has it as it was sent, and it may not change. The module that connects the
-platform makes one call to lock it:
+A paper that was sent reaches the customer soon after, so it may not change. When the platform refuses it, it reaches
+nobody, and can be corrected and sent again. The module that connects the platform makes two calls for this:
 
 ```csharp
 public interface ISalesPaperLock   // scoped; for every type of SalesPaper<T>()
 {
-    Task<PaperLockResult> LockAsync(int documentId, int paperVersion, DateTimeOffset acceptedAt);
+    Task<PaperLockResult> LockAsync(int documentId, int paperVersion, DateTimeOffset sentAt);   // before it sends
+    Task<PaperLockResult> UnlockAsync(int documentId, int paperVersion, string reason);   // the platform refused it
 }
-public enum PaperLockResult { Locked, AlreadyLocked, ClosedAgainSince, Canceled }
+public enum PaperLockResult { Locked, Unlocked, AlreadyLocked, NotLocked, OpenForChanges, OtherVersion, Canceled }
 ```
 
-Between sending and the answer, somebody may have changed the paper. So the module names in `paperVersion` the version
-that it sent:
+**What locks a paper, and what frees it**
+
+| What happens | What the module does | The paper |
+|---|---|---|
+| The paper is about to be sent | calls `LockAsync`, and sends the paper only after the answer `Locked` or `AlreadyLocked` | is locked |
+| The platform refuses the paper, such as for a wrong address. The customer never gets it | calls `UnlockAsync` with the reason | can be changed and canceled again. Once it is right, it is sent anew |
+| The platform accepts the paper, and the customer gets it | records `einvoicing/accepted` | stays locked |
+| The platform has accepted the paper, and the tax authority refuses only the report of it | records `einvoicing/report-refused` | stays locked, because the customer has it. If the paper itself is wrong, a further one corrects it (§9) |
+| No answer comes | asks the platform again, or sends the same version again | stays locked until an answer comes |
 
 ```mermaid
 sequenceDiagram
-    participant X as Tax platform
-    participant M as Module
     participant T as Tellma
-    M->>X: INV-0107 as last closed, PaperVersion 2
-    X-->>M: accepted
-    M->>T: LockAsync, version 2
-    alt PaperVersion is 2, not canceled
-        T-->>M: Locked, or AlreadyLocked
-    else another version, or canceled
-        T-->>M: ClosedAgainSince, or Canceled
+    participant M as Module
+    participant X as Tax platform
+    M->>T: LockAsync, INV-0107, version 2
+    alt closed, and PaperVersion is 2
+        T-->>M: Locked
+        M->>X: the invoice as closed
+        alt accepted
+            X-->>M: accepted
+            Note over T: stays locked
+        else refused
+            X-->>M: refused, with the reason
+            M->>T: UnlockAsync, version 2
+            T-->>M: Unlocked
+        end
+    else changed, open or canceled meanwhile
+        T-->>M: OtherVersion, OpenForChanges or Canceled
+        Note over M: sends nothing
     end
 ```
 
-**The answer** is the first result that fits, and only `Locked` writes something:
+**The answer** is the first result that fits. Only `Locked` and `Unlocked` write something:
 
 | Result | When |
 |---|---|
 | `Canceled` | The paper is canceled |
-| `ClosedAgainSince` | The paper has another `PaperVersion` than the one sent, also when it is locked already |
-| `AlreadyLocked` | This version was locked before |
-| `Locked` | In every other case |
+| `OtherVersion` | The paper has another `PaperVersion` than the one named. The module reads it again |
+| `AlreadyLocked` | `LockAsync` for a paper that is locked |
+| `OpenForChanges` | `LockAsync` while somebody is changing the paper. It is sent once it is closed again |
+| `NotLocked` | `UnlockAsync` for a paper that is not locked |
+| `Locked`, `Unlocked` | In every other case |
 
-- **To lock,** the call sets `LockedAt` with an `UPDATE` that compares `PaperVersion` and state. It also writes the
-  event `lock`, "Accepted by the tax platform" (`Track<T>`, spec 0037 §T.1), in the name of the scope's user.
-- **The document gets a new version:** the same `UPDATE` writes `ModifiedAt` and `ModifiedById`. So a Save, a closing or
-  a Cancel that read the paper just before the lock is stopped with 409 (step 3 of spec 0041 §5.5), and an Overwrite is
-  worked out again (step 4). The check below judges the next attempt.
-- **The call needs no right,** and it has no route.
-- **While an answer is awaited** nothing is locked. A module may refuse Open and Cancel meanwhile.
+- **What is written.** `LockAsync` fills `LockedAt`, and `UnlockAsync` empties it, with an `UPDATE` that compares
+  `PaperVersion` and state.
+- **The document gets a new version:** the same `UPDATE` writes `ModifiedAt` and `ModifiedById`. So whoever read the
+  paper just before, and now opens or cancels it, is stopped with 409 (step 3 of spec 0041 §5.5).
+- **The history** gets one event for each step (spec 0039 §6.4), in the name of the scope's user:
+  - `LockAsync` records `einvoicing/sent`, and `UnlockAsync` records `einvoicing/refused` with the first 500 characters
+    of the reason;
+  - the module itself records the two events of the table above;
+  - `SalesPaper<T>()` declares all four names, with their texts, so every module uses the same ones.
+- **The state at the platform** stands in a table of the module: each sending with its version, its XML and the answer.
+  Reports read it there, and nothing reads the history. It also tells the module which answers it has handled already,
+  so an old refusal that arrives twice frees nothing.
+- **After a break** between the lock and the sending, the module calls `LockAsync` again, gets `AlreadyLocked` and goes
+  on.
+- **The calls need no right,** and they have no route.
 
 **What the lock does.** The page learns it with every read, and a check enforces it:
 
-- **For the page,** while `LockedAt` is filled on a paper in force, `SalesPaperService<T>` answers `LimitOnRecord` (spec
-  0041 §5.3) with `FilesOnly`. It answers `RefuseOnRecord` (spec 0015 §3.1) for `action:cancel` and `action:work-out`.
-  Otherwise the base answers.
-- **On the page** a closed paper then has the chip "Final" beside "Closed" (spec 0042 §3.2). Its tooltip is the text of
-  the code below.
-- **The code** of both answers is `Trade.MemoAccepted` on an `ICreditDocument`, else `Trade.InvoiceAccepted`. It has no
-  arguments.
+- **For the page,** while `LockedAt` is filled, `SalesPaperService<T>` answers `LimitOnRecord` (spec 0041 §5.3) with
+  `FilesOnly`. It answers `RefuseOnRecord` (spec 0015 §3.1) for `action:cancel` and `action:work-out`. Otherwise the
+  base answers.
+- **The paper is final.** From these two answers the server works out `finalCode` in the extra `document` (spec 0041
+  §5.3), which is the same for every user. So a closed paper has the chip "Final" beside "Closed" (spec 0042 §3.2), also
+  for an auditor who may only read. Its tooltip is the text of the code below.
+- **The code** of both answers is `Trade.MemoLocked` on an `ICreditDocument`, else `Trade.InvoiceLocked`. It has no
+  arguments, and §9 has the texts.
 - **The check `LockedPaper<T>`** reads `LockedAt` from the stored row. It never reads it from `LastClosed`, the version
-  kept when the paper was opened, which may be older than the lock.
+  kept when the paper was opened, which may still have a lock that is gone.
 
-| On an accepted paper | Result |
+| On a locked paper | Result |
 |---|---|
 | Open, to add a file | allowed, with `Limit(FilesOnly, …)` |
 | Change a field, a line, the order of the lines or a wallet line | refused with `Document.LimitedToFiles`, and the code above as its `reason` |
 | Remove a file of the last closed version, or change its caption | refused with `Document.FilesKept`, and the code above as its `reason` |
 | Cancel; Work out again, also in a list | refused with the code above |
-| Close, when Work out again was pressed before the lock | refused with the code above |
-| Changes saved before the acceptance and not closed yet | can only be discarded |
-| Payments, wallet vouchers and credit memos | allowed |
+| Print, in any language | allowed |
+| Payments, wallet vouchers, credit memos and further invoices | allowed |
 | Entries that other vouchers make under it | allowed |
 
-### 7.3 The PDF of a version that was replaced
+### 7.3 What is kept, and what the user sees of it
 
-The customer may hold a version that Tellma has replaced since. A distribution can keep a PDF of it, by registering a
-printer:
+When a paper is changed, the customer may already hold the version before. Tellma must then be able to show what the
+customer has. It knows by itself what was handed out, because every PDF is made on the server (spec 0041 §8.3).
 
-```csharp
-public interface ISalesPaperPrinter   // optional, at most one; the module registers none
-{
-    bool CanPrint(string resource);
-    Task<Stream> PrintAsync(string resource, SalesPaperEntity lastClosed);   // one PDF, at most 20 MiB
-}
-```
+- **Every PDF of the three papers is kept** and stays downloadable for good. Nobody marks anything, and nobody can
+  delete one.
+- **Its version** is the `PaperVersion` of the paper that it shows: `SalesPaperService<T>` overrides `PrintVersion`
+  (spec 0041 §5.3).
+- **The button** on the page reads "Download tax invoice", "Download prepayment invoice" or "Download credit memo". It
+  gives the newest PDF of the present version, and makes one when there is none.
+- **Each PDF made** is a line in the history with a link: "Farah Nasser made the tax invoice, English". The menu of the
+  button makes one again, or in another language (spec 0042 §4.6).
+- **A version that nobody made a PDF of** has none, because the customer cannot have it from Tellma. The history shows
+  its figures (§3).
+- **No Save, opening or closing waits for a PDF.**
 
-**When.** The PDF shows the last closed version. It is kept before the first change to that version is stored:
+**Example —** the price on `INV-0107` is lowered after the customer got it:
 
-- **Usually** by the first Save of an open paper that changes what the paper prints (§3). Later Saves and the closing
-  keep no second one, because the stored paper then differs from its last closed version already.
-- **When no Save changed it,** as after "Work out again", by the closing that raises `PaperVersion`.
-- **After a Discard** the next change keeps the same PDF once more.
+| Day | What happens | `PaperVersion` | PDFs kept |
+|---|---|---:|---|
+| 1 July | Farah closes the invoice | 1 | none |
+| 3 July | She downloads the tax invoice in English, and e-mails it | 1 | `INV-0107-tax-invoice-1-en.pdf` |
+| 5 July | Omar downloads it | 1 | the same file |
+| 8 July | Farah opens the invoice and saves a lower price | 1 | the same. A download still gives this file |
+| 9 July | She closes it, and downloads it again | 2 | also `INV-0107-tax-invoice-2-en.pdf` |
+| 12 July | Omar opens it, adds a file and closes it again | 2 | the same two |
 
-`SalesPaperService<T>` then takes these steps:
-
-1. It awaits `ValidatedAsync()`, so nothing is printed while something is refused or asked. A closing has this method by
-   spec 0015 §11.2, a Save by spec 0037 §T.3.
-2. It prints `LastClosed(document)` (spec 0041 §5.3).
-3. It stages the file, and notes its `KeepFileId` in the history (spec 0039 §6.4).
-
-**The file**
-
-- **Its name** is `{code}-{n}.pdf`, where `n` is the `PaperVersion` of the version that it shows. So the first change to
-  `INV-0107` leaves `INV-0107-1.pdf` behind.
-- **The history** shows "Previous version (PDF)" beside the change. Nobody can delete it.
-- **No PDF is kept** of a paper that nobody changed, nor of one that got only a file.
-
-**Limits**
-
-- **When printing fails,** the Save or closing fails.
-- **At most 20 PDFs** are made in one Save or closing, else `Trade.TooManyPrints` (`limit`).
-- **A Save or closing that is worked out again** (spec 0037 §F.2) prints again, and the first file expires unattached.
-- **The printer itself** loads names, such as that of a tax code.
+A delivery note and a packing list are not kept, and neither is the print of a draft or of a canceled paper.
 
 ## 8. Rules of one country
 
-Tax laws differ, so two rules are switches. Both are off until `SalesRules` (§2) names them.
+Tax laws differ, so three rules are switches. Each is off until `SalesRules` (§2) names it.
 
 **`AskAboutDeposits()`** is for a country where money paid ahead may need a tax invoice. When a customer pays ahead,
 Tellma asks whether the money is a deposit or gets a prepayment invoice (spec 0052 §7.6).
 
 - **How.** It sets the option `prepayment` on the registration of `SalesPrepaymentInvoice`, which switches on that
-  question.
+  question. So it needs the part `TradePrepaymentInvoicesFeature` (§1).
 - **"Prepayment invoice"** as the answer leaves a link. The invoice behind the link has the whole amount, tax included
   (§4.2), and the day of the money as `SupplyDate`.
 - **Example —** a deposit of 1,050.00 becomes `SPI-0003` of 1,000.00 plus 50.00, paid from the wallet of the sale.
+
+**`PointOutEInvoicingAddress()`** is for a country whose papers go to a tax platform. The platform finds the customer by
+an address of its own, which stands on the party (spec 0044 §3.4).
+
+- **While a registered customer has none,** the pages of the three papers say so below the customer: "No e-invoicing
+  address yet." «لا يوجد عنوان للفوترة الإلكترونية بعد.» Whoever may read the customer gets a link to it.
+- **The list Customers** has a tab with all of them. The switch calls `ExpectEInvoicingAddress()` of spec 0044 for this.
+- **It stops nothing.** A paper without the address can be closed and printed.
 
 **`StopAfterDeclaration<T>()`** protects a tax return that was filed. The return has counted certain papers, and a later
 change of their tax would make it wrong. So Tellma refuses that change with `Trade.TaxDeclared` (`return`, `taxCode`,
@@ -1033,9 +1231,9 @@ public sealed record DeclaredDays(int DocumentId, DateOnly From, DateOnly To, st
 ```
 
 **Example —** the return `2026-Q1`, which goes to 31 March, counted `INV-0023` with 1,000.00 and 50.00. On 2 May
-somebody lowers its total to 840.00, and closing refuses: "The return 2026-Q1 counted this invoice. Write a credit memo
-instead." The memo falls in the second quarter. For a memo that was counted, the text is: "The return 2026-Q1 counted
-this memo. Write a further memo for the difference instead."
+somebody lowers its total from 1,050.00 to 840.00, and closing refuses: "The return 2026-Q1 counted this invoice. Write
+a credit memo instead." The memo falls in the second quarter. For a memo that was counted, the text is: "The return
+2026-Q1 counted this memo. Write a further memo for the difference instead."
 
 **How it compares.** `DeclaredTaxStop<T>`, a public `PostingExtension<T>`, does the work:
 
@@ -1048,7 +1246,7 @@ this memo. Write a further memo for the difference instead."
 - **Refused** are Cancel, another price, and a supply date that moves tax from one range of days to another.
 - **Allowed** are another customer, center or wallet, and another item with the same tax code.
 - **Such a paper is not final.** It can be opened, changed and closed again, except for what is refused above. The chip
-  "Final" (§7.2) is for accepted papers alone.
+  "Final" (§7.2) is for locked papers alone.
 - **When a distribution answers one range for each tax period,** every amount stays in its period.
 - **A return filed while somebody closes the paper** is noticed, because the posting relies on `Tag` as on
   `gl.settings` (spec 0047 §6.4).
@@ -1071,10 +1269,10 @@ and what Tellma tells the user when the customer may hold the paper.
 
 | The voucher | Open, change, close again | Cancel |
 |---|---|---|
-| Not accepted, whatever its date | allowed | allowed |
-| Accepted | files only (§7.2) | refused |
-| Paid | allowed; the money finds its place (spec 0052 §7.4) | allowed; all of it goes to the wallet |
-| Its month is closed | allowed; the entries go to a later open day (spec 0049 §4.3) | the same |
+| Not sent to a tax platform, or refused there, whatever its date | allowed | allowed |
+| Locked | files only (§7.2) | refused |
+| Paid | allowed; the money finds its place (spec 0052 §7.4) | allowed; all of it goes to a wallet |
+| Its month is closed | allowed; the entries go to an open day, which the user may choose (spec 0049 §4.3) | the same |
 | Counted in a filed return, when §8 is on | allowed only while the sums that §8 compares stay | refused |
 
 **Later vouchers may rely on this one,** and then limit what can be done with it (spec 0053 §7.3 and §9.2):
@@ -1082,6 +1280,7 @@ and what Tellma tells the user when the customer may hold the paper.
 | The voucher | Open, change, close again | Cancel |
 |---|---|---|
 | A credit memo stands on it | allowed, as long as the memo still fits | refused |
+| A further invoice raises one of its prices (§4.5) | allowed | allowed. What the further invoice billed stays an advance, until a credit memo on it takes that back (spec 0053 §9.2) |
 | A prepayment invoice that an invoice took off, until credit memos gave all of it back | refused: `Trade.AdvanceTakenOff` | refused with the same code |
 | A memo that gave a prepayment back, which another invoice took off since | allowed, not below what that invoice uses, else `Trade.AdvanceTakenOff` | refused with the same code |
 | A memo that gave a prepayment back, when the prepayment invoice was lowered or canceled after it | allowed, unless the invoice of the memo would take off more than is left: `Trade.AdvanceTooLarge` | refused with the same code when it would |
@@ -1091,7 +1290,8 @@ and what Tellma tells the user when the customer may hold the paper.
 A prepayment invoice that was taken off while it was open can still be closed again, as in spec 0053 §9.2.
 
 **An issued paper changes.** The customer may hold the old version. So Tellma warns with `Trade.IssuedPaperChanged`
-(`what`, `way`) when closing again raises `PaperVersion`, and at every Cancel of a paper in force.
+(`what`, `madeBy`, `madeOn`, `way`) when closing again raises `PaperVersion`, and at every Cancel of a paper in force.
+The warning has three sentences.
 
 **The first sentence** says what changes. `what` is the first row that fits. On a memo the text has "a credit memo" in
 place of "an invoice":
@@ -1101,26 +1301,40 @@ place of "an invoice":
 | `canceled` | the paper is canceled | This cancels an invoice already issued. |
 | `customer` | the customer differs | This changes the customer of an invoice already issued. |
 | `tax` | net or tax of a tax code differs | This changes the VAT of an invoice already issued. |
-| `text` | anything else, without a `way` | This changes INV-0023, which may be with the customer already. Send the new version. |
+| `text` | anything else, such as a due date | This changes what an invoice already issued says. |
 
-**The second sentence** follows after the first three. It begins "If the customer has received it, " and goes on with
-the words of `way`:
+**The second sentence** says what Tellma knows of the customer's copy. It names the newest PDF that is kept of the paper
+(§7.3), of whatever version: "Farah Nasser made the PDF on 3 July 2026." Without one it says "No PDF was made of it."
 
-| The paper was | `way` | What to do instead |
+**The third sentence** begins "If the customer has received it, " and goes on with the words of `way`:
+
+| The paper was | `way` | What to do |
 |---|---|---|
 | an invoice, too high, or not due at all | `credit` | write a credit memo instead. |
-| an invoice, too low, or for another customer | `replace` | credit all of it with a credit memo, and write the right invoice. |
+| an invoice, too low | `raise` | write a further invoice for the difference instead. |
+| an invoice for another customer, or with the same total and another VAT | `replace` | credit all of it with a credit memo, and write a new invoice. |
 | a credit memo, too small | `further` | write a further memo for the difference instead. |
-| a credit memo, too large, or canceled | `rest` | credit the rest of the invoice, and write the right invoice. |
+| a credit memo, too large, or canceled | `raise` | write a further invoice for the difference instead. |
+| any of them, when `what` is `text` | `resend` | send the new version. |
 
-**Example —** the price on `INV-0023` is lowered: "This changes the VAT of an invoice already issued. If the customer
-has received it, write a credit memo instead."
+**Too high** and too large mean that the new total with tax is below the old one. Too low and too small mean that it is
+above. A memo with the same total and another VAT counts as too large.
 
-**On an accepted paper** the refusal says what to write:
+**Example —** the price on `INV-0023` is lowered: "This changes the VAT of an invoice already issued. Farah Nasser made
+the PDF on 3 July 2026. If the customer has received it, write a credit memo instead."
 
-- `Trade.InvoiceAccepted`: "The tax platform accepted this invoice. Write a credit memo instead."
-- `Trade.MemoAccepted`: "The tax platform accepted this credit memo. Write a further memo, or credit the rest and write
-  the right invoice."
+**What the further invoice has** depends on the mistake:
+
+- **A price that was too low,** or that a memo lowered too much, is raised on a line as in §4.5.
+- **Units that nobody billed,** or that a memo credited by mistake, stand on an ordinary line.
+- **For a prepayment invoice** it is a second prepayment invoice.
+
+**On a locked paper** the refusal says what to write:
+
+- `Trade.InvoiceLocked`: "This invoice was sent to the tax platform. Write a credit memo if it is too high, or a further
+  invoice if it is too low. If it is for the wrong customer, credit all of it and write a new one."
+- `Trade.MemoLocked`: "This credit memo was sent to the tax platform. Write a further memo if it is too small, or a
+  further invoice if it is too large."
 
 **One window** asks everything (spec 0042 §5.3). For a paid invoice that is lowered, it first asks where the money stays
 (spec 0052 §9.2), and then about the issued paper.
@@ -1138,7 +1352,7 @@ page adds to that frame. The last total of each paper is "Total".
 | Deliveries | customer, sale, as "Office refit and 1 more" (§3.4), reference | `CustomerId`, `DocumentDate`, `Lines` |
 
 - **A tile** of the list has the customer below, and the total at the top end. A delivery has its date there.
-- **Filters** are customer, sale and, for the papers, "Accepted".
+- **Filters** are customer, sale and, for the papers, "Sent to the tax platform" (`LockedAt`).
 - **On deliveries** the filter of the column Sale looks at every line. The column states `filterIn: 'Lines'`, so its
   filter writes `any(Lines, SalesCardId in (42))` (spec 0037 Part B).
 - **A date that a link sets** stays: `defaults` returns `values.documentDate ?? today` (spec 0037 §P.2).
@@ -1146,43 +1360,49 @@ page adds to that frame. The last total of each paper is "Total".
   lines of `propose` in its place (§4.2). When nothing is known, the page waits for the user's pick.
 - **Copy** (spec 0042 §4.5) keeps the sale. It leaves out what belongs to one paper: due, supply, service and expected
   dates, `CustomerReference`, `Reference`, `Delivery`, the prepayments taken off and wallet lines, and on a memo
-  `TakesBack`, `Wallet` and `CostOn`. These columns and lists have `[NotCopied]`.
+  `TakesBack`, `Wallet` and `CostOn`. These columns and lists have `[NotCopied]`. A line that raises a price is not
+  copied at all.
 
-**Buttons on a closed voucher,** also an accepted one, open the next voucher filled in, as on purchases (spec 0054
-§10):
+**Buttons on a closed voucher,** also a locked one, open the next voucher filled in, as on purchases (spec 0054 §10):
 
 | Closed | Buttons |
 |---|---|
-| Invoice | "Credit memo"; "Return goods"; with a line `StillToCome` also "Deliver" |
+| Invoice | "Credit memo"; "Raise a price"; "Return goods"; with a line `StillToCome` also "Deliver" |
 | Prepayment invoice | "Credit memo"; while something is left to take off also "Final invoice" |
-| Credit memo for `InvoiceCanceled` or `Returned` | "Return goods", while something on it stays delivered |
+| Credit memo for `InvoiceCanceled` or `Returned` | "Take back the delivery", while something on it stays delivered |
 | Delivery of one sale that handed something over | "Sales invoice" |
 
-**"Return goods"** opens a delivery with quantities below zero.
+**"Raise a price"** opens an invoice for the same sale, with the window of §10.1 on it.
 
-- **Its lines** are the goods that this invoice billed, or this memo credited, and that the customer still has. A
-  service is not among them.
+**"Return goods" and "Take back the delivery"** open a delivery with quantities below zero. Days of a service by the
+month have an amount below zero instead, because the memo does not say which days they were.
+
+- **The lines after an invoice** are the goods that it billed and that the customer still has. A service is not among
+  them, because nobody brings it back.
+- **The lines after a memo** are what it credited and what still counts as delivered: goods, and days of a service with
+  their service dates (§6.2).
 - **The button fills `Lines` itself,** from `trade-position/get` with the `documentId` of the voucher (spec 0053 §10.1).
-  The answer has one row for each line of goods, by `lineType` and `lineId`, in the order of the lines. `defaults`
-  returns no lines then, so these stay.
+  The answer has one row for each such line, by `lineType` and `lineId`, in the order of the lines. `defaults` returns
+  no lines then, so these stay.
 - **While nothing is left,** it does not show.
 
 ### 10.1 An invoice at 1200 px
 
 ```text
 Sales invoices / INV-0041  [Open for changes]         [Save] [Save and close document] [Cancel]
+Open for changes since 12 March 2026, by Farah · The last closed version stays in the books …   [Show]
 | Document date * 10 Mar 2026     Customer *  Noor Stores              | Before closing
 | Sale       SAL-0042 March …     Currency *  AED                      |  Nothing is missing.
-| Due date   9 Apr 2026           Their ref.  PO-118                   | Payment
+| Due date   9 Apr 2026           Their ref.  PO-118                   | Payment, AED
 | Paid into  Main AED             Discount    -                        |  Total         1,050.00
 | Remark     -                                                         |  From the wallet 300.00
-| Lines 2 | Wallet 1 | Entries | Files 1 | Discussion                  |  Left to pay     750.00
+| Lines 2 | Wallet 1 | Entries | Files 1                                |  Left to pay     750.00
 |  #  Item      Quantity  Unit  Price  Disc.     Net  Tax code  Delivery
 |  1  A4 paper        40  BOX   23.00      -  920.00  S5        Delivered 10 Mar 2026
 |  2  Freight          -        80.00      -   80.00  S5        Delivered 10 Mar 2026
-|  3                                                                   |
-| [Take over from the sale]                                            | On the paper
-|   Before tax 1,000.00   Tax 50.00   Total 1,050.00                   |  Noor Stores LLC, Dubai
+|  3                                                                   | On the paper
+| [Take over from the sale] [Raise a price…]                           |  Noor Stores LLC, Dubai
+|   Before tax 1,000.00   Tax 50.00   Total 1,050.00                   | Activity
 ```
 
 **The lines**
@@ -1196,14 +1416,36 @@ Sales invoices / INV-0041  [Open for changes]         [Save] [Save and close doc
 
 **The delivery cell** shows the state with its day: "Delivered 10 Mar 2026", "Recorded earlier, 28 Mar 2026" or "Still
 to come, 20 Mar 2026". For a service with service dates, the first and the last day stand in place of the one day:
-"Delivered 7 to 18 Dec 2026". An empty cell says "Filled in when you save". Its `editor` (spec 0037 §P.3) has the three
-choices, supply date, service dates and expected day.
+"Delivered 7 to 18 Dec 2026". An empty cell says "Filled in when you save". On a line that raises a price it says
+"Raises INV-0058, line 1". Its `editor` (spec 0037 §P.3) has the three choices, supply date, service dates and expected
+day.
+
+**The window "Raise a price"** lists every line of the sale that can be raised, with the answer of `propose-raise`
+(§4.5):
+
+```text
+Raise a price                                                          SAL-0042, AED
+     Invoice, line     Item      Units left  From          Billed at  New price   Difference
+ [x] INV-0003, line 1  Support   8 MONTH     [1 May 2026]   1,000.00  [1,100.00]      800.00
+ [ ] INV-0011, line 2  Training  2 WORKDAY                    900.00  [        ]
+                                                  Before tax 800.00
+                                                          [Back]  [Add 1 line]
+```
+
+- **A line whose agreed price is higher today** is ticked, with the new price filled in. In the picture that is the
+  contract's price from 1 May on.
+- **From** can be changed for a service. The units and the difference follow.
+- **After the button on a closed invoice** the lines of that invoice stand first.
+- **Each line added** has the text "Price difference: " and the text of the line that it raises, in the company's
+  primary language. The user may change it.
 
 **Beside the lines**
 
 - **The card "Payment",** beside an invoice in force, has the total, each payment and credit memo with a link, what
   came from a wallet, and "Left to pay". The figures are the extra `settlement` (spec 0052 §9.1), as last closed. While
   the invoice is open for changes, a line in the card says "As last closed" «كما في آخر إقفال».
+- **The card "On the paper"** has the printed facts (§7.1). On a draft they are today's. While the paper is open for
+  changes, a fact that is another one today has the mark "Changed since", with today's text as tooltip.
 - **The tab Taken off** is hidden while the sale has no prepayment. It has prepayment invoice, tax code, left, net and
   tax, with "Propose again". The totals then have "Taken off" before "Total".
 - **The tab Wallet** is that of spec 0052 §9.2.
@@ -1212,12 +1454,13 @@ choices, supply date, service dates and expected day.
 
 ```text
 Credit memos / New credit memo                 [Save] [Save and close document] [Cancel]
+Not saved yet. It gets its number when you save.
 | Reason *  (o) Invoice canceled  ( ) Goods or services returned  ( ) Lower price
-| Invoice *  INV-0060  31 Mar 2026  10,500.00 billed, 0.00 credited
+| Invoice *  INV-0060  31 Mar 2026  AED 10,500.00 billed, AED 0.00 credited
 | Document date *  10 Apr 2026   Customer  Noor Stores   Sale  SAL-0042   Currency  AED
 | Money not needed goes to  Wallet of the sale v    Remark  -
-|  Of line  Item  Billed  Left  Credited  Unit  Before tax     Tax  Delivery taken back
-|  1        Work      10    10        10  DAY    10,000.00  500.00  [x] 31 Mar 2026
+|  Of line  Item  Billed  Left  Credited  Unit     Before tax     Tax  Delivery taken back
+|  1        Work      10    10        10  WORKDAY   10,000.00  500.00  [x] 31 Mar 2026
 |   Before tax 10,000.00   Tax 500.00   Total 10,500.00
 ```
 
@@ -1236,8 +1479,12 @@ Credit memos / New credit memo                 [Save] [Save and close document] 
   by hand (`[add]="false"`, spec 0042 §2.3).
 - **"Of line", "Billed" and "Left"** come from the extra `credited-lines`, and for a line just added from `propose`
   (§6.1). "Of line" is the number that the line has on the invoice today.
-- **"Delivery taken back"** is a check box with the day. Otherwise the cell says "Stays delivered", "Not delivered yet",
-  or before the first Save "Filled in when you save".
+- **"Delivery taken back"** is a check box with the day where the user may change it (§6.2). Otherwise the cell says
+  "Stays delivered", "Not delivered yet", or before the first Save "Filled in when you save".
+  - For goods with the reason `Returned` its tooltip says: "Clear it if the customer keeps the goods, or if a delivery
+    takes them back."
+  - For a service with this reason the tooltip of "Stays delivered" says: "A delivery takes the days back that were not
+    done."
 - **"Money not needed goes to"** shows in view mode only when money was freed.
 - **The tab "Back to prepayments"** has the rows of §6.3 while there are any, and the totals then have them too.
 - **The card "What the customer owes"** (aside) shows while the memo can be edited. It has the invoice, and the wallet
@@ -1252,7 +1499,7 @@ Credit memos / New credit memo                 [Save] [Save and close document] 
   before tax. For each tax code it shows what is not invoiced, this invoice and its tax.
 - **When lines stand there,** the button is "Replace the lines", and the page offers Undo.
 - **The card "Payment"** goes on with each invoice that took the prepayment off, its amount and a link, and with "Left
-  to take off 3,000.00 before tax". Both come in the extra `taken-off`, from the rows of spec 0053 §8 that name its
+  to take off: AED 3,000.00 before tax". Both come in the extra `taken-off`, from the rows of spec 0053 §8 that name its
   card, as last closed. The purchase side has it too.
 
 **Delivery**
@@ -1284,15 +1531,16 @@ Widths and states are those of spec 0042 §3.4 and §3.5. "Payment" and then "On
 | Subject | "Printed on the invoice: what the money is for, in a few words." |
 | Reference | "Such as the number of the signed delivery note." |
 | Money not needed goes to | "Only if the customer has paid more than is left to pay." |
-| The same, for money of the own wallet (spec 0052 §7.4) | "500.00 goes back to the own wallet it came from." |
+| The same, for money of the own wallet (spec 0052 §7.4) | "AED 500.00 goes back to the own wallet it came from." |
 | No lines on an invoice | "Add an item, or take over from the sale." |
 | No lines on a prepayment invoice | "Add a tax code, or propose the lines from the sale." |
 | No lines on a delivery | "Add an item, or take over what is to come." |
 | No lines on a memo | "Choose the invoice first. Its lines then stand here." Or: "Nothing is left on this invoice. Other memos credited all of it." |
 | Nothing to take over | "Everything of this sale is invoiced." On a delivery: "Nothing is to come." |
 | Nothing to propose | "Everything on SAL-0042 is invoiced. Choose the tax code yourself." |
+| No price to raise | "No invoice of this sale has units left whose price could be raised." |
 | Lines are replaced | "These lines take the place of the ones there now." |
-| Notice above the cards (spec 0037 §P.6) after a link, on a prepayment invoice with lines | "Money in the wallet of SAL-0042 pays this invoice when you close it." |
+| In the strip (spec 0042 §3.3) after a link, on a prepayment invoice with lines | "Money in the wallet of SAL-0042 pays this invoice when you close it." |
 | The same, on a delivery with quantities below zero | "Correct the quantities if less came back." |
 | A proposal fails | "The lines could not be proposed", with Try again |
 
@@ -1314,16 +1562,18 @@ last row reads "New line", and opens the form of a new line.
 
 - **Papers that point to others.** An invoice names its credit memos, and a prepayment invoice the invoices that took it
   off, only to whoever may read them. Others see a count and a sum.
-- **Both `propose`** need `Save` on their type and have `Mutation = false`. A sale or invoice card that the caller may
-  not read counts as missing. `Read` on the card shows what is billed and left, also without a right to the invoice.
-  Without it, `credited-lines` leaves these figures out, and the page shows neither column.
+- **The three proposals** (`propose` of §4.2 and §6.1, `propose-raise` of §4.5) need `Save` on their type and have
+  `Mutation = false`. A sale or invoice card that the caller may not read counts as missing.
+- **`Read` on the invoice card** shows what is billed and left, also without a right to the invoice. Without it,
+  `credited-lines` leaves these figures out, and the page shows neither column.
+- **Printing** needs only `Read` on the document (spec 0041 §8.3).
 
 **Assistants** (spec 0041 §10) leave `Delivery`, `TakesBack`, wallet lines and prepayments empty for Tellma. They read
 these descriptions:
 
 | Described | Text |
 |---|---|
-| `SalesInvoice` | "Bills one sale. Prices are before tax; tax is worked out." |
+| `SalesInvoice` | "Bills one sale. Prices are before tax; tax is worked out. To bill only a price difference on an earlier invoice, call propose-raise first." |
 | `SalesCreditMemo` | "Corrects one invoice that is in the books. Call propose first." |
 | `Delivery`, `TakesBack` | "Leave it empty unless the user says so." |
 
@@ -1332,7 +1582,7 @@ another wallet than the proposed one (§6.4):
 
 | Question | Answer | Proposed | What closing does with it |
 |---|---|---|---|
-| `Trade.PrintedFactsDiffer` (§7.1) | `PrintedFactsAnswer` (§7.1) | the new facts | keeps the old facts, or stores the new ones |
+| `Trade.PrintedFactsDiffer` (§7.1) | `PrintedFactsAnswer` (§7.1) | the facts printed before | keeps them, or stores today's |
 | `Trade.FreedMoney` (§6.4) | `KeepIn` (spec 0052 §11.2) | the `Wallet` of the memo | stores it in `Wallet`, and makes the entries of the wallet |
 | `Trade.CostOfEarlierYear` (§6.2) | `CostOfEarlierYearAnswer` (spec 0053 §7.2) | `Delivery`, or what `CostOn` holds already | stores it in `CostOn` |
 
@@ -1346,6 +1596,7 @@ another wallet than the proposed one (§6.4):
 - **A code of another spec** keeps the status it has there. So `Trade.CostOfEarlierYear` (spec 0053 §11),
   `Trade.DepositOrInvoice` (spec 0052 §11.2) and `Gl.Posting.EntriesDiffer` (spec 0049 §11) answer 409.
 - **At Save** the codes of §4.4 and §6.4 are listed.
+- **An amount among the arguments** is money with its currency (spec 0037 §P.7).
 
 Three questions show a choice or a list, so each has a component for the window (spec 0037 §I.3). The window of
 `Trade.FreedMoney` is that of spec 0052 §9.2. All other codes need only their text:
@@ -1364,33 +1615,38 @@ The usual steps have time budgets:
 | 10 million entries, 1 million invoices; warm caches | Round trips | 95th percentile |
 |---|---|---|
 | Save a draft of 20 lines, with entries and what is missing | 3 | 150 ms |
-| The first changed Save of an open invoice, with a printer | 3, and 1 for the kept PDF | 150 ms, without the time of the printer |
+| The first changed Save of an open invoice | 3 | 150 ms |
 | Close an invoice of 20 lines, with a prepayment and a wallet line; a memo | 3 | 200 ms |
 | Close again after a payment | 3 | 200 ms |
 | Close 100 invoices of 10 lines, also with §8 on | 3 | 4 s |
 | Close 24 invoices of 400 lines, 19,224 entries, close to the limit of spec 0047 §7 | 3 | 8 s; lock held 2.5 s |
-| `propose`, 200 lines; `LockAsync` | 1 | 40 ms; 20 ms |
+| `propose` and `propose-raise`, 200 lines; `LockAsync` and `UnlockAsync` | 1 | 40 ms; 20 ms |
 
 - **What Save and closing read** joins the rounds of the loader (spec 0015 §7.2). `printed-facts`, `taken-off` and
   `credited-lines` join that of the read.
 - **Open sales** have an index of their own (spec 0052 §3.3). So the times also hold for an invoice without a sale whose
   customer has 50,000 finished sales that nobody closed.
-- **Nothing is printed under the lock** `gl.posting`, for which all other postings wait (spec 0049 §4.2).
+- **The newest PDF** for the warning of §9 is read in a round that closing sends anyway (`IDocumentPrints`, spec 0041
+  §8.3).
 - **Startup check `trade.sales`** refuses each of these, naming the type:
   - a `SalesPaperEntity` without `SalesPaper<T>()`, or whose service is no `SalesPaperService<T>`;
   - one that is no `ICreditDocument` and lacks `IInvoiceDocument` or `IDeliveryDocument`;
-  - two printers;
+  - one without a template that is `Kept()`;
+  - `AskAboutDeposits` while the part for prepayment invoices is off (§1);
   - a class of `StopAfterDeclaration` that is not registered, or whose `Tag` does not exist.
-- **Telemetry:** the counter `tellma.trade.papers.locked` by `result`; the histogram `tellma.trade.paper.print` in ms.
+- **Telemetry:** the counter `tellma.trade.papers.locked` by `call` (`lock`, `unlock`) and `result`. Prints are counted
+  by spec 0041 §12.2.
 
 ## 13. Testing
+
+Documents are tested in the two layers of spec 0038 §8. The platform runs both in full on Acme.
 
 **Unit**
 
 - **`SalesFigures`:** §4.2; both discounts at 0 and at the whole amount; three lines sharing 100.00; prices with six
   decimals; currencies with 0, 2 and 3 decimals.
-- **Moves:** `ToMoves()` of the four types; every row of §4.3 and §6.2; a supply date the day before, on and after
-  today.
+- **Moves:** `ToMoves()` of the four types, also of a line that raises a price; every row of §4.3 and §6.2; a supply
+  date on `LatestDay` and one day later.
 - **Three memos,** each of one unit, on a line of 3 units for 100.00 plus 5.00: 33.33, 33.34 and 33.33, tax 1.67, 1.67
   and 1.66.
 - **The longest details** fit into `SellerDetails`.
@@ -1399,8 +1655,10 @@ The usual steps have time budgets:
 
 - The four types pass `PostingDocumentConformanceTests<T>`, both invoices `InvoiceDocumentConformanceTests<T>`, and all
   but the prepayment invoice `DeliveryDocumentConformanceTests<T>` (spec 0053 §13).
-- Their pages pass `tmDocumentPageSuite` (spec 0042 §14).
-- The test kit gains `SalesPaperConformanceTests<T>`, with §7 to §9 for every type of `SalesPaper<T>()`.
+- Their pages pass `tmDocumentPageMounts` and `tmDocumentPageSuite` (spec 0042 §14).
+- The test kit gains `SalesPaperConformanceTests<T>`, for every type of `SalesPaper<T>()`. Its short life closes the
+  paper, locks it, unlocks it and prints it once in each language. Its deep cases are §7 to §9. It repeats none of the
+  cases of the suites above.
 
 **Integration**
 
@@ -1409,17 +1667,29 @@ The usual steps have time budgets:
 - **Each code** in the tables of §4.4 and §6.4, with its text and arguments. A Save lists it, on the page and through
   MCP, and closing refuses or asks. `Trade.WrongCard` stops the Save too, and `Trade.WrongPurpose` comes from a link.
   `Gl.Cards.NamedOneNeeded` comes for a customer that an assistant sends.
-- **A correction of an earlier voucher** (examples 3 and 4 of §5.3). Its entries are booked for that voucher and name
+- **A correction of an earlier voucher** (examples 3 to 5 of §5.3). Its entries are booked for that voucher and name
   a line of each. What it takes back is a negative amount on its side. The earlier voucher gets no new version. When the
   delivery is canceled, the correction goes back too.
 - **The sides of a credit memo.** What it credits and releases to a wallet are never negative entries. When a later
-  invoice has corrected the memo (spec 0053 §9.1, example 2) and the memo is closed again, only that correction is taken
-  back below zero.
+  delivery has corrected the memo (spec 0053 §9.1, example 2) and the memo is closed again, only that correction is
+  taken back below zero.
 - **The day of the tax**
   - An invoice of 25 May is closed on 8 June, for goods delivered on 5 June: once `RecordedEarlier`, once
     `DeliveredNow` with the supply date 5 June. The tax rate rises on 1 June. The revenue counts on 5 June, and the tax
     on 25 May at the old rate. The tax of a prepayment that the invoice takes off counts on 25 May too.
   - Goods of 10 May and 5 June on that invoice ask nothing. Those of 28 April and 5 June ask `Trade.SupplyInTwoMonths`.
+- **The next payment of the contract.** Both invoices of the example in §4.1 open with their amount and due date. The
+  user changes the amount, and closing says nothing about the contract.
+- **A raised price** (§4.5)
+  - Both examples of §4.5: entries, tax at the old rate after the rate has changed, and the same with the months of the
+    deliveries closed. Tellma waits for no delivery, and the sale can be closed.
+  - Each month was billed on an invoice of its own: one further invoice raises the lines of eight invoices.
+  - A memo takes one unit off `INV-0058` first. The 200.00 then fall on the 9 others.
+  - A memo on `INV-0064` takes the 200.00 back, and the books are as before it.
+  - `Trade.RaisedLineWrong` for a line of another sale, of a canceled invoice, of a later invoice, for a line that
+    raises a price itself, and for one that is credited in whole. `Trade.RaisedDaysOutside` for a day in 2027.
+  - `propose-raise` answers May to December as one row after a change of the contract on 1 May, and two rows after
+    another change on 1 September.
 - **The order of lines.** The lines of an open invoice change places. Nothing is posted, `PaperVersion` rises, and a
   credit memo still names the same line.
 - **Prepayments**
@@ -1434,6 +1704,10 @@ The usual steps have time budgets:
   agree.
 - **Services**
   - A service for the year with `DeliveredNow`. A delivery of 5 May with services of April and May.
+  - The 4 days of §6.2, with the delivery before the memo and after it: the same balances, and sales of March of
+    8,000.00. `TakesBack` of the memo stays off.
+  - A service by the month at 1,000.00 that did not run from 10 to 15 April (§3.4): a delivery of −0.2 `MONTH`, and one
+    with the price −200.00. Sales of April are 800.00 both times.
   - Two deliveries of 1,000.00 without a quantity, and then one line of 2,000.00: closing asks with `moreRecorded`. With
     the quantity 2 the revenue is 2,000.00, and nothing stays accrued.
 - **A delivery after an invoice with `DeliveredNow`**
@@ -1441,8 +1715,10 @@ The usual steps have time budgets:
     before, nothing is asked, and the revenue is 20,000.00.
   - After an invoice that reported March, a delivery of March asks and one of April does not.
   - After a memo with `TakesBack` nothing is asked.
-- **Return goods.** Two invoices of 8 and 2 on one sale, all delivered: the button on the later one fills in −2. After
-  that return it is not there. A memo that took the units back has no button.
+- **Goods and days that go back.** Two invoices of 8 and 2 on one sale, all delivered: "Return goods" on the later one
+  fills in −2. After that return it is not there. "Take back the delivery" on the memo of §6.2 fills in −4 `WORKDAY`,
+  and on a memo for 0.2 `MONTH` at 1,000.00 it fills in the price −200.00. A memo that took the units back has no
+  button.
 - **An invoice without a sale**
   - A saved one for `SD-0009` gets `Trade.SaleNotNamed`. "Use this sale" and Save turn its line to `RecordedEarlier`,
     and closing leaves nothing accrued.
@@ -1462,12 +1738,18 @@ The usual steps have time budgets:
 - **Credit memos**
   - `INV-0050` is credited with 2,100.00 and then in full: 3,150.00 goes to the receivable and 5,250.00 to the
     prepayment.
-  - Goods come back on a delivery and then a memo, and the other way round.
-  - `TakesBack` is changed and saved twice. For goods that came after the Save, closing fills it and warns. On a memo
-    that was closed with an empty one and is closed again, it stays empty.
+  - Goods come back on a delivery and then a memo, and the other way round. They come back with the memo alone, with the
+    mark on.
+  - `TakesBack` is proposed on for goods returned that were delivered, and for `InvoiceCanceled` on lines whose delivery
+    the invoice itself reported. It is off for a service, for a lower price, and for goods that all came back on a
+    delivery. The user takes it off, and it stays off after two Saves.
+  - For goods that were delivered after the Save, closing fills `TakesBack` and warns. On a memo that was closed with an
+    empty one and is closed again, it stays empty.
   - A delivery of which 5 came back is lowered, and canceled.
   - A credit memo on `acme.DemoItemInvoice` (spec 0053 §13).
   - One memo of each purpose, with and without quantities.
+  - An invoice of the year before, which reported its delivery, is credited. With `InvoiceCanceled` the revenue goes
+    back on the days of that delivery without a question. With `PriceReduced` closing asks `Trade.CostOfEarlierYear`.
   - A closed memo shows "Of line", "Billed" and "Left" to a user who has only `Read`, and "Of line" alone without a
     right to the invoice card.
   - Money is freed. The answer "own wallet" stands in `Wallet` after closing, no deposit question follows, and a plain
@@ -1477,30 +1759,35 @@ The usual steps have time budgets:
     on 19 March, and the money from 20 March on (spec 0052 §7.4).
 - **Printed facts**
   - A customer moves, and an item is renamed, while an invoice is open. A new reference then brings two questions: about
-    the address, and that of §9 with `text`. A center or a file asks neither. Invoice and memo print the old item name.
-  - The answer "keep the old one" leaves the old address, and a plain yes takes the new one.
-  - While an invoice is open with a new price saved, its print shows the last closed version.
-  - `paper` of a draft, also a canceled one, has today's texts on header and lines, and stores nothing.
+    the address, and that of §9 with `text`. Invoice and memo print the old item name.
+  - A plain yes leaves the old address. The tick takes today's, `PaperVersion` rises, and the warning of §9 follows.
+    With another name the tax facts change too.
+  - An invoice is opened and closed again without a change: the question comes. It does not when only a file was added,
+    nor on a locked invoice.
+  - Another customer on the invoice brings that customer's facts, and another bank account its own line. Neither asks.
+  - The print of a draft, also of a canceled one, has today's texts on header and lines, and stores nothing.
 - **Lists.** A delivery of two sales is found by the second one: with the filter of the column, together with a second
   filter, and in a report.
 - **The lock**
-  - The extras `document` and `permissions` have the code, on a closed and on an open paper. The closed one has the chip
-    "Final".
-  - After Open, a change, `LockAsync` and Discard, `LockedAt` stays. Cancel, and Work out again by button and in a list,
-    are then refused.
-  - A file added after sending gives `Locked`. The same call again gives `AlreadyLocked`, and one with an older version
-    `ClosedAgainSince`.
-  - The call runs at the same time as the closing of a new price, and as Cancel. When the lock commits first, they
-    answer 409 and write nothing. When they commit first, the call answers `ClosedAgainSince` or `Canceled`.
-  - It runs at the same time as an Overwrite, which is refused when the lock commits first. Of two calls at once, one
+  - Each row of the three tables of §7.2, for an invoice, a prepayment invoice and a memo.
+  - On a locked paper the extras `document` and `permissions` have the code, also for a user who may only read. It has
+    the chip "Final". After `UnlockAsync` both are empty, and the paper can be opened, changed, closed and locked anew.
+  - A locked paper is opened, gets a file and is discarded. `LockedAt` stays. Cancel, and Work out again by button and
+    in a list, are refused.
+  - A file is added to a closed paper, and the lock with the same `PaperVersion` still answers `Locked`. A refusal that
+    arrives while the paper is open for a file frees it too.
+  - `LockAsync` runs at the same time as an opening, and as Cancel. When the lock commits first, they answer 409 and
+    write nothing. When they commit first, the call answers `OpenForChanges` or `Canceled`. Of two calls at once, one
     answers `Locked` and the other `AlreadyLocked`.
-- **The printer** of the tests keeps one PDF for each version that is changed, named as in §7.3.
-  - The first Save with a new price makes it, from the last closed version. A second Save and the closing after it make
-    none. After a Discard the next new price makes it again. A file or a center makes none.
-  - After "Work out again" the closing makes it, also when that closing is worked out again.
-  - A question stages nothing, and an error writes nothing.
-- **Many prints.** One Save of 20 changed papers keeps 20 PDFs, and one of 21 is refused with `Trade.TooManyPrints`.
-  Without a printer, 21 are saved.
+  - The history has one event for each step, with the reason of a refusal, and none for a call that wrote nothing.
+- **The kept PDFs**
+  - The example of §7.3, with the files and events that it names, for each of the three kept templates.
+  - While an invoice is open with a new price saved, its print is the PDF of the last closed version.
+  - A delivery note and a packing list store nothing. They are not offered on an invoice with `StillToCome` alone, nor
+    on a delivery below zero, and the packing list not on one of services alone.
+- **The warning of §9:** each row of `what` and of `way`; with a PDF, with one of an older version, and without one.
+- **Parts that are off** (§1). Without deliveries an invoice of goods saves `DeliveredNow` and closes, and a year of
+  support is refused with `Trade.ComesLater`. Without prepayment invoices `AskAboutDeposits` stops the startup.
 - **The stop** of §8
   - An invoice gets another center, customer or exchange rate, a date inside and one outside the return, and is
     canceled.
@@ -1515,7 +1802,8 @@ The usual steps have time budgets:
 **Browser,** in both languages, at 390, 768, 992 and 1440 px, with axe:
 
 - an invoice by keyboard, and one typed at 390 px in the form of its lines;
-- the window of §9, and an accepted invoice;
+- the window of §9 together with the question about printed facts, and a locked invoice;
+- the window "Raise a price", with a changed day and a changed price;
 - each kind of memo, with a change of the purpose and Undo, and each button of §10 on a closed voucher.
 
 **Nightly:** the time budgets of §12, also for a customer with 50,000 finished sales.
@@ -1524,19 +1812,21 @@ The usual steps have time budgets:
 
 - §3 to §12 are built and covered by the tests of §13 on Windows and Linux, with README files and texts in both
   languages.
-- The reference distribution has the code of §2, a printed paper, and a sample lock and printer. Its discount plan (spec
-  0039 §2) is checked on the sales invoice, whose fields it tracks.
+- The reference distribution has the code of §2, with its own tax invoice, and a sample module that locks and unlocks.
+  Its discount plan (spec 0039 §2) is checked on the sales invoice, whose fields it tracks.
+- The templates of §7.1 are there before a company prints its first real invoice. They need specs 0036 and 0041 §8.3.
 - ARCHITECTURE.md is updated.
 
 ## Decisions record
 
 | # | Decision | Reason |
 |---|---|---|
-| 1 | A closed paper is corrected in place until a tax platform accepts it | One right invoice is easier to follow than three papers |
+| 1 | A closed paper is corrected in place until it is sent to a tax platform | One right invoice is easier to follow than three papers |
 | 2 | A line says whether it was delivered, and Tellma fills it in | Revenue needs the day, and most invoices deliver at once |
-| 3 | Only the deposit question and the stop after a return are switches | Tax laws differ. A changed paper concerns every company |
+| 3 | Only the three rules of §8 are switches | Tax laws differ. A changed paper concerns every company |
+| 4 | A price that was too low is raised on a line of its own, which brings no units | Nothing is sold twice, and each month gets its right price |
 
 ## Review flags
 
-1. The first changed Save of an open paper fails when its last closed version cannot be printed (§7.3).
-2. A paper may change while a platform has not answered yet, unless its module refuses (§7.2).
+1. **No answer from a tax platform.** The paper stays locked, and no user can free it (§7.2). Should an operator be able
+   to?

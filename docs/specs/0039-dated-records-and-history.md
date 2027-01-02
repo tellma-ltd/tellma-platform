@@ -1,7 +1,7 @@
 # Spec: Dated Records and History
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -25,8 +25,11 @@ This design builds on:
 - spec 0016 — routes, and MCP, through which assistants work;
 - spec 0017 — blobs;
 - spec 0031 — the details page;
-- spec 0037 — insert-only tables (Part A), the order of rows (Part B), what this design adds to the other specs
-  (Part T), and people in Arabic sentences (Part W).
+- spec 0037 — insert-only tables (Part A), the order of rows and internal columns (Part B), what this design adds to
+  the other specs (Part T), and people and records in sentences (Part W).
+
+Two later specs use it: spec 0040 shows the history on the page of a record, and spec 0041 keeps the prints that an
+event leads to.
 
 ## Goals / Non-goals
 
@@ -34,13 +37,14 @@ This design builds on:
 
 - A module declares a dated list with one base class. Checks, look-up and page need no further code.
 - History adds no round trip to a save. It cannot disagree with the data, because one transaction writes both.
-- People and assistants read the same history through the same route.
+- People and assistants read the same history, as part of the activity of the record (spec 0040).
 
 **Non-goals**
 
 - Exchange rates by day, which are points and not ranges (spec 0043).
 - Restoring a record from its history.
 - A list of all changes in the company.
+- A log from which rules, jobs or reports decide something (§6.4).
 - Logging who looked at a record.
 
 ## 1. Placement and vocabulary
@@ -50,13 +54,13 @@ module and every distribution can use them.
 
 | Piece | Location |
 |---|---|
-| `DatedChildEntity`, `IEndDated`, `[Dated]`, `[ExclusiveEnd]`, `[Tracked]`, `[ShowAsOf]` | `Tellma.Core.Abstractions.Entities` |
+| `DatedChildEntity`, `IEndDated`, `[Dated]`, `[Tracked]`, `[ShowAsOf]` | `Tellma.Core.Abstractions.Entities` |
 | `IDatedReader<TRow>`, `DatedRows<TRow>`, `DatedMatch<TRow>`, `DatedRange` | `Tellma.Core.Abstractions.Dated` |
 | `IRecordHistory`, `ITemporalReader<TEntity>`, `RecordEvent`, `RecordChange`, the records of §6.4, §8.1 and §9 | `Tellma.Core.Abstractions.History` |
 | `DatedConvention`, `DatedRowsValidator<TRoot>`, the reader and its cache | `Tellma.Core.Dated` |
-| `HistoryWriter`, `RecordHistory`, `TemporalReader`, `HistoryCompanion<TEntity>`, `AsOfCompanion<TEntity>` | `Tellma.Core.History` |
+| `HistoryWriter`, `RecordHistory`, `TemporalReader`, `AsOfCompanion<TEntity>` | `Tellma.Core.History` |
 | `tm-dated-list` | `@tellma/core/dated`, 6 KB |
-| `tm-history-panel`, `tmAsOfSource`, the window of §9 | `@tellma/core/history`, 8 KB |
+| `tmAsOfSource`, the window of §9 | `@tellma/core/history`, 4 KB |
 
 The two sizes are the budgets of the client's entry points.
 
@@ -66,7 +70,8 @@ The two sizes are the budgets of the client's entry points.
   that the class names. Two rows with one key never hold on the same day.
 - **In force.** A row is in force on a day when it holds on that day (§3.2).
 - **Tracked field.** A property whose changes are kept.
-- **Event.** One operation on one record: a save, an action, a delete, or raw SQL under a name (§7.3).
+- **Event.** One thing that happened to one record: a save, an action, a delete, raw SQL under a name (§7.3), or
+  something that code records by its name (§6.4).
 - **Change.** One tracked field that an event changed.
 
 **Words of other specs**
@@ -109,7 +114,8 @@ public class DiscountRate : DatedChildEntity, IEndDated          // brings From;
     [ParentKey] public int DiscountPlanId { get; set; }
     [References(typeof(ItemFamily))] public int? ItemFamilyId { get; set; }
     [Tracked, Column(TypeName = "decimal(9,6)")] public decimal? Percent { get; set; }
-    public DateOnly? To { get; set; }                            // the first day after; empty = no end
+    public DateOnly? To { get; set; }                            // the last day; empty = no end
+    [Computed("addDays(To, 1)"), Internal] public DateOnly? ToExclusive { get; }   // the day after, for SQL (§3.3)
 }
 ```
 
@@ -123,15 +129,18 @@ contribution.Untracked<SalesInvoice>("Lines.Text");
 ```
 
 **A check of the sales invoice** finds the rate that is in force on the document's date (spec 0041 §6.1). At Save
-the invoice is saved and the finding is listed. When the invoice is closed, the same finding is a refusal:
+the invoice is saved and the finding is listed. When the invoice is closed, the same finding is a refusal. The sample
+checks one invoice. A check of several asks for the rates of all their dates first, and then loads once:
 
 ```csharp
 // in an IDocumentCheck<SalesInvoice> at stage Close; discounts: IDatedReader<DiscountRate>;
-// plan (one the user may read) and families (the family of each item) come from context.Loader
-DatedRows<DiscountRate> rates = await discounts.InForceOn(invoice.Document.DocumentDate);
+// plan (one the user may read) and families (the family of each item) were loaded in the round before
+ContextRef<DatedRows<DiscountRate>> rates =
+    discounts.InForceOn(context.Loader, invoice.Document.DocumentDate, [plan.Id]);
+await context.Loader.LoadAsync();                                // the round trip that all checks share
 foreach (SalesInvoiceLine line in invoice.Document.Lines?.Where(l => l.ItemId is not null) ?? [])
 {
-    DatedMatch<DiscountRate> match = rates.Match(plan.Id, families[line.ItemId!.Value]);
+    DatedMatch<DiscountRate> match = rates.Value.Match(plan.Id, families[line.ItemId!.Value]);
     if (match.Row is null)
         invoice.Refuse(line, l => l.DiscountPercent, match.Code, match.Arguments(plan.Name));
     else if (line.DiscountPercent > match.Row.Percent)
@@ -139,11 +148,12 @@ foreach (SalesInvoiceLine line in invoice.Document.Lines?.Where(l => l.ItemId is
 }
 ```
 
-**The page of the plan** shows the list of rates (§5) and the history of the plan (§8.3):
+**The page of the plan** shows the list of rates (§5), and beside it the history of the plan, in the activity panel
+(spec 0040 §2, §9):
 
 ```html
 <tm-dated-list collection="Rates" [columns]="['ItemFamily', 'Percent']" />
-<tm-history-panel />
+<tm-details-aside adjustable><tm-activity-panel /></tm-details-aside>
 ```
 
 Nothing else is needed: no validator, route, permission or hand-written migration.
@@ -164,7 +174,11 @@ public abstract class DatedChildEntity<TKey> : ChildEntity<TKey>
 {
     public virtual DateOnly? From { get; set; }                  // the first day the row holds
 }
-public interface IEndDated { DateOnly? To { get; set; } }        // the first day it does not hold; null = no end
+public interface IEndDated
+{
+    DateOnly? To { get; set; }                                   // the last day the row holds; null = no end
+    DateOnly? ToExclusive { get; }                               // the day after To; the database fills it (§3.3)
+}
 
 public sealed class DatedAttribute : Attribute                   // optional; on the class; inherited
 {
@@ -173,7 +187,6 @@ public sealed class DatedAttribute : Attribute                   // optional; on
     public DatedOverlap Overlap { get; set; } = DatedOverlap.Refused;
 }
 public enum DatedOverlap { Refused, OwnRule }
-public sealed class ExclusiveEndAttribute : Attribute;          // on a DateOnly property: stored as the first day after
 ```
 
 `DatedConvention` gives each dated table these columns and indexes:
@@ -182,7 +195,8 @@ public sealed class ExclusiveEndAttribute : Attribute;          // on a DateOnly
 |---|---|---|
 | Column `From` | `date NOT NULL`. A save with an empty `From` is refused with `Required` | every class without `OpenStart` |
 | Column `From` | `date NULL` | a class with `OpenStart` |
-| Column `To` | `date NULL`, and `CK_<Table>_To CHECK ([To] > [From])` | a class with `IEndDated` |
+| Column `To` | `date NULL`, and `CK_<Table>_To CHECK ([To] >= [From])` | a class with `IEndDated` |
+| Column `ToExclusive` | `date NULL`, computed from `To` and stored | a class with `IEndDated` |
 | Unique index | `UX_<Table>_<Parent>Id_<Key…>_From`, unfiltered, includes `Id`. Two empty key values are equal | every class without `OwnRule` |
 | Index | `IX_<Table>_<Parent>Id_From`, unfiltered, includes `Id`, not unique | a class with `OwnRule` (§3.4) |
 
@@ -197,7 +211,7 @@ class has an end:
 | Class | The row holds on day `d` when |
 |---|---|
 | Only `From` | `From ≤ d`, and no other row of the key has a later `From ≤ d` |
-| With `IEndDated` | `From ≤ d`, and `To` is empty or `d < To` |
+| With `IEndDated` | `From ≤ d`, and `To` is empty or `d ≤ To` |
 
 **Example —** Paper goods have two rows. This is the discount in force on three days:
 
@@ -209,36 +223,48 @@ class has an end:
 - **An empty `From`** (`OpenStart`) counts as earlier than every date.
 - **A class with only `From`** has no gaps after its first row. To say that something ends, the class lets its value
   be empty: a currency peg with an empty rate says that the peg ends that day.
-- **With `IEndDated`,** gaps are allowed, and ranges that touch do not overlap.
+- **With `IEndDated`,** gaps are allowed. Two ranges may also follow each other without a gap: the first ends on
+  30 June, and the next starts on 1 July.
 - **Past and future.** Rows may start in the past or the future. A change touches no record that already used
   the row.
 - **Correct or add.** To correct a mistake, edit the row. When the business changes, add a row.
 - **Locked rows.** A module may lock a row that something has used. Its validator then refuses the
   change with the module's own code, and the page shows the row read-only with the reason (§5).
 
-### 3.3 The end date: one rule
+### 3.3 The last day, and the day after
 
-**`To` is stored as the first day after. People see and type the last day covered.**
+**`To` holds the last day of the range. Everybody sees, types and filters that day.** A range with the same day in
+`From` and `To` holds for one day.
 
-When two ranges touch, the stored end of the first is the stored start of the second. So no rule has to add or
-subtract a day to see that nothing lies between them.
+Beside `To` the database keeps the day after it, in the computed column `ToExclusive`. A class with an end declares
+both:
 
-| Where | A range from 1 January to 30 June 2026 |
+```csharp
+public DateOnly? To { get; set; }
+[Computed("addDays(To, 1)"), Internal] public DateOnly? ToExclusive { get; }
+```
+
+| Column | A range from 1 January to 30 June 2026 | A range without an end | Who uses it |
+|---|---|---|---|
+| `To` | 2026-06-30 | empty | pages, lists, filters, Excel, Queryex, reports, the web API, assistants |
+| `ToExclusive` | 2026-07-01 | empty | the SQL of the server alone |
+
+**Why two columns.** When one range follows another, the `ToExclusive` of the first is the `From` of the second. So no
+rule in SQL adds or subtracts a day. Every such rule asks one of two questions:
+
+| Question | Condition |
 |---|---|
-| Column, C#, web API, MCP, Queryex | `From` 2026-01-01, `To` 2026-07-01 |
-| Pages, Excel sheets in both directions, reports, dashboards and their exports, column filters, error messages | From 1 Jan 2026, To 30 Jun 2026 |
+| Does the row hold on day `d`? | `From <= d and (ToExclusive is null or d < ToExclusive)` |
+| Do the rows `a` and `b` share a day? | `a.From < b.ToExclusive and b.From < a.ToExclusive`. An empty `ToExclusive` is later than every day, an empty `From` earlier. |
 
-- **Which dates.** `IEndDated.To` carries `[ExclusiveEnd]` by itself. Any other end of a range declares it, for
-  example the end of a price list.
-- **Which dates not.** A last day that is a fact of its own is stored as typed, without the attribute. Examples are
-  the last day of a service (`ServiceTo`) and of a month (`EndDate`).
-- **Who converts.** The client gets the metadata flag `exclusiveEnd`. The shared displays, editors, filters,
-  report cells and Excel codec convert by one day. No page or module converts by itself.
-- **A filter** moves each typed day. "Between 1 and 30 June 2026" becomes
-  `To >= '2026-06-02' and To <= '2026-07-01'`, and finds a row shown as "To 30 Jun 2026". The chip of the filter and
-  the URL keep the typed days.
-- **An expression** written by hand uses the stored day. The member's description says "the first day
-  after the range", to people and assistants.
+- **Only one end is visible.** `[Internal]` keeps `ToExclusive` out of the metadata, the web API, Queryex, exports,
+  imports, the history and the descriptions for assistants (spec 0037 Part B).
+- **In C#** `DatedRange.Holds` and `DatedRange.Overlaps` answer the two questions from `From` and `To`. They do not read
+  `ToExclusive`, because the database fills it only when the row is saved.
+- **Other ranges of whole days** have the same two columns and the same two refusals about `To` (§3.4), also where the
+  row is not a dated row. The price list of spec 0053 is an example.
+- **Ranges of moments** are another matter, because a moment has no last one before it. Membership of a role holds from
+  `StartsAt` until just before `EndsAt` (spec 0014 §3.6).
 
 ### 3.4 What a save refuses
 
@@ -249,18 +275,20 @@ sends no query. A collection that the payload omits stays as it is.
 | Code | HTTP | When | Arguments |
 |---|---|---|---|
 | `Dated.SameFrom` | 422 | Two rows of one key have the same `From`, or both have none | `from` |
-| `Dated.Overlap` | 422 | Two rows of one key share a day | `otherFrom`, `otherThrough` (last day covered; empty = no end) |
-| `Dated.EndBeforeStart` | 422 | `To` is on or before `From` | `from` |
+| `Dated.Overlap` | 422 | Two rows of one key share a day | `otherFrom`, `otherTo` (the last day; empty = no end) |
+| `Dated.EndBeforeStart` | 422 | `To` is before `From` | `from` |
+| `Dated.EndTooLate` | 422 | `To` is 31 December 9999, which has no day after it | none |
 
 The texts are the same in the browser and from the server:
 
 | Code | Text |
 |---|---|
 | `Dated.SameFrom` | "Another row starts on {from} too." Both without a first day: "Another row has no first day either." |
-| `Dated.Overlap` | "Overlaps the row from {otherFrom} to {otherThrough}." |
+| `Dated.Overlap` | "Overlaps the row from {otherFrom} to {otherTo}." |
 | `Dated.Overlap`, the other row has no end | "Overlaps the row that starts on {otherFrom}." |
-| `Dated.Overlap`, the other row has no first day | "Overlaps the row that ends on {otherThrough}." With neither: "Overlaps the row that always holds." |
+| `Dated.Overlap`, the other row has no first day | "Overlaps the row that ends on {otherTo}." With neither: "Overlaps the row that always holds." |
 | `Dated.EndBeforeStart` | "The last day comes before the first day, {from}." |
+| `Dated.EndTooLate` | "Leave the last day empty when there is no end." |
 
 - **Where the error stands.** It stands on the row that starts later, or on the lower of two that start together,
   at `Rates[i].From` or `Rates[i].To`. A row with an error of its own is not compared with the others.
@@ -270,11 +298,12 @@ The texts are the same in the browser and from the server:
   the validator, so one mistake gives one error. When the database itself refuses a row, the error is
   `Dated.SameFrom` too.
 - **Own rule.** A class whose key is not a set of columns declares `Overlap = DatedOverlap.OwnRule`, as
-  the purposes of spec 0046 do. Its module compares the rows itself, with `DatedRange.Overlaps(a, b)` for the
-  dates. So `Dated.EndBeforeStart` is the only code of the table that the validator raises for such a class.
+  the purposes of spec 0046 do. Its module compares the rows itself, with `DatedRange.Overlaps` for the dates.
+  For such a class the validator raises only the two codes about `To`.
 
 **Example —** A plan gives paper goods 5% from 1 Jan 2026. With "Change from…" (§5) Farah gives them
-10% from 1 Jul 2026. The first row then ends on 30 Jun, so the two rows touch and the save accepts them.
+10% from 1 Jul 2026. The first row then ends on 30 Jun. So the second follows it without a gap, and the save accepts
+both.
 
 - An amount of 1,000.00 is lowered by 50.00 on 30 Jun, and by 100.00 on 1 Jul.
 - A third row for paper goods, from 1 Jun to 15 Jun, is refused: "Overlaps the row from 1 Jan 2026 to
@@ -282,19 +311,22 @@ The texts are the same in the browser and from the server:
 
 ## 4. Finding the row in force
 
-A rule asks `IDatedReader<TRow>` for the rows in force on a date, and then for the one row of a key. The rows come
-from a cache, so the question usually costs no round trip.
+A rule asks `IDatedReader<TRow>` for the rows in force on a date, and then for the one row of a key. The request joins
+the round trip that all checks of the operation share, so it never costs one of its own.
 
 ```csharp
 public interface IDatedReader<TRow> where TRow : class           // scoped
 {
-    ValueTask<DatedRows<TRow>> InForceOn(DateOnly date);
-    ValueTask<DatedRows<TRow>> InForceOn(DateOnly date, IReadOnlyCollection<long> parentIds);
+    // in a check, a validator or an action: filled by the next Loader.LoadAsync() (spec 0037 §T.5)
+    ContextRef<DatedRows<TRow>> InForceOn(IContextLoader loader, DateOnly date,
+        IReadOnlyCollection<long>? parentIds = null);
+    // in a job or a report, which share no round: a read of its own
+    ValueTask<DatedRows<TRow>> InForceOn(DateOnly date, IReadOnlyCollection<long>? parentIds = null);
 }
 public sealed class DatedRows<TRow>                              // immutable; bound to one date
 {
     public DateOnly Date { get; }
-    public IReadOnlyList<TRow> All { get; }                      // every row in force on the date
+    public IReadOnlyList<TRow> All { get; }                      // every row in force; of parentIds, if given
     public DatedMatch<TRow> Match(long parentId, params object?[] key);   // key values in the declared order
 }
 public sealed record DatedMatch<TRow>(DatedOutcome Outcome, TRow? Row)    // Row only when Outcome is One
@@ -303,7 +335,11 @@ public sealed record DatedMatch<TRow>(DatedOutcome Outcome, TRow? Row)    // Row
     public IReadOnlyDictionary<string, object?> Arguments(string? record);   // record: the parent's code or name
 }
 public enum DatedOutcome { One, None, Several }
-public static class DatedRange { public static bool Overlaps(IEndDated a, IEndDated b); }
+public static class DatedRange                                   // works from From and To (§3.3)
+{
+    public static bool Holds(DateOnly? from, DateOnly? to, DateOnly day);
+    public static bool Overlaps(DateOnly? fromA, DateOnly? toA, DateOnly? fromB, DateOnly? toB);
+}
 ```
 
 The outcomes `None` and `Several` each have a code that the caller reports:
@@ -326,30 +362,53 @@ The outcomes `None` and `Several` each have a code that the caller reports:
 - **What an error may tell.** `record` is filled when the user may read the parent, or when the record being
   saved names it. Otherwise it is null, and the text says "A discount plan" in place of the name.
 
-**Cache.** The rows of a dated class, with their child collections, form one `VersionedCache` entry
-(spec 0013 §3) of the kind `dated`, keyed by `(TenantId, EntityName, MultilingualShape)`.
+**Where the rows come from** depends on the size of the class. Nobody has to choose, and the answer is the same:
 
-- The rows are grouped by key and sorted by `From`. A look-up is a dictionary read and a binary search.
-- The entry is valid while the tag of §3.1 stands. A cold entry costs one round trip, a warm one none.
-- The kind's own store counts rows, up to `EntityRows` of `Tellma:Cache`.
+| The class | Read from | Round trips |
+|---|---|---|
+| small, and in the cache | memory | none |
+| small, and not in the cache | the whole class, in the shared round; then it is cached | none of its own |
+| large | SQL, in the shared round, which returns only the rows in force | none of its own |
 
-**Large classes.** A class with more rows than `EntityMaxRowsCeiling` of `Tellma:Cache` (10,000 by default) is not
-cached.
+- **Small** means at most `EntityMaxRowsCeiling` of `Tellma:Cache` rows, 10,000 by default.
+- **The cache** holds one entry per dated class, with the child collections of its rows. It is a `VersionedCache`
+  (spec 0013 §3) of the kind `dated`, keyed by `(TenantId, EntityName, MultilingualShape)`. The entry is valid while the
+  tag of §3.1 stands.
+- **In memory** the rows are grouped by key and sorted by `From`. A look-up is a dictionary read and a binary search.
+- **The kind's own store** counts rows, up to `EntityRows` of `Tellma:Cache`.
+- **That a class is large** is cached too, under the same tag. So no later read tries to load it whole. While it is not
+  known yet, one statement counts first, and returns either the whole class or only the rows in force.
 
-- Its rows are read with `parentIds`: one query, one seek per parent, at most 10 ms for 10 parents of 500 rows each.
-- Without `parentIds` the whole table is read, and the log warns once per class and process.
+**The SQL for a large class** has one form for each kind of class. The first statement is for the class of §2, which has
+an end. The second is for the same class if it had only `From`: there the latest first day of each key wins.
+
+```sql
+SELECT … FROM [acme].[DiscountRates]
+WHERE [DiscountPlanId] IN (SELECT [Id] FROM @parents) AND [From] <= @date
+  AND ([ToExclusive] IS NULL OR @date < [ToExclusive]);
+
+SELECT TOP (1) WITH TIES … FROM [acme].[DiscountRates]
+WHERE [DiscountPlanId] IN (SELECT [Id] FROM @parents) AND [From] <= @date
+ORDER BY ROW_NUMBER() OVER (PARTITION BY [DiscountPlanId], [ItemFamilyId] ORDER BY [From] DESC);
+```
+
+- **Callers name the parents** when they know them. Each parent is then one index seek: at most 10 ms for 10 parents of
+  500 rows each.
+- **Without `parentIds`** SQL looks at every parent, and still returns only the rows in force.
 
 **A change meanwhile.** Somebody may change a rate after a rule has read it and before the operation commits. The
 operation must not write a figure that came from the old rate:
 
-- **The guard.** The reader notes its tag on the operation's write frame (spec 0015 §13.3), and every persist batch
-  of the frame depends on it (spec 0013 §2.6, as spec 0037 §T.4 amends it). A caller needs no code for this.
+- **The guard.** The reader notes the tag of the class on the operation's write frame (spec 0015 §13.3), also when the
+  rows came from SQL. Every persist batch of the frame depends on it (spec 0013 §2.6, as spec 0037 §T.4 amends it). A
+  caller needs no code for this.
 - **Nothing is written** if the rows changed between the reading and the commit. The recorded statements are not
   replayed, because their figures came from the old rows.
 - **Another attempt.** The operation is worked out again within its `Attempts` or `SaveAttempts` (spec 0037 §F.2).
   An operation that declares nothing has one attempt.
 - **After the last attempt** the answer is `Core.FiguresMoved` (spec 0037 §E.4), and the user may try again.
-- **The tag covers the whole class:** a change under any parent counts.
+- **The tag covers the whole class:** a change under any parent counts. So in a large class that many people edit, a
+  change that has nothing to do with the operation may make it start again.
 
 The picture shows an operation with two attempts:
 
@@ -466,9 +525,11 @@ operation changed in tracked fields and rows:
 | A save changes a tracked field, or adds or removes a row of a tracked child class | `save` | one per field, plus one per touched row |
 | A save changes only fields that are not tracked | none | |
 | An action updates the record | the action's name: `close`, `open`, `discard`, `cancel`, `activate`, … | every tracked field and row that the action changed, with those of a save in the same step |
-| Raw SQL outside a save, an action or a delete changes a tracked field | the name given to `Track` (§7.3), such as `lock` | every tracked field that it changed |
+| Raw SQL outside a save, an action or a delete changes a tracked field | the name given to `Track` (§7.3), such as `acme/reprice` | every tracked field that it changed |
 | The record is deleted | `delete` | one: path `Id`, with the display name as `OldText` |
 | The code attaches a note (§6.4) | the event is written even without a change | those of the note |
+| The code records an event by its name (§6.4) | that name: `einvoicing/accepted` | those of its note |
+| A kept print is made (§6.4) | `print` | none: the event leads to the file |
 
 - **"Save and close" in one step** is one event, `close`. For a new record that event keeps no values, as with
   `create`.
@@ -526,27 +587,32 @@ The event `close` has six changes: one for the header, two for line 3 and three 
   column type. A text longer than 2,000 characters keeps its first 2,000 and "…".
 - **References** also keep what a person saw: code and display name of the target, joined by " · ", in
   the company's primary language, cut to 400 characters. A later renaming does not change them.
-- **Enums and value sets** keep their value. The panel shows its label in the reader's language.
+- **Enums and value sets** keep their value. Readers see its label in their own language.
 - **A blob reference** keeps the file's name. The replaced file is released as usual.
 
-### 6.4 Notes: a reason, a kept PDF, files
+### 6.4 Notes, named events and prints
 
-Some events need more than field values: why an invoice was canceled, how it was printed before a change, which files
-were added. The code that runs in a save, a delete or an action attaches this to the event as a **note**.
+Some events need more than field values, such as why an invoice was canceled. And some things happen to a record without
+a change of it, such as the answer of a tax platform. Three additions cover this:
+
+| Addition | For | Example |
+|---|---|---|
+| a **note** | a reason or rows that belong to an event of a save, a delete or an action | the reason of a Cancel; the files added |
+| a **named event** | something that happened elsewhere and should stand in the history | `einvoicing/accepted` |
+| the event **`print`** | a printed file that is kept | "Farah made the tax invoice, English" |
 
 ```csharp
 public interface IRecordHistory                                  // scoped
 {
     void Note<TEntity>(ActionContext<TEntity> context, long recordId, RecordNote note);
     void Note<TEntity>(PersistContext<TEntity> context, long recordId, RecordNote note);
-    Task<RecordHistoryPage?> ReadAsync(string resource, RecordHistoryRequest request);    // §8.1
+    void Record<TEntity>(IDataBatch batch, long recordId, string name, RecordNote? note = null);
     Task<IReadOnlyDictionary<long, RecordLastEvent>> LastAsync(                           // §8.1; by record id
         string resource, string action, IReadOnlyCollection<long> recordIds);
 }
 public sealed record RecordNote
 {
     public string? Reason { get; init; }                         // at most 500 characters
-    public int? KeepFileId { get; init; }                        // a staged blob of the kind record-version
     public IReadOnlyList<RecordNoteChange> Changes { get; init; } = [];
 }
 // for example Files[3012], Added, contract.pdf
@@ -555,20 +621,53 @@ public sealed record RecordNoteChange(string Path, RecordRowChange Kind, string 
 history.Note(context, id, new RecordNote { Reason = arguments.Reason });   // in the method of an action
 ```
 
+**Notes**
+
 - **Joining.** A note joins the record's event of the same write. A second note adds to the first. What an action
   notes is replayed with what it records (spec 0015 §5.1).
-- **Reason.** Only an action that asks for one passes it, as Cancel does (spec 0041 §5.2).
+- **Reason.** An action passes one when it asks the user for it, as Cancel does (spec 0041 §5.2). A named event may
+  bring one too, such as why a tax platform refused an invoice.
 - **Changes** are rows that the save does not see, such as a document's files. Each is a row change of
   §6.3, with the label as its value. Spec 0041 §8.1 says when a file is reported.
 - **Any number of changes** may stand in a note. They are read in pages, like all others (§8.1).
-- **Kept file.** `KeepFileId` is a PDF of the last closed version of a document. It is not among the document's files,
-  and nobody can delete it.
-  - **On which event.** On the first one that changes what this version prints. That is usually a Save of the open
-    document, else the closing (spec 0055 §7.3).
-  - **Its name.** Whoever stages it names it `{code}-{n}.pdf`, where `n` is the number of the version it shows:
-    `INV-0107-1.pdf`.
-  - **Its blob.** The statement that inserts the event also confirms the blob (spec 0017 §4.4). If it cannot, the
-    write fails with `Blob.NotAttachable`.
+
+**Named events.** A module or a distribution declares the name once, in its feature. Then any code may record the event,
+also a webhook or a job:
+
+```csharp
+contribution.HistoryEvent<SalesInvoice>("acme/sent-to-agent");   // in the feature
+
+history.Record<SalesInvoice>(batch, invoiceId, "acme/sent-to-agent");   // where the papers are sent
+```
+
+- **The name** is `owner/event` in kebab-case. The owner is the short name of the module or the distribution. So two of
+  them never use the same name. Names of Core have no owner: `print`, and `open-original` (spec 0040 §5.2).
+- **Events that several modules share** are declared by the module on which they all build, under a name of their own.
+  The trade module declares `einvoicing/accepted` and the other events of an invoice that is sent to a tax platform
+  (spec 0055 §7.2). So every e-invoicing module records the same ones.
+- **The text** is `History_<owner>_<event>`, such as `History_einvoicing_accepted`. It is a whole sentence (§8.3).
+- **Startup fails** when a name is declared twice for one class, or lacks its text in a language.
+- **A name that nobody declared** throws `InvalidOperationException`. This also holds for a name given to `Track`
+  (§7.3).
+- **Short and without personal data.** An event is never deleted. "Farah e-mailed it" is enough: the address stands with
+  the e-mail (spec 0022).
+
+**The history follows, and never decides.** It is there for people to read. No rule, job or report reads it. Core alone
+looks up two facts in it: who opened a document (§8.1), and who made a print (spec 0041 §8.3). What has a state, data of
+its own or a report belongs in a table of its own. The event is then one line beside it, written in the same batch:
+
+| What happened | Where its data stands | In the history |
+|---|---|---|
+| The invoice was e-mailed | `core.OutgoingEmails` (spec 0022), with the address and the delivery | one line |
+| A tax platform accepted the invoice | a table of the e-invoicing module, with the XML and the state | `einvoicing/accepted` |
+| The papers went to an agent, and nothing asks about it later | nowhere | `acme/sent-to-agent` |
+
+**Prints.** Making a kept print writes the event `print` in the batch that stores the file (spec 0041 §8.3).
+
+- **The file** stands in the table `core.Prints`. Its row names the event, and brings the template and the language. So
+  whoever reads the event gets the link to the file.
+- **"Made", and not "sent".** Tellma knows that the file was made. It does not know whether the customer has it.
+- **A later download** of the same file writes no event.
 
 ## 7. Storage and the write path
 
@@ -585,7 +684,7 @@ flowchart LR
     C["core.RecordChanges<br/>one field or row"] -->|EventId| E["core.RecordEvents<br/>one operation"]
     E -.->|"Resource,<br/>RecordId"| R["the record"]
     E -->|ById| U["core.Users"]
-    E -->|FileId| B["core.Blobs<br/>the kept PDF"]
+    P["core.Prints<br/>one kept print,<br/>spec 0041 §3.3"] -->|EventId| E
 ```
 
 - **Nobody changes a row.** Both tables are `[InsertOnly]` (spec 0037 Part A): the application's database user
@@ -599,15 +698,13 @@ flowchart LR
 |---|---|---|---|
 | `Resource` | `varchar(128)` | no | The entity name of the stack, such as `trade.SalesInvoice`. It never changes (spec 0037 §C.4) |
 | `RecordId` | `bigint` | no | The record. No foreign key, so a deleted record keeps its history |
-| `Action` | `varchar(64)` | no | §6.2 |
+| `Action` | `varchar(64)` | no | The name of the event (§6.2) |
 | `At` | `datetimeoffset(3)` | no | `[StampedAtInsert]`: the stamp of the batch, as in `ModifiedAt` |
 | `ById` | `int` | no | → `core.Users`, `Index = false`. The user that the audit stamps name |
 | `Source` | `varchar(16)` | no | §7.2 |
 | `Reason` | `nvarchar(500)` | yes | §6.4 |
-| `FileId` | `int` | yes | `[BlobReference("record-version", ReadAccess = BlobReadAccess.ByRecord)]`. The kept PDF |
 
-Indexes: `IX_RecordEvents_Resource_RecordId_Id (Resource, RecordId, Id)`, including `Action`, and
-`UX_RecordEvents_FileId` where `FileId` is filled.
+Index: `IX_RecordEvents_Resource_RecordId_At_Id (Resource, RecordId, At DESC, Id DESC)`, including `Action`.
 
 **`core.RecordChanges`** (`RecordChange : Entity<long>`)
 
@@ -631,7 +728,7 @@ included:
 
 ### 7.2 Source
 
-`Source` says how a change came in. The panel turns it into a mark such as "by assistant" (§8.3).
+`Source` says how a change came in. Readers see it as a mark such as "by assistant" (§8.3).
 
 A save keeps the name of its `SaveOptions.Source`: `Web`, `PublicApi`, `Agent`, `Import` or `System`. For
 any other event, the first line that fits holds:
@@ -650,12 +747,12 @@ The statements that write the data also give out the old and the new values. At 
 
 ```mermaid
 flowchart TD
-    W["1. Writes of the batch:<br/>saves, effects, last statements"] -->|"old and new values"| K["capture tables"]
-    W --> H["2. History statement"]
+    W["Writes of the batch:<br/>saves, effects, last statements"] -->|"old and new values"| K["capture tables"]
+    W -->|"then"| H["History statement"]
     K --> H
     H -->|"inserts"| T["core.RecordEvents,<br/>core.RecordChanges"]
-    H --> G["3. Last directory copy,<br/>access guards"]
-    G --> M["4. Commit"]
+    H -->|"then"| G["Last directory copy,<br/>access guards"]
+    G -->|"then"| M["Commit"]
 ```
 
 **Capture.** For each tracked table, the `Save`, `Update` and `Delete` of the batch (spec 0012 §8, §9) fill a
@@ -667,8 +764,8 @@ label and of each tracked column. A table without a tracked property has no capt
 - `batch.Track<T>(ids, action)` reads the tracked columns of these records before and after the batch's raw
   statements (spec 0037 §T.1).
 - A batch whose raw SQL writes a tracked table without `Track` throws.
-- The optional `action` names the event of a batch that runs no save, action or delete, such as `lock`. Such a
-  batch throws without it.
+- The optional `action` names the event of a batch that runs no save, action or delete. Such a
+  batch throws without it. Its name is declared like that of any named event (§6.4).
 
 **The history statement.** `HistoryWriter` adds one contribution per batch. It stands after `SaveOptions.OnPersist`
 and the last statements (spec 0037 §C.3), and before the last directory copy and the access guards (spec 0015 §6.7).
@@ -682,11 +779,13 @@ So it sees every group, effect, last statement and note.
 
 **Order**
 
-- **Events** are ordered by `Id`. The ids are taken while the batch holds the record's row. So they follow the order
-  of the commits, also with two servers or two equal stamps.
+- **Events** are ordered by `At`, then by `Id`. Both are given while the batch holds the record's row. So for one record
+  they follow the order of the commits, also with two servers or two equal stamps.
 - **Changes** begin with the root's fields as declared, and go on with the collections as declared. The rows of a
   collection come by ordinal where they have one, else by id. Each row change stands before its fields. The
   changes of notes come last, in the order noted.
+
+**After the commit** the batch tells the open pages that the activity of these records has changed (spec 0040 §8).
 
 **Targets.** The history adds no round trip, and at most this much time on the server:
 
@@ -698,58 +797,40 @@ So it sees every group, effect, last statement and note.
 
 ## 8. Reading the history
 
-Pages, programs and assistants read the history of a record through one route. Whoever may read the record may read
-its history.
+People, programs and assistants read the history of a record as part of its activity, together with its comments and
+assignments. Spec 0040 describes the list, its operations, the live refresh and the panel. This section says what an
+event brings with it, who may see it, and how it is worded.
 
-### 8.1 The route
+### 8.1 What an event brings
 
-`HistoryCompanion<TEntity>` joins every tracked stack (spec 0015 §11.3) and brings the operation `history`. A module
-does nothing.
+`RecordHistory` turns the stored events of one page into these records, in the batch that reads the page:
 
 ```csharp
-[ApiAction("history", Action = "Read", Mutation = false, Idempotent = true,
-    Description = "Who changed this record, when, and each tracked field before and after.")]
-public Task<RecordHistoryPage> HistoryAsync(RecordHistoryRequest request);
-
-public sealed record RecordHistoryRequest(long Id)
-{
-    public long? Before { get; init; }                           // events older than this event
-    public int Take { get; init; } = 20;                         // 1 to 100
-    public long? Event { get; init; }                            // the further changes of one event…
-    public long? After { get; init; }                            // …after this change, 500 at a time
-}
-public sealed record RecordHistoryPage(IReadOnlyList<RecordHistoryEvent> Events,
-    long? Before);                                               // null on the last page
 public sealed record RecordHistoryEvent(long Id, string Action, DateTimeOffset At, RecordPerson By, string Source,
-    string? Reason, RecordFile? File, IReadOnlyList<RecordHistoryChange> Changes,
-    IReadOnlyList<RecordHistoryRow> Rows, int MoreChanges, long? After);          // After: set when MoreChanges > 0
+    string? Reason, RecordPrint? Print, IReadOnlyList<RecordHistoryChange> Changes,
+    IReadOnlyList<RecordHistoryRow> Rows, int Total, long? After);   // After: the last change given; null: none is missing
 public sealed record RecordHistoryRow(string Collection, long Id, RecordRowChange Kind, JsonElement? Label,
     IReadOnlyList<RecordHistoryChange> Changes, IReadOnlyList<RecordHistoryRow> Rows);
 public sealed record RecordHistoryChange(string Property, JsonElement? Old, JsonElement? New,
     string? OldText, string? NewText);
+public sealed record RecordPrint(string Template, string Language, int FileId, string FileName);   // spec 0041 §3.3
 public sealed record RecordPerson(int Id, string Name, Gender? Gender);           // null: not known, or no person
-public sealed record RecordFile(int Id, string Name);
 public enum RecordRowChange { Added, Changed, Removed }
 public sealed record RecordLastEvent(long EventId, DateTimeOffset At, RecordPerson By);   // the answer of LastAsync
 ```
 
-- **Events** come newest first, by `Id` (§7.3), each with its first 100 changes.
-- **Further changes.** `Event` with `After` returns that one event with its next changes. A row that continues
-  repeats its collection, id, kind and label.
+- **Changes in parts.** In a list an event brings its first changes only. `Total` counts all of them. `After` names the
+  last one given when more exist, and the rest is read for that one event (spec 0040 §5.1). A row that continues repeats
+  its collection, id, kind and label.
 - **The label of a row** is its present ordinal while the row stands in the record. For a row that is gone, and for
   every other label, it is what the event kept (§6.3).
-- **The system user** (id 1, spec 0014 §3.8) is named "Tellma": in `By`, in the panel and in the strip of §9. It has no
-  gender, and neither has a service user.
-- **The client** has the same shapes: `TmRecordHistoryPage`, and so on.
-- **An assistant** calls it through `tellma_action` (spec 0016 §11.5).
-- **Code** calls `IRecordHistory.ReadAsync` (§6.4), which applies the same rights (§8.2). It returns null where the
-  route answers 404.
-- **Cost.** One round trip reads the record's right, the events, their changes, the present ordinals and the users.
-  Target: 50 ms on the server at 10 million events.
+- **The system user** (id 1, spec 0014 §3.8) is named "Tellma": in `By`, and in the strip of §9. It has no gender, and
+  neither has a service user.
+- **The client** has the same shapes: `TmRecordHistoryEvent`, and so on.
 
-**The last event of an action.** Some code needs to know only who did one thing last, and when. The page of an open
-document says who opened it (spec 0041 §5.3), and a job reminds that person (spec 0041 §5.7). `LastAsync` answers this
-for many records at once:
+**The last event of an action.** Some code of Core needs to know only who did one thing last, and when. The page of an
+open document says who opened it (spec 0041 §5.3), and a job reminds that person (spec 0041 §5.7).
+`IRecordHistory.LastAsync` answers this for many records at once:
 
 - **Example —** Farah opened SV-0817 on 3 July and closed it. Omar opened it on 9 July. For the action `open`, the
   answer names Omar and 9 July.
@@ -764,7 +845,7 @@ for many records at once:
 
 The history has no rights of its own. It follows the record that it belongs to:
 
-- **Who may read a record may read its history.**
+- **Whoever may read a record may read its history.**
 - **The right is tested on the present record.** Whoever may read it today also sees its values
   from before. When an invoice moves from customer A to customer B, a reader limited to B sees that it
   was A's.
@@ -774,37 +855,13 @@ The history has no rights of its own. It follows the record that it belongs to:
   exception. A value that fewer people may read belongs in a record with a right of its own.
 - **People.** The name of who did it shows to every reader of the history, also without a right to users.
 - **Hidden and missing records** give the same 404.
-- **A deleted record** has its history for readers whose `Read` right carries no filter. Others get 404.
-  - No stock page shows it, because the record has no page.
-  - Programs, assistants and a panel with `resource` and `recordId` read it through the route.
-- **The kept PDF** is served at `GET /{tenantId}/blobs/record-version/{id}` (spec 0017 §5.3).
-  `ByRecord` allows it to whoever may read the history of the event's record.
+- **A deleted record** has its history for readers whose `Read` right carries no filter. Others get 404. The record has
+  no page any more, so programs and assistants read it with `activity/list` (spec 0040 §5.1).
 
-### 8.3 The panel
+### 8.3 The sentence of an event
 
-`<tm-history-panel />` shows the history on the page of a record. It takes the record from the details page around
-it, or from `resource` and `recordId`. It renders nothing in create mode, and for an entity that is not tracked.
-
-The panel shows the invoice of §6.3, here with a file added in the same step. Two days later Sara cancels it:
-
-```text
-Sara Ahmed canceled it                                       5 Jul 2026, 09:02
-   Reason: Sent to the wrong customer
-
-Farah closed it                                              3 Jul 2026, 12:20
-   Due date         31 Jul 2026      →  15 Aug 2026
-   Line 3 · Net     1,000.00         →  1,200.00
-   Line 4 removed   Item: IT-0014 · A4 paper · Net: 300.00
-   File added: contract.pdf
-   Previous version (PDF)
-
-Farah opened it for changes                                  3 Jul 2026, 12:10
-Farah closed it                                              2 Jul 2026, 09:15
-Farah created it · by assistant                              1 Jul 2026, 16:40
-```
-
-**An entry** has one sentence that says who did what, a mark, and the date and time in full, in the display zone. The
-mark says how the change came in:
+Every event is shown as one sentence that says who did what. After it stands a mark, when the change did not come in
+through the pages of Tellma:
 
 | `Source` | Mark | Arabic |
 |---|---|---|
@@ -837,12 +894,13 @@ ar   {actorGender, select,
 
 - **An assistant, an import or a job** works for a person. The sentence names that person and follows their gender, and
   the mark comes after it: «فرح أنشأتها · عبر مساعد».
-- **Without the string** the entry shows the name and the action's label: "Farah: Approve". A name given to `Track`
-  (§7.3) has no label, so its module brings the string.
+- **Without the string** the event shows the name and the action's label: "Farah: Approve". A named event (§6.4) has no
+  label, so its text is required.
 - **A later closing** reads as the first does: "Farah opened it for changes" stands between the two.
 
 **Who brings the sentences.** Spec 0041 §5.2 brings those of documents, such as "Farah closed it", and each module those
-of its own actions. This design brings five. The Arabic words stand here for a masculine record:
+of its own actions and named events. This design brings the following. The Arabic words stand here for a masculine
+record:
 
 | String | English | Man | Woman | No gender |
 |---|---|---|---|---|
@@ -852,28 +910,18 @@ of its own actions. This design brings five. The Arabic words stand here for a m
 | `History_activate` | {actor} activated it | فعّله | فعّلته | فُعّل بواسطة |
 | `History_deactivate` | {actor} deactivated it | ألغى تفعيله | ألغت تفعيله | أُلغي تفعيله بواسطة |
 
-**The changes of an entry**
+**A print** has a sentence with two more arguments: the template's text `Print_<key>` (spec 0041 §8.3), written as it
+stands inside a sentence, and the name of the language. This is `History_print`:
 
-- **A field** shows its label, then before and after, formatted as on the page. An empty side reads
-  "(empty)". A field that the class does not have any more shows its name, split into words.
-- **A row** shows its label: "Line 3", "Rate from 1 Jul 2026", or the collection's label and the
-  row's name.
-- **Several kinds of line.** Where a document has more than one, the label of the line's entity stands before the
-  ordinal: "Work line 3", «بند الأعمال 3». A row below a line has its own too, such as "Split 2".
-- **Many changes.** An event with more than 10 changes shows the first 10 and "Show all {n}".
-- **Fields that are not tracked** are never mentioned, not even as "hidden". A save that changes only such
-  fields has no entry (§6.2).
-- **"Previous version (PDF)"** opens the kept file in a new browser tab.
+```text
+en   {actor} made the {print}, {language}
+ar   {actorGender, select,
+       male   {{actor} أعدّ {print} ب{language}}
+       female {{actor} أعدّت {print} ب{language}}
+       other  {جرى إعداد {print} ب{language} بواسطة {actor}}}
+```
 
-**Loading, states and layout**
-
-- **Loading.** The panel reads when it first comes into view, behind three skeleton entries, and again
-  after a save, an action or a refresh. "Show earlier events" stands under the last entry while there are more.
-- **Empty.** A record older than its tracking reads "No changes since history began".
-- **Error.** "The history could not be loaded" with Try again. The rest of the page works.
-- **In a panel narrower than 576 px,** such as an aside, before and after stand under the label, on two lines.
-- **Accessibility.** The panel is an ordered list. Each entry is an `article` named by its sentence and its time.
-  Screen readers hear "from … to …". Names, codes and texts sit in `<bdi>`, also a name inside a sentence.
+It gives "Farah made the tax invoice, English" and «فرح أعدّت الفاتورة الضريبية بالإنجليزية».
 
 ## 9. What a setting was at a moment
 
@@ -897,14 +945,14 @@ public interface ITemporalReader<TEntity> where TEntity : class  // scoped; refu
     Task<TemporalRecord<TEntity>?> AsOfAsync(long id, DateTimeOffset at);
 }
 public sealed record TemporalRecord<TEntity>(
-    TEntity Record, DateTimeOffset Since, DateTimeOffset? Until, bool IsFirst, RelatedEntities Related);
+    TEntity Record, DateTimeOffset Since, DateTimeOffset? Until, DateTimeOffset? Previous, RelatedEntities Related);
 ```
 
 | Member | Value |
 |---|---|
-| `Since` | the version's `ModifiedAt` |
+| `Since` | the version's own `ModifiedAt` |
 | `Until` | the `ModifiedAt` of the next version, or the moment of the deletion; empty for the present version |
-| `IsFirst` | true when no version came before |
+| `Previous` | the `ModifiedAt` of the version before; empty for the first version |
 
 **Which version.** The one with the latest `ModifiedAt` at or before `at`. A change of a child stamps the root too, so
 a version of the root is a version of the whole record.
@@ -932,19 +980,17 @@ sequenceDiagram
     Note over C,P: As of 12:14:03.2 the new rule shows
 ```
 
-**The operation.** `AsOfCompanion<TEntity>` joins the stacks of these classes only. It adds the operation
-`as-of { id, at }`, declared as `history` is (§8.1), with the rights of §8.2.
+**The operation.** `AsOfCompanion<TEntity>` joins the stacks of these classes only (spec 0015 §11.3). It adds the
+operation `as-of { id, at }`, which reads under the rights of §8.2.
 
 - **The right is tested before the moment.** An unknown id and a record that the user may not read give the same 404,
   whatever the moment.
 - **A deleted record** is shown as of each moment at which it existed, to readers whose `Read` right carries no filter.
   Others get 404.
-- **One round trip** finds the version, reads root and children with `FOR SYSTEM_TIME AS OF` its start,
-  and reads `Related` as a details read does.
+- **One round trip** finds the version with the stamps of its two neighbours, reads root and children with
+  `FOR SYSTEM_TIME AS OF` its start, and reads `Related`.
 - **Speed.** `[ShowAsOf]` gives each history table an index that leads with the record's id. Target: 100 ms with
   100,000 history rows.
-- **Related records are those of today**, with their present names. One deleted since is absent, and the
-  page writes "Deleted record".
 - **A moment in the future** gives the present version. One at which the record did not exist is refused:
 
 | Code | HTTP | When | Arguments |
@@ -953,6 +999,23 @@ sequenceDiagram
 
 The text is "This record was first saved on {first}. Choose a later moment." or "This record was deleted on
 {deleted}. Choose an earlier moment."
+
+**Referenced records.** A page shows of a referenced record only its code and name. Which name it shows depends on the
+type of that record:
+
+| The type of the referenced record | Name | Its link opens | Deleted since |
+|---|---|---|---|
+| has `[ShowAsOf]`, such as a center or a GL account | that of the moment | its own page as of the same moment | the name of the moment |
+| any other, such as a user | that of today | its ordinary page | "Deleted record" |
+
+- **Example —** A purpose pointed to the GL account "Suppliers" on 20 February. In March the GL account was renamed to
+  "Trade payables". The purpose as of 20 February shows "Suppliers", and the link opens that GL account as of
+  20 February.
+- **The moment is the one that the user asked for,** and not the start of the version shown. A name that changed between
+  the two shows as it was at the moment asked for.
+- **The version of a referenced record** is found by its `ModifiedAt`, as above, in the same round trip (spec 0037
+  §T.3).
+- **A path of ancestors,** such as that of a center, is left out. The direct parent is an ordinary reference.
 
 **The window.** "Show as of…" in the Actions menu asks for the moment with a `tm-date-time-field` (spec 0023
 §6.4), which names the display zone beside the time.
@@ -970,20 +1033,28 @@ left out: extras, the aside, the pager, and every action but those of this table
 | Badge beside the title | "Earlier version", or "Present version" when `Until` is empty | |
 | Strip on top | the moment, and who made this version (text below) | |
 | In the strip | "Back to today" | the record's ordinary page |
-| Toolbar | "Previous version" | 1 ms before `Since`; off with "This is the first version." |
-| Toolbar | "Next version" | `Until`; off with "This is the present version." |
+| Toolbar | "Previous version" | `as-of?at=<Previous>`; off with "This is the first version." |
+| Toolbar | "Next version" | `as-of?at=<Until>`; off with "This is the present version." |
 | Toolbar | "Another day…" | the window, with the moment shown |
 
-The strip reads: "As it was on 20 Feb 2026, 15:00. Sara Ahmed changed it last, on 5 Jan 2026, 11:30. Names of other
-records are those of today." In Arabic its second sentence follows the person and the record, as in §8.3.
+**The strip** says what the page shows, in one or two sentences:
+
+| Case | Text |
+|---|---|
+| The moment lies inside a version | "As it was on 20 Feb 2026, 15:00. Sara Ahmed changed it last, on 5 Jan 2026, 11:30." |
+| The moment is the start of a version, as after "Previous version" | "As it was from 5 Jan 2026, 11:30, when Sara Ahmed changed it." |
+| The page also shows a referenced record with today's name | the same, then "Some referenced records are shown as they are today." |
+
+- **The persons in the strip and in Audit info** always have today's names, and do not call for the last sentence.
+- **In Arabic** the sentence follows the person and the record, as in §8.3.
 
 An address whose moment has no version shows the text of the refusal in place of the record, with "Another day…"
 and, unless the record was deleted, "Back to today".
 
 ## 10. Options, telemetry, composition
 
-This design adds no options. The two limits of the cache (§4) are options of spec 0013 §3.1. The limits of §6.3 and
-§8.1 are constants.
+This design adds no options. The two limits of the cache (§4) are options of spec 0013 §3.1. The limits of §6.3 are
+constants.
 
 **Telemetry**, on the meter `Tellma.Core`:
 
@@ -997,18 +1068,18 @@ This design adds no options. The two limits of the cache (§4) are options of sp
 - `several` raises an alert, since no save can write such rows.
 - Values, names and reasons never appear in a log.
 
-**Composition.** `CoreFeature` registers the readers, `IRecordHistory`, the two companions,
-`DatedRowsValidator<>` and the blob kind `record-version` (PDF only, at most 20 MiB, no thumbnail).
+**Composition.** `CoreFeature` registers the readers, `IRecordHistory`, the companion of §9 and `DatedRowsValidator<>`.
 It adds the strings of the codes in §3.4, §4 and §9, and the sentences and marks of §8.3.
 
 | Startup check | Fails when |
 |---|---|
 | `core.dated` | a name in `Key` is no column of the class |
 | `core.dated` | a dated class is in no child collection |
-| `core.dated` | `IEndDated` is on a class that is not dated |
+| `core.dated` | `IEndDated` is on a class that is not dated, or its `ToExclusive` is not declared as in §3.3 |
 | `core.history` | a tracked path does not exist, or §6.1 excludes it |
 | `core.history` | a tracked class has no stack |
 | `core.history` | a document type has no tracked field (§6.1) |
+| `core.history` | a named event is declared twice for one class, its name breaks the form of §6.4, or its text is missing in a language |
 | `core.history` | `[ShowAsOf]` is on a class without `[Temporal]` or `Details` |
 
 ## 11. Testing
@@ -1016,11 +1087,13 @@ It adds the strings of the codes in §3.4, §4 and §9, and the sentences and ma
 **Unit** (`test/core/Tellma.Core.Tests/Dated/`, `History/`)
 
 - When a row holds: the day before, the first, the last and the day after, for both kinds of class, with
-  an empty `From` and an empty `To`.
-- Overlap: touching ranges pass, and so do equal dates under two keys. One shared day is refused. Each text of
-  §3.4, also for a row without a first day or an end.
+  an empty `From`, an empty `To`, and one day in both.
+- Overlap: a range that starts the day after another ends passes, and so do equal dates under two keys. One shared day
+  is refused. Each text of §3.4, also for a row without a first day or an end, and for 31 December 9999.
 - The example of §3.4: 50.00, 100.00, and `None` on 31 Dec 2025.
 - With `OwnRule`, two rows with one `From` pass, an end before the start is refused, and `Match` throws.
+- `ToExclusive` is in no metadata, no export, no description for assistants and no path of Queryex.
+- `Record` and `Track` with a name that nobody declared throw.
 - Every startup failure of §10.
 
 **Integration** (`test/core/Tellma.Core.IntegrationTests/Dated/`, `History/`)
@@ -1031,7 +1104,11 @@ Dated rows:
   give exactly one error.
 - A rate changes between `InForceOn` and the commit: with one attempt nothing is written and the answer
   is `Core.FiguresMoved`; with two, the second uses the new rate.
-- A class of 10,001 rows: `InForceOn(date)` warns, and with `parentIds` it seeks.
+- The same dates and keys give the same rows from memory and from SQL: first day, last day, the day after, a gap, and
+  two dates in one operation, for both kinds of class.
+- Three checks that ask for rates of two classes take one round trip, with a cold cache and with a class of 10,001
+  rows. For the large class only the rows in force are read, by one seek for each parent. A second operation does not
+  try again to load it whole.
 - `Dated.NoneInForce` for a parent that the user may not read does not name that parent.
 
 Writing the history:
@@ -1047,8 +1124,8 @@ Writing the history:
   and a provisioning step.
 - An overwrite over another user's change shows that user's value as the old one.
 - Two servers save one record in turn, 100 times: the events come back in the order of the commits.
-- A kept PDF is confirmed with the event of a save and with that of an action, refused when it cannot be, and gone when
-  a later effect fails.
+- A named event is written by a webhook and by a job, on a record that the batch does not save, and is gone when the
+  batch fails. The event of a print brings its template, its language and its file.
 - Two notes join one event. A replayed action keeps its note once.
 - An `OUTPUT` of every column type equals the JSON of the web API: texts after parsing, the others byte
   for byte. The texts have `/`, `<`, a quote, a control character, and a surrogate pair at the cut.
@@ -1063,30 +1140,28 @@ Reading it:
   the event kept.
 - `LastAsync` for `open`: a document opened, closed and opened again gives the second event, and one that was never
   opened is absent. 100 documents take one statement, by index seeks.
-- An event of 1,200 changes in three levels and 100 noted files, read page by page. The files come last.
-- A filtered reader gets 404 for history, kept PDF and `as-of` outside the filter, and for a deleted
-  record. A reader without a filter reads the history of the deleted one, and its `as-of` at a moment at which it
-  existed.
+- An event of 1,200 changes in three levels and 100 noted files, read in parts. The files come last.
+- A filtered reader gets 404 for the history and for `as-of` outside the filter, and for a deleted record. A reader
+  without a filter reads the history of the deleted one, and its `as-of` at a moment at which it existed.
 
 Earlier versions:
 
 - `as-of`: a change begins at 12:14:00.0 and waits. A posting is stamped 12:14:03.0, then the change
   12:14:03.2. As of 12:14:03.0 the old rule shows, and as of 12:14:03.2 the new one.
-- A child-only change gives a version. `IsFirst` holds for the first version only. A related record deleted
-  since is absent.
+- A child-only change gives a version. Of two saves 1 ms apart each gives a version, and `Previous` leads from one to
+  the other. It is empty for the first version only.
+- A center renamed after the moment shows its old name, and its link opens it as of the same moment. So does a center
+  renamed between the start of the version and the moment, and one deleted since. A user shows today's name.
 - A moment before the first version is refused with `first`, and one after the deletion with `deleted`, by the
   operation and by `AsOfAsync`. For an id that never existed the operation answers 404, and `AsOfAsync` null.
-- `core.Comment`, `core.User`, `core.Report` and `core.Dashboard` have no `as-of`. MCP answers `history`
-  and `as-of`.
+- `core.Comment`, `core.User`, `core.Report` and `core.Dashboard` have no `as-of`. MCP answers `as-of`.
 
-**Performance** (nightly): each target of §4, §7.3, §8.1 and §9 holds at its volume, by index seeks.
+**Performance** (nightly): each target of §4, §7.3 and §9 holds at its volume, by index seeks.
 
 **Client** (unit, and Playwright in `en` and `ar`)
 
-- A `To` of 2026-07-01 shows 30 Jun 2026 in grid, editor, error, report cell and Excel sheet. Typing 30
-  Jun sends 2026-07-01. The filter of §3.3 finds the row.
-- "Change from…" gives two touching rows, and refuses the row's first day and a day after its end, each with its
-  text. In a list with several keys and no row selected it is off.
+- "Change from…" ends the old row on the day before the new one. It refuses the row's first day and a day after its end,
+  each with its text. In a list with several keys and no row selected it is off.
 - On 24 Dec 2026 "Change from…" proposes 1 Jan 2027, and no day for a row that starts then or ends before.
 - The marks change at midnight in the company's zone. Two rows with one first day have no To and no mark. A
   locked row cannot be edited, and shows why.
@@ -1094,12 +1169,13 @@ Earlier versions:
 - "Show as of…": a day before the creation is not offered. An earlier hour of that day is refused at the field.
 - "Previous version" is off on the first version and "Next version" on the present one, which has its own badge.
   "Back to today" opens the record. On the page of a version a dated list has no marks.
+- Each text of the strip in §9. "Some referenced records are shown as they are today." is absent when every reference on
+  the page has the name of the moment.
 - An address with a moment too early shows the text, "Another day…" and "Back to today".
 - A job that ran for Farah names her and reads "in the background". An event of the system user reads "Tellma changed
   it" and has no mark.
-- The sentences in `ar`: a man, a woman and a person without a gender, each on a feminine and on a masculine record. An
-  assistant's event follows the gender of its user.
-- The panel: every state of §8.3, paging with stable positions, axe, and layouts in 800 px and in 272 px.
+- The sentences in `ar`: a man, a woman and a person without a gender, each on a feminine and on a masculine record, and
+  each for a print. An assistant's event follows the gender of its user.
 
 ## 12. Definition of done
 
@@ -1113,8 +1189,8 @@ Earlier versions:
 
 ## Decisions record
 
-1. **`To` is stored as the first day after, and shown as the last day covered.** Ranges that touch
-   need no arithmetic, and people read "to 30 June" as they write it (§3.3).
+1. **`To` is the last day, and the database keeps the day after beside it.** Pages, filters, exports and assistants all
+   see one day, the one that people write. The rules in SQL still need no arithmetic with days (§3.3).
 2. **None and several are both refusals.** Taking the nearest row, or the newest of two, would post
    a wrong figure in silence (§4).
 3. **History values come from the write statements.** What the browser or a hook saw can be stale (§7.3).
@@ -1122,12 +1198,15 @@ Earlier versions:
    user has withdrawn (§9).
 5. **An event is one sentence with the person inside it.** In Arabic the verb follows the person and the pronoun follows
    the record, which a name beside a fixed word cannot do (§8.3).
+6. **The history is open to every module, and nothing is decided from it.** So it stays one simple list of lines, and
+   states and data stand where they can be queried (§6.4).
+7. **A referenced record shows its name of the moment where its type allows it.** A page that mixes two times would
+   mislead, and the strip says so where it cannot be avoided (§9).
 
 ## Review flags
 
-1. **History has no expiry.** It keeps names and reasons that people typed, also for deleted
-   records. Erasing personal data needs an operator's tool.
-2. **A save that changes only untracked fields leaves no trace in the history.** Each distribution's list
-   of tracked fields deserves a careful look.
-3. **A reader limited to some records sees their whole past** (§8.2), also from when they belonged to
-   someone else. A company that must hide it needs a right of its own for history.
+1. **The history has no end.** It keeps names and reasons that people typed for as long as the company exists, also for
+   deleted records. Where a law demands that personal data be erased, an operator needs a tool that this design does not
+   bring.
+2. **A reader limited to some records sees their whole past** (§8.2), also from when they belonged to somebody else. A
+   company that must hide it needs a right of its own for the history.

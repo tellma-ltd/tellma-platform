@@ -1,7 +1,7 @@
 # Spec: GL: Parties and Cards
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -21,9 +21,10 @@ one foreign key.
 
 **Goals**
 
-- Parties, with tax registration (§3) and related-party periods (§5).
+- Parties, with tax registration, an address for e-invoices (§3) and related-party periods (§5).
 - A question before a party is entered twice (§4).
 - Six kinds of card: customer, supplier, employee, bank account, till and other party (§8).
+- Bank details on the cards, and two warnings before money goes to the wrong place (§7.6).
 - A card and its new party in one form (§10), and balances on the page (§12).
 - A distribution adds a new kind in a few lines (§2).
 
@@ -96,7 +97,7 @@ enough.
 ```csharp
 [Table("Shareholders", Schema = "acme"), ApiResource(Description = "Shareholders of the company")]
 [UniqueIndex(nameof(PartyId), Code = "Party.CardExists")]  // one card per party
-public class Shareholder : PartyCardEntity
+public class Shareholder : PayeeCardEntity  // a card with bank details (§7.6), because dividends are paid
 {
     [Column(TypeName = "decimal(9,6)")]
     public decimal SharePercent { get; set; }
@@ -118,7 +119,7 @@ A distribution changes what the module ships in these ways:
 |---|---|
 | Add a rule to a kind | `IEntityValidator<Customer>` (spec 0015 §3.2), or a subclass of its service |
 | Check the form of a country's tax number | `IEntityValidator<Party>` |
-| Add a field to a party, such as the region of its address, also inside a card | `UseEntity<Party, AcmeParty>()` (spec 0037 Part K), and a fill of the place `party.end` (§13.3) |
+| Add a field to a party, such as the region of its address, also inside a card | `UseEntity<Party, AcmeParty>()` (spec 0037 Part K) with the property `DistroRegion`, and a fill of the place `party.end` (§13.3). What a distribution adds to a class of the platform starts with `Distro` (spec 0038 §2.1) |
 | Give a kind of its own the record "0" | `[CardKind(NoOneId = 500)]` (§9) |
 | Propose tax codes, or compare names, differently | A class derived from `TaxCodeProposal` (§3.2), or its own `IPartyNameKey` (§4.3) |
 
@@ -141,6 +142,7 @@ service, `PartyService<TParty>`, has every stack operation except delete-by-quer
 | `CountryCode` | char(2) | yes | Value set `gl.Country` (spec 0043). Required unless `TaxState` is `NotKnownYet`. |
 | `TaxState` | varchar(13) | no | `NotKnownYet` (proposed), `Registered`, `NotRegistered`. |
 | `TaxNumber` | nvarchar(50) | yes | Stored normalized (§3.1). A number that another party has raises a question (§4.1). |
+| `EInvoicingAddress` | varchar(100) | yes | Where the party receives e-invoices (§3.4). |
 | `Address1`–`Address3`, `City1`–`City3` | nvarchar(500), nvarchar(100) | yes | |
 | `Phone`, `Email` | nvarchar(50), nvarchar(255) | yes | |
 | `ImageId` | int | yes | Logo or photo (spec 0017). |
@@ -150,10 +152,10 @@ service, `PartyService<TParty>`, has every stack operation except delete-by-quer
 - **Index for search:** (`IsActive`, `Name1`), including the code, all other names and the tax
   number. It takes about 30 MB at 100,000 parties.
 - **Index for tax numbers:** (`TaxNumber`) where it is filled. It is not unique (§4.1).
-- **Tracked** in the history (spec 0039): all names, kind, country, tax state and number, address and
-  city.
+- **Tracked** in the history (spec 0039): all names, kind, country, tax state and number, e-invoicing address, address
+  and city.
 - **`[RelatedSelect]`,** the columns that show through a record that names the party: code, names, legal
-  names, kind, country, city, tax state, tax number, active.
+  names, kind, country, city, tax state, tax number, e-invoicing address, active.
 - **Without a right to parties** a user sees only these columns, through a card or a tax fact (spec
   0047 §3.3): no street address, phone or e-mail.
 
@@ -215,7 +217,8 @@ public sealed record TaxCodeCase(TaxSide Side, Party? Party, bool IsAbroad, int?
 ### 3.3 What a paper prints
 
 An invoice or another paper takes three facts from the party and not from the card: name, tax number and
-address. A document reads them when it is closed, in the company's primary language, and keeps them (spec 0055 §7.1).
+address. A document reads them at its first closing, in the company's primary language, and keeps them (spec 0055
+§7.1).
 
 - **Name:** `LegalName`, or `Name` when it is empty.
 - **Tax number:** `TaxNumber`.
@@ -224,6 +227,23 @@ address. A document reads them when it is closed, in the company's primary langu
 
 On a paper of Acme Trading a party in Dubai has an address of two lines. Najd Fittings has a third,
 "Saudi Arabia".
+
+### 3.4 The e-invoicing address
+
+In some countries a sales invoice goes to the customer over a network of tax platforms. The network finds the customer
+by an address of its own, which is neither an e-mail address nor a street address. It is a fact about the party, like
+its tax number, so it stands beside it.
+
+- **Form.** It usually is the code of a list and a number in that list, such as `0235:1002345678`. Spaces are removed at
+  save. The module that sends the invoices checks the rest, because the form depends on the network.
+- **When it is empty,** Tellma points it out on customers that are `Registered`, in a company whose papers go to such a
+  network:
+  - the party box of the customer says "No e-invoicing address yet." «لا يوجد عنوان للفوترة الإلكترونية بعد.»;
+  - the tab "No e-invoicing address" of the list Customers has all of them;
+  - the page of an invoice says the same (spec 0055 §8).
+- **Which companies these are** the distribution says with one switch, `PointOutEInvoicingAddress()` of spec 0055 §8. It
+  calls `contribution.ExpectEInvoicingAddress()` of this module. Without it, the line and the tab do not exist.
+- **It stops nothing.** It can be filled at any time before the first e-invoice.
 
 ## 4. Duplicate parties
 
@@ -289,12 +309,12 @@ if (answer?.PartyId is int partyId)
   `PartyService` asks with the plain `Require(code, rows, arguments)`, which takes only a yes.
 - **Never twice.** Both services use one class, `PartyDuplicates`, which asks about a party once in an operation.
 
-**On the wire** the page sends the same save again, with the key of the question and the answer. A new card has
-no Id yet, so its place in the payload names it:
+**On the wire** the page sends the same save again, with the key of the question and the answer. The key names the card
+(spec 0037 §I.1). A new card has no Id yet, so its place in the payload stands there:
 
 ```json
 { "entities": [ { "id": 0, "code": "C0032", "newParty": { "name1": "Gulf Paper" } } ],
-  "answers": { "Party.SimilarName#9f2c41d07be3a815": { "entities[0]": { "partyId": 1012 } } } }
+  "answers": { "Party.SimilarName#entities[0]#9f2c41d07be3a815": { "partyId": 1012 } } }
 ```
 
 **On the client** one component is registered for both codes. It opens after a plain Save, as after any other
@@ -498,7 +518,7 @@ public enum PartyMatch { TaxNumber, SameName, ShortForm }
 
 ## 5. Related-party periods
 
-Reports must tell dealings with related parties, such as a shareholder or a brother of the owner, from
+Reports must tell dealings with related parties, such as a shareholder or a sister company, from
 all others. A party may be related for a time only, so it holds a list of periods.
 
 `gl.PartyRelatedPeriod`, table `gl.PartyRelatedPeriods`, is a dated child of the party
@@ -507,11 +527,12 @@ all others. A party may be related for a time only, so it holds a list of period
 | Column | Type | Null | Rules |
 |---|---|---|---|
 | `From` | date | yes | First day; empty = always. |
-| `To` | date | yes | First day after; empty = still running. Pages show the last day. |
-| `Relation` | nvarchar(255) | no | Such as "Shareholder, 30 %" or "Brother of the owner". |
+| `To` | date | yes | Last day; empty = still running. |
+| `ToExclusive` | date | yes | The day after `To`, for the server's own SQL (spec 0039 §3.3). |
+| `Relation` | nvarchar(255) | no | Such as "Shareholder, 30 %" or "Sister company". |
 
-**Example.** A shareholder sells his share on 30 June 2026. `To` holds 1 July 2026, and the page shows
-30 June.
+**Example.** A shareholder is a related party until he sells his share on 30 June 2026. `To` holds 30 June 2026. He is
+related on that day, and no longer on 1 July.
 
 - Being a related party is not a kind of card, and never stops an entry.
 - Periods of one party may not overlap. Reports read `IDatedReader<PartyRelatedPeriod>`.
@@ -535,13 +556,14 @@ the save of the typed card, from the properties marked `[Listed]` (spec 0037 Par
 | `Code` | nvarchar(80) | no | Copy of the typed row. |
 | `Name1`–`Name3` | nvarchar(255) | `Name1` no | Copy; the code, for a kind without a name. |
 | `IsActive` | bit | no | Copy. Default 1, for a kind without the flag. |
+| `PayeeKey` | nvarchar(50) | yes | `[Internal]` (spec 0037 Part B). The IBAN of the card's bank details, else the number (§7.6). |
 
 - **Ids** of all kinds come from one sequence, so one id never means two cards. It starts at 1000: the Ids below belong
   to the records "0" and to nothing else (§9).
 - **Codes may repeat here.** `[NaturalKey]` on the typed row keeps the codes of a kind unique. An
   invoice card (spec 0052) has no such key: two suppliers may both number a paper 1001.
-- **Indexes:** (`PartyId`), (`OtherPartyTypeId`), (`Kind`, `Code`), and for pickers (`Kind`,
-  `IsActive`, `Name1`) including the other columns.
+- **Indexes:** (`PartyId`), (`OtherPartyTypeId`), (`Kind`, `Code`), (`PayeeKey`) where it is filled, and for pickers
+  (`Kind`, `IsActive`, `Name1`) including the other columns.
 
 A user sees a card in two ways:
 
@@ -551,12 +573,13 @@ A user sees a card in two ways:
 
 ### 6.1 Bases of a kind
 
-Each kind derives from one of two classes:
+Each kind derives from one of three classes:
 
 | Base | For | It brings |
 |---|---|---|
-| `PartyCardEntity` | A card with a party behind it: every kind of §8 | Code, name, party, active flag, comments |
 | `CardEntity` | A card without a party, such as a trade card | The code alone |
+| `PartyCardEntity` | A card with a party behind it: every kind of §8 | Also name, party, active flag, comments |
+| `PayeeCardEntity` | A card whose party the company may pay: customer, supplier, employee, other party | Also the bank details of §7.6 |
 
 `[CardKind]` on the kind is optional. It says in which detail an entry names the cards of the kind,
 which Id its record "0" has, and whether its party must be, or mostly is, a person.
@@ -584,6 +607,9 @@ public abstract class PartyCardEntity : CardEntity, IActivatable, ICommentable
     [RequestOnly] public Party? NewParty { get; set; }  // §10
 }
 
+[Listed(As = nameof(Card.PayeeKey), Expression = "coalesce(PayeeIban, PayeeNumber)")]
+public abstract class PayeeCardEntity : PartyCardEntity { … }  // the columns of §7.6
+
 public sealed class CardKindAttribute : Attribute  // on the kind; optional
 {
     public EntryDetail Detail { get; init; } = EntryDetail.Card;  // what it fills on an entry (spec 0046 §5.1)
@@ -610,12 +636,12 @@ Startup refuses:
 
 ### 6.2 Services
 
-The services follow the two bases, and one more reads the directory.
+The services follow the bases, and one more reads the directory.
 
 | Service | Does |
 |---|---|
 | `CardService<TCard>` | Guards the record "0" (§9). On a stack with `Save`, proposes the next code (§7.3). |
-| `PartyCardService<TCard>` | Adds `NewParty` (§10) and search through the party (§11). |
+| `PartyCardService<TCard>` | Adds `NewParty` (§10) and search through the party (§11). On a `PayeeCardEntity`, keeps `PayeeChangedAt` (§7.6). |
 | `CustomerService<T>` and its like | Add the rules of §8. |
 | `CardDirectoryService` | Reads `gl.Card`. |
 
@@ -695,6 +721,56 @@ An Excel export needs `Read`, an import `Save`.
 - **Cost of a delete.** The lines of journals have no index for these references (spec 0050 §3.2). So
   the delete of a party or a card reads the lines of every journal type.
 
+### 7.6 Bank details
+
+To pay a party, somebody must know its bank account. So the card of a customer, a supplier, an employee or an other
+party may hold its bank details:
+
+| Column | Type | Null | Rules |
+|---|---|---|---|
+| `PayeeName` | nvarchar(255) | yes | The name on the bank account, when it is not that of the party. |
+| `PayeeBank` | nvarchar(255) | yes | The bank, and the branch when it matters. |
+| `PayeeIban` | varchar(34) | yes | Stored, shown and checked as the `Iban` of §8.3. |
+| `PayeeNumber` | nvarchar(50) | yes | For a bank without IBAN. Stored without spaces and hyphens. |
+| `PayeeSwift` | varchar(11) | yes | The SWIFT code of the bank. |
+| `PayeeChangedAt` | datetimeoffset(3) | yes | Server-owned. When one of the five was last changed on a stored card. |
+
+- **All are optional.** The first five are tracked, so the changes of the card show who changed them, and from what.
+- **Who sees them.** Whoever may read the card. They are not among its `[RelatedSelect]` columns. A payment from a bank
+  account shows them to whoever may read the voucher (spec 0052 §9.1), because that person must see where the money goes.
+- **A bank account and a till have none.** The first has an IBAN of its own (§8.3). The money of a till moves by hand.
+- **The columns say `Payee`** and not `BankAccount`, because Bank account is a kind of card.
+
+**Two warnings.** A forged letter with "our new bank account" is a common way to steal a payment. So a payment from a
+bank account warns in two cases before its voucher is closed (spec 0052 §4.3). The user may go on.
+
+| Code | When | English | Arabic |
+|---|---|---|---|
+| `Card.PayeeChanged` | The bank details were changed after the last payment to this card was closed | The bank details of {name} were changed on {changedOn}, after the last payment. | تغيّرت البيانات المصرفية للطرف «{name}» في {changedOn}، أي بعد آخر دفعة له. |
+| `Card.PayeeShared` | A card of another party has the same IBAN or, without one, the same number | {name} has the same bank details as {others}. | البيانات المصرفية للطرف «{name}» هي نفسها لدى: {others}. |
+| the same, with `hidden` | The user may not see that party (§4) | {name} has the same bank details as a party that you may not see. | البيانات المصرفية للطرف «{name}» هي نفسها لدى طرف لا يمكنك الاطلاع عليه. |
+
+**Example.** Gulf Paper was last paid on 2 March 2026. On 3 March somebody enters a new IBAN on `S0007`. The next
+payment to Gulf Paper asks: "The bank details of Gulf Paper LLC were changed on 3 March 2026, after the last payment."
+Once that payment is closed, the one after it asks nothing.
+
+**For the document that pays,** one reader gives both, the details and the warnings:
+
+```csharp
+public interface IPayeeReader  // scoped; one query for all cards, whatever the caller's rights
+{
+    Task<IReadOnlyList<Payee>> ReadAsync(IReadOnlyCollection<PayeeAsk> asks);
+}
+public sealed record PayeeAsk(int CardId, DateTimeOffset? LastPaidAt);  // when the last payment was closed; null = none
+public sealed record Payee(int CardId, string? Name, string? Bank, string? Iban, string? Number, string? Swift,
+    IReadOnlyList<PayeeFinding> Findings);
+public sealed record PayeeFinding(string Code, IReadOnlyDictionary<string, object?> Arguments);
+```
+
+- **Before the first payment** there is nothing to compare with, so only `Card.PayeeShared` can come.
+- **The other cards** are found through `PayeeKey` of the directory (§6). Two cards of one party never warn.
+- **The document raises the findings** as warnings. `GlFeature` declares both codes.
+
 ## 8. The kinds
 
 This table sums up where the six kinds differ. The rules stand in §7, in §9 and below.
@@ -715,11 +791,12 @@ Each table that follows adds to the columns of `PartyCardEntity`.
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `PaymentTermDays` | smallint | yes | 0 to 365. Proposes the due date of an invoice: its date plus these days. Empty = proposes none. |
-| `UsesWalletAutomatically` | bit | no | Default 0. New invoices take the card's own wallet (spec 0052). |
+| `UsesWalletAutomatically` | bit | no | Default 0. Tracked. New invoices take the card's own wallet (spec 0052). |
 
 - The wallet is money paid that closes no invoice yet (spec 0052 §1).
-- Both columns are tracked. A change touches no document that is already saved.
+- A change touches no document that is already saved.
+- **No payment terms stand here.** The due date of an invoice comes from the contract (spec 0053 §4.4), or the user
+  types it.
 
 ### 8.2 Employee
 
@@ -729,7 +806,7 @@ it in the detail `Employee`, and its party must be a person.
 
 | Column | Type | Null | Rules |
 |---|---|---|---|
-| `UserId` | int | yes | The person's user (`core.User`). Tracked. |
+| `UserId` | int | yes | The person's user (`core.User`). Tracked. The field offers the active people of the company (`users/lookup`, spec 0037 §R.5), so it needs no right to users. |
 | `JoinedOn` | date | yes | |
 | `LeftOn` | date | yes | Not before `JoinedOn`. |
 
@@ -767,9 +844,9 @@ may hold a till too, such as a payment service.
 - **While a till is edited** the page says: "A till keeps its holder. For a new holder, add a new till
   and move the money to it with a journal voucher."
 
-**Example.** Omar Haddad hands a till with 1,300.00 AED over to Sara Ahmed:
+**Example.** Omar Haddad hands a till with AED 1,300.00 over to Sara Ahmed:
 
-| Entry on Cash, naming | Debit | Credit |
+| Entry on Cash, naming | Debit (AED) | Credit (AED) |
 |---|---:|---:|
 | Till of Sara Ahmed | 1,300.00 | |
 | Till of Omar Haddad | | 1,300.00 |
@@ -887,7 +964,7 @@ existing party in `PartyId`, or carries a new one in `NewParty`.
 
 ```json
 POST /42/api/web/customers/save
-{ "entities": [ { "id": 0, "code": "C0032", "paymentTermDays": 30,
+{ "entities": [ { "id": 0, "code": "C0032", "usesWalletAutomatically": true,
     "newParty": { "name1": "Noor Stores", "kind": "Organization", "countryCode": "AE",
                   "taxState": "Registered", "taxNumber": "100234567800003",
                   "address1": "Shop 4, Al Wasl Road", "city1": "Dubai" } } ] }
@@ -1024,7 +1101,7 @@ public sealed record CardFigures(  // Opening, Balance and Pending: debit +, cre
 
 | Notice | Comes when |
 |---|---|
-| `Gl.Cards.FilteredBalances` | the right to entries has a filter: "These balances cover only the entries you may see." «لا تشمل هذه الأرصدة سوى القيود التي يمكنك رؤيتها.» |
+| `Gl.Cards.FilteredBalances` | the right to entries has a filter, also when nothing was left out, and not when the filter is marked as one that needs no notice (spec 0047 §12): "These balances cover only the entries you may see." «لا تشمل هذه الأرصدة سوى القيود التي يمكنك رؤيتها.» |
 | `Gl.Reports.OpenDocuments` | the balances hold entries of documents that are open for changes, whatever `ShowPending` says. The list of these documents comes with it. |
 | `Gl.Reports.DraftsIncluded` | `ShowPending` is on, and there are pending changes. It says how many documents have some, and when the oldest were worked out. |
 | `Gl.Reports.UnfinishedDrafts` | `ShowPending` is on, and documents have unfinished entries that name these cards. |
@@ -1035,16 +1112,17 @@ public sealed record CardFigures(  // Opening, Balance and Pending: debit +, cre
 - **Without it** the query of the figures says `IsDraft = 0`, so it never reads the draft half of the view.
 - **Unfinished entries** lack a GL account or a center, and are in no figure. The last notice counts their documents.
 
-**Example.** A till held 1,000.00 before March. In March it took in 500.00 and paid out 200.00. A payment of
-300.00 is a draft. A customer owes one invoice of 1,050.00, which is open for changes and was lowered to 840.00:
+**Example.** A till held AED 1,000.00 before March. In March it took in AED 500.00 and paid out AED 200.00. A payment of
+AED 300.00 is a draft. A customer owes one invoice of AED 1,050.00, which is open for changes and was lowered to
+AED 840.00. In AED:
 
 | Card | Opening | Debits | Credits | Balance | Pending | With pending changes |
 |---|---:|---:|---:|---:|---:|---:|
 | The till | 1,000.00 | 500.00 | 200.00 | 1,300.00 | (300.00) | 1,000.00 |
 | The customer | 0.00 | 1,050.00 | 0.00 | 1,050.00 | (210.00) | 840.00 |
 
-For the customer the notice "Includes 1 document open for changes" lists the invoice, with the amount 1,050.00 and the
-change so far (210.00).
+For the customer the notice "Includes 1 document open for changes" lists the invoice, with the amount AED 1,050.00 and
+the change so far (210.00).
 
 **Only balances count.** An entry may name a card for information, without anything being owed. So the
 query takes only GL accounts that meet both conditions:
@@ -1067,7 +1145,7 @@ Other party types stand in `administration`, order 38.
 
 | List | Columns between name and Active | A tile adds | When empty it says |
 |---|---|---|---|
-| Customers, Suppliers | Party's tax number, party's city, payment terms in days | Tax number, city | |
+| Customers, Suppliers | Party's tax number, party's city | Tax number, city | |
 | Employees | User, joined on, left on | User | |
 | Bank accounts | Bank, currency, IBAN | Bank, currency | "Add one for each currency you hold at a bank." |
 | Tills | Held by, currency | Held by, currency | "Add one for each person who holds cash, and for each currency." |
@@ -1082,6 +1160,7 @@ Other party types stand in `administration`, order 38.
   suppliers and employees, which are never empty.
 - **"To complete"** is a tab with the tax state `NotKnownYet`, on customers, suppliers and parties.
   On parties it shows organizations only, so that employees do not fill it.
+- **"No e-invoicing address"** is a tab of Customers, where §3.4 asks for it: the registered ones without that address.
 - **"Related parties"** is a tab of Parties: those related today.
 - **The menu "More"** of Other parties opens the list of their types.
 - **No list of cards shows a balance** or a state that follows from one, such as Overdue. This holds for
@@ -1099,9 +1178,10 @@ Customers / C0031 - Gulf Paper LLC  (Active)             [Edit] [New] [Actions v
 +- Party -------------------------------------------------------------------------+
 | Gulf Paper LLC · P0012 · Registered · 100987654300003 · Dubai, AE  Open party > |
 +- Customer ----------------------------------------------------------------------+
-| Name Gulf Paper LLC   Code C0031   Payment terms 30 days   Use wallet: no       |
+| Name Gulf Paper LLC   Code C0031   Use wallet: no                               |
+| Bank details   Harbour Bank · AE07 0331 2345 6789 0123 456                      |
 +- Balances on 24 Dec 2026 ------------------ [date] [ ] Show pending changes ----+
-| Trade receivables   2,100.00 AED debit                         Open statement > |
+| Trade receivables   AED 2,100.00 debit                         Open statement > |
 +---------------------------------------------------------------------------------+
 ```
 
@@ -1111,9 +1191,9 @@ Customers / C0031 - Gulf Paper LLC  (Active)             [Edit] [New] [Actions v
   gets the next code. The other kinds and the parties hide it (spec 0037 §P.5), because a copy would
   enter the same party twice.
 
-**The party box of an existing card** shows the party's data, read-only, with the chips "To complete"
-and "Related party". The fields of the party are changed on its own page. "Open party" leads there, and
-is hidden without `gl.Party × Read`.
+**The party box of an existing card** shows the party's data, read-only, with the chips "To complete" and "Related
+party", and on a registered customer the line of §3.4 when it applies. The fields of the party are changed on its own
+page. "Open party" leads there, and is hidden without `gl.Party × Read`.
 
 **The party box of a new card** takes a party on file or a new one.
 
@@ -1130,8 +1210,9 @@ is hidden without `gl.Party × Read`.
 - **Note.** When `find-similar` found something (§4.5), the box says "Already on file: Gulf Paper LLC,
   supplier S0007", with its button (§4). There is one line for each party.
 
-**The card box** holds the name, the code and the fields of the kind. The name of a new card is not
-marked as required. It reads "Empty: the name of the party".
+**The card box** holds the name, the code and the fields of the kind. The name of a new card is not marked as
+required. It reads "Empty: the name of the party". The bank details (§7.6) are the last group of the box. While they
+are empty, the group shows one link: "Add bank details".
 
 **The balances box** shows the figures of §12. A foreign amount shows its value in the functional
 currency beside it.
@@ -1145,7 +1226,7 @@ currency beside it.
   1 Oct – 24 Dec 2026". A calendar button beside it changes the date or the period. On a party, From and
   To stand open above the table.
 - **Form.** The rows stand in a table. A bank account or a till with one row shows its figures as tiles
-  instead, and a balance in credit names who is owed: "450.00 AED credit, owed to Omar Haddad".
+  instead, and a balance in credit names who is owed: "AED 450.00 credit, owed to Omar Haddad".
 - **The switch "Show pending changes",** in Arabic «إظهار التغييرات المعلقة», is off at first.
   - Switched on, the column Balance reads "In the books", and "Pending changes" and "With pending changes"
     follow it. The Arabic: «في الدفاتر», «التغييرات المعلقة», «مع التغييرات المعلقة».
@@ -1165,12 +1246,12 @@ The box loads after the card is drawn, and has these states:
 | Failed | "Balances could not be read" with "Try again" |
 | No right `gl.LedgerLine × Read` | Nothing: the page has no such box |
 
-**The aside,** also of a party (spec 0031 §6.7), holds the discussion (spec 0040), and under it the
-history (spec 0039).
+**The aside,** also of a party (spec 0031 §6.7), holds the card "Activity" (`tm-activity-panel`, spec 0040): the
+comments, the assignments and the changes in one list.
 
 **Narrow screens**
 
-- Below 992 px the aside is a card after the balances.
+- Below 992 px the card "Activity" stands under the balances.
 - Below 768 px the fields stand in one column, and each row of balances is a block: card, GL account and
   currency, then one figure on each line, then "Open statement".
 
@@ -1180,7 +1261,7 @@ The page of a party gathers all its roles. It has four tabs:
 
 | Tab | Holds |
 |---|---|
-| **Details** | Name, legal name, also known as, code, kind. "Country and tax": country, tax state, tax number. "Address and contact": address, city, phone, e-mail, logo |
+| **Details** | Name, legal name, also known as, code, kind. "Country and tax": country, tax state, tax number, e-invoicing address. "Address and contact": address, city, phone, e-mail, logo |
 | **Cards** | Its cards with kind, code, name and state, and the menu "Add as" |
 | **Related party** | The periods of §5 |
 | **Balances** | The rows of all cards and one net line per currency, as in §1 |
@@ -1231,8 +1312,8 @@ of one place stand below each other, so nobody replaces another by accident.
 | `card.end` | below the balances | the box "Owed and held" of the trade module, on customers and suppliers (spec 0052 §9.3) |
 | `tabs` | after the four tabs of a party; on a card, after a first tab "Details" with the three boxes. A card page without a fill has no tabs | the statement of a customer (spec 0051 §2) |
 
-**Example.** Acme's class of a party has a region (§2). One fill shows `NewParty.Region` in the party box of every kind
-of card, those of a distribution included. A second one, on `gl.Party`, shows `Region` on the page of a party:
+**Example.** Acme's class of a party has a region (§2). One fill shows `NewParty.DistroRegion` in the party box of every
+kind of card, those of a distribution included. A second one, on `gl.Party`, shows `DistroRegion` on the page of a party:
 
 ```ts
 places: [  // member of tmFeature
@@ -1244,16 +1325,17 @@ places: [  // member of tmFeature
 
 ### 13.4 Assistants
 
-An assistant can call every route of this spec (spec 0037 Part M).
+An assistant can call every route of this spec (spec 0037 §M.5).
 
 - The description of `newParty` says: "Search existing parties first; use this only for someone new."
-- On `Party.SimilarName` and `Party.SameTaxNumber` an assistant asks its user. It sends the token, and with it the party
-  that the user chose (§4).
+- On `Party.SimilarName` and `Party.SameTaxNumber` an assistant asks its user. It sends the key of the question, and with
+  it the party that the user chose (§4).
 
 ## 14. Errors
 
 `Party.SameTaxNumber` and `Party.SimilarName` are questions with the status 409, and the save passes
-after the user's answer. All others are refusals with 422.
+after the user's answer. `Card.PayeeChanged` and `Card.PayeeShared` are warnings with the same status, raised by the
+closing of a payment voucher. All others are refusals with 422.
 
 | Code | When | Arguments | Text |
 |---|---|---|---|
@@ -1269,6 +1351,8 @@ after the user's answer. All others are refusals with 422.
 | `Card.BuiltIn` | The record "0" is deleted or made inactive, or a Save changes more than its names (§9) | | "This record is built in. It can't be deleted or made inactive, and only its names can be changed." |
 | `Card.LeftBeforeJoined` | `LeftOn` is before `JoinedOn` | | "Can't be before the day the person joined." |
 | `Card.IbanInvalid` | The check digits do not fit | | "This IBAN is not valid. Check its digits." |
+| `Card.PayeeChanged` | The first warning of §7.6 | `name`, `changedOn` | §7.6 |
+| `Card.PayeeShared` | The second warning of §7.6 | `name`, `others`, `hidden` | §7.6 |
 | `Gl.Cards.NamedOneNeeded` | A document that needs a named card names the record "0" (§9) | `kind` | below |
 
 In Arabic the text of `Card.BuiltIn` is «هذا سجل ثابت، فلا يمكن حذفه ولا إلغاء تفعيله، ولا يُغيَّر فيه سوى أسمائه.»
@@ -1327,6 +1411,7 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 | `find-similar` | 1; 2 when something is found | 30 ms |
 | Save a customer with a new party, nothing similar | 2 | 60 ms |
 | Search in a card picker | 1 | 250 ms; 50 ms with 10,000 parties |
+| `IPayeeReader.ReadAsync` for 200 cards | 1 | 20 ms |
 | Import 1,000 parties | 2 per batch | 3 s |
 
 ## 16. Testing
@@ -1339,6 +1424,7 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 - **Tax number.** `١٠٠-٢٣٤` and `100 234` both give `100234`.
 - **Tax codes.** Each cell of §3.2.
 - **Printed address.** Two lines in Dubai, and a third, "Saudi Arabia", for a party in Riyadh.
+- **E-invoicing address.** ` 0235: 1002345678` is stored as `0235:1002345678`.
 - **Next code.** Highest `C0300`, newest `C0007` → `C0301`; `C-99` → `C-100`; only "0" → nothing.
 
 **Integration (SQL Server)**
@@ -1370,6 +1456,22 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 - `Card.PersonExpected`: with a party on file, and with a new one.
 - `Card.OnePartyOnly`: with both parties sent, and with a new party on a saved card.
 - Each code of §14 that no other test covers, at its place and with its text.
+
+*E-invoicing address*
+
+- With `ExpectEInvoicingAddress()`, a registered customer without the address has the line in its party box and stands in
+  the tab. One that is `NotRegistered` has neither. Without the call nobody has.
+
+*Bank details*
+
+- Each of the five columns, changed on a stored card, moves `PayeeChangedAt` and is in the history. A new name of the
+  card moves nothing, and neither does a new card.
+- An IBAN with wrong check digits is refused. `AE07 0331 2345 6789 0123 456` is stored without spaces.
+- `ReadAsync` warns of a change after `LastPaidAt`, of none before it, and of none when `LastPaidAt` is null.
+- Two suppliers with one IBAN warn of each other, by name or as hidden. Supplier `S0007` and customer `C0031` of one
+  party with the same IBAN do not. Two cards with the same number and no IBAN warn.
+- `PayeeKey` is in no metadata, and a query that names it is refused.
+- A user who may not read suppliers closes a payment voucher to one, and the warnings come.
 
 *A card and its party in one save*
 
@@ -1415,20 +1517,21 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 
 *Balances*
 
-- The balances of `P0012` net to 10,500.00 AED credit.
-- An employee has accrued pay of 5,000.00 credit, and 3,000.00 debit on a prepaid visa, whose rule does
-  not split by employee. The box shows 5,000.00 credit.
+- The balances of `P0012` net to AED 10,500.00 credit.
+- An employee has accrued pay of AED 5,000.00 credit, and AED 3,000.00 debit on a prepaid visa, whose rule does
+  not split by employee. The box shows AED 5,000.00 credit.
 - The till and the customer of the example of §12, with `ShowPending` and without. Without it the plan of the figures
   reads no draft table.
 - For the customer the notice `Gl.Reports.OpenDocuments` comes both times. Its list has one row: the invoice, who opened
-  it, 1,050.00 and (210.00).
+  it, AED 1,050.00 and (210.00).
 - A draft entry without a center is in no figure. With `ShowPending`, `Gl.Reports.UnfinishedDrafts` counts its document.
 - A reader without a right to employees, whose filter on entries is `Card.Kind = 'gl.Customer'`, asks for the card of an
   employee that only an unfinished draft names. The answer is 404, as for an unknown Id. Asked for the party of that
   employee, it has no row and no such notice.
 - A reader with a filter on entries has the notice `Gl.Cards.FilteredBalances` on the box of a card and on the tab
-  Balances of a party, and no notice that speaks of a report.
-- A bank fee of 25.00 AED on an expense may name a USD bank account.
+  Balances of a party, also when nothing was left out, and no notice that speaks of a report. Once the distribution
+  marks the filter with `FilterWithoutNotice`, the notice is gone and the figures are the same.
+- A bank fee of AED 25.00 on an expense may name a USD bank account.
 
 *Query plans*
 
@@ -1467,7 +1570,8 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 | 4 | A card keeps its name when its party is renamed. | Lists do not change silently. |
 | 5 | A card never changes its party, not even a till. | A past balance must name who held it then. |
 | 6 | One tax number on two parties is a question. | The members of a tax group share a number. |
-| 7 | The record "0" is known by a fixed Id. | One constant holds in every company, table and language, without a lookup. |
+| 7 | A change of bank details warns at the next payment. | The change itself is often right, and the payment is the moment at which a mistake costs money. |
+| 8 | The record "0" is known by a fixed Id. | One constant holds in every company, table and language, without a lookup. |
 
 ## Review flags
 
@@ -1477,3 +1581,5 @@ module. It also refuses a kind with a `NoOneId` whose registered class has a req
 3. **The name rule** (§4.3) asks too often rather than too seldom. An Arabic speaker should read it.
 4. **Seeing a card shows its party** (§4). Whoever may read a customer and save suppliers may add a
    supplier card to the party behind it.
+5. **One set of bank details on a card** (§7.6). A supplier with two bank accounts has the one that is used in the card,
+   and the other in a comment.

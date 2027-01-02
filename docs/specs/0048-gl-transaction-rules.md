@@ -1,7 +1,7 @@
 # Spec: GL: Transaction rules
 
 - **Author:** Ahmad Akra
-- **Date:** 29 December 2026
+- **Date:** 1 January 2027
 
 **Status:** Proposed. Not implemented yet.
 
@@ -78,7 +78,7 @@ type, function, tax code (spec 0046); center, item, value quantity, control quan
 (spec 0043).
 
 **In the examples** the functional currency is AED, and a figure without a currency is AED. Dr is a debit and Cr a
-credit. "600 EUR / 2,460.00" is an amount and its book value.
+credit. "EUR 600 / 2,460.00" is an amount and its book value.
 
 A transaction goes this way from the rule to the user:
 
@@ -170,6 +170,7 @@ public sealed record SlotOptions
     public IReadOnlyList<EntryDetail> Details { get; init; } = [];   // filled, even where the GL account does not ask
     public bool MayBeNegative { get; init; }    // §3.2; such as money that an invoice releases to a wallet
     public bool MayBeValueOnly { get; init; }   // a book value without an amount (§6.1)
+    public bool MayLackTaxFact { get; init; }   // on a tax GL account (§9.4); such as the tax of a booked return
 }
 public enum ExchangeUse { None, ValueOnly, Worked, Asked }
 [Flags] public enum QuantityBalance { None = 0, Value = 1, Control = 2 }
@@ -184,8 +185,11 @@ public enum ExchangeUse { None, ValueOnly, Worked, Asked }
   - A purpose allows each GL account that one of its rows names on the document date, whatever the row's conditions.
     The resolver has already chosen between the rows (spec 0046 §7.5).
   - A section allows every GL account in it.
-- **An entry that takes from a balance** (§6.4) stands on the GL account of that balance, even when the purpose names
-  another one by then. It passes when the purpose allows the section of that GL account (spec 0046 §7.2).
+- **A GL account that no purpose found** passes when the purpose of the slot allows its section (spec 0046 §7.2). This
+  concerns two kinds of entries:
+  - one that takes from a balance (§6.4). It stands on the GL account of that balance, even when the purpose names
+    another one by then;
+  - one whose GL account the posting rule gives itself (§10).
 - **`Details`** adds to what the GL account asks for (spec 0046 §5). It never allows a detail that the GL account
   forbids.
 - **An entry below zero** fits in two cases:
@@ -281,7 +285,10 @@ public sealed record RulesAnswer(IReadOnlyList<LedgerProblem> Problems, IReadOnl
 
 **What it leaves out**
 
-- **Reversals,** and transactions of source `Load` (spec 0047 §9), are not checked at all.
+- **Reversals,** and the transactions of a load (spec 0047 §9), are not checked at all.
+- **A loaded transaction that a user corrects** (spec 0047 §9) has the type `load` and no shape. The check looks only at
+  the entries that the user changed or added, and only for `Ledger.ZeroEntry`, `Ledger.ValueNotAtRate` and the codes of
+  tax facts. These entries have `IsKept` false (spec 0047 §6.1).
 - **An unfinished transaction** (§10) is checked, but without the codes that have a star in §4.2. So a missing rate
   does not also show as a wrong total.
 - **An entry without a GL account** is checked, but not against the target of its slot.
@@ -302,6 +309,8 @@ A star marks a code that an unfinished transaction does not get (§4.1).
 | `Ledger.ValueWithoutAmount` | a value on an amount of zero without `MayBeValueOnly` | `role`, `bookValue` |
 | `Ledger.SameOnBothSides` | one balance is debited and credited; see below | `glAccount` |
 
+- **Amounts** among the arguments of this section are money with their currency (spec 0037 §P.7), so a text says
+  "USD 1,000.00".
 - **`allowed`** holds labels of purposes and sections, never the GL accounts behind them.
 - **A card that closing will open** counts as filled in. On a draft, `IsOwnInvoice`, `IsOwnPurchase` and `IsOwnSale`
   stand for the invoice, purchase and sales card (spec 0047 §3.3).
@@ -325,6 +334,9 @@ A star marks a code that an unfinished transaction does not get (§4.1).
 | `Ledger.QuantityNotBalanced` | the quantities do not balance (§8) | `item`, `unit`, `difference` |
 | `Ledger.CurrencyChanged`, a warning (409) | a shape with `ExchangeUse.Asked` changes a currency (§6.3) | `currencies`: debits and credits of each one that does not balance, without gains and losses; `gain`, `loss` |
 
+**Money with several movement types** (§7.7) has several entries, which differ only in amount, value and movement type.
+`Ledger.ValueNotAtRate` judges them by their sum.
+
 **Tax facts**
 
 | Code | When | Arguments |
@@ -346,22 +358,26 @@ For a GL account that the role `closing` does not admit, the text is that of spe
 
 > Closing a year takes only income, expense and equity.
 
+`Ledger.TaxFactMissing` on a manual journal names both ways out (§9.4):
+
+> "VAT payable" needs a tax code. If this journal settles or pays a tax return, type the return period instead.
+
 `Ledger.CurrencyNotBalanced` names the currency, the side that has more, and by how much. For the example of §6.2:
 
-> USD does not balance: debit is higher by 1,000.00.
+> USD does not balance: debit is higher by USD 1,000.00.
 
 `Ledger.CurrencyChanged` asks:
 
 | The journal has | Text |
 |---|---|
-| a loss | This journal changes 1,000.00 USD into 3,660.00 AED, with a loss of 12.50 AED. |
-| a gain | This journal changes 1,000.00 USD into 3,680.00 AED, with a gain of 7.50 AED. |
-| neither, and several currencies | This journal changes 6,610.50 AED into 1,000.00 USD and 3,000.00 SAR. |
+| a loss | This journal changes USD 1,000.00 into AED 3,660.00, with a loss of AED 12.50. |
+| a gain | This journal changes USD 1,000.00 into AED 3,680.00, with a gain of AED 7.50. |
+| neither, and several currencies | This journal changes AED 6,610.50 into USD 1,000.00 and SAR 3,000.00. |
 
 - **Before "into"** stand the currencies with more credit, and after it those with more debit. Each has the difference
   between its two sides.
 - **The part after the comma** stands only when the journal has a line for a gain or a loss. With both it reads
-  "with a gain of 7.50 AED and a loss of 12.50 AED".
+  "with a gain of AED 7.50 and a loss of AED 12.50".
 - **The gain and the loss** are the values of the lines on the GL accounts of `gl.exchange-gain` and
   `gl.exchange-loss`.
 
@@ -423,8 +439,7 @@ weighs the part of it that is covered. Multiplied by 868, which is 28 × 31, the
 | April | 1 | 868 | 1,009.30 |
 | May | 8/31 | 224 | 260.47 |
 
-Here the money itself is split. A delivery by the month splits its quantity first (spec 0053 §7.2), so its amounts may
-differ from these by 0.01.
+A delivery by the month splits its amount in the same way (spec 0053 §7.2).
 
 ### 5.2 The rounding entry
 
@@ -439,8 +454,10 @@ functional one. One entry with the role `rounding` takes this difference.
   and no line.
 - **Who adds it.** The builder does (§10). A transaction that a rule makes without the builder brings its own. The
   second check applies the limit to both.
+- **What a payment leaves is no rounding.** When a customer pays AED 0.50 too little, this is a line of the receipt
+  voucher (spec 0052 §4.2).
 
-**Example —** Gulf Paper LLC invoices three lines of 10.02 EUR at 4.1250:
+**Example —** Gulf Paper LLC invoices three lines of EUR 10.02 at 4.1250:
 
 | Entry | EUR | Debit AED | Credit AED |
 |---|---:|---:|---:|
@@ -479,7 +496,7 @@ because the foreign lines of its journal link to that rate.
 
 Outside exchanges (§6.3), the signed amounts of each currency add up to exactly zero, the functional one included.
 
-**Example, refused —** Dr Trade payables 1,000.00 USD, Cr Bank 3,672.50 AED. Each side is worth 3,672.50, so the books
+**Example, refused —** Dr Trade payables USD 1,000.00, Cr Bank AED 3,672.50. Each side is worth 3,672.50, so the books
 would balance. But a debt in dollars falls and dirhams leave the bank, and no exchange (§6.3) says that money was
 changed. The check answers `Ledger.CurrencyNotBalanced` for USD and for AED. This is how a currency picked by mistake is
 found.
@@ -487,7 +504,7 @@ found.
 ### 6.3 Exchanges
 
 An *exchange* is one movement of money and everything it settles, when at least one settled balance is in another
-currency than the money. An invoice of 1,000 USD paid from a bank account in AED is one. Only inside an exchange may a
+currency than the money. An invoice of USD 1,000 paid from a bank account in AED is one. Only inside an exchange may a
 currency stay unbalanced.
 
 - **Its entries share an `ExchangeGroup`,** numbered from 1 inside the transaction.
@@ -515,7 +532,7 @@ user is asked:
 
 ### 6.4 Taking from a balance
 
-An invoice of 1,000 EUR that was booked at 4.00 stands in the books at 4,000.00. When it is paid, exactly this value has
+An invoice of EUR 1,000 that was booked at 4.00 stands in the books at 4,000.00. When it is paid, exactly this value has
 to leave, whatever the rate of the day is. The same holds for a used wallet, a released prepayment and a cleared
 accrual: each takes from what stands in the ledger.
 
@@ -532,13 +549,13 @@ accrual: each takes from what stands in the ledger.
   the user moves a line.
 - **One balance** here has equal values in the details by which the row was read, GL account and currency among them.
 
-**Example —** a prepayment of 100.00 EUR stands at 412.50 and is released in three parts:
+**Example —** a prepayment of EUR 100.00 stands at 412.50 and is released in three parts:
 
 | Release | Book value | What is left |
 |---:|---|---:|
-| 33.33 EUR | 412.50 × 33.33 / 100.00 = 137.49 | 66.67 EUR / 275.01 |
-| 33.34 EUR | 275.01 × 33.34 / 66.67 = 137.53 | 33.33 EUR / 137.48 |
-| 33.33 EUR | the rest, 137.48 | nothing |
+| EUR 33.33 | 412.50 × 33.33 / 100.00 = 137.49 | EUR 66.67 / 275.01 |
+| EUR 33.34 | 275.01 × 33.34 / 66.67 = 137.53 | EUR 33.33 / 137.48 |
+| EUR 33.33 | the rest, 137.48 | nothing |
 
 ### 6.5 Differences without an exchange
 
@@ -570,15 +587,17 @@ flowchart TD
 - **A cost or revenue that an advance covers.** The covered part takes the value of the advance, and the other part the
   day's rate.
 - **An amount that becomes accrued or an advance again,** through a return or a credit memo (spec 0053 §7.5).
+- **What is cleared without money,** such as a small difference or a debt that is written off (spec 0052 §4.2). The
+  loss takes the value at which the invoice stands. So USD 0.10 that stand at 0.37 become a loss of 0.37.
 
-**Example —** an advance of 400 EUR was billed at 4.00. The final invoice of 1,000 EUR comes at 4.10 and takes the
+**Example —** an advance of EUR 400 was billed at 4.00. The final invoice of EUR 1,000 comes at 4.10 and takes the
 advance off:
 
 | Entry | Amount | Book value | Where the value comes from |
 |---|---:|---:|---|
-| Cr Advances to suppliers | 400 EUR | 1,600.00 | the balance of the advance |
-| Cr Trade payables | 600 EUR | 2,460.00 | the day's rate, 4.10 |
-| Dr Office supplies | 1,000 EUR | 4,060.00 | `Rest`: what the other two leave |
+| Cr Advances to suppliers | EUR 400 | 1,600.00 | the balance of the advance |
+| Cr Trade payables | EUR 600 | 2,460.00 | the day's rate, 4.10 |
+| Dr Office supplies | EUR 1,000 | 4,060.00 | `Rest`: what the other two leave |
 
 **A foreign invoice on which no amount is owed may still have a book value,** as in these cases:
 
@@ -603,15 +622,20 @@ payment's exchange lines do not matter: it may have two kinds of them, or none.
 | in the invoice's currency, or from a wallet | either | `Realized` | nobody |
 | no payment, as when a journal or a credit memo settled it | either | `Realized` | nobody |
 
-**Example —** an invoice of 1,000 EUR was closed at 4.05 and paid in AED. The payment took 4,050.00 from it. Closed
+**Example —** an invoice of EUR 1,000 was closed at 4.05 and paid in AED. The payment took 4,050.00 from it. Closed
 again at 4.15, the invoice adds 4,150.00, so 100.00 would stay. Its transaction therefore adds Dr Trade payables 100.00
-and Cr Gain `RateMove` 100.00, both 0.00 EUR. The invoice then stands at zero in both currencies.
+and Cr Gain `RateMove` 100.00, both EUR 0.00. The invoice then stands at zero in both currencies.
 
 ## 7. Paying and receiving in another currency
 
 The money that settles a foreign invoice is seldom worth what the invoice stands at in the books. The rate has moved
 since the invoice was booked, and the bank or the money changer takes a part. Tellma keeps the two apart, so that a
 company sees what the exchange has cost.
+
+**What the money settles is asked first.** The notice of the bank shows two amounts: one in the currency of the invoice,
+and one in that of the bank account. Tellma asks for both (spec 0052 §6.2). The first one is what arrived from a
+customer, or what was sent to a supplier. Exactly that much is settled, and the rest of the invoice stays owed. Only
+when the user does not have this figure does Tellma propose one, within the limits of spec 0052 §5.1.
 
 ### 7.1 Four kinds
 
@@ -624,14 +648,14 @@ Each exchange line has a kind, `ExchangeKind`, which says where the gain or the 
 | `Realized` | Realized exchange gain or loss | the same move of the rate, when the payment changes no currency |
 | `Revaluation` | Revaluation | the new worth of an open balance on a day, without a payment |
 
-The diagram compares two payments of an invoice of 1,000 EUR, booked at 4.00, on a day with the rate 4.05. The upper one
+The diagram compares two payments of an invoice of EUR 1,000, booked at 4.00, on a day with the rate 4.05. The upper one
 is made in AED, the lower one from a bank account in EUR:
 
 ```mermaid
 flowchart LR
     V1["Booked value<br/>4,000"] -->|"RateMove<br/>loss of 50"| M1["Worth today<br/>4,050"]
-    M1 -->|"DealersPart<br/>loss of 10"| K1["Taken by the bank<br/>4,060 AED"]
-    V2["Booked value<br/>4,000"] -->|"Realized<br/>loss of 50"| K2["Taken by the bank<br/>1,000 EUR, worth 4,050"]
+    M1 -->|"DealersPart<br/>loss of 10"| K1["Taken by the bank<br/>AED 4,060"]
+    V2["Booked value<br/>4,000"] -->|"Realized<br/>loss of 50"| K2["Taken by the bank<br/>EUR 1,000, worth 4,050"]
 ```
 
 - **A loss** is a debit on the GL account of `gl.exchange-loss`; **a gain** is a credit on that of
@@ -663,8 +687,8 @@ public sealed record ExchangeOutcome(bool IsExchange, decimal MoneyValue, IReadO
 public sealed record SettledPart(decimal Value, decimal DealersPart, decimal RateMove, decimal Realized);
 ```
 
-- **`Settled`** is in the currency of the settled balance. **`Money`** is the part of the payment that settles it,
-  in the currency of the money.
+- **`Settled`** is in the currency of the settled balance: what arrived or was sent, as the bank's notice shows.
+  **`Money`** is the part of the payment that settles it, in the currency of the money.
 - **The part `P`** of §7.3 is `Settled` when the two currencies are equal, whatever `Money` says; else it is `Money`.
 - **`Side`** is that of the money entry (spec 0047 §3.2):
   - `Credit`: money goes out, or a supplier's wallet is used.
@@ -719,7 +743,7 @@ They always add up to `σ(Kᵢ − Vᵢ)`, so the entries balance exactly, witho
 to `Share` too, and with `O ≤ 0` it takes the whole amount at the day's rate. So a draft shows a figure, but the limits
 of spec 0052 §7.5 keep the document from being closed.
 
-**Example —** an invoice of 1,000 EUR stands at 4,000.00, and 1,100 EUR is settled at a day's rate of 4.05. The excess
+**Example —** an invoice of EUR 1,000 stands at 4,000.00, and EUR 1,100 is settled at a day's rate of 4.05. The excess
 is 100.00 × 4.05 = 405.00, so `V` = 4,000.00 + 405.00 = 4,405.00.
 
 ### 7.4 Money in a foreign currency
@@ -735,7 +759,7 @@ gain or loss. See example 3 of §7.6.
 
 - **A foreign line with amount 0** is a `Revaluation`.
 - **A line in the functional currency** is a `DealersPart` when a foreign currency of the journal does not balance
-  (§6.3), such as the loss of 12.50 AED in §4.3. The amounts of a journal stand at the day's rate, so this line is what
+  (§6.3), such as the loss of AED 12.50 in §4.3. The amounts of a journal stand at the day's rate, so this line is what
   the bank or the money changer took or gave.
 - **Any other line** has no kind, such as a loss that moves from one GL account to another.
 
@@ -759,10 +783,10 @@ and the rounding entry name nobody.
 
 "Loss" and "Gain" are the GL accounts of §7.1.
 
-**1. A pegged currency.** An invoice of 1,000 USD stands at 3,672.50, and the bank takes 3,680.00: Dr Trade payables
+**1. A pegged currency.** An invoice of USD 1,000 stands at 3,672.50, and the bank takes 3,680.00: Dr Trade payables
 3,672.50, Dr Loss `DealersPart` 7.50 naming the bank account, Cr Bank 3,680.00.
 
-**2. A floating currency.** An invoice of 1,000 EUR was booked at 4.00. The day's rate is 4.05, and the bank takes
+**2. A floating currency.** An invoice of EUR 1,000 was booked at 4.00. The day's rate is 4.05, and the bank takes
 4,060.00. So `K` = 4,060, `V` = 4,000 and `M` = 4,050.
 
 | GL account | Kind | Currency | Amount | Debit AED | Credit AED |
@@ -773,9 +797,9 @@ and the rounding entry name nobody.
 | Bank | | AED | 4,060.00 | | 4,060.00 |
 
 **3. The same after a revaluation.** Before the payment, a journal revalued the invoice at 4.03: Dr Loss 30.00, Cr Trade
-payables 30.00, both 0.00 EUR. The payment then clears 4,030.00, with `RateMove` 20.00.
+payables 30.00, both EUR 0.00. The payment then clears 4,030.00, with `RateMove` 20.00.
 
-**4. A gain.** Noor Stores owes 1,000 EUR, booked at 4.00. The day's rate is 4.05, and the bank credits 4,030.00. The
+**4. A gain.** Noor Stores owes EUR 1,000, booked at 4.00. The day's rate is 4.05, and the bank credits 4,030.00. The
 rate has brought 50.00, and the bank has kept 20.00: Dr Bank 4,030.00, Dr Loss `DealersPart` 20.00, Cr Trade receivables
 4,000.00, Cr Gain `RateMove` 50.00.
 
@@ -784,37 +808,69 @@ The bank takes 1,227.00 for each:
 
 | Settled | Clears | Bank takes | `DealersPart` |
 |---:|---:|---:|---:|
-| 333.33 USD | 1,224.15 | 1,227.00 | 2.85 |
-| 333.33 USD | 1,224.16 | 1,227.00 | 2.84 |
-| 333.34 USD | 1,224.19 | 1,227.00 | 2.81 |
-| **1,000.00 USD** | 3,672.50 | 3,681.00 | 8.50 |
+| USD 333.33 | 1,224.15 | 1,227.00 | 2.85 |
+| USD 333.33 | 1,224.16 | 1,227.00 | 2.84 |
+| USD 333.34 | 1,224.19 | 1,227.00 | 2.81 |
+| **USD 1,000.00** | 3,672.50 | 3,681.00 | 8.50 |
 
-**6. No currency changes.** The invoice of example 2 is paid from a EUR bank account at 4.05: Dr Trade payables 1,000.00
-EUR / 4,000.00, Dr Loss `Realized` 0.00 EUR / 50.00, Cr Bank 1,000.00 EUR / 4,050.00. It is no exchange.
+**6. No currency changes.** The invoice of example 2 is paid from a EUR bank account at 4.05: Dr Trade payables EUR
+1,000.00 / 4,000.00, Dr Loss `Realized` EUR 0.00 / 50.00, Cr Bank EUR 1,000.00 / 4,050.00. It is no exchange.
 
 **7. Three currencies in one payment.** The bank takes 8,000.00 once, for the invoices of examples 2 and 1 and one of
-260.00 AED. Farah types the parts 4,060 and 3,680; that of the third is what it settles. One exchange has all seven
+AED 260.00. Farah types the parts 4,060 and 3,680; that of the third is what it settles. One exchange has all seven
 entries, the six debits below and Cr Bank 8,000.00:
 
 | Settles | Part of the money | Trade payables | Loss `RateMove` | Loss `DealersPart` |
 |---|---:|---:|---:|---:|
-| 1,000.00 EUR | 4,060.00 | 4,000.00 | 50.00 | 10.00 |
-| 1,000.00 USD | 3,680.00 | 3,672.50 | | 7.50 |
-| 260.00 AED | 260.00 | 260.00 | | |
+| EUR 1,000.00 | 4,060.00 | 4,000.00 | 50.00 | 10.00 |
+| USD 1,000.00 | 3,680.00 | 3,672.50 | | 7.50 |
+| AED 260.00 | 260.00 | 260.00 | | |
 | **In all** | 8,000.00 | 7,932.50 | 50.00 | 17.50 |
 
-**8. The customer pays less.** Noor Stores owes 1,000 USD, booked at 3,672.50, and 3,650.00 AED arrives. The user says
-how much it settles:
+**8. The customer's bank keeps a fee.** Noor Stores owes USD 1,000, booked at 3,672.50. Acme's bank changes what
+arrives into AED. The user enters the two amounts of its notice:
 
-- **1,000.00 USD:** nothing stays owed. The dealer's part is Dr Loss `DealersPart` 22.50.
-- **993.87 USD:** Cr Trade receivables 3,649.99 and Cr Gain `DealersPart` 0.01. 6.13 USD stays owed.
+| Arrived | Bank credits | Clears | Loss `DealersPart` | Stays owed |
+|---:|---:|---:|---:|---:|
+| USD 1,000.00 | 3,650.00 | 3,672.50 | 22.50 | nothing |
+| USD 990.00 | 3,613.50 | 3,635.78 | 22.28 | USD 10.00 / 36.72 |
+
+In the second row the customer's bank has kept USD 10.00. Noor Stores still owes them, because they are above the limit
+of a small difference (spec 0052 §4.2).
 
 **9. Wallets.** A wallet and an invoice have the same currency, so the difference is `Realized`:
 
-- **A supplier's wallet** of 1,000 EUR carries 4,050 and pays an invoice that stands at 4,000: Dr Trade payables 4,000,
+- **A supplier's wallet** of EUR 1,000 carries 4,050 and pays an invoice that stands at 4,000: Dr Trade payables 4,000,
   Dr Loss `Realized` 50, Cr Wallet 4,050.
 - **A customer's wallet** that carries 4,000 settles an invoice that stands at 4,050: Dr Wallet 4,000, Dr Loss
   `Realized` 50, Cr Trade receivables 4,050.
+
+### 7.7 One payment, several movement types
+
+The entry on a bank account or a till names a movement type, which says what the money was for (spec 0046 §3.2). One
+payment may cover equipment and other things. The money then has one entry for each movement type, so the cash flow
+statement is right.
+
+- **What the rule passes.** `Movements` of a `SettledLine` (§10) says how the line's part of the money divides: movement
+  types, each with a weight. Without it, the part has the movement type that `Set` of the `MoneyLine` gives.
+- **The amounts.** The part of each line is split by its weights, with `largest-remainder` (§5.1). What falls to one
+  movement type is added up over all lines, and makes one entry.
+- **The book value.** The worth `K` of all the money (§7.3) is split over these entries by their amounts, in the same
+  way. So together they are worth what one entry would be.
+- **All else is equal.** The entries have the same rate, details and `ExchangeGroup`. The exchange lines are worked out
+  from the money as a whole.
+- **The slot of the money** admits several entries, as with `EntryCount.Any`.
+- **Only the money of a bank account or a till is split.** A wallet names no movement type.
+
+**Example —** an invoice of AED 4,200.00 bills a machine for AED 3,000.00 and spare parts for AED 1,000.00, both with 5%
+VAT. Half of it is paid, AED 2,100.00. The rule passes the parts of the whole invoice as weights, 3,150.00 and 1,050.00.
+So this payment covers both in proportion:
+
+| Entry | Movement type | Debit | Credit |
+|---|---|---:|---:|
+| Trade payables | | 2,100.00 | |
+| Bank | Purchase of equipment | | 1,575.00 |
+| Bank | Payments to suppliers | | 525.00 |
 
 ## 8. Quantities that must balance
 
@@ -862,14 +918,14 @@ or exempt line has one too, with an amount of zero, so that one place holds ever
 
 - **The supply date picks the rate** (spec 0046 §8). A `Standard` code without a rate on that day is the problem
   `Dated.NoneInForce`, on the line.
-- **A credit memo** takes the tax rate of the supply that it corrects: the rule passes it in `TaxLine.Rate`. Its own
-  supply date says which tax period it reduces.
+- **A credit memo** takes the tax rate of the supply that it corrects: the rule passes it in `TaxLine.Rate`. Its
+  supply date is the date of the memo, and §9.3 says which tax period follows.
 - **The amount is the one on the paper.** The document checks how far it is from base × rate (specs 0050 §4.3 and
   0054 §3.2).
 - **`BaseValue`** is the base at the rate of exchange of its entry. Every tax entry has such a rate.
 
-**Example —** VAT rises from 5% to 7% on 1 January. A credit memo with the supply date 10 January corrects a supply
-of December. It gives back 5%, and reduces the tax of January.
+**Example —** VAT rises from 5% to 7% on 1 January. A credit memo to a customer with the supply date 10 January corrects
+a supply of December. It gives back 5%, and reduces the tax of January.
 
 ### 9.3 Who fills what
 
@@ -903,28 +959,49 @@ or claims a tax, and has a fact:
 - **On a tax GL account** every entry needs a fact, else `Ledger.TaxFactMissing`.
 - **On any other GL account** an entry may not have one, else `Ledger.TaxFactNotAllowed`.
 
-An entry that taxes nothing is the exception. It only moves tax that earlier entries have charged or claimed. So a
-manual journal may leave the facts out in two cases:
+An entry that taxes nothing is the exception. It only moves tax that earlier entries have charged or claimed. A manual
+journal (`IsJournal`, spec 0047 §6.1) may leave the facts out in two cases:
 
-- **It settles with the tax authority.** One of its entries stands on a GL account of the purpose `gl.tax-settlement`
-  (spec 0046 §7.2), such as "VAT due", that is not a tax GL account itself.
+- **It settles or pays a tax return.** Each of its entries on a tax GL account has no tax code, and names the period of
+  the return in its service dates. Every other entry stands on a GL account of `gl.tax-settlement` or `gl.rounding` (spec
+  0046 §7.2), or has a bank account or a till as its card.
 - **It only moves tax.** All its entries stand on tax GL accounts, as when a balance moves to a new one.
+
+Any other document type may leave them out in a slot with `MayLackTaxFact` (§3.1), such as a document that books the tax
+return of a quarter.
 
 The diagram puts these rules together, for one entry:
 
 ```mermaid
 flowchart TD
     A{{"Is the entry on a<br/>tax GL account?"}} -->|"no"| N["It may not<br/>have a fact"]
-    A -->|"yes"| B{{"Is it in a journal that<br/>settles or only moves tax?"}}
+    A -->|"yes"| B{{"Is its journal, or its slot,<br/>one of the exceptions?"}}
     B -->|"yes"| O["It needs no fact"]
     B -->|"no"| F["It needs a fact"]
 ```
 
-**Example —** a journal settles the return of a quarter: Dr VAT payable 5,000.00, Cr Recoverable VAT 1,800.00, Cr VAT
-due 3,200.00.
+**Where the net tax stands.** A company may keep it on a GL account of its own, such as "VAT due", which
+`gl.tax-settlement` names. Or it leaves the net tax on its tax GL accounts, where the service dates tell one return from
+another. In both cases each tax GL account needs a rule that asks for service dates (spec 0046 §5.5).
 
-**Which return was settled.** The service dates of these entries say it, where the chart requires them on the tax GL
-accounts and on "VAT due" (spec 0046 §9.3).
+**Example, without a GL account for the net tax —** for the first quarter, VAT payable holds 5,000.03 in credit and
+Recoverable VAT 1,800.01 in debit. The tax authority rounds both, so the return says 5,000.00 − 1,800.00 = 3,200.00. One
+journal settles the return, and a second one pays it:
+
+| Journal | GL account | Service dates | Debit | Credit |
+|---|---|---|---:|---:|
+| settles | VAT payable | 1 January to 31 March | 1,800.03 | |
+| | Recoverable VAT | 1 January to 31 March | | 1,800.01 |
+| | Rounding differences | – | | 0.02 |
+| pays | VAT payable | 1 January to 31 March | 3,200.00 | |
+| | Bank | – | | 3,200.00 |
+
+After the first journal, VAT payable holds 5,000.03 − 1,800.03 = 3,200.00 in credit for this quarter, and after the
+second one nothing.
+
+**Example, with the GL account "VAT due" —** the first journal reads Dr VAT payable 5,000.03, Cr Recoverable VAT
+1,800.01, Cr VAT due 3,200.00 and Cr Rounding differences 0.02. The second one debits VAT due and credits the bank. It
+has no entry on a tax GL account, so it needs no service dates.
 
 ## 10. The builder
 
@@ -941,7 +1018,7 @@ public interface ITransactionBuilders   // scoped
 public sealed record TransactionHead(DateOnly DocumentDate, DateOnly EventDate, DateOnly PostingDate)
 {
     public string PartKey { get; init; } = "main"; public bool InAuditorPeriod { get; init; }
-    public int? AdjustedDocumentId { get; init; } public int? EmployeeId { get; init; }
+    public int? BookedForId { get; init; } public int? EmployeeId { get; init; }
 }
 public abstract class TransactionBuilder
 {
@@ -980,9 +1057,14 @@ public sealed record MoneyLine(string Role, int CurrencyId) : SettlementPart(Rol
     public EntrySide? Side { get; init; } public int? DealerCardId { get; init; }
 }
 public sealed record SettledLine(string Role, int CurrencyId, decimal Settled, decimal Money)
-    : SettlementPart(Role, CurrencyId) { public DocumentLineEntity? Line { get; init; } }
+    : SettlementPart(Role, CurrencyId)
+{
+    public DocumentLineEntity? Line { get; init; }
+    public IReadOnlyList<MoneyMovement>? Movements { get; init; } // §7.7; null = the one that Set of the money gives
+}
+public sealed record MoneyMovement(int MovementTypeId, decimal Weight);
 public sealed record BuiltTransaction(TransactionDraft? Draft, bool IsFinished,
-    IReadOnlySet<int> FromBalance, // places in Draft.Entries that take from a balance (§3.2)
+    IReadOnlySet<int> GivenGLAccounts, // places in Draft.Entries whose GL account no purpose found (§3.2)
     IReadOnlyList<LedgerProblem> Problems, IReadOnlyList<RateChoice> RatesUsed) // for IRateReader.Guard
 {
     public static BuiltTransaction ByHand(TransactionDraft draft);
@@ -998,8 +1080,12 @@ public sealed record BuiltTransaction(TransactionDraft? Draft, bool IsFinished,
   for the GL account.
   - `side` is needed for `Either`.
   - `ask` or `GLAccountId` is needed when the slot has no purpose, or several.
+- **A `GLAccountId` that `set` fills in holds,** and no purpose is asked. Where the slot has purposes, the GL account
+  must stand in a section that one of them allows (§3.2), else the entry is refused with `Ledger.EntryNotAllowed`. So a
+  rule may book the cost of work that is not delivered yet on "Work in progress", an asset, and leave that of delivered
+  work to the purpose.
 - **The line.** A rule names the document line that an entry comes from: `e.Line = line` in `set`, and `line` or `Line`
-  in the other calls. In a transaction that is booked for another document, `e.AdjustedLine` names the line there (spec
+  in the other calls. In a transaction that is booked for another document, `e.BookedForLine` names the line there (spec
   0047 §6.1).
 - **What the purpose is asked with.** Without `ask`, it is the entry's currency, card, center, item and movement
   type. An empty movement type is asked as the function of the center.
@@ -1009,8 +1095,8 @@ public sealed record BuiltTransaction(TransactionDraft? Draft, bool IsFinished,
   nothing for `OutOfScope`.
 - **A tax fact in `e.TaxFact`** of an entry added with `Add`, as in a journal, gets its empty rate and base value in
   the same way (§9.3).
-- **`Settle`** is called once for each movement of money. It adds the money, each line on the other side, and the
-  exchange lines.
+- **`Settle`** is called once for each movement of money. It adds the money, in one entry or one for each movement type
+  (§7.7), each line on the other side, and the exchange lines.
 - **`ClearRest`** clears the value of an invoice on which no amount is owed, and works out the kind of the gain or loss
   (§6.5).
   - `taken` is what other documents have on the invoice.
@@ -1094,11 +1180,15 @@ Unit tests are in `test/module/gl/Tellma.Module.Gl.Tests/Rules/`, integration te
 **Unit: shapes and the second check**
 
 - Each row of §4.2, refused and passed, with the texts of §4.3, and each refusal of §3.4.
+- A loaded transaction with one changed entry: a zero entry or a missing tax fact is refused on the changed one, and not
+  on one that the user left as it was.
 - A missing rate shows once.
 - An added slot holds for its document type only: in the builder, the check, `posted-by` and the labels.
 - A purpose with rows for two banks accepts both. It accepts neither a third bank nor one whose row starts the day
   after.
 - A purpose with a row for each function finds that of the center.
+- A GL account that the rule gives holds, although the purpose has a row for another one. It passes in a section that the
+  purpose allows, and is refused in any other.
 - An entry below zero in a slot without `MayBeNegative` is refused in a transaction that the document books for itself.
   In one that is booked for another document it passes.
 - The second transaction of spec 0047 §8.3, with debits only, passes. With 0.01 more on one entry it is
@@ -1112,24 +1202,28 @@ Unit tests are in `test/module/gl/Tellma.Module.Gl.Tests/Rules/`, integration te
 - Two lines that take from one balance, and two that share an amount, are moved: every share stays the same.
 - GBP: an invoice of 1,000 is booked at 4.80. At 4.93 the bank takes 4,950.00 for it: `RateMove` 130.00,
   `DealersPart` 20.00.
-- USD: an invoice of 1,000 is booked at 3.6725, and the peg changes to 3.70. Paid with 3,710.00 AED, it has
+- USD: an invoice of 1,000 is booked at 3.6725, and the peg changes to 3.70. Paid with AED 3,710.00, it has
   `DealersPart` 37.50. Paid from a bank account in USD, it has `Realized` 27.50.
 - Each row of the last table in §6.5, after a payment with two kinds of exchange lines and after one without any.
-- USD: an invoice of 1,000 is booked at 3.6725 and paid with 3,672.50 AED, without an exchange line. Closed again at
+- USD: an invoice of 1,000 is booked at 3.6725 and paid with AED 3,672.50, without an exchange line. Closed again at
   3.70, the invoice has a gain `DealersPart` of 27.50 that names the bank.
 - Example 5 of §7.6, paid from bank and wallet in two `Settle` calls, and for an invoice booked in the same call.
 - Example 7 of §7.6 with `Money` 0 on the third line.
-- A wallet of 1,000 EUR that carries 4,000 fills another: 4,000 moves, and there is no gain.
+- Two invoices with the same two movement types are paid in one call: the money has two entries.
+- A payment of USD 1,000.00 from a bank account in USD falls to three movement types, with USD 333.33, 333.33 and
+  333.34. The entries are worth 1,224.16, 1,224.15 and 1,224.19, together 3,672.50, and pass the second check.
+- USD 0.10 of an invoice, which stand at 0.37, are cleared as a small difference: the loss takes 0.37.
+- A wallet of EUR 1,000 that carries 4,000 fills another: 4,000 moves, and there is no gain.
 - Trade payables moves to another GL account, by a new row or by a change of the row. A payment clears an older
   invoice where it stands. A new invoice goes to the new GL account.
 - A till without a money changer has no card on the dealer's part.
 
 **Unit: journals**
 
-- A journal with Dr 3 × 10.02 EUR at 4.1250 and Cr 124.00 AED asks. After a yes it is one exchange, with 0.01 of
+- A journal with Dr 3 × EUR 10.02 at 4.1250 and Cr AED 124.00 asks. After a yes it is one exchange, with 0.01 of
   rounding.
 - Each question of §4.3, and one for a journal with both a gain and a loss.
-- The loss of 12.50 AED in §4.3 is a `DealersPart`, with the bank account on its line and without a card. A customer on
+- The loss of AED 12.50 in §4.3 is a `DealersPart`, with the bank account on its line and without a card. A customer on
   that line is `Ledger.NotADealer`. A loss that moves from one GL account to another has no kind.
 - A prepaid cost moves from service month May to June on one balance-sheet GL account that asks for service dates. It is
   not `Ledger.SameOnBothSides`.
@@ -1139,7 +1233,10 @@ Unit tests are in `test/module/gl/Tellma.Module.Gl.Tests/Rules/`, integration te
 - A tax code of the other side, or a negative `Settled`, is a problem on its line, not an exception.
 - A fact given with `Add` gets its rate and base value. Without a rate on the supply date it is `Dated.NoneInForce`.
 - A journal with Dr Bank fees 10.00, Dr Recoverable VAT 0.50, Cr Bank 10.50 passes, but not without a party.
-- A journal with VAT payable and no fact passes only as in §9.4, and not when "VAT due" is itself a tax GL account.
+- Both journals of each example of §9.4 pass without a fact. An entry on a tax GL account without its service dates is
+  `Ledger.TaxFactMissing`. One more entry on an expense, other than the rounding, makes each of them so.
+- A journal whose entries all stand on tax GL accounts passes without facts.
+- The same entries of another document type pass only in slots with `MayLackTaxFact`.
 
 **Property tests,** 10,000 cases each with a printed seed, 0 to 4 decimals and amounts up to 12 digits:
 
@@ -1155,11 +1252,11 @@ Unit tests are in `test/module/gl/Tellma.Module.Gl.Tests/Rules/`, integration te
 
 - Acme's van hire lists a missing purpose at Save, and can be closed once the purpose has a row.
 - A document whose rule credits a GL account outside its shape cannot be closed, and the log event is written.
-- An invoice of 1,000 EUR is paid, its rate is replaced, and it is closed again. It ends at 0.00 in both currencies.
-- An invoice of 1,000 EUR is closed at 4.05. The rate is replaced by 4.15, and the invoice stays as it is. A credit memo
-  of 100 EUR is closed at the first attempt, with 405.00 and a link to the replaced rate.
-- A purchase invoice of 1,000 EUR at 4.00 is revalued to 4,030.00, and 500 EUR of it is paid in AED. A credit memo for
-  the other 500 EUR leaves it at 0.00 in both currencies, with a gain `Realized` of 15.00 that names nobody.
+- An invoice of EUR 1,000 is paid, its rate is replaced, and it is closed again. It ends at 0.00 in both currencies.
+- An invoice of EUR 1,000 is closed at 4.05. The rate is replaced by 4.15, and the invoice stays as it is. A credit memo
+  of EUR 100 is closed at the first attempt, with 405.00 and a link to the replaced rate.
+- A purchase invoice of EUR 1,000 at 4.00 is revalued to 4,030.00, and EUR 500 of it is paid in AED. A credit memo for
+  the other EUR 500 leaves it at 0.00 in both currencies, with a gain `Realized` of 15.00 that names nobody.
 - A payment settles two invoices, each with an exchange loss, and no center is found for the loss. Closing is refused
   with `Ledger.DetailRequired`, which has neither `Line` nor `Field`.
 - Lists show and filter the labels in English and Arabic. The client metadata has those of Acme, a retired one
